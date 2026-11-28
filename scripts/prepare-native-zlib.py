@@ -14,6 +14,9 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_URL = 'https://zlib.net/fossils/zlib-1.2.3.tar.gz'
+SOURCE_FALLBACK_URLS = (
+    'https://sourceforge.net/projects/libpng/files/zlib/1.2.3/zlib-1.2.3.tar.gz/download',
+)
 SOURCE_SHA256 = '1795c7d067a43174113fdf03447532f373e1c6c57c08d61d9e4e9be5e244b05e'
 
 
@@ -35,8 +38,17 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     archive = args.archive.resolve() if args.archive else output / 'zlib-1.2.3.tar.gz'
     if not archive.exists():
-        with urllib.request.urlopen(SOURCE_URL, timeout=60) as response:
-            archive.write_bytes(response.read())
+        for url in (SOURCE_URL, *SOURCE_FALLBACK_URLS):
+            try:
+                with urllib.request.urlopen(url, timeout=60) as response:
+                    payload = response.read()
+            except OSError:
+                continue
+            if hashlib.sha256(payload).hexdigest() == SOURCE_SHA256:
+                archive.write_bytes(payload)
+                break
+        if not archive.exists():
+            raise ValueError('zlib archive identity differs from the pinned official source')
     if digest(archive) != SOURCE_SHA256:
         raise ValueError('zlib archive identity differs from the pinned official source')
     environment = run(['bash', '-c', 'source "$1/emsdk_env.sh" >/dev/null 2>&1 && env -0', '_', args.emsdk.resolve()], capture_output=True).stdout
