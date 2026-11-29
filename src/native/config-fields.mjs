@@ -449,6 +449,8 @@ export class NativeConfigurationFields {
     if (!lang) return;
     lang.default = integer(root, 'language/default', lang.default);
     lang.entries = [];
+    let exactLanguageMatch = -1,
+      primaryLanguageMatch = -1;
     for (let i = 0; ; i++) {
       const path = `language/L${two(i)}`,
         code = integer(root, `${path}/code`, 0) & 65535;
@@ -461,8 +463,16 @@ export class NativeConfigurationFields {
         accelsub: accelerator(text(root, `${path}/accelsub`)),
       };
       lang.entries.push(entry);
-      if (code === this.uiLanguage) lang.default = lang.ui = lang.main = i;
+      if (code === this.uiLanguage) exactLanguageMatch = i;
+      else if (
+        primaryLanguageMatch < 0 &&
+        this.uiLanguage &&
+        (code & 0x3ff) === (this.uiLanguage & 0x3ff)
+      )
+        primaryLanguageMatch = i;
     }
+    const matchedLanguage = exactLanguageMatch >= 0 ? exactLanguageMatch : primaryLanguageMatch;
+    if (matchedLanguage >= 0) lang.default = lang.ui = lang.main = matchedLanguage;
     lang.optionTable = text(root, 'language/OPTTABLE', lang.optionTable);
   }
   applyUserPreferences(root, flags = 3) {

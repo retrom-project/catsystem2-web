@@ -112,9 +112,35 @@ const reviewedBuilds = Object.freeze({
   '9f3a5ad0ed22074420685f1e2a3bc92436d68289c7bac854d5f7d7331dc3ef67': 'grisaia-jp-engine-2.6.1.23',
   ac226c8455eff72114d6b1b9929fae01ac49ba90b8ba579f049f179c4c6dd8d5: 'grisaia2-jp-engine-2.6.1.37',
   c2af2ee9baf4b26a3c2cf8a1c867f15f92b54ad1ac5fac381858046a47818f6c: 'grisaia3-jp-engine-2.6.1.58',
+  // 37-byte GBK charset/DBCS patch over Grisaia3.exe (2.6.1.58).
+  f36f63798eb27b1eb6742c2fe7c3a13f172a249ee6623a12fc79fd8c3dee3cfe: Object.freeze({
+    profile: 'grisaia3-jp-engine-2.6.1.58',
+    narrowEncoding: 'gbk',
+    localized: true,
+  }),
+  // Same 2.6.1.58 build timestamp and byte-identical .rdata as Grisaia3.exe.
+  db0cd534e0df4c90ace8296d1f2ac5d59d2ea4697c5303275109d4afc539c45a: 'grisaia3-jp-engine-2.6.1.58',
   c8d4d7091347fc35b22b2dc0cb02793671cd726781d8462134ea602b191c729a: 'rebellions-jp-engine-2.6.1.63',
+  // 1-byte SHIFTJIS_CHARSET -> GB2312_CHARSET patch over REBELLIONS_JP.exe (2.6.1.63).
+  '5b23ff571e6806fd604fbd02541484d4169a675f0ecc327cedac781ab6b3f199': Object.freeze({
+    profile: 'rebellions-jp-engine-2.6.1.63',
+    narrowEncoding: 'gbk',
+    localized: true,
+  }),
   d1889d60dbe3350b068605f94a49ae8e93eb388ce66e7abc36607eed2eda7010: 'bokutomo-engine-2.6.1.67',
 });
+
+function reviewedBuildRecord(sha256) {
+  if (!Object.hasOwn(reviewedBuilds, sha256)) return null;
+  const entry = reviewedBuilds[sha256];
+  return typeof entry === 'string'
+    ? { profile: entry, narrowEncoding: 'cp932', localized: false }
+    : {
+        profile: entry.profile,
+        narrowEncoding: entry.narrowEncoding ?? 'cp932',
+        localized: Boolean(entry.localized),
+      };
+}
 
 function executableDepth(game, name) {
   const path = typeof game.lookup === 'function' ? game.lookup(name)?.path : null;
@@ -127,7 +153,8 @@ export async function selectNativeProfile(game, explicit) {
     names = typeof game.names === 'function' ? game.names('exe') : [];
   // Explicit executable-free authoring is a separate low-level boundary.
   // Production automatic content loading always requires a reviewed PE.
-  if (requested && !names.length) return { profile: requested, module: null, executable: null };
+  if (requested && !names.length)
+    return { profile: requested, module: null, executable: null, narrowEncoding: 'cp932' };
   const found = [],
     observed = [],
     unreviewedKnown = [];
@@ -146,7 +173,8 @@ export async function selectNativeProfile(game, explicit) {
       observed.push({ name, version: null, sha256, reason: 'version unreadable' });
       continue;
     }
-    const profile = Object.hasOwn(reviewedBuilds, sha256) ? reviewedBuilds[sha256] : null,
+    const build = reviewedBuildRecord(sha256),
+      profile = build?.profile ?? null,
       abi = profile && nativeABI(profile),
       knownVersion = Object.values(NATIVE_ABIS).some(
         (candidate) => candidate.engineVersion === version,
@@ -166,7 +194,14 @@ export async function selectNativeProfile(game, explicit) {
       throw new Error(
         `Native executable ${name}: version ${version}, SHA-256 ${sha256}: does not match requested profile ${requested ?? profile}`,
       );
-    found.push({ profile, bytes, name, depth: executableDepth(game, name) });
+    found.push({
+      profile,
+      narrowEncoding: build.narrowEncoding,
+      localized: build.localized,
+      bytes,
+      name,
+      depth: executableDepth(game, name),
+    });
   }
   if (!found.length) {
     if (unreadableError) throw unreadableError;
@@ -185,13 +220,18 @@ export async function selectNativeProfile(game, explicit) {
     const shallowest = Math.min(...selected.map((item) => item.depth));
     selected = selected.filter((item) => item.depth === shallowest);
   }
+  if (selected.length > 1) {
+    const localized = selected.filter((item) => item.localized);
+    if (localized.length === 1) selected = localized;
+  }
   if (selected.length !== 1)
     throw new Error(
       `A unique reviewed CatSystem2 executable fingerprint is required. Found ${JSON.stringify(observed)}.`,
     );
-  const { profile, name, bytes } = selected[0];
+  const { profile, narrowEncoding, name, bytes } = selected[0];
   return {
     profile,
+    narrowEncoding,
     module: nativeModuleMetadata(profile, { name, resource: readPEVersionResource(bytes) }),
     executable: { name, bytes },
   };

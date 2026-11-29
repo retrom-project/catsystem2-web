@@ -18,6 +18,8 @@ import {
   CJK_TEXT_FALLBACKS,
   FIXED_TEXT_FAMILY,
 } from '../src/render/native-text.mjs';
+import { NativeConfiguration } from '../src/native/config.mjs';
+import { parseNativeXML } from '../src/native/xml.mjs';
 import { encodeCP932 } from '../src/kcs/strings.mjs';
 
 // GBK bytes for "「这是中文测试。」"
@@ -181,4 +183,57 @@ test('CanvasTextGlyphs keeps JP font identical by default and composes CJK fallb
   });
   bundledGlyphs.prepare({ face: 'CustomCN', height: -20, weight: 400, italic: 0 });
   assert.ok(bundledCtx.font.startsWith('400 20px "cat_custom_cn", "cat_default_cn",'));
+});
+
+test('NativeConfiguration matches Chinese primary LCID when startup declares 1028 for cn', () => {
+  const startup = parseNativeXML(
+    new TextEncoder().encode(`<?xml version="1.0" encoding="UTF-8"?>
+<document>
+  <language>
+    <default>0</default>
+    <L00><code>1033</code><prefix>en</prefix><lang>English</lang></L00>
+    <L01><code>1041</code><prefix>jp</prefix><lang>日本語</lang></L01>
+    <L02><code>1028</code><prefix>cn</prefix><lang>簡体中文</lang></L02>
+  </language>
+</document>`),
+    'utf-8',
+  );
+  // zh-CN (0x0804) falls back to primary Chinese LCID match (1028 / 0x0404 -> cn at index 2).
+  const zhCN = new NativeConfiguration({
+    profile: 'nekopara-vol3-engine-2.6.1.76',
+    startup,
+    uiLanguage: 0x0804,
+  });
+  assert.equal(zhCN.language.ui, 2);
+  assert.equal(zhCN.language.main, 2);
+  assert.equal(zhCN.language.default, 2);
+
+  // Exact match still takes precedence when both 0x0404 and 0x0804 exist.
+  const dualStartup = parseNativeXML(
+    new TextEncoder().encode(`<?xml version="1.0" encoding="UTF-8"?>
+<document>
+  <language>
+    <default>0</default>
+    <L00><code>1028</code><prefix>tw</prefix><lang>繁體中文</lang></L00>
+    <L01><code>2052</code><prefix>cn</prefix><lang>简体中文</lang></L01>
+  </language>
+</document>`),
+    'utf-8',
+  );
+  const exact = new NativeConfiguration({
+    profile: 'nekopara-vol3-engine-2.6.1.76',
+    startup: dualStartup,
+    uiLanguage: 0x0804,
+  });
+  assert.equal(exact.language.ui, 1);
+  assert.equal(exact.language.main, 1);
+
+  // Unrelated browser locale preserves startup default (0 = en).
+  const french = new NativeConfiguration({
+    profile: 'nekopara-vol3-engine-2.6.1.76',
+    startup,
+    uiLanguage: 0x040c,
+  });
+  assert.equal(french.language.ui, 0);
+  assert.equal(french.language.main, 0);
 });
