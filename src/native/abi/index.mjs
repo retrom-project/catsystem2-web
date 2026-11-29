@@ -395,6 +395,38 @@ const engine37 = deriveLegacy63ABI({
   includeRedirectHeads: false,
 });
 
+const engine39 = deriveLegacy63ABI({
+  engineVersion: '2.6.1.39',
+  profile: 'futsuuno-engine-2.6.1.39',
+  executableSha256: '21129f60de6bb6bd96f8ebcfef5c4b47ca6e4b6a18672fc976662c53ef23737e',
+  mainCount: 884,
+  vtableMinor: 39,
+  blockSizes: [4264, 56, 28, 12],
+  systemVoiceRows: 48,
+  systemVoiceQueryWordIndex: -3277,
+  voiceRecords: {
+    count: 48,
+    firstByte: 20,
+    stride: 88,
+    enabled: 1,
+    masterPercent: 100,
+    group: 100,
+  },
+  particleTaskMessageStart: 292,
+  soundLastMessage: 201,
+  areaOffset: -22,
+  controlOffset: -22,
+  screenPrimaryOffset: -22,
+  screenMosaicOffset: -52,
+  scriptNotifications: { 570: 413, 571: 416, 572: 415 },
+  textResourceMessages: {
+    first: { nv: 437, cp932: 420, utf8: null },
+    maxOperation: 16,
+  },
+  includeM2Plane: false,
+  includeRedirectHeads: false,
+});
+
 const engine58 = deriveLegacy63ABI({
   engineVersion: '2.6.1.58',
   profile: 'grisaia3-jp-engine-2.6.1.58',
@@ -520,6 +552,141 @@ const engine92 = deriveModernABI(engine76, {
   extraDeclared: modernUtf8ExtraDeclared,
 });
 
+function deriveEngine68ABI() {
+  const shiftRule = (rule, { shiftBounds = false, delta = 0 }) => ({
+    ...rule,
+    min: shiftBounds && rule.min !== null ? rule.min + delta : rule.min,
+    max: shiftBounds && rule.max !== null ? rule.max + delta : rule.max,
+    offset: rule.offset - delta,
+  });
+  const baseChannels = engine67.messages.channels;
+  const extraSlots = Array.from({ length: 972 - engine67.tables.main.count }, (_, i) => 938 + i);
+  return {
+    ...engine67,
+    id: 'cs2-2.6.1.68',
+    profile: 'harukaze-engine-2.6.1.68',
+    engineVersion: '2.6.1.68',
+    executableSha256: 'fa0f5c5908f483972f91a710b2de6d614064ddfffabb4d4ca9cd15fff101a208',
+    text: {
+      ...engine67.text,
+      resourceMessages: {
+        ...engine67.text.resourceMessages,
+        first: { nv: null, cp932: 432, utf8: null },
+      },
+    },
+    particle: {
+      ...engine67.particle,
+      taskMessageStart: 304,
+    },
+    sound: {
+      ...engine67.sound,
+      firstMessage: 175,
+      lastMessage: 213,
+      delegateFrom: 214,
+    },
+    messages: {
+      ...engine67.messages,
+      root: { ...engine67.messages.root, soundReset: 190 },
+      scriptNotifications: { 570: 425, 571: 428, 572: 427 },
+      channels: {
+        ...baseChannels,
+        taskQueries: {
+          unmapped: 'reject',
+          raw: [{ min: 171, max: 171, offset: 4, kinds: [12] }],
+          canonical: [{ min: 175, max: 175, offset: -4, kinds: [12] }],
+        },
+        base: {
+          unmapped: 'reject',
+          raw: baseChannels.base.raw.map((rule) =>
+            rule.min === 262 ? { ...rule, offset: -10 } : rule,
+          ),
+          canonical: baseChannels.base.canonical.map((rule) =>
+            rule.min === 251 ? { ...rule, min: 252, max: 252, offset: 10 } : rule,
+          ),
+        },
+        control: {
+          unmapped: 'reject',
+          raw: [
+            { min: 353, max: 358, offset: -10, kinds: [40] },
+            { min: 368, max: 376, offset: -10, kinds: [41] },
+            { min: 359, max: 367, offset: -10, kinds: [42] },
+            ...[6, 9, 10].map((id) => ({ min: id, max: id, offset: 0, kinds: [40, 41, 42] })),
+            { min: 64, max: 65, offset: -3, kinds: [40, 41, 42] },
+          ],
+          canonical: [
+            { min: 343, max: 348, offset: 10, kinds: [40] },
+            { min: 358, max: 366, offset: 10, kinds: [41] },
+            { min: 349, max: 357, offset: 10, kinds: [42] },
+            ...[6, 9, 10].map((id) => ({ min: id, max: id, offset: 0, kinds: [40, 41, 42] })),
+            { min: 61, max: 62, offset: 3, kinds: [40, 41, 42] },
+          ],
+        },
+        screen: {
+          unmapped: 'reject',
+          raw: [
+            { min: 377, max: 388, offset: -10 },
+            { min: 516, max: 523, offset: -38 },
+          ],
+          canonical: [
+            { min: 367, max: 378, offset: 10 },
+            { min: 478, max: 485, offset: 38 },
+          ],
+        },
+        area: {
+          unmapped: 'reject',
+          raw: baseChannels.area.raw.map((rule) => ({ ...rule, offset: -10 })),
+          canonical: baseChannels.area.canonical.map((rule) => ({
+            ...rule,
+            min: rule.min + 1,
+            max: rule.max + 1,
+            offset: 10,
+          })),
+        },
+        sound: {
+          unmapped: 'reject',
+          canonical: baseChannels.sound.canonical.map((rule) =>
+            rule.offset === 5 ? shiftRule(rule, { shiftBounds: true, delta: 1 }) : rule,
+          ),
+          raw: baseChannels.sound.raw.map((rule) =>
+            rule.offset === -5 ? { ...rule, offset: -4 } : rule,
+          ),
+        },
+        fesSound: {
+          unmapped: 'reject',
+          raw: baseChannels.fesSound.raw.map((rule) =>
+            rule.offset === -5 ? { ...rule, offset: -4 } : rule,
+          ),
+        },
+      },
+    },
+    startup: {
+      ...engine67.startup,
+      loosePath: 'config/startup.xml',
+    },
+    tables: {
+      ...engine67.tables,
+      main: {
+        ...engine67.tables.main,
+        count: 972,
+        slots: {
+          ...engine67.tables.main.slots,
+          unknown: [...engine67.tables.main.slots.unknown, ...extraSlots],
+        },
+        ...(engine67.tables.main.observedArgumentWords
+          ? {
+              observedArgumentWords: [
+                ...engine67.tables.main.observedArgumentWords,
+                { ids: extraSlots, value: [] },
+              ],
+            }
+          : {}),
+      },
+    },
+  };
+}
+
+const engine68 = deriveEngine68ABI();
+
 export const NATIVE_ABIS = freeze(
   Object.fromEntries(
     [
@@ -531,7 +698,9 @@ export const NATIVE_ABIS = freeze(
       engine92,
       engine63,
       engine67,
+      engine68,
       engine58,
+      engine39,
       engine37,
       engine23,
     ].map((abi) => [abi.profile, resolveABI(abi)]),
@@ -566,11 +735,16 @@ function validateConfiguration(abi) {
     layout = text?.configurationLayout,
     keyRows = layout?.keyRows === undefined ? 80 : layout.keyRows,
     voice = configuration?.defaults?.voiceRecords,
-    shortVoice = voice?.count === 32 && voice.stride === 88,
+    compactVoice = voice?.stride === 88 && [32, 48].includes(voice.count),
     blockSizes = configuration?.blockSizes,
     compactMessage = blockSizes?.[1] === 56,
     word = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff,
-    minimumBlocks = [shortVoice ? 2856 : 5628, compactMessage ? 56 : 60, 28, 12];
+    minimumBlocks = [
+      compactVoice ? (voice.count === 32 ? 2856 : 4264) : 5628,
+      compactMessage ? 56 : 60,
+      28,
+      12,
+    ];
   if (
     ![1, 2].includes(unit) ||
     ![64, 80].includes(keyRows) ||
@@ -592,11 +766,11 @@ function validateConfiguration(abi) {
     layout.bytes !==
       layout.fontBytes * 2 + 24 + keyRows * (layout.keyNameBytes + layout.keyStride) ||
     voice?.firstByte !== 20 ||
-    (!shortVoice && (voice.count !== 48 || voice.stride !== 116)) ||
+    (!compactVoice && (voice.count !== 48 || voice.stride !== 116)) ||
     (Object.hasOwn(voice, 'playWhenNamed') && typeof voice.playWhenNamed !== 'boolean') ||
     (Object.hasOwn(configuration, 'systemVoiceRows') &&
       ![32, 48].includes(configuration.systemVoiceRows)) ||
-    (shortVoice && !compactMessage) ||
+    (compactVoice && !compactMessage) ||
     !Array.isArray(blockSizes) ||
     blockSizes.length !== 4 ||
     blockSizes.some(
