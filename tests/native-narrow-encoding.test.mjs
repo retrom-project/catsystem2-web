@@ -323,8 +323,9 @@ test('encodeNarrowBytes round-trips CP932, GBK and Big5 strings', () => {
   assert.deepEqual(cp932, encodeCP932('春風ABC'));
 });
 
-test('GameFiles.resolveCategory and readCategory locate files added only in update*.int overlays', async () => {
+test('GameFiles.resolveCategory and readCategory prioritize update*.int overrides and locate update-only entries', async () => {
   const payload = new TextEncoder().encode('overlay-scene');
+  const patchedStart = new TextEncoder().encode('patched-start');
   const memSource = (bytes) => ({
     size: bytes.length,
     read: async (offset = 0, length = bytes.length - offset) =>
@@ -336,12 +337,61 @@ test('GameFiles.resolveCategory and readCategory locate files added only in upda
   const game = new GameFiles(
     new Map([
       ['startup.xml', memSource(startup)],
-      ['scene.int', memSource(kif([['start.cst', new TextEncoder().encode('base-scene')]]))],
-      ['update00.int', memSource(kif([['OP01.cst', payload]]))],
+      [
+        'scene.int',
+        memSource(
+          kif([
+            ['start.cst', new TextEncoder().encode('base-scene')],
+            ['onlybase.cst', new TextEncoder().encode('base-only')],
+          ]),
+        ),
+      ],
+      [
+        'update00.int',
+        memSource(
+          kif([
+            ['start.cst', patchedStart],
+            ['OP01.cst', payload],
+          ]),
+        ),
+      ],
     ]),
   );
   await game.open();
   assert.equal(game.resolveCategory('start.cst', 'scene'), 'scene.int/start.cst');
   assert.equal(game.resolveCategory('op01.cst', 'scene'), 'scene.int/op01.cst');
+  assert.deepEqual(await game.readCategory('start.cst', 'scene'), patchedStart);
   assert.deepEqual(await game.readCategory('op01.cst', 'scene'), payload);
+  assert.deepEqual(await game.require('scene.int/op01.cst'), payload);
+  assert.deepEqual(
+    await game.readCategory('onlybase.cst', 'scene'),
+    new TextEncoder().encode('base-only'),
+  );
+});
+
+test('decodeStartupTitle respects Shift_JIS XML declaration even when GBK bytes are valid UTF-8 and skips comments/prefix tags', () => {
+  const emptySources = {
+    archives: new Map(),
+    loose: new Map(),
+    directories: new Set(),
+    lists: new Map(),
+    overrides: [],
+  };
+  // "小雪" in GBK is [0xd0, 0xa1, 0xd1, 0xa9], which is coincidentally valid UTF-8 ("Сѩ").
+  const xiaoxueGbk = Uint8Array.from([0xd0, 0xa1, 0xd1, 0xa9]);
+  assert.equal(new TextDecoder('utf-8', { fatal: true }).decode(xiaoxueGbk), 'Сѩ');
+  const head = new TextEncoder().encode(
+    '<?xml version="1.0" encoding="Shift_JIS"?><document><APP><!-- <title>comment</title> --><title_ex>wrong</title_ex><title>',
+  );
+  const tail = new TextEncoder().encode(
+    '</title></APP><SCREEN><v_width>800</v_width></SCREEN></document>',
+  );
+  const startup = new Uint8Array(head.length + xiaoxueGbk.length + tail.length);
+  startup.set(head, 0);
+  startup.set(xiaoxueGbk, head.length);
+  startup.set(tail, head.length + xiaoxueGbk.length);
+  const game = new GameFiles(new Map());
+  game.applyStartup(startup, emptySources);
+  game.applyStartupTitleEncoding('gbk');
+  assert.equal(game.title, '小雪');
 });

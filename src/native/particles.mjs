@@ -134,6 +134,7 @@ export class NativeParticleTask {
         nativeAtlasState: this.persistTaskFields ? this.state.atlas : undefined,
         alpha: this.state.alpha,
         attachPlane: this.state.attachment,
+        cameraHandle: this.state.cameraHandle ?? 0,
         attachmentNamespace: 'graph',
         autoStart: false,
         autoRelease: false,
@@ -190,10 +191,12 @@ export class NativeParticleTask {
       );
       this.state.cameraHandle =
         typeof handle === 'number' && handle !== NATIVE_UNWRITTEN_WORD ? handle >>> 0 : 0;
+      if (this.bank) this.bank.cameraHandle = this.state.cameraHandle;
       return 0;
     }
     if (cameraMessages && message === cameraMessages.detach) {
       this.state.cameraHandle = 0;
+      if (this.bank) this.bank.cameraHandle = 0;
       return 0;
     }
     const host = this.owner.host,

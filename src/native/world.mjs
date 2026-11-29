@@ -453,11 +453,20 @@ export class NativeWorld {
       this.runtime.register('main', id, (args, machine, task) =>
         nativeFES(id, args, machine, task, this),
       );
+    const registeredSoundConfig = new Set();
     for (const entry of this.runtime.tables.get('main')) {
-      if ((entry.id >= 0x3aa && entry.id <= 0x3c4) || [0x3e3, 0x3e8, 0x3e9].includes(entry.id))
-        this.runtime.register('main', entry.id, (args, machine) =>
-          nativeSoundConfiguration(entry.id, args, machine, this.runtime.services),
+      if (entry.status === 'unknown' || entry.status === 'reserved') continue;
+      const canonicalID = entry.canonicalID ?? entry.id;
+      if (
+        !registeredSoundConfig.has(canonicalID) &&
+        ((canonicalID >= 0x3aa && canonicalID <= 0x3c4) ||
+          [0x3e3, 0x3e8, 0x3e9].includes(canonicalID))
+      ) {
+        registeredSoundConfig.add(canonicalID);
+        this.runtime.register('main', canonicalID, (args, machine) =>
+          nativeSoundConfiguration(canonicalID, args, machine, this.runtime.services),
         );
+      }
     }
     this.objects.register(0, (record) => this.base(record));
     this.objects.register(1, (record, _objects, options) =>

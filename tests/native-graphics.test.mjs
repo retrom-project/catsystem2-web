@@ -3837,8 +3837,29 @@ for (const profile of ['amakano2-engine-2.6.1.90', 'witchgarden-engine-2.6.1.92'
         decoded = await deserializeCheckpoint(await serializeCheckpoint(dto));
       fresh = await dataWorld(profile, files, { initialize: false });
       await fresh.restore(decoded);
+      assert.equal(fresh.graphics.cameras.size, scene.graphics.cameras.size);
+      assert.equal(fresh.graphics.nextCameraHandle, scene.graphics.nextCameraHandle);
       assert.deepEqual(fresh.graphics.projection(cam.cameraHandle).camera.pos, [20, -10]);
       assert.deepEqual(fresh.graphics.projection(cam.cameraHandle).camera.scale, [2, 0.5]);
+
+      const { projectParticle } = await import('../src/ppi/geometry.mjs');
+      const particleVerts = projectParticle(
+        {
+          pos: [proj.width * 0.5 + 10, proj.height * 0.5 + 20, 0],
+          base: [0, 0, 0],
+          rot: [0, 0, 0],
+          scale: [1, 1, 1],
+          vertices: [{ x: 0, y: 0, z: 0, w: 1, color: 0xffffffff, u: 0, v: 0 }],
+        },
+        {
+          width: proj.width,
+          height: proj.height,
+          priority: 0,
+          camera: proj.camera,
+        },
+      );
+      assert.equal(particleVerts[0].x, proj.width * 0.5 + 10 * 2 - 20);
+      assert.equal(particleVerts[0].y, proj.height * 0.5 + 20 * 0.5 - -10);
 
       assert.deepEqual(
         await scene.runtime.native('main', 0x429, [camNative], scene.main.machine, scene.main),

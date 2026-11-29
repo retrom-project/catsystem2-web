@@ -253,6 +253,7 @@ export class Particles {
       alpha: spec.alpha ?? 255,
       clockStart: null,
       attachPlane: spec.attachPlane ?? -1,
+      cameraHandle: spec.cameraHandle ?? 0,
       attachmentNamespace: spec.attachmentNamespace || 'graph',
       speed: spec.speed ?? 1,
     });
@@ -590,7 +591,7 @@ export class Particles {
     this.metadata(bank);
   }
   async drawBatch(bank) {
-    const projection = this.stage.nativeGraphics?.projection();
+    const projection = this.stage.nativeGraphics?.projection(bank.cameraHandle ?? 0);
     const alpha = bank.alpha >= 255 ? 256 : bank.alpha,
       particleOrder =
         alpha !== 0 && bank.family === 'script' ? bank.instance.nativeDrawOrder() : undefined;
@@ -611,6 +612,7 @@ export class Particles {
         zShifts: bank.instance.zShifts,
         screenMatrix: projection?.screenMatrix ?? bank.screenMatrix,
         screenShift: projection?.screenShift ?? bank.screenShift,
+        ...(projection?.camera ? { camera: projection.camera } : {}),
       }),
       image: bank.image,
       options: {
@@ -671,6 +673,7 @@ export class Particles {
         priority: bank.priority,
         alpha: bank.alpha,
         attachPlane: bank.attachPlane,
+        ...(bank.cameraHandle ? { cameraHandle: bank.cameraHandle } : {}),
         attachmentNamespace: bank.attachmentNamespace,
         speed: bank.speed,
         clockStart: bank.clockStart,

@@ -248,7 +248,10 @@ export class AudioMixer {
             this.warnings.add(`Missing audio ${name}`);
             return null;
           }
-          const buffer = await this.decodeBuffer(await this.game.require(file));
+          const bytes = this.game.requireCategory
+            ? await this.game.requireCategory(name, 'sound')
+            : await this.game.require(file);
+          const buffer = await this.decodeBuffer(bytes);
           return this.rememberBuffer(name, buffer);
         })().finally(() => this.pending.delete(name)),
       );

@@ -2263,7 +2263,7 @@ export class NativeCameraTask {
     this.world = graphics.world;
     this.record = record;
     this.base = this.world.base(record);
-    this.cameraHandle = graphics.createCamera();
+    this.cameraHandle = graphics.world.restoring ? 0 : graphics.createCamera();
   }
   machine(sender) {
     const machine = this.world.objects.machine(sender);
@@ -2308,7 +2308,10 @@ export class NativeCameraTask {
     return { cameraHandle: this.cameraHandle >>> 0 };
   }
   restore(data) {
-    this.cameraHandle = data?.cameraHandle >>> 0;
+    const next = data?.cameraHandle >>> 0;
+    if (this.cameraHandle && this.cameraHandle !== next)
+      this.graphics.destroyCamera(this.cameraHandle);
+    this.cameraHandle = next;
   }
   close() {
     if (this.nativeClosed) return;

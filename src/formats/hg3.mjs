@@ -229,8 +229,10 @@ export class ImageStore {
     if (!this.pending.has(key))
       this.pending.set(
         key,
-        this.game
-          .require(file)
+        (this.game.requireCategory
+          ? this.game.requireCategory(name, 'image')
+          : this.game.require(file)
+        )
           .then(async (b) => {
             const image = await openImage(b);
             this.images.set(key, image);

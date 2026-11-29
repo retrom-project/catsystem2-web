@@ -541,3 +541,21 @@ test('shared M2 documents survive sibling release and an active cache refresh', 
     await world.close({ flushFiles: false });
   }
 });
+
+test('harukaze-engine-2.6.1.68 M2Task.soundMessage maps shifted sound messages and skips unmapped lip queries', async () => {
+  const input = emoteM2Cases().find((entry) => entry.name === 'curves');
+  const world = await make({ ...input, profile: 'harukaze-engine-2.6.1.68' });
+  try {
+    await world.initialize('main.kcs');
+    const id = await world.objects.create({ kind: 54, parent: world.root }),
+      task = world.graphics.get(id);
+    await task.load(input.programs[0]);
+    task.m2.soundBank = 0;
+    // Canonical 219 (sound lip frame) is absent on 2.6.1.68 and must return undefined instead of throwing.
+    assert.equal(await task.soundMessage(219), undefined);
+    // Canonical 185 (sound isPlaying) maps to raw 181 on 2.6.1.68 and succeeds against NativeSoundTask.
+    assert.equal(await task.soundMessage(185), 0);
+  } finally {
+    await world.close({ flushFiles: false });
+  }
+});

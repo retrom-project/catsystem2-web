@@ -19,27 +19,66 @@ function extractXMLTagBytes(bytes, tagName) {
   for (let at = 0; at < bytes.length; at += 16384)
     latin += String.fromCharCode(...bytes.subarray(at, at + 16384));
   const lower = latin.toLowerCase(),
-    open = lower.indexOf(`<${tagName}`);
-  if (open < 0) return null;
-  const gt = lower.indexOf('>', open);
-  if (gt < 0) return null;
-  const close = lower.indexOf(`</${tagName}>`, gt + 1);
-  if (close < 0) return null;
-  return bytes.subarray(gt + 1, close);
+    needle = `<${tagName}`;
+  for (let at = 0; at < lower.length; ) {
+    const comment = lower.indexOf('<!--', at),
+      open = lower.indexOf(needle, at);
+    if (open < 0) return null;
+    if (comment >= 0 && comment < open) {
+      const commentEnd = lower.indexOf('-->', comment + 4);
+      if (commentEnd < 0) return null;
+      at = commentEnd + 3;
+      continue;
+    }
+    const boundary = lower[open + needle.length];
+    if (
+      boundary !== '>' &&
+      boundary !== ' ' &&
+      boundary !== '\t' &&
+      boundary !== '\r' &&
+      boundary !== '\n'
+    ) {
+      at = open + needle.length;
+      continue;
+    }
+    const gt = lower.indexOf('>', open + needle.length);
+    if (gt < 0) return null;
+    const close = lower.indexOf(`</${tagName}>`, gt + 1);
+    if (close < 0) return null;
+    return bytes.subarray(gt + 1, close);
+  }
+  return null;
+}
+
+function declaredXMLEncoding(bytes) {
+  let head = '';
+  const limit = Math.min(bytes.length, 256);
+  for (let i = 0; i < limit; i++) head += String.fromCharCode(bytes[i]);
+  return head.match(/<\?xml\b[^>]*\bencoding\s*=\s*["']([^"']+)["']/i)?.[1]?.toLowerCase() ?? null;
 }
 
 function decodeStartupTitle(startup, narrowEncoding = null) {
   const titleBytes = extractXMLTagBytes(startup, 'title');
   if (!titleBytes || !titleBytes.length) return '';
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(titleBytes).replace(/^\uFEFF/, '');
-  } catch {
-    const encoding =
-      narrowEncoding && narrowEncoding !== 'cp932'
-        ? narrowEncoding
-        : detectShortNarrowEncoding(titleBytes);
-    return decodeNarrowBytes(titleBytes, encoding);
+  const xmlEncoding = declaredXMLEncoding(startup);
+  if (xmlEncoding === 'utf-8' || xmlEncoding === 'utf8') {
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(titleBytes).replace(/^\uFEFF/, '');
+    } catch {
+      // Fall back to narrow detection below if a fan patch wrote non-UTF-8 bytes.
+    }
+  } else if (!xmlEncoding) {
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(titleBytes).replace(/^\uFEFF/, '');
+    } catch {
+      // Fall back to narrow encoding detection below.
+    }
   }
+  const encoding =
+    narrowEncoding && narrowEncoding !== 'cp932'
+      ? narrowEncoding
+      : detectShortNarrowEncoding(titleBytes);
+  return decodeNarrowBytes(titleBytes, encoding);
 }
 
 function kifHash(bytes) {
@@ -594,7 +633,7 @@ export class GameFiles {
   }
   async read(name, readHit) {
     const hit = this.lookup(name);
-    if (!hit) return null;
+    if (!hit) return !readHit && this.nativeSearch ? this.readNative(name, 3) : null;
     return readHit ? readHit(hit) : hit.file.read(hit.offset, hit.size);
   }
   async readLoose(name) {
@@ -633,10 +672,14 @@ export class GameFiles {
     if (this.has(resolved)) return resolved;
     return this.nativeSearch?.candidates(resolved, 3).some((item) => item.hit) ? resolved : null;
   }
-  readCategory(name, category) {
+  async readCategory(name, category) {
     const resolved = this.resolveCategory(name, category);
-    if (resolved === null) return Promise.resolve(null);
-    return this.has(resolved) ? this.read(resolved) : this.readNative(resolved, 3);
+    if (resolved === null) return null;
+    if (this.nativeSearch) {
+      const bytes = await this.readNative(resolved, 3);
+      if (bytes !== null) return bytes;
+    }
+    return this.read(resolved);
   }
   async requireCategory(name, category) {
     const bytes = await this.readCategory(name, category);

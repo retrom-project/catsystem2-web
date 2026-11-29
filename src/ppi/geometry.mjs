@@ -25,6 +25,7 @@ export function projectParticle(
     zShift = 0,
     screenMatrix = identity(),
     screenShift = [0, 0],
+    camera = null,
   } = {},
 ) {
   let matrix = scaling(...particle.scale);
@@ -32,7 +33,9 @@ export function projectParticle(
     matrix = multiply(matrix, rotation(axis, particle.rot[index]));
   matrix = multiply(matrix, translation(...particle.pos));
   const halfX = (width >>> 0) >>> 1,
-    halfY = (height >>> 0) >>> 1;
+    halfY = (height >>> 0) >>> 1,
+    centerX = f(width * 0.5),
+    centerY = f(height * 0.5);
   return particle.vertices.map((vertex) => {
     let position = transform(
       [
@@ -52,6 +55,23 @@ export function projectParticle(
       f(depth * f(1 / 65000)),
       f(position[3] * f(1 / denominator)),
     ];
+    if (camera) {
+      const transformed = transform(
+        [
+          f(f(position[0] - centerX) * camera.scale[0]),
+          f(f(position[1] - centerY) * camera.scale[1]),
+          position[2],
+          position[3],
+        ],
+        camera.matrix,
+      );
+      position = [
+        f(f(centerX - camera.pos[0]) + transformed[0]),
+        f(f(centerY - camera.pos[1]) + transformed[1]),
+        transformed[2],
+        position[3],
+      ];
+    }
     position = transform(position, screenMatrix);
     position[0] = f(position[0] + screenShift[0]);
     position[1] = f(position[1] + screenShift[1]);

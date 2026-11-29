@@ -1434,7 +1434,7 @@ export class FESInstance {
             host.messageBox({
               buttons: type === 1 ? 1 : type === 2 ? 4 : 0,
               caption: text(tokens[2]),
-              message: text(tokens[3]),
+              message: tokens.slice(3).map(text).join(' '),
             }),
           ).then((result) => {
             if (index !== -1) this.setGlobal(index >>> 0, Number(result === 1 || result === 6));

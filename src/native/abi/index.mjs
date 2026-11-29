@@ -573,12 +573,15 @@ const modernCameraExtraDeclared = [
   },
 ];
 
-const modernLanguageSelectionExtraDeclared = [
+const modernSoundCharacterRuleExtraDeclared = [
   {
     id: 1062,
     observedArgumentWords: [2],
-    evidence: 'reviewed-pe-2.6.1.90-92-sound-character-rule',
+    evidence: 'reviewed-pe-2.6.1.80-92-sound-character-rule',
   },
+];
+
+const modernLanguageSelectionExtraDeclared = [
   {
     id: 1070,
     observedArgumentWords: [4],
@@ -637,7 +640,11 @@ const engine80 = deriveModernABI(engine76, {
   profile: 'island-engine-2.6.1.80',
   executableSha256: '4ccb48ad4bb6bfb5a15a45b8e1f2c2e62072cfad9f1487f869561a473770ed94',
   mainCount: 1065,
-  extraDeclared: [...modernEmodefExtraDeclared, ...modernUtf8ExtraDeclared],
+  extraDeclared: [
+    ...modernEmodefExtraDeclared,
+    ...modernSoundCharacterRuleExtraDeclared,
+    ...modernUtf8ExtraDeclared,
+  ],
 });
 
 const engine90 = deriveModernABI(engine76, {
@@ -647,6 +654,7 @@ const engine90 = deriveModernABI(engine76, {
   mainCount: 1080,
   extraDeclared: [
     ...modernEmodefExtraDeclared,
+    ...modernSoundCharacterRuleExtraDeclared,
     ...modernUtf8ExtraDeclared,
     ...modernCameraExtraDeclared,
     ...modernLanguageSelectionExtraDeclared,
@@ -661,6 +669,7 @@ const engine92 = deriveModernABI(engine76, {
   mainCount: 1087,
   extraDeclared: [
     ...modernEmodefExtraDeclared,
+    ...modernSoundCharacterRuleExtraDeclared,
     ...modernUtf8ExtraDeclared,
     ...modernCameraExtraDeclared,
     ...modernLanguageSelectionExtraDeclared,
@@ -1712,6 +1721,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       blockSizes,
       extraDeclared: [
         ...(mainCount >= 1062 ? modernEmodefExtraDeclared : []),
+        ...(mainCount >= 1063 ? modernSoundCharacterRuleExtraDeclared : []),
         ...(hasUtf8FromCP932At1063 ? modernUtf8ExtraDeclared : []),
         ...(mainCount >= 1070 ? modernCameraExtraDeclared : []),
         ...(mainCount >= 1080 ? modernLanguageSelectionExtraDeclared : []),

@@ -10,7 +10,8 @@ import { ParticleRandom } from '../src/ppi/random.mjs';
 import { NATIVE_UNWRITTEN_WORD } from '../src/native/engine-message.mjs';
 import { nativeFES } from '../src/native/fes.mjs';
 import { decodeNarrowBytes, encodeNarrowBytes } from '../src/native/data-text.mjs';
-import { memoryGame, u32, kcsProgram } from './helpers.mjs';
+import { memoryGame, u32, kcsProgram, kif } from './helpers.mjs';
+import { GameFiles } from '../src/files.mjs';
 
 function mainScript() {
   const code = Uint8Array.from([
@@ -587,8 +588,8 @@ test('GBK FES strvar, input_text, and messagebox preserve GBK string-bank bytes 
       defaultGbk,
       new TextEncoder().encode('\ninput_text 0 11 10 8 1\nwait\nmessagebox 1 0 '),
       captionGbk,
-      new TextEncoder().encode(' '),
-      defaultGbk,
+      new TextEncoder().encode(' $str10 '),
+      encodeNarrowBytes('作为名字吗？', 'gbk'),
       new TextEncoder().encode('\nexit 0\n'),
     ];
     const total = parts.reduce((sum, p) => sum + p.length, 0);
@@ -637,7 +638,7 @@ test('GBK FES strvar, input_text, and messagebox preserve GBK string-bank bytes 
     assert.equal(actions[0].defaultText, '须贺川');
     assert.equal(actions[1].type, 'fes-message-box');
     assert.equal(actions[1].caption, '输入姓氏');
-    assert.equal(actions[1].message, '须贺川');
+    assert.equal(actions[1].message, '田中 作为名字吗？');
     assert.equal(decodeNarrowBytes(strings.getBytes(10), 'gbk'), '田中');
   } finally {
     await world.close();
@@ -680,6 +681,55 @@ test('modern 2.6.1.90/92 natives (0x41f..0x426, 0x42e..0x432, 0x437) and send_me
     main.machine.writeString('missing.ogg', 128);
     assert.equal((await call(0x42e, [0, 128, 0, 0, 0])).control, 1);
     assert.equal((await call(0x431, [0, 128, 0, 0, 0, 0])).control, 1);
+  } finally {
+    await world.close();
+  }
+});
+
+test('NativeFESTask.loadSource loads FES files added only in update*.int overlays', async () => {
+  const profile = 'amakano2-engine-2.6.1.90';
+  const mem = (bytes) => ({
+    size: bytes.length,
+    read: async (offset = 0, length = bytes.length - offset) =>
+      bytes.subarray(offset, offset + length),
+  });
+  const startup = new TextEncoder().encode(
+    '<?xml version="1.0" encoding="UTF-8"?><document><INT>' +
+      '<int00><name>kcs</name><int>kcs.int</int><ext>kcs</ext><dir>kcs</dir></int00>' +
+      '<int01><name>fes</name><int>fes.int</int><ext>fes</ext><dir>fes</dir></int01>' +
+      '</INT></document>',
+  );
+  const game = new GameFiles(
+    new Map([
+      ['startup.xml', mem(startup)],
+      ['kcs.int', mem(kif([['main.kcs', mainScript()]]))],
+      ['fes.int', mem(kif([['base.fes', new TextEncoder().encode('#START\nexit 0\n')]]))],
+      ['update00.int', mem(kif([['patchonly.fes', new TextEncoder().encode('#START\nexit 7\n')]]))],
+    ]),
+  );
+  await game.open();
+  const world = new BrowserWorld({
+    game,
+    images: {},
+    host: {},
+    profile,
+    random: new ParticleRandom(),
+    configuration: new NativeConfiguration({ profile }),
+    storage: {
+      read: (name) => game.read(name),
+      write: async () => {},
+      exists: async () => false,
+      delete: async () => false,
+    },
+    motionLibrary: new MotionLibrary(),
+  });
+  await world.initialize('main.kcs');
+  const id = await world.objects.create({ kind: 34, parent: world.main.id }),
+    implementation = world.objects.objects.get(id).implementation;
+  try {
+    assert.equal(await implementation.load('patchonly', world.main), true);
+    await implementation.tick();
+    assert.equal(world.objects.objects.get(id).exitCode, 7);
   } finally {
     await world.close();
   }
