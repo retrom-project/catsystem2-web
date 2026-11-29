@@ -355,3 +355,17 @@ test('selectNativeProfile still rejects unreviewed or unreadable EXEs when no re
     /broken\.exe.*version unreadable/,
   );
 });
+
+test('GameFiles skips non-KIF auxiliary .int files while still validating KIF archives', async () => {
+  const file = (bytes) => new BlobFile(new Blob([bytes])),
+    game = new GameFiles(
+      new Map([
+        ['scene.int', file(kif([['start.cst', ascii('ok')]]))],
+        ['aux_evb.int', file(ascii('EVB\0enigma-virtual-box-bundle'))],
+        ['marker.int', file(ascii('short'))],
+      ]),
+    );
+  await game.open();
+  assert.equal(new TextDecoder().decode(await game.require('scene.int/start.cst')), 'ok');
+  assert.equal(game.archives.length, 1);
+});

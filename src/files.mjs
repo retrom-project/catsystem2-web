@@ -383,7 +383,16 @@ export class GameFiles {
       return resolvedVCode2;
     };
     for (const [path, file] of ordered.filter(([p]) => /\.int$/i.test(p))) {
-      const archive = await KIFArchive.open(file, path, { resolveVCode2 });
+      // Skip non-KIF auxiliary .int files (e.g., Enigma Virtual Box bundles or
+      // fan-patch marker files) while still rejecting malformed KIF\0 archives.
+      if (file.size < 8) continue;
+      let archive;
+      try {
+        archive = await KIFArchive.open(file, path, { resolveVCode2 });
+      } catch (error) {
+        if (error?.message === `${path}: expected KIF archive`) continue;
+        throw error;
+      }
       this.archives.push(archive);
       const patch = isPatchPath(path);
       const logicalArchive = resourcePath(path).replace(/^patch\//i, ''),
