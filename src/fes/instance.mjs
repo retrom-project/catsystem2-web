@@ -8,7 +8,8 @@ import { NativeDictionary } from '../native/dictionary.mjs';
 import { expandNativeFESSoundConfigurationToken } from '../native/fes-sound-config.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
 import { NATIVE_FES_SAVE_COMMANDS } from '../native/save-slots.mjs';
-import { nativeABI } from '../native/abi/index.mjs';
+import { nativeABI, nativeFESCommonHead } from '../native/abi/index.mjs';
+import { nativeDataString } from '../native/data-text.mjs';
 import { replaceFESMacros, fesRawTail } from './source.mjs';
 import {
   tokenizeFESByteLine,
@@ -1206,6 +1207,43 @@ export class FESInstance {
             : Number(!!this.text(args[1])),
         );
         break;
+      case 'setexvar':
+      case 'getexvar': {
+        if (this.runtime) {
+          const headBytes = encodeCP932(head);
+          if (
+            this.runtime.collection.lookup(headBytes, 0) ||
+            nativeFESCommonHead(this.runtime.world.profile, headBytes).kind !== 'present'
+          )
+            return this.executeNativeHead(words, args, bytes, execution, pc, mode);
+        }
+        if (args[0] === undefined) break;
+        const key = nativeDataString(this.argumentBytes(args[0]));
+        if (key.length >= 256)
+          throw new RangeError(`FES ${head} key exceeds its 256-byte native temporary`);
+        if (head === 'setexvar') {
+          let value = 0;
+          if (args[1] !== undefined) {
+            const expr = nativeDataString(this.argumentBytes(args[1]));
+            if (expr.length >= 2560)
+              throw new RangeError('FES setexvar value exceeds its 2560-byte native temporary');
+            value = this.runtime
+              ? this.runtime.evaluateBankExpression(expr) | 0
+              : this.operandValue(expr) | 0;
+          }
+          this.nativeDictionary.set(key, value);
+          break;
+        }
+        if (args[1] === undefined) break;
+        const expr = nativeDataString(this.argumentBytes(args[1]));
+        if (expr.length >= 2560)
+          throw new RangeError('FES getexvar index exceeds its 2560-byte native temporary');
+        const index = this.runtime
+          ? this.runtime.evaluateBankExpression(expr) | 0
+          : this.operandValue(expr) | 0;
+        if (index >= 0) this.setGlobal(index, this.nativeDictionary.get(key) | 0);
+        break;
+      }
       case 'rand':
         store(0, this.player.random(p(1), p(2)));
         break;

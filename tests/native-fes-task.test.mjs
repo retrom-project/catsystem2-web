@@ -420,4 +420,60 @@ for (const profile of ['nekopara-vol3-engine-2.6.1.76', 'sdk-4.01-engine-2.6.1.7
       await world.close();
     }
   });
+
+  test(`${profile} FES getexvar and setexvar share the task dictionary with KCS 0x372/0x373`, async () => {
+    const world = fixture(profile, {
+      'exvar.fes': new TextEncoder().encode(
+        [
+          '#START',
+          'getexvar from_kcs 0',
+          'getexvar missing_key 1',
+          'setexvar from_fes 100+23',
+          'setexvar zero_default',
+          'setexvar neg_val -42',
+          'getexvar from_fes 2',
+          'getexvar zero_default 3',
+          'getexvar neg_val 4',
+          'getexvar from_fes 99',
+          'setexvar',
+          'getexvar only_one_arg',
+          'exit 0',
+          '',
+        ].join('\n'),
+      ),
+    });
+    await world.initialize('main.kcs');
+    const id = await world.objects.create({ kind: 34, parent: world.main.id }),
+      implementation = world.objects.objects.get(id).implementation,
+      bank = world.runtime.variableBank(world.main);
+    try {
+      bank.set(1, 999);
+      await implementation.load('exvar.fes', world.main);
+      world.main.machine.writeString('from_kcs', 64);
+      await nativeFES(
+        0x372,
+        [world.nativeTaskID(id), 64, 777],
+        world.main.machine,
+        world.main,
+        world,
+      );
+      await implementation.tick();
+      assert.equal(bank.get(0) | 0, 777);
+      assert.equal(bank.get(1) | 0, 0);
+      assert.equal(bank.get(2) | 0, 123);
+      assert.equal(bank.get(3) | 0, 0);
+      assert.equal(bank.get(4) | 0, -42);
+      world.main.machine.writeString('from_fes', 128);
+      const reply = await nativeFES(
+        0x373,
+        [world.nativeTaskID(id), 128],
+        world.main.machine,
+        world.main,
+        world,
+      );
+      assert.equal(reply.value | 0, 123);
+    } finally {
+      await world.close();
+    }
+  });
 }
