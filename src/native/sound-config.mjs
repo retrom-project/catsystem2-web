@@ -234,7 +234,7 @@ export class NativeSoundConfiguration {
   }
 
   systemVoiceAtIDPath(ids) {
-    const missing = this.abi.sound.missingIdPathFields.includes('sysplay') ? -1 : 1;
+    const missing = this.abi.sound.missingIdPathFields?.includes('sysplay') ? -1 : 1;
     let nodes = this.parts,
       value = missing;
     for (const id of ids) {
@@ -259,7 +259,7 @@ export class NativeSoundConfiguration {
     if (!node) {
       if (selector.by === 'idPath') {
         if (field === 'mute') return 0;
-        if (this.abi.sound.missingIdPathFields.includes(field)) return -1;
+        if (this.abi.sound.missingIdPathFields?.includes(field)) return -1;
       }
       return missing[field];
     }

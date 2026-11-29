@@ -247,3 +247,22 @@ test('sound preferences retain their startup filename and serialize the mutable 
     assert.deepEqual(restored.snapshot(), before);
   }
 });
+
+test('2.6.1.68 and unreviewed null missingIdPathFields profiles resolve missing idPaths without throwing', () => {
+  const sound68 = new NativeSoundConfiguration({ profile: 'harukaze-engine-2.6.1.68' });
+  sound68.load(xml('<PART><v><id>0</id><sysplay>1</sysplay><volume>80</volume></v></PART>'));
+  assert.equal(sound68.systemVoiceAtIDPath([0]), 1);
+  assert.equal(sound68.systemVoiceAtIDPath([999]), -1);
+  assert.equal(sound68.get('volume', { by: 'idPath', ids: [999] }), -1);
+  assert.equal(sound68.get('play', { by: 'idPath', ids: [999] }), -1);
+  assert.equal(sound68.get('sysplay', { by: 'idPath', ids: [999] }), -1);
+  assert.equal(sound68.get('voicevol', { by: 'idPath', ids: [999] }), -1);
+  assert.equal(sound68.get('mute', { by: 'idPath', ids: [999] }), 0);
+
+  const sound67 = new NativeSoundConfiguration({ profile: 'bokutomo-engine-2.6.1.67' });
+  sound67.load(xml('<PART><v><id>0</id><sysplay>1</sysplay><volume>80</volume></v></PART>'));
+  assert.equal(sound67.systemVoiceAtIDPath([0]), 1);
+  assert.equal(sound67.systemVoiceAtIDPath([999]), 1);
+  assert.equal(sound67.get('volume', { by: 'idPath', ids: [999] }), 100);
+  assert.equal(sound67.get('mute', { by: 'idPath', ids: [999] }), 0);
+});

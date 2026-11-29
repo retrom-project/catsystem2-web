@@ -740,6 +740,7 @@ function deriveEngine67FamilyABI({
   scriptNotifications = { 570: 425, 571: 428, 572: 427 },
   textCp932First = 432,
   controlKinds = null,
+  missingIdPathFields = ['volume', 'play', 'sysplay', 'voicevol'],
 } = {}) {
   const shiftRule = (rule, { shiftBounds = false, delta = 0 }) => ({
     ...rule,
@@ -755,6 +756,8 @@ function deriveEngine67FamilyABI({
     ...engine67.configuration,
     ...(systemVoiceQueryWordIndex !== null ? { systemVoiceQueryWordIndex } : {}),
   };
+  const unreviewed = { ...engine67.unreviewed };
+  if (Array.isArray(missingIdPathFields)) delete unreviewed['sound.missingIdPathFields'];
   return {
     ...engine67,
     id: `cs2-${engineVersion}`,
@@ -762,6 +765,7 @@ function deriveEngine67FamilyABI({
     engineVersion,
     executableSha256,
     configuration,
+    unreviewed,
     text: {
       ...engine67.text,
       resourceMessages: {
@@ -778,6 +782,9 @@ function deriveEngine67FamilyABI({
       firstMessage: soundFirstMessage,
       lastMessage: soundFirstMessage + 38,
       delegateFrom: soundFirstMessage + 39,
+      missingIdPathFields: Array.isArray(missingIdPathFields)
+        ? [...missingIdPathFields]
+        : engine67.sound.missingIdPathFields,
     },
     fes: controlKinds
       ? {
