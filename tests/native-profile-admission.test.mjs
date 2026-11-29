@@ -64,10 +64,19 @@ for (const fixture of await engineFixtureSet()) {
       require: async () => fixture.bytes,
     };
     assert.equal((await selectNativeProfile(layeredGame)).executable.name, 'engine.exe');
+    // A structurally intact unreviewed build of the same version is admitted via Tier 2 fallback,
+    // while a version-only or corrupted-table PE still fails closed.
     records['engine.exe'] = changed;
+    assert.equal((await selectNativeProfile(game)).profile, fixture.profile);
+    assert.equal((await selectNativeProfile(game, fixture.profile)).profile, fixture.profile);
+    assert.equal((await selectNativeCheckpointProfile(game, state)).profile, fixture.profile);
+    const broken = fixture.bytes.slice(0, 1024);
+    records['engine.exe'] = broken;
     for (const explicit of [undefined, fixture.profile])
-      await assert.rejects(selectNativeProfile(game, explicit), /SHA-256 .*unreviewed/);
-    await assert.rejects(selectNativeCheckpointProfile(game, state), /SHA-256 .*unreviewed/);
+      await assert.rejects(
+        selectNativeProfile(game, explicit),
+        /SHA-256 .*version unreadable|unreviewed/,
+      );
 
     // Resource verification consumes the exact selected byte copy. It neither
     // scans nor rereads another executable after the current content changes.

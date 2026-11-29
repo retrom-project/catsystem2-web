@@ -9,7 +9,11 @@ import {
   validateABI,
 } from '../src/native/abi/index.mjs';
 import { mapABIMessage } from '../src/native/abi/messages.mjs';
-import { readEngineVersion, selectNativeProfile } from '../src/native/profile.mjs';
+import {
+  readEngineVersion,
+  selectNativeProfile,
+  verifyNativeExecutableStructure,
+} from '../src/native/profile.mjs';
 
 for (const profile of Object.keys(NATIVE_ABIS)) {
   test(`normal ABI configuration layout does not require original Engine addresses: ${profile}`, () => {
@@ -175,6 +179,164 @@ test('production ABI selection requires reviewed PE bytes even with an explicit 
     module: null,
     executable: null,
   });
+});
+
+function structuredTestPE({
+  version = '2.6.1.74',
+  mainCount = 1012,
+  blockSizes = [5628, 60, 28],
+  scriptNotify570 = 437,
+  utf8Marker = false,
+  wrapperName = null,
+} = {}) {
+  const imageBase = 0x100000,
+    textRva = 0x1000,
+    textRaw = 0x400,
+    textSize = 0x400,
+    dataRva = 0x2000,
+    dataRaw = 0x800,
+    dataSize = 0x2000,
+    rsrcRva = 0x4000,
+    rsrcRaw = 0x2800,
+    rsrcSize = 0x200,
+    bytes = new Uint8Array(rsrcRaw + rsrcSize),
+    view = new DataView(bytes.buffer),
+    u16 = (at, v) => view.setUint16(at, v, true),
+    u32 = (at, v) => view.setUint32(at, v, true),
+    ascii = (at, text) => {
+      for (let i = 0; i < text.length; i++) bytes[at + i] = text.charCodeAt(i);
+    };
+  ascii(0, 'MZ');
+  u32(0x3c, 0x80);
+  ascii(0x80, 'PE\0\0');
+  const sectionCount = wrapperName ? 4 : 3;
+  u16(0x80 + 6, sectionCount);
+  u16(0x80 + 20, 224);
+  const opt = 0x80 + 24;
+  u16(opt, 0x10b);
+  u32(opt + 28, imageBase);
+  u32(opt + 96 + 16, rsrcRva);
+  u32(opt + 96 + 20, rsrcSize);
+  const writeSec = (idx, name, vsize, rva, rsize, roff, flags) => {
+    const at = opt + 224 + idx * 40;
+    ascii(at, name);
+    u32(at + 8, vsize);
+    u32(at + 12, rva);
+    u32(at + 16, rsize);
+    u32(at + 20, roff);
+    u32(at + 36, flags);
+  };
+  writeSec(0, '.text', textSize, textRva, textSize, textRaw, 0x60000020);
+  writeSec(1, '.data', dataSize, dataRva, dataSize, dataRaw, 0xc0000040);
+  writeSec(2, '.rsrc', rsrcSize, rsrcRva, rsrcSize, rsrcRaw, 0x40000040);
+  if (wrapperName) writeSec(3, wrapperName, 0x100, 0x5000, 0, rsrcRaw + rsrcSize, 0x40000040);
+  // Default dummy handler at .text + 0x10: ret 0x10
+  const defaultHandlerVA = imageBase + textRva + 0x10;
+  bytes.set([0xc2, 0x10, 0x00], textRaw + 0x10);
+  // Slot 360 handler at .text + 0x40: push b0; push b1; push b2; ret 0x10
+  const handler360VA = imageBase + textRva + 0x40;
+  let p = textRaw + 0x40;
+  for (const sz of blockSizes) {
+    if (sz <= 127) {
+      bytes[p++] = 0x6a;
+      bytes[p++] = sz;
+    } else {
+      bytes[p++] = 0x68;
+      u32(p, sz);
+      p += 4;
+    }
+  }
+  bytes.set([0xc2, 0x10, 0x00], p);
+  // Slot 570 handler at .text + 0x80: push notify; ret 0x10
+  const handler570VA = imageBase + textRva + 0x80;
+  p = textRaw + 0x80;
+  bytes[p++] = 0x68;
+  u32(p, scriptNotify570);
+  p += 4;
+  bytes.set([0xc2, 0x10, 0x00], p);
+  // Write 4 NULL-terminated tables in .data: main (at +0), generic (45, at +0x1200), p1 (44, at +0x1400), p2 (51, at +0x1400 + 184)
+  for (let i = 0; i < mainCount; i++) u32(dataRaw + i * 4, defaultHandlerVA);
+  if (360 < mainCount) u32(dataRaw + 360 * 4, handler360VA);
+  if (570 < mainCount) u32(dataRaw + 570 * 4, handler570VA);
+  u32(dataRaw + mainCount * 4, 0);
+  for (let i = 0; i < 45; i++) u32(dataRaw + 0x1200 + i * 4, defaultHandlerVA);
+  u32(dataRaw + 0x1200 + 45 * 4, 0);
+  for (let i = 0; i < 44; i++) u32(dataRaw + 0x1400 + i * 4, defaultHandlerVA);
+  u32(dataRaw + 0x1400 + 44 * 4, 0);
+  for (let i = 0; i < 51; i++) u32(dataRaw + 0x1400 + 184 + i * 4, defaultHandlerVA);
+  u32(dataRaw + 0x1400 + 184 + 51 * 4, 0);
+  if (utf8Marker) ascii(dataRaw + 0x1c00, 'STRING8\0');
+  // Write VS_VERSION_INFO in .rsrc
+  for (const [at, id, target] of [
+    [0, 16, 0x80000018],
+    [24, 1, 0x80000030],
+    [48, 0, 72],
+  ]) {
+    u16(rsrcRaw + at + 14, 1);
+    u32(rsrcRaw + at + 16, id);
+    u32(rsrcRaw + at + 20, target);
+  }
+  u32(rsrcRaw + 72, rsrcRva + 88);
+  u32(rsrcRaw + 76, 92);
+  u16(rsrcRaw + 88, 92);
+  u16(rsrcRaw + 90, 52);
+  Array.from('VS_VERSION_INFO').forEach((ch, idx) => u16(rsrcRaw + 94 + idx * 2, ch.charCodeAt(0)));
+  u32(rsrcRaw + 128, 0xfeef04bd);
+  u32(rsrcRaw + 132, 0x10000);
+  const [a, b, c, d] = version.split('.').map(Number);
+  u32(rsrcRaw + 136, (a << 16) | b);
+  u32(rsrcRaw + 140, (c << 16) | d);
+  return bytes;
+}
+
+test('verified version structure fallback admits structurally valid unreviewed EXEs and rejects mismatches', async () => {
+  const source = (records) => ({
+      names: () => Object.keys(records),
+      require: async (name) => records[name],
+    }),
+    valid74 = structuredTestPE({
+      version: '2.6.1.74',
+      mainCount: 1009,
+      blockSizes: [5628, 60, 28],
+      scriptNotify570: 437,
+    }),
+    valid80 = structuredTestPE({
+      version: '2.6.1.80',
+      mainCount: 1065,
+      blockSizes: [5628, 72, 32],
+      utf8Marker: true,
+    });
+  assert.deepEqual(
+    verifyNativeExecutableStructure(valid74, nativeABI('sdk-4.01-engine-2.6.1.74')),
+    {
+      mainCount: 1009,
+      blockSizes: [5628, 60, 28, 12],
+    },
+  );
+  const selected74 = await selectNativeProfile(source({ 'cs2_open.exe': valid74 }));
+  assert.equal(selected74.profile, 'sdk-4.01-engine-2.6.1.74');
+  assert.equal(selected74.executable.name, 'cs2_open.exe');
+  const selected80 = await selectNativeProfile(source({ 'cs2.exe': valid80 }));
+  assert.equal(selected80.profile, 'island-engine-2.6.1.80');
+  // Localized fallback filename wins tie-breaker over base fallback at the same depth.
+  const localizedPick = await selectNativeProfile(
+    source({ 'cs2.exe': valid74, 'cs2_chs.exe': valid74 }),
+  );
+  assert.equal(localizedPick.executable.name, 'cs2_chs.exe');
+  // Reject mismatched blockSizes, script notification, UTF-8 marker, count drift, or wrapper sections.
+  for (const bad of [
+    structuredTestPE({ version: '2.6.1.74', blockSizes: [2856, 56, 28] }),
+    structuredTestPE({ version: '2.6.1.74', scriptNotify570: 424 }),
+    structuredTestPE({ version: '2.6.1.74', utf8Marker: true }),
+    structuredTestPE({ version: '2.6.1.74', mainCount: 900 }),
+    structuredTestPE({ version: '2.6.1.74', wrapperName: '.bind' }),
+  ]) {
+    assert.equal(verifyNativeExecutableStructure(bad, nativeABI('sdk-4.01-engine-2.6.1.74')), null);
+    await assert.rejects(
+      selectNativeProfile(source({ 'bad.exe': bad })),
+      /bad\.exe.*2\.6\.1\.74.*unreviewed executable fingerprint/,
+    );
+  }
 });
 
 test('reviewed ABI services expose independent capabilities and serializable layouts', () => {

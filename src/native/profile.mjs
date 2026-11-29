@@ -154,6 +154,160 @@ const reviewedBuilds = Object.freeze({
   fa0f5c5908f483972f91a710b2de6d614064ddfffabb4d4ca9cd15fff101a208: 'harukaze-engine-2.6.1.68',
 });
 
+const wrapperSectionPattern = /^(\.bind|\.enigma\d*|\.vmp\d*|upx\d*|\.adata)$/i;
+const localizedExecutablePattern = /(?:_chs|_cn|_zh|_sc|_tc|chs\.exe|cn\.exe|汉化|中文)/i;
+
+function hasAsciiMarker(bytes, marker) {
+  const target = Array.from(marker, (ch) => ch.charCodeAt(0)),
+    limit = bytes.length - target.length;
+  outer: for (let i = 0; i <= limit; i++) {
+    if (bytes[i] !== target[0]) continue;
+    for (let j = 1; j < target.length; j++) if (bytes[i + j] !== target[j]) continue outer;
+    return true;
+  }
+  return false;
+}
+
+function scanHandlerPushImmediates(bytes, offset, limit = 160) {
+  const end = Math.min(bytes.length, offset + limit),
+    values = [];
+  for (let i = offset; i < end; ) {
+    const op = bytes[i];
+    if (op === 0xc3 || (op === 0xc2 && i + 2 < end && bytes[i + 2] === 0)) break;
+    if (op === 0x68 && i + 4 < end) {
+      const value =
+        (bytes[i + 1] | (bytes[i + 2] << 8) | (bytes[i + 3] << 16) | (bytes[i + 4] << 24)) >>> 0;
+      if (value >= 10 && value <= 8000) values.push(value);
+      i += 5;
+      continue;
+    }
+    if (op === 0x6a && i + 1 < end) {
+      const value = bytes[i + 1];
+      if (value >= 10 && value <= 127) values.push(value);
+      i += 2;
+      continue;
+    }
+    i++;
+  }
+  return values;
+}
+
+export function verifyNativeExecutableStructure(bytes, abi) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 256) return null;
+  let pe;
+  try {
+    const b = new Binary(bytes, 'PE structure');
+    if (!b.magic('MZ')) return null;
+    const nt = b.u32(0x3c);
+    if (!b.magic('PE\0\0', nt)) return null;
+    const sectionCount = b.u16(nt + 6),
+      optionalSize = b.u16(nt + 20),
+      optional = nt + 24;
+    if (b.u16(optional) !== 0x10b || optionalSize < 96) return null;
+    const imageBase = b.u32(optional + 28),
+      sections = [];
+    for (let i = 0; i < sectionCount; i++) {
+      const at = optional + optionalSize + i * 40;
+      const nameBytes = b.range(at, 8);
+      let nameEnd = nameBytes.indexOf(0);
+      if (nameEnd < 0) nameEnd = 8;
+      const name = String.fromCharCode(...nameBytes.subarray(0, nameEnd)),
+        virtualSize = b.u32(at + 8),
+        rva = b.u32(at + 12),
+        rawSize = b.u32(at + 16),
+        rawOffset = b.u32(at + 20),
+        flags = b.u32(at + 36);
+      if (rawOffset + rawSize > bytes.length) return null;
+      if (wrapperSectionPattern.test(name)) return null;
+      sections.push({
+        name,
+        va: (imageBase + rva) >>> 0,
+        virtualSize,
+        rawOffset,
+        rawSize,
+        executable: Boolean(flags & 0x20000000),
+        writable: Boolean(flags & 0x80000000),
+      });
+    }
+    pe = { b, sections };
+  } catch {
+    return null;
+  }
+  const executableSections = pe.sections.filter((s) => s.executable);
+  if (!executableSections.length) return null;
+  const isCodeVA = (va) =>
+    executableSections.some((s) => va >= s.va && va < s.va + Math.min(s.virtualSize, s.rawSize));
+  const vaToOffset = (va) => {
+    for (const s of pe.sections) {
+      const span = Math.min(s.virtualSize, s.rawSize);
+      if (va >= s.va && va < s.va + span) return s.rawOffset + (va - s.va);
+    }
+    return -1;
+  };
+  const candidates = [];
+  for (const section of pe.sections) {
+    if (section.executable || !section.writable) continue;
+    const end = section.rawOffset + section.rawSize;
+    for (let at = section.rawOffset; at + 4 <= end; ) {
+      const start = at;
+      while (at + 4 <= end && isCodeVA(pe.b.u32(at))) at += 4;
+      const count = (at - start) / 4;
+      if (count >= 40 && at + 4 <= end && pe.b.u32(at) === 0)
+        candidates.push({
+          va: (section.va + start - section.rawOffset) >>> 0,
+          rawOffset: start,
+          count,
+        });
+      at = Math.max(at, start + 4);
+    }
+  }
+  const mains = candidates.filter((c) => c.count >= 256).sort((a, b) => b.count - a.count),
+    generic = candidates.filter((c) => c.count === abi.tables.generic.count),
+    pairs = candidates
+      .filter((c) => c.count === abi.tables['particle-v1'].count)
+      .flatMap((first) =>
+        candidates
+          .filter(
+            (second) =>
+              second.count === abi.tables['particle-v2'].count &&
+              second.va === (first.va + 184) >>> 0,
+          )
+          .map((second) => [first, second]),
+      );
+  if (
+    !mains.length ||
+    mains[0].count === mains[1]?.count ||
+    generic.length !== 1 ||
+    pairs.length !== 1
+  )
+    return null;
+  const main = mains[0];
+  if (Math.abs(main.count - abi.tables.main.count) > 32) return null;
+  if (hasAsciiMarker(bytes, 'STRING8') !== Boolean(abi.capabilities.utf8Text)) return null;
+  const readSlotImmediates = (slot) => {
+    if (slot >= main.count) return null;
+    const handlerOffset = vaToOffset(pe.b.u32(main.rawOffset + slot * 4));
+    return handlerOffset >= 0 ? scanHandlerPushImmediates(bytes, handlerOffset) : null;
+  };
+  const blockImmediates = readSlotImmediates(360);
+  const expectedBlocks = abi.configuration.blockSizes.slice(0, 3);
+  if (
+    !blockImmediates ||
+    blockImmediates.length < 3 ||
+    expectedBlocks.some((size, index) => blockImmediates[index] !== size)
+  )
+    return null;
+  const expectedScriptNotification = abi.messages.scriptNotifications?.[570];
+  if (expectedScriptNotification !== undefined) {
+    const notifyImmediates = readSlotImmediates(570);
+    if (!notifyImmediates || !notifyImmediates.includes(expectedScriptNotification)) return null;
+  }
+  return {
+    mainCount: main.count,
+    blockSizes: [...blockImmediates.slice(0, 3), 12],
+  };
+}
+
 function reviewedBuildRecord(sha256) {
   if (!Object.hasOwn(reviewedBuilds, sha256)) return null;
   const entry = reviewedBuilds[sha256];
@@ -179,6 +333,7 @@ export async function selectNativeProfile(game, explicit) {
   // Production automatic content loading always requires a reviewed PE.
   if (requested && !names.length) return { profile: requested, module: null, executable: null };
   const found = [],
+    fallback = [],
     observed = [],
     unreviewedKnown = [];
   let unreadableError = null;
@@ -199,34 +354,47 @@ export async function selectNativeProfile(game, explicit) {
     const build = reviewedBuildRecord(sha256),
       profile = build?.profile ?? null,
       abi = profile && nativeABI(profile),
-      knownVersion = Object.values(NATIVE_ABIS).some(
+      versionABI = Object.values(NATIVE_ABIS).find(
         (candidate) => candidate.engineVersion === version,
       );
-    observed.push({
-      name,
-      version,
-      sha256,
-      reason: profile ? 'reviewed build' : 'unreviewed executable fingerprint',
-    });
-    if (knownVersion && !profile) {
-      unreviewedKnown.push({ name, version, sha256 });
+    if (profile) {
+      observed.push({ name, version, sha256, reason: 'reviewed build' });
+      if (version !== abi.engineVersion || (requested && requested !== profile))
+        throw new Error(
+          `Native executable ${name}: version ${version}, SHA-256 ${sha256}: does not match requested profile ${requested ?? profile}`,
+        );
+      found.push({
+        profile,
+        narrowEncoding: build.narrowEncoding,
+        localized: build.localized,
+        bytes,
+        name,
+        depth: executableDepth(game, name),
+      });
       continue;
     }
-    if (!profile) continue;
-    if (version !== abi.engineVersion || (requested && requested !== profile))
-      throw new Error(
-        `Native executable ${name}: version ${version}, SHA-256 ${sha256}: does not match requested profile ${requested ?? profile}`,
-      );
-    found.push({
-      profile,
-      narrowEncoding: build.narrowEncoding,
-      localized: build.localized,
-      bytes,
-      name,
-      depth: executableDepth(game, name),
-    });
+    const verified = versionABI ? verifyNativeExecutableStructure(bytes, versionABI) : null;
+    if (verified) {
+      observed.push({ name, version, sha256, reason: 'verified version structure fallback' });
+      if (requested && requested !== versionABI.profile)
+        throw new Error(
+          `Native executable ${name}: version ${version}, SHA-256 ${sha256}: does not match requested profile ${requested}`,
+        );
+      fallback.push({
+        profile: versionABI.profile,
+        narrowEncoding: 'cp932',
+        localized: localizedExecutablePattern.test(name),
+        bytes,
+        name,
+        depth: executableDepth(game, name),
+      });
+      continue;
+    }
+    observed.push({ name, version, sha256, reason: 'unreviewed executable fingerprint' });
+    if (versionABI) unreviewedKnown.push({ name, version, sha256 });
   }
-  if (!found.length) {
+  const candidates = found.length ? found : fallback;
+  if (!candidates.length) {
     if (unreadableError) throw unreadableError;
     if (unreviewedKnown.length) {
       const first = unreviewedKnown[0];
@@ -238,7 +406,7 @@ export async function selectNativeProfile(game, explicit) {
       `A unique reviewed CatSystem2 executable fingerprint is required. Found ${JSON.stringify(observed)}.`,
     );
   }
-  let selected = found;
+  let selected = candidates;
   if (selected.length > 1) {
     const shallowest = Math.min(...selected.map((item) => item.depth));
     selected = selected.filter((item) => item.depth === shallowest);
