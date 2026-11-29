@@ -58,6 +58,7 @@ export class NativeMovies {
     });
     if (!handles.codecs.has('movie')) handles.registerType('movie', codec);
     this.sessions = new Map();
+    this.singletonHandles = new Map();
     this.renderGate = 0;
     this.clearBlack = false;
     this.activated = false;
@@ -240,12 +241,17 @@ export class NativeMovies {
   snapshot() {
     this.planeMovies()?.assertSettled();
     this.capture();
-    return { renderGate: this.renderGate, clearBlack: this.clearBlack };
+    return {
+      renderGate: this.renderGate,
+      clearBlack: this.clearBlack,
+      ...(this.singletonHandles.size ? { singletonHandles: [...this.singletonHandles] } : {}),
+    };
   }
   async restore(state) {
     if (this.sessions.size) throw new Error('Native movie restore requires a fresh service');
     this.renderGate = state.renderGate;
     this.clearBlack = state.clearBlack;
+    this.singletonHandles.clear();
     this.planeMovies()?.restore();
     try {
       for (const [handle, { type, value: record }] of this.handles.records) {
@@ -257,6 +263,11 @@ export class NativeMovies {
         this.callbacks(handle, adapter, record.filename);
         await adapter.seek(position(record.position));
         adapter.configure(record);
+      }
+      for (const [owner, handle] of state.singletonHandles ?? []) {
+        if (!this.sessions.has(handle))
+          throw new Error(`Cannot restore singleton movie handle ${handle}`);
+        this.singletonHandles.set(owner, handle);
       }
     } catch (error) {
       await this.close();
@@ -284,6 +295,7 @@ export class NativeMovies {
   async close() {
     await this.planeMovies()?.close();
     await this.pending;
+    this.singletonHandles.clear();
     for (const handle of [...this.sessions.keys()]) await this.releaseSession(handle);
   }
 }

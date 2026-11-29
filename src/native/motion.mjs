@@ -118,6 +118,12 @@ function setState(manager, working, word, machine, compact8c = false) {
     if (index === 6 || index === 9) view.setUint32(offset, word(index), true);
     else bytes.set(machine.bytes(word(index), length), offset);
   }
+  if (compact8c) {
+    const known = working ? manager.workingKnown : manager.baseKnown;
+    if (!known || !known.subarray(0x8c, 0x90).includes(0))
+      bytes.set((working ? manager.working : manager.base).subarray(0x8c, 0x90), 0x8c);
+    else view.setInt32(0x8c, 1, true);
+  }
   manager.setBank(working, bytes);
 }
 function getState(manager, working, word, machine, capturePointers, compact8c = false) {

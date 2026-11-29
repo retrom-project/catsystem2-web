@@ -23,7 +23,11 @@ import { applyNativePreferences, serializeNativePreferences } from '../src/nativ
 import { NativeFESConfiguration } from '../src/native/fes-config.mjs';
 import { readNativeStartupVCode2 } from '../src/native/startup-resources.mjs';
 import { MotionInstance } from '../src/motion/instance.mjs';
+import { MotionManager } from '../src/motion/manager.mjs';
 import { encodeMotionRecords } from '../src/motion/checkpoint.mjs';
+import { nativeMotion } from '../src/native/motion.mjs';
+import { NativeMovies, nativeSingletonMovie } from '../src/native/movie.mjs';
+import { NativeHandles } from '../src/native/handles.mjs';
 import { startupVersionImage, startupXML } from './fixtures/ordinary-startup.mjs';
 
 for (const profile of Object.keys(NATIVE_ABIS)) {
@@ -820,6 +824,38 @@ test('runtime dynamic ABI derivation supports all unregistered CS2 families and 
       },
     },
     {
+      name: 'mid-engine63-2.6.1.64',
+      pe: structuredTestPE({
+        version: '2.6.1.64',
+        mainCount: 940,
+        blockSizes: [5628, 60, 28],
+        markers: ['FreeType'],
+        systemVoiceRows: 48,
+        scriptNotify570: 423,
+        slotImmediates: {
+          156: 175,
+          262: 274,
+          272: 303,
+          520: 365,
+          571: 426,
+          572: 425,
+          611: 430,
+          690: 466,
+        },
+        sysplayDisp: 0x8000,
+        queryDisp: 0x3ad4,
+      }),
+      check: (abi) => {
+        assert.equal(abi.sound.firstMessage, 173);
+        assert.equal(abi.text.characterLengthPairs, 'wide');
+        assert.equal(abi.text.resourceMessages.first.cp932, 430);
+        assert.equal(abi.text.resourceMessages.first.nv, 448);
+        assert.equal(abi.text.resourceMessages.maxOperation, 17);
+        assert.equal(abi.tables.main.entries[879].name, 'draw.bindAnimationSound');
+        assert.equal(mapABIMessage(abi.profile, 'screen', 'raw', 516), 475);
+      },
+    },
+    {
       name: 'mid-freetype-2.6.1.69',
       pe: structuredTestPE({
         version: '2.6.1.69',
@@ -889,17 +925,21 @@ test('runtime dynamic ABI derivation supports all unregistered CS2 families and 
           156: 168,
           262: 260,
           272: 289,
-          520: 342,
+          520: 344,
           571: 403,
           572: 402,
           611: 407,
-          690: 420,
+          690: 439,
         },
       }),
       check: (abi) => {
         assert.equal(abi.sound.firstMessage, 166);
         assert.deepEqual(abi.configuration.blockSizes, [2856, 56, 28, 12]);
         assert.equal(abi.text.resourceMessages.first.cp932, 407);
+        assert.equal(mapABIMessage(abi.profile, 'screen', 'raw', 516), 448);
+        assert.equal(mapABIMessage(abi.profile, 'screen', 'canonical', 448), 516);
+        assert.equal(mapABIMessage(abi.profile, 'control', 'raw', 353, 40), 324);
+        assert.equal(mapABIMessage(abi.profile, 'control', 'canonical', 324, 40), 353);
       },
     },
     {
@@ -914,7 +954,7 @@ test('runtime dynamic ABI derivation supports all unregistered CS2 families and 
           156: 165,
           262: 257,
           272: 278,
-          520: 325,
+          520: 323,
           571: 386,
           572: 385,
           611: 390,
@@ -926,6 +966,10 @@ test('runtime dynamic ABI derivation supports all unregistered CS2 families and 
         assert.equal(abi.text.cp932TaskKind, 47);
         assert.equal(abi.motion.compactStateBytes, 0x8c);
         assert.deepEqual(abi.configuration.blockSizes, [2856, 52, 28, 12]);
+        assert.equal(mapABIMessage(abi.profile, 'control', 'raw', 353, 40), 311);
+        assert.equal(mapABIMessage(abi.profile, 'control', 'canonical', 311, 40), 353);
+        assert.equal(mapABIMessage(abi.profile, 'control', 'raw', 317, 42), 359);
+        assert.equal(mapABIMessage(abi.profile, 'control', 'canonical', 359, 42), 317);
       },
     },
   ];
@@ -1039,7 +1083,45 @@ test('runtime dynamic ABI derivation fails closed on wrapped, out-of-range, or i
       /unique reviewed/,
     );
 
-    // 5. Cold checkpoint restore rejects mismatched EXE
+    // 5. Inconsistent modern/SDK-4.01/mid-era anchors fail closed
+    const badModernVoice = structuredTestPE({
+      version: '2.6.1.95',
+      mainCount: 1091,
+      blockSizes: [5628, 72, 32],
+      utf8Marker: true,
+      systemVoiceRows: 32,
+      slotImmediates: { 156: 182, 262: 292, 520: 383, 611: 455 },
+    });
+    await assert.rejects(
+      selectNativeProfile(source({ 'bad-modern-voice.exe': badModernVoice })),
+      /unique reviewed/,
+    );
+    const badModernSound = structuredTestPE({
+      version: '2.6.1.95',
+      mainCount: 1091,
+      blockSizes: [5628, 72, 32],
+      utf8Marker: true,
+      systemVoiceRows: 48,
+      slotImmediates: { 156: 150, 262: 292, 520: 200 },
+    });
+    await assert.rejects(
+      selectNativeProfile(source({ 'bad-modern-sound.exe': badModernSound })),
+      /unique reviewed/,
+    );
+    const badSdk401 = structuredTestPE({
+      version: '2.6.1.75',
+      mainCount: 1012,
+      blockSizes: [5628, 60, 28],
+      systemVoiceRows: 48,
+      scriptNotify570: 400,
+      slotImmediates: { 156: 170, 262: 281, 520: 372, 611: 400 },
+    });
+    await assert.rejects(
+      selectNativeProfile(source({ 'bad-sdk401.exe': badSdk401 })),
+      /unique reviewed/,
+    );
+
+    // 6. Cold checkpoint restore rejects mismatched EXE
     const peA = structuredTestPE({
       version: '2.6.1.95',
       mainCount: 1091,
@@ -1066,4 +1148,59 @@ test('runtime dynamic ABI derivation fails closed on wrapped, out-of-range, or i
   } finally {
     clearDynamicABIs();
   }
+});
+
+test('2.5.3.19 compact motion setState preserves display word and singleton movie survives checkpoint restore', async () => {
+  assert.equal(
+    nativeABIBehavior('utatemeguri-engine-2.5.3.19', 'capabilities.windowBaseAccelerators'),
+    true,
+  );
+  const manager = new MotionManager({ profile: 'utatemeguri-engine-2.5.3.19' });
+  const memory = new Uint8Array(256);
+  const machine = { bytes: (at, length) => memory.subarray(at, at + length) };
+  nativeMotion(0x12b, [1, 0, 12, 24, 36, 100, 0xffffffff, 112, 124], machine, {
+    profile: 'utatemeguri-engine-2.5.3.19',
+    motion: { get: () => manager, with: (_handle, fn) => fn(manager) },
+  });
+  assert.equal(new DataView(manager.base.buffer).getInt32(0x8c, true), 1);
+
+  const makeAdapter = () => ({
+    open: async () => true,
+    play: async () => true,
+    stop: async () => true,
+    seek: async () => {},
+    close: async () => {},
+    configure: () => {},
+    activate: () => {},
+    position: () => 0n,
+  });
+  const makeMovies = (handles) =>
+    new NativeMovies({
+      handles,
+      create: async () => makeAdapter(),
+      disabled: () => false,
+      active: () => true,
+      audio: () => ({ mute: false, factor: 100 }),
+      dimensions: () => [800, 600],
+      cursorGate: () => {},
+      cursorVisible: () => {},
+      inputGate: async () => {},
+    });
+  const handles1 = new NativeHandles();
+  const movies1 = makeMovies(handles1);
+  assert.equal(
+    (await nativeSingletonMovie(0x109, [0], {}, { id: 7 }, movies1, () => 'op.mpg')).value,
+    1,
+  );
+  assert.equal((await nativeSingletonMovie(0x10a, [], {}, { id: 7 }, movies1, () => '')).value, 1);
+  const movieSnap = movies1.snapshot();
+  const handleSnap = handles1.snapshot();
+
+  const handles2 = new NativeHandles();
+  handles2.restore(handleSnap);
+  const movies2 = makeMovies(handles2);
+  await movies2.restore(movieSnap);
+  assert.equal((await nativeSingletonMovie(0x10d, [], {}, { id: 7 }, movies2, () => '')).value, 1);
+  assert.equal((await nativeSingletonMovie(0x10c, [], {}, { id: 7 }, movies2, () => '')).value, 1);
+  assert.equal(movies2.sessions.size, 0);
 });

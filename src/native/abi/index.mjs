@@ -375,7 +375,7 @@ function deriveLegacy63ABI({
       ...engine63.task,
       kindQueryCallerView: {
         ...engine63.task.kindQueryCallerView,
-        vtableWord: (1 << 28) | (vtableMinor << 8) | 12,
+        vtableWord: (1 << 28) | ((vtableMinor & 0xff) << 8) | 12,
       },
     },
     fes: {
@@ -555,6 +555,175 @@ const engine92 = deriveModernABI(engine76, {
   mainCount: 1087,
   extraDeclared: modernUtf8ExtraDeclared,
 });
+
+function deriveEngine63FamilyABI({
+  engineVersion,
+  profile,
+  executableSha256,
+  mainCount,
+  systemVoiceQueryWordIndex = null,
+  particleTaskMessageStart = null,
+  soundFirstMessage = 173,
+  areaOffset = -12,
+  controlOffset = -12,
+  screenPrimaryOffset = -12,
+  screenMosaicOffset = -41,
+  scriptNotifications = { 570: 423, 571: 426, 572: 425 },
+  textCp932First = 430,
+}) {
+  const shiftRule = (rule, { shiftBounds = false, delta = 0 }) => ({
+    ...rule,
+    min: shiftBounds && rule.min !== null ? rule.min + delta : rule.min,
+    max: shiftBounds && rule.max !== null ? rule.max + delta : rule.max,
+    offset: rule.offset - delta,
+  });
+  const baseChannels = engine63.messages.channels;
+  const soundDelta = soundFirstMessage - 173;
+  const soundShift = 179 - soundFirstMessage;
+  const areaDelta = areaOffset + 12;
+  const configuration = {
+    ...engine63.configuration,
+    ...(systemVoiceQueryWordIndex !== null ? { systemVoiceQueryWordIndex } : {}),
+  };
+  return {
+    ...engine63,
+    id: `cs2-${engineVersion}`,
+    profile,
+    engineVersion,
+    executableSha256,
+    configuration,
+    text: {
+      ...engine63.text,
+      resourceMessages: {
+        ...engine63.text.resourceMessages,
+        first: { nv: textCp932First + 18, cp932: textCp932First, utf8: null },
+      },
+    },
+    particle:
+      particleTaskMessageStart !== null
+        ? { ...engine63.particle, taskMessageStart: particleTaskMessageStart }
+        : engine63.particle,
+    sound: {
+      ...engine63.sound,
+      firstMessage: soundFirstMessage,
+      lastMessage: soundFirstMessage + 38,
+      delegateFrom: soundFirstMessage + 39,
+    },
+    messages: {
+      ...engine63.messages,
+      root: { ...engine63.messages.root, soundReset: soundFirstMessage + 15 },
+      scriptNotifications,
+      channels: {
+        ...baseChannels,
+        taskQueries: {
+          unmapped: 'reject',
+          raw: [{ min: 175 - soundShift, max: 175 - soundShift, offset: soundShift, kinds: [12] }],
+          canonical: [{ min: 175, max: 175, offset: -soundShift, kinds: [12] }],
+        },
+        base: {
+          unmapped: 'reject',
+          raw: baseChannels.base.raw.map((rule) =>
+            rule.min === 262 ? { ...rule, offset: areaOffset } : rule,
+          ),
+          canonical: baseChannels.base.canonical.map((rule) =>
+            rule.min === 250
+              ? {
+                  ...rule,
+                  min: 262 + areaOffset,
+                  max: 262 + areaOffset,
+                  offset: -areaOffset,
+                }
+              : rule,
+          ),
+        },
+        control: {
+          unmapped: 'reject',
+          raw: [
+            { min: 353, max: 358, offset: controlOffset, kinds: [40] },
+            { min: 368, max: 376, offset: controlOffset, kinds: [41] },
+            { min: 359, max: 367, offset: controlOffset, kinds: [42] },
+            ...[6, 9, 10].map((id) => ({ min: id, max: id, offset: 0, kinds: [40, 41, 42] })),
+            { min: 64, max: 65, offset: -3, kinds: [40, 41, 42] },
+          ],
+          canonical: [
+            {
+              min: 353 + controlOffset,
+              max: 358 + controlOffset,
+              offset: -controlOffset,
+              kinds: [40],
+            },
+            {
+              min: 368 + controlOffset,
+              max: 376 + controlOffset,
+              offset: -controlOffset,
+              kinds: [41],
+            },
+            {
+              min: 359 + controlOffset,
+              max: 367 + controlOffset,
+              offset: -controlOffset,
+              kinds: [42],
+            },
+            ...[6, 9, 10].map((id) => ({ min: id, max: id, offset: 0, kinds: [40, 41, 42] })),
+            { min: 61, max: 62, offset: 3, kinds: [40, 41, 42] },
+          ],
+        },
+        screen: {
+          unmapped: 'reject',
+          raw: [
+            { min: 377, max: 388, offset: screenPrimaryOffset },
+            { min: 516, max: 523, offset: screenMosaicOffset },
+          ],
+          canonical: [
+            {
+              min: 377 + screenPrimaryOffset,
+              max: 388 + screenPrimaryOffset,
+              offset: -screenPrimaryOffset,
+            },
+            {
+              min: 516 + screenMosaicOffset,
+              max: 523 + screenMosaicOffset,
+              offset: -screenMosaicOffset,
+            },
+          ],
+        },
+        area: {
+          unmapped: 'reject',
+          raw: baseChannels.area.raw.map((rule) => ({ ...rule, offset: areaOffset })),
+          canonical: baseChannels.area.canonical.map((rule) => ({
+            ...rule,
+            min: rule.min + areaDelta,
+            max: rule.max + areaDelta,
+            offset: -areaOffset,
+          })),
+        },
+        draw: {
+          unmapped: 'reject',
+          raw: [{ min: 211, max: 212, offset: -soundShift }],
+        },
+        sound: {
+          unmapped: 'reject',
+          canonical: baseChannels.sound.canonical.map((rule) =>
+            rule.offset === 6 ? shiftRule(rule, { shiftBounds: true, delta: soundDelta }) : rule,
+          ),
+          raw: baseChannels.sound.raw.map((rule) =>
+            rule.offset === -6 ? { ...rule, offset: -soundShift } : rule,
+          ),
+        },
+        fesSound: {
+          unmapped: 'reject',
+          raw: baseChannels.fesSound.raw.map((rule) =>
+            rule.offset === -6 ? { ...rule, offset: -soundShift } : rule,
+          ),
+        },
+      },
+    },
+    tables: {
+      ...engine63.tables,
+      main: resizeMainTable(engine63.tables.main, mainCount),
+    },
+  };
+}
 
 function deriveEngine67FamilyABI({
   engineVersion = '2.6.1.68',
@@ -753,19 +922,26 @@ function deriveEngine23FamilyABI({
   const baseChannels = engine23.messages.channels;
   const areaDelta = areaOffset + 26;
   const screenPrimaryDelta = screenPrimaryOffset + 35;
-  const screenMosaicDelta = screenMosaicOffset + 87;
+  const screenMosaicDelta = screenMosaicOffset + 69;
   const shiftRule = (rule, delta, newOffset) => ({
     ...rule,
     min: rule.min + delta,
     max: rule.max + delta,
     offset: newOffset,
   });
+  const unreviewed = { ...engine23.unreviewed };
+  delete unreviewed['capabilities.windowBaseAccelerators'];
   return {
     ...engine23,
     id: `cs2-${engineVersion}`,
     profile,
     engineVersion,
     executableSha256,
+    capabilities: {
+      ...engine23.capabilities,
+      windowBaseAccelerators: true,
+    },
+    unreviewed,
     configuration: {
       ...engine23.configuration,
       ...(systemVoiceQueryWordIndex !== null ? { systemVoiceQueryWordIndex } : {}),
@@ -795,6 +971,23 @@ function deriveEngine23FamilyABI({
             rule.min === 236 ? shiftRule(rule, areaDelta, -areaOffset) : rule,
           ),
         },
+        control: {
+          ...baseChannels.control,
+          raw: baseChannels.control.raw.map((rule) =>
+            rule.offset === -31 || rule.offset === -33
+              ? { ...rule, offset: rule.offset + screenPrimaryDelta }
+              : rule.offset === 31
+                ? shiftRule(rule, screenPrimaryDelta, 31 - screenPrimaryDelta)
+                : rule,
+          ),
+          canonical: baseChannels.control.canonical.map((rule) =>
+            rule.offset === 31 || rule.offset === 33
+              ? shiftRule(rule, screenPrimaryDelta, rule.offset - screenPrimaryDelta)
+              : rule.offset === -31
+                ? { ...rule, offset: -31 + screenPrimaryDelta }
+                : rule,
+          ),
+        },
         area: {
           ...baseChannels.area,
           raw: baseChannels.area.raw.map((rule) => ({ ...rule, offset: areaOffset })),
@@ -807,14 +1000,14 @@ function deriveEngine23FamilyABI({
           raw: baseChannels.screen.raw.map((rule) =>
             rule.offset === -35
               ? { ...rule, offset: screenPrimaryOffset }
-              : rule.offset === -87
+              : rule.offset === -69
                 ? { ...rule, offset: screenMosaicOffset }
                 : rule,
           ),
           canonical: baseChannels.screen.canonical.map((rule) =>
             rule.offset === 35
               ? shiftRule(rule, screenPrimaryDelta, -screenPrimaryOffset)
-              : rule.offset === 87
+              : rule.offset === 69
                 ? shiftRule(rule, screenMosaicDelta, -screenMosaicOffset)
                 : rule,
           ),
@@ -845,6 +1038,7 @@ function deriveEngine19ABI({
   textCp932First = 390,
 } = {}) {
   const toMessage = (min, offset = 0) => ({ min, max: min, offset });
+  const controlOffset = screenPrimaryOffset + 12;
   const soundShift = 179 - soundFirstMessage;
   const soundLastMessage = soundFirstMessage + 31;
   const soundMessages = Array.from({ length: 32 }, (_, i) => soundFirstMessage + i).filter(
@@ -965,12 +1159,19 @@ function deriveEngine19ABI({
       },
     });
 
+  const unreviewed = { ...engine23.unreviewed };
+  delete unreviewed['capabilities.windowBaseAccelerators'];
   return {
     ...engine23,
     id: `cs2-${engineVersion}`,
     profile,
     engineVersion,
     executableSha256,
+    capabilities: {
+      ...engine23.capabilities,
+      windowBaseAccelerators: true,
+    },
+    unreviewed,
     text: {
       ...engine23.text,
       cp932TaskKind: 47,
@@ -1063,24 +1264,34 @@ function deriveEngine19ABI({
         control: {
           unmapped: 'reject',
           raw: [
-            { min: 353, max: 358, offset: -40, kinds: [40] },
+            { min: 353, max: 358, offset: controlOffset, kinds: [40] },
             ...controlInput.map(([raw, canonical]) => ({
               ...toMessage(canonical, raw - canonical),
               kinds: [40],
             })),
-            { min: 319, max: 325, offset: 40, kinds: [42] },
+            {
+              min: 359 + controlOffset,
+              max: 365 + controlOffset,
+              offset: -controlOffset,
+              kinds: [42],
+            },
             ...controlInput.map(([raw, canonical]) => ({
               ...toMessage(raw, canonical - raw),
               kinds: [42],
             })),
           ],
           canonical: [
-            { min: 313, max: 318, offset: 40, kinds: [40] },
+            {
+              min: 353 + controlOffset,
+              max: 358 + controlOffset,
+              offset: -controlOffset,
+              kinds: [40],
+            },
             ...controlInput.map(([raw, canonical]) => ({
               ...toMessage(raw, canonical - raw),
               kinds: [40],
             })),
-            { min: 359, max: 365, offset: -40, kinds: [42] },
+            { min: 359, max: 365, offset: controlOffset, kinds: [42] },
             ...controlInput.map(([raw, canonical]) => ({
               ...toMessage(canonical, raw - canonical),
               kinds: [42],
@@ -1254,7 +1465,11 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     blockSizes[2] >= 32 &&
     mainCount >= 1000 &&
     mainCount <= 1600 &&
-    (drawEnable === null || (drawEnable >= 280 && drawEnable <= 320))
+    (systemVoiceRows === null || systemVoiceRows === 48) &&
+    (soundFirst === null || (soundFirst >= 180 && soundFirst <= 190)) &&
+    (drawEnable === null || (drawEnable >= 284 && drawEnable <= 310)) &&
+    (controlFirst === null || (controlFirst >= 375 && controlFirst <= 405)) &&
+    (textCp932First === null || (textCp932First >= 447 && textCp932First <= 480))
   ) {
     candidate = deriveModernABI(engine76, {
       engineVersion,
@@ -1271,8 +1486,13 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     blockSizes[0] >= 5628 &&
     blockSizes[1] === 60 &&
     blockSizes[2] >= 28 &&
+    (systemVoiceRows === null || systemVoiceRows === 48) &&
+    (soundFirst === null || soundFirst === 179) &&
     drawEnable === 281 &&
+    (particleTaskMessageStart === null || particleTaskMessageStart === 309) &&
     controlFirst === 372 &&
+    (scriptNotifications === null || scriptNotifications[570] === 437) &&
+    (textCp932First === null || textCp932First === 444) &&
     mainCount >= 980 &&
     mainCount <= 1150
   ) {
@@ -1291,28 +1511,46 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     blockSizes[1] === 60 &&
     blockSizes[2] === 28 &&
     features.freeType &&
+    (systemVoiceRows === null || systemVoiceRows === 48) &&
     hasMessageOffsets &&
     mainCount >= 900 &&
     mainCount <= 1050 &&
     soundFirstMessage >= 170 &&
     soundFirstMessage <= 178
   ) {
-    candidate = deriveEngine67FamilyABI({
-      engineVersion,
-      profile,
-      executableSha256,
-      mainCount,
-      systemVoiceQueryWordIndex,
-      particleTaskMessageStart,
-      soundFirstMessage,
-      areaOffset,
-      controlOffset,
-      screenPrimaryOffset,
-      screenMosaicOffset,
-      scriptNotifications,
-      textCp932First,
-      controlKinds: [40, 41, 42],
-    });
+    candidate =
+      soundFirstMessage <= 173
+        ? deriveEngine63FamilyABI({
+            engineVersion,
+            profile,
+            executableSha256,
+            mainCount,
+            systemVoiceQueryWordIndex,
+            particleTaskMessageStart,
+            soundFirstMessage,
+            areaOffset,
+            controlOffset,
+            screenPrimaryOffset,
+            screenMosaicOffset,
+            scriptNotifications,
+            textCp932First,
+          })
+        : deriveEngine67FamilyABI({
+            engineVersion,
+            profile,
+            executableSha256,
+            mainCount,
+            systemVoiceQueryWordIndex,
+            particleTaskMessageStart,
+            soundFirstMessage,
+            areaOffset,
+            controlOffset,
+            screenPrimaryOffset,
+            screenMosaicOffset,
+            scriptNotifications,
+            textCp932First,
+            controlKinds: [40, 41, 42],
+          });
   }
   // Family 4: Legacy 56-byte (2.6.1.23..62)
   else if (
