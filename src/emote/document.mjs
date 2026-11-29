@@ -130,9 +130,15 @@ const warnedVersions = new Set();
 export class EmoteDocument {
   static async open(
     bytes,
-    { warn = (message) => console.warn(message), expandedPSB, preparedAtlas, ...options } = {},
+    {
+      warn = (message) => console.warn(message),
+      expandedPSB,
+      preparedAtlas,
+      psbKey = null,
+      ...options
+    } = {},
   ) {
-    const psbOptions = { allowUnverifiedVersion: true };
+    const psbOptions = { allowUnverifiedVersion: true, psbKey };
     const psb = expandedPSB ? new PSB(expandedPSB, psbOptions) : await readPSB(bytes, psbOptions);
     const document = new EmoteDocument(psb, options);
     if (

@@ -8,10 +8,46 @@ export async function readPSB(bytes, options) {
 }
 const utf8 = new TextDecoder();
 
+export function decryptPSBBody(bytes, key) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 40 || key == null) return bytes;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (
+    view.getUint32(0, false) !== 0x50534200 ||
+    view.getUint16(4, true) !== 2 ||
+    view.getUint16(6, true) !== 0
+  )
+    return bytes;
+  const start = view.getUint32(12, true),
+    end = view.getUint32(24, true);
+  if (start < 40 || end <= start || end > bytes.length) return bytes;
+  const tag = bytes[start];
+  if (tag >= 13 && tag <= 20) return bytes;
+  const output = bytes.slice();
+  let x = 123456789,
+    y = 362436069,
+    z = 521288629,
+    w = key >>> 0,
+    current = 0;
+  for (let i = start; i < end; i++) {
+    if (current === 0) {
+      const t = (x ^ (x << 11)) >>> 0;
+      x = y;
+      y = z;
+      z = w;
+      w = (w ^ (w >>> 19) ^ t ^ (t >>> 8)) >>> 0;
+      current = w;
+    }
+    output[i] ^= current & 0xff;
+    current >>>= 8;
+  }
+  return output;
+}
+
 export class PSB {
   #rootStrings = null;
 
-  constructor(bytes, { allowUnverifiedVersion = false } = {}) {
+  constructor(bytes, { allowUnverifiedVersion = false, psbKey = null } = {}) {
+    if (psbKey != null) bytes = decryptPSBBody(bytes, psbKey);
     this.b = new Binary(bytes, 'PSB');
     if (!this.b.magic('PSB\0')) throw new Error('Expected PSB');
     this.version = this.b.u16(4);

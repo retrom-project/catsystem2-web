@@ -44,7 +44,8 @@ export class M2Owner {
       this.initialized = true;
       return;
     }
-    await (this.driverDiagnosis ??= diagnoseMountedEmoteDriver(this.world.game));
+    const diagnosis = await (this.driverDiagnosis ??= diagnoseMountedEmoteDriver(this.world.game));
+    this.psbKey = diagnosis?.psbKey ?? null;
     const game = this.world.game,
       bytes = game.readCategory
         ? await game.readCategory('m2view.cnf', 'm2config')
@@ -82,6 +83,7 @@ export class M2Owner {
             name: model,
             expandedPSB: prepared.expanded,
             preparedAtlas: prepared.atlas,
+            psbKey: this.psbKey ?? null,
           });
           if (prepared.atlas) this.scenePreparation.keepAtlas(document, prepared.scene);
           return (record.document = document);
@@ -90,7 +92,10 @@ export class M2Owner {
           bytes = game.requireCategory
             ? await game.requireCategory(model, 'm2psb')
             : await game.require(model);
-        return (record.document = await EmoteDocument.open(bytes, { name: model }));
+        return (record.document = await EmoteDocument.open(bytes, {
+          name: model,
+          psbKey: this.psbKey ?? null,
+        }));
       })();
       this.documents.set(model, record);
     }
