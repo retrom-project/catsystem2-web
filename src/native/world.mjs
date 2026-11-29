@@ -435,6 +435,10 @@ export class NativeWorld {
       this.runtime.register('main', id, (args, machine, task) =>
         nativeInput(id, args, machine, task, this),
       );
+    if (nativeABI(this.profile).messages.legacyTailSlots)
+      this.runtime.register('main', 703, (args, machine, task) =>
+        nativeInput(0x2bf, args, machine, task, this),
+      );
     for (const id of NATIVE_INPUT_CONTROL_IDS)
       this.runtime.register('main', id, (args, machine, task) =>
         nativeInputControl(id, args, machine, task, this),
@@ -473,6 +477,10 @@ export class NativeWorld {
         bitmap = images.get(handle);
       for (const name of ['canvasWidth', 'canvasHeight', 'offsetX', 'offsetY', 'baseX', 'baseY'])
         bitmap.state[name] = frame[name] ?? 0;
+      if (frame.alphaHint !== undefined) bitmap.state.alphaHint = frame.alphaHint;
+      if (frame.blendType !== undefined) bitmap.state.blendType = frame.blendType;
+      if (frame.imageMode !== undefined) bitmap.state.imageMode = frame.imageMode;
+      bitmap.state.attributes = (frame.attributes ?? []).map((attr) => structuredClone(attr));
       bitmap.state.rgba = new Uint8ClampedArray(frame.rgba);
       return handle;
     };

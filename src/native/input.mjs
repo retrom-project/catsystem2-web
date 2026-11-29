@@ -832,15 +832,17 @@ export class NativeInputPacket {
 
 export async function nativeInput(id, args, machine, task, world) {
   const count =
-    id === 0x18b
-      ? 3
-      : id === 0x18c
-        ? 0
-        : id === 0x11d
-          ? 1
-          : id === 0x11e
-            ? 0
-            : [4, 0, 2, 2, 2, 2, 3, 1, 0, 1, 2][id - 0x90];
+    id === 0x2bf
+      ? 4
+      : id === 0x18b
+        ? 3
+        : id === 0x18c
+          ? 0
+          : id === 0x11d
+            ? 1
+            : id === 0x11e
+              ? 0
+              : [4, 0, 2, 2, 2, 2, 3, 1, 0, 1, 2][id - 0x90];
   if (count === undefined) return undefined;
   if (args.length !== count)
     throw new Error(`KCS input native 0x${id.toString(16)} expects ${count} arguments`);
@@ -879,6 +881,13 @@ export async function nativeInput(id, args, machine, task, world) {
       break;
     case 0x96:
       await send(137, args[2], ((args[0] & 65535) | ((args[1] & 65535) << 16)) >>> 0);
+      break;
+    case 0x2bf:
+      await send(
+        args[3] ? 138 : 137,
+        args[2],
+        ((args[0] & 65535) | ((args[1] & 65535) << 16)) >>> 0,
+      );
       break;
     case 0x97:
       await send(139, 0, args[0]);

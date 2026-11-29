@@ -130,6 +130,7 @@ const reviewedBuilds = Object.freeze({
   '25e982fc8148c4d9d064b9a3948caad806fba8d4ecab9987211a2426b102efb1': 'witchgarden-engine-2.6.1.92',
   '69a06b969d65ae2a52e9ca86da2044d441cb9b7e3d394fcf58ca60f21b76e1f1': 'witchgarden-engine-2.6.1.92',
   '9f3a5ad0ed22074420685f1e2a3bc92436d68289c7bac854d5f7d7331dc3ef67': 'grisaia-jp-engine-2.6.1.23',
+  a9f8b08713aac278671853b2293a13b2623a122ede9341cb921901b09601cb52: 'utatemeguri-engine-2.5.3.19',
   ac226c8455eff72114d6b1b9929fae01ac49ba90b8ba579f049f179c4c6dd8d5: 'grisaia2-jp-engine-2.6.1.37',
   '21129f60de6bb6bd96f8ebcfef5c4b47ca6e4b6a18672fc976662c53ef23737e': 'futsuuno-engine-2.6.1.39',
   c2af2ee9baf4b26a3c2cf8a1c867f15f92b54ad1ac5fac381858046a47818f6c: 'grisaia3-jp-engine-2.6.1.58',

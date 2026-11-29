@@ -110,20 +110,22 @@ export class NativeMotionRegistry {
   }
 }
 
-function setState(manager, working, word, machine) {
+function setState(manager, working, word, machine, compact8c = false) {
   const bytes = new Uint8Array(0x90),
-    view = new DataView(bytes.buffer);
-  for (const [index, offset, length] of transfer) {
+    view = new DataView(bytes.buffer),
+    rows = compact8c ? transfer.slice(0, 8) : transfer;
+  for (const [index, offset, length] of rows) {
     if (index === 6 || index === 9) view.setUint32(offset, word(index), true);
     else bytes.set(machine.bytes(word(index), length), offset);
   }
   manager.setBank(working, bytes);
 }
-function getState(manager, working, word, machine, capturePointers) {
+function getState(manager, working, word, machine, capturePointers, compact8c = false) {
+  const rows = compact8c ? transfer.slice(0, 8) : transfer;
   // Declared words are already detached from VM memory. Snapshot mapped
   // trailing words before an overlapping output can change a later address.
-  const addresses = capturePointers ? transfer.map(([index]) => word(index)) : null;
-  for (const [index, offset, length] of transfer) {
+  const addresses = capturePointers ? rows.map(([index]) => word(index)) : null;
+  for (const [index, offset, length] of rows) {
     let address;
     if (working && index === 9) {
       // This mode needs a mapped host pointer. Zero is
@@ -219,7 +221,7 @@ export function nativeMotion(id, args, machine, services = {}, owner) {
         return done();
       case 0x12b:
       case 0x12d:
-        setState(manager, id === 0x12d, word, machine);
+        setState(manager, id === 0x12d, word, machine, behavior?.compactStateBytes === 0x8c);
         return done();
       case 0x12c:
       case 0x12e:
@@ -228,7 +230,9 @@ export function nativeMotion(id, args, machine, services = {}, owner) {
           id === 0x12e,
           word,
           machine,
-          behavior?.statePointersReadBeforeWrite && args.length < 10,
+          behavior?.statePointersReadBeforeWrite &&
+            args.length < (behavior?.compactStateBytes === 0x8c ? 9 : 10),
+          behavior?.compactStateBytes === 0x8c,
         );
         return done();
       case 0x12f:

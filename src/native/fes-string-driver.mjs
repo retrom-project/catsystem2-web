@@ -205,7 +205,8 @@ export class FESStringDriver {
     if (object.nativeType === 37 && !nativeABI(this.world.profile).capabilities.utf8Text)
       throw new Error('The registered ABI has no STRING8 task implementation');
     const child = this.world.objects.objects.get(object.nativeTaskID),
-      kind = object.nativeType === 29 ? 49 : object.nativeType === 37 ? 63 : 48;
+      cp932Kind = nativeABI(this.world.profile).text.cp932TaskKind ?? 48,
+      kind = object.nativeType === 29 ? 49 : object.nativeType === 37 ? 63 : cp932Kind;
     if (!child || child.kind !== kind || child.parent !== instance.runtimeID)
       throw new Error('FES STRING has no live owned World text task');
     return child.implementation;
@@ -219,9 +220,10 @@ export class FESStringDriver {
     if (object.deleted) return this.close(object);
     if (object.nativeType === 37 && !nativeABI(this.world.profile).capabilities.utf8Text)
       throw new Error('The registered ABI has no STRING8 task implementation');
+    const cp932Kind = nativeABI(this.world.profile).text.cp932TaskKind ?? 48;
     if (object.nativeTaskID == null)
       object.nativeTaskID = await this.world.objects.create({
-        kind: object.nativeType === 29 ? 49 : object.nativeType === 37 ? 63 : 48,
+        kind: object.nativeType === 29 ? 49 : object.nativeType === 37 ? 63 : cp932Kind,
         parent: instance.runtimeID,
         creator: instance.runtimeID,
         name: object.nativeType === 37 ? 'FE string UTF8' : 'FE string',

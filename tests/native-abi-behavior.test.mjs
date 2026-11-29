@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
   NATIVE_ABIS,
   nativeABI,
@@ -14,6 +15,12 @@ import {
   selectNativeProfile,
   verifyNativeExecutableStructure,
 } from '../src/native/profile.mjs';
+import { NativeConfiguration } from '../src/native/config.mjs';
+import { applyNativePreferences, serializeNativePreferences } from '../src/native/preferences.mjs';
+import { NativeFESConfiguration } from '../src/native/fes-config.mjs';
+import { readNativeStartupVCode2 } from '../src/native/startup-resources.mjs';
+import { MotionInstance } from '../src/motion/instance.mjs';
+import { startupVersionImage, startupXML } from './fixtures/ordinary-startup.mjs';
 
 for (const profile of Object.keys(NATIVE_ABIS)) {
   test(`normal ABI configuration layout does not require original Engine addresses: ${profile}`, () => {
@@ -614,4 +621,96 @@ test('finite old ABI normal requirements reject missing data and do not invent u
     assert.equal(typeof abi.unreviewed['capabilities.steam'], 'string');
     assert.equal(abi.tables.main.entries[688].status, 'unknown');
   }
+});
+
+test('2.5.3.19 compact MESSAGE config block shifts words 9..12 without log_limit', () => {
+  const profile = 'utatemeguri-engine-2.5.3.19';
+  const abi = nativeABI(profile);
+  assert.deepEqual(abi.configuration.blockSizes, [2856, 52, 28, 12]);
+  assert.equal(abi.text.cp932TaskKind, 47);
+  assert.deepEqual(abi.fes.controlResources.kinds, [40, 42]);
+  assert.equal(mapABIMessage(profile, 'control', 'raw', 353, 40), 313);
+  assert.equal(mapABIMessage(profile, 'control', 'canonical', 313, 40), 353);
+  assert.equal(mapABIMessage(profile, 'control', 'canonical', 364, 42), 324);
+
+  const config = new NativeConfiguration({ profile });
+  assert.equal(config.blocks[1].length, 52);
+  assert.equal(
+    applyNativePreferences(
+      config,
+      startupXML(
+        profile,
+        '<MESSAGE><enable_read>1</enable_read><read_color>1</read_color><skipspeed>1</skipspeed><contskip>1</contskip></MESSAGE>',
+      ),
+    ),
+    true,
+  );
+  const view = new DataView(config.blocks[1].buffer, config.blocks[1].byteOffset, 52);
+  assert.equal(view.getInt32(36, true), 1);
+  assert.equal(view.getInt32(40, true), 1);
+  assert.equal(view.getInt32(44, true), 1);
+  assert.equal(view.getInt32(48, true), 1);
+  const xml = new TextDecoder('shift_jis').decode(serializeNativePreferences(config));
+  assert.match(xml, /<skipspeed>1<\/skipspeed>/);
+  assert.match(xml, /<contskip>1<\/contskip>/);
+
+  const fesConfig = new NativeFESConfiguration({ configuration: config });
+  assert.equal(fesConfig.get('enable_readcol'), 1);
+  assert.equal(fesConfig.get('contskip'), 1);
+  fesConfig.set('readcol', 0);
+  assert.equal(view.getInt32(40, true), 0);
+});
+
+test('readNativeStartupVCode2 falls back to V_CODE/DATA when V_CODE2 is absent', () => {
+  const vectors = JSON.parse(
+    readFileSync(new URL('./fixtures/startup-blowfish/vectors.json', import.meta.url), 'utf8'),
+  );
+  const hex = (s) => Uint8Array.from(Buffer.from(s, 'hex'));
+  const v1 = vectors.authored.find((entry) => {
+    const raw = hex(entry.plainLEHex);
+    const end = raw.indexOf(0);
+    return end > 0 && raw.subarray(0, end).every((b) => b >= 0x20 && b <= 0x7e);
+  });
+  assert.ok(v1);
+  const keyRes = Uint8Array.from([...hex(v1.keyHex), 0], (b) => b ^ 0xcd);
+  const rawPlain = hex(v1.plainLEHex);
+  const end = rawPlain.indexOf(0);
+  const plainBytes = end < 0 ? rawPlain : rawPlain.subarray(0, end);
+  assert.ok(plainBytes.length > 0);
+  const peV1Only = startupVersionImage('2.5.3.19', [
+    { type: 'KEY_CODE', name: 'KEY', bytes: keyRes },
+    { type: 'V_CODE', name: 'DATA', bytes: hex(v1.cipherLEHex) },
+  ]);
+  assert.deepEqual(readNativeStartupVCode2(peV1Only), plainBytes);
+
+  const peBoth = startupVersionImage('2.6.1.76', [
+    { type: 'KEY_CODE', name: 'KEY', bytes: keyRes },
+    { type: 'V_CODE', name: 'DATA', bytes: new Uint8Array(16) },
+    { type: 'V_CODE2', name: 'DATA', bytes: hex(v1.cipherLEHex) },
+  ]);
+  assert.deepEqual(readNativeStartupVCode2(peBoth), plainBytes);
+});
+
+test('2.5.3.19 MotionInstance uses compact 0x8c layout with registers at offset 152', () => {
+  const minimalScript = {
+    code: new Uint8Array([0]),
+    codeSize: 1,
+    data: new Uint8Array(16),
+    stackSize: 64,
+    entry: 0,
+    version: 1,
+  };
+  const instance = new MotionInstance(minimalScript, {
+    profile: 'utatemeguri-engine-2.5.3.19',
+    registers: [42],
+  });
+  assert.equal(instance.layout.objectSize, 0x8c);
+  assert.equal(instance.layout.frame, 140);
+  assert.equal(instance.layout.active, 144);
+  assert.equal(instance.layout.skip, 148);
+  assert.equal(instance.layout.registers, 152);
+  assert.equal(instance.layout.sharedSize, 1188);
+  assert.equal(instance.shared.length, 1188);
+  assert.equal(instance.view.getFloat32(152, true), 42);
+  assert.equal(instance.object.length, 0x90);
 });

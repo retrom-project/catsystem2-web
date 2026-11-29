@@ -106,7 +106,9 @@ function startupResourceCipher(bytes, language = 0) {
 }
 
 export function readNativeStartupVCode2(bytes, language = 0) {
-  const input = findNativeStartupResource(bytes, 'V_CODE2', 'DATA', language);
+  const input =
+    findNativeStartupResource(bytes, 'V_CODE2', 'DATA', language) ??
+    findNativeStartupResource(bytes, 'V_CODE', 'DATA', language);
   if (!input || !input.size) return null;
   const cipher = startupResourceCipher(bytes, language),
     output = cipher.decryptResource(input.read()),

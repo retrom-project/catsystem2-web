@@ -526,9 +526,11 @@ export class NativeDisplayLogs {
   close() {}
 }
 export function installNativeDisplayLogs(world) {
-  const logs = (world.displayLogs = new NativeDisplayLogs(world));
+  const logs = (world.displayLogs = new NativeDisplayLogs(world)),
+    abi = nativeABI(world.profile);
+  if (abi.messages.legacyTailSlots) return;
   for (const id of NATIVE_DISPLAY_LOG_IDS)
-    if (id < nativeABI(world.profile).tables.main.count)
+    if (id < abi.tables.main.count)
       world.runtime.register('main', id, (args, machine, task) =>
         logs.apply(id, args, machine, task),
       );

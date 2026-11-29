@@ -73,6 +73,7 @@ async function ordinaryPlaneMovie(world, id, args, machine, task) {
 
 export function installNativePlaneMovieCommands(world) {
   world.planeMovies = new NativePlaneMovies(world);
+  if (nativeABI(world.profile).messages.legacyTailSlots) return;
   for (const id of PLANE_COMMANDS.keys())
     world.runtime.register('main', id, (args, machine, task) =>
       originalOwner(world)

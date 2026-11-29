@@ -16,7 +16,7 @@ export class NativeDrawTask {
     this.base = this.world.base(record);
     this.state = {
       renderer: null,
-      offset: null,
+      offset: nativeABI(this.world.profile).graphics.drawDefaultOffsetZero ? [0, 0] : null,
       enabled: 1,
       pending: 0,
       baseImage: null,
@@ -739,7 +739,31 @@ export async function nativeDraw(id, args, _machine, task, world) {
     case 0x103: {
       const fields = new Array(15).fill(0);
       fields[0] = args[2];
-      fields.splice(4, 10, ...args.slice(3, 10), Math.min(255, args[10] >>> 0), args[11], args[12]);
+      if (nativeABI(world.profile).graphics.drawCompactPacket) {
+        fields.splice(
+          4,
+          10,
+          floatBits(args[3] | 0),
+          floatBits(args[4] | 0),
+          0,
+          0,
+          0,
+          floatBits(1),
+          floatBits(1),
+          Math.min(255, args[5] >>> 0),
+          args[6],
+          args[7],
+        );
+      } else {
+        fields.splice(
+          4,
+          10,
+          ...args.slice(3, 10),
+          Math.min(255, args[10] >>> 0),
+          args[11],
+          args[12],
+        );
+      }
       await graphics.send(args[0], task.id, id === 0x101 ? 280 : 282, args[1], 0, packet(fields));
       return done();
     }

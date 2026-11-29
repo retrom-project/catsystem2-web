@@ -181,6 +181,19 @@ const unary = new Map([
   [15, radianToDegree],
 ]);
 
+const COMPACT_MOTION_ABI = Object.freeze({
+  ...MOTION_ABI,
+  objectSize: 0x8c,
+  sharedSize: 1188,
+  frame: 140,
+  active: 144,
+  skip: 148,
+  registers: 152,
+  extraData: 1176,
+  extraSize: 1180,
+  flags: 1184,
+});
+
 export class MotionInstance {
   constructor(
     script,
@@ -221,9 +234,14 @@ export class MotionInstance {
     this.currentMatrixFallback = abi.motion?.currentMatrixFallback;
     this.zeroWidthRotationReadsStack = abi.motion?.zeroWidthRotationReadsStack;
     this.calculations = calculations;
-    this.shared = new Uint8Array(MOTION_ABI.sharedSize);
+    this.layout = abi.motion?.compactStateBytes === 0x8c ? COMPACT_MOTION_ABI : MOTION_ABI;
+    this.shared = new Uint8Array(this.layout.sharedSize);
     this.view = new DataView(this.shared.buffer);
-    this.object.set(initialMotionObject());
+    this.displayTail = initialMotionObject().subarray(0x8c, 0x90);
+    this.displayKnown = null;
+    this.shared
+      .subarray(0, this.layout.objectSize)
+      .set(initialMotionObject().subarray(0, this.layout.objectSize));
     this.delay = delay >>> 0;
     this.random = random;
     this.onDebug = onDebug;
@@ -231,62 +249,81 @@ export class MotionInstance {
     this.calls = new Map();
     this.messages = [];
     this.machine = new MotionMachine(script, this, this.shared);
-    this.view.setInt32(MOTION_ABI.active, 1, true);
-    this.view.setUint32(MOTION_ABI.flags, flags, true);
+    this.view.setInt32(this.layout.active, 1, true);
+    this.view.setUint32(this.layout.flags, flags, true);
     this.setRegisters(registers);
     if (registerWords) this.setRegisterWords(registerWords);
     if (extra) this.setExtra(extra);
   }
   get object() {
-    return this.shared.subarray(0, MOTION_ABI.objectSize);
+    if (this.layout.objectSize === MOTION_ABI.objectSize)
+      return this.shared.subarray(0, MOTION_ABI.objectSize);
+    const out = new Uint8Array(MOTION_ABI.objectSize);
+    out.set(this.shared.subarray(0, this.layout.objectSize), 0);
+    out.set(this.displayTail, 0x8c);
+    return out;
   }
   setObject(bytes, known = null) {
     if (bytes.length !== MOTION_ABI.objectSize || (known && known.length !== bytes.length))
       throw new Error('Invalid MOT object bank size');
-    this.object.set(bytes);
-    this.machine.setKnowledge(this.shared, 0, MOTION_ABI.objectSize, known);
+    this.shared.subarray(0, this.layout.objectSize).set(bytes.subarray(0, this.layout.objectSize));
+    if (this.layout.objectSize < MOTION_ABI.objectSize) {
+      this.displayTail = bytes.slice(0x8c, 0x90);
+      this.displayKnown = known ? known.slice(0x8c, 0x90) : null;
+    }
+    this.machine.setKnowledge(
+      this.shared,
+      0,
+      this.layout.objectSize,
+      known ? known.subarray(0, this.layout.objectSize) : null,
+    );
   }
   objectKnowledge() {
-    const known = this.machine.unknownMemory?.get(this.shared)?.slice(0, MOTION_ABI.objectSize);
-    return known?.includes(0) ? known : null;
+    const raw = this.machine.unknownMemory?.get(this.shared)?.slice(0, this.layout.objectSize);
+    if (this.layout.objectSize === MOTION_ABI.objectSize) return raw?.includes(0) ? raw : null;
+    if (!raw?.includes(0) && !this.displayKnown?.includes(0)) return null;
+    const out = new Uint8Array(MOTION_ABI.objectSize).fill(1);
+    if (raw) out.set(raw, 0);
+    if (this.displayKnown) out.set(this.displayKnown, 0x8c);
+    return out;
   }
   get frame() {
-    return this.machine.load(0x80000000 + MOTION_ABI.frame) | 0;
+    return this.machine.load(0x80000000 + this.layout.frame) | 0;
   }
   get activeWord() {
-    return this.machine.load(0x80000000 + MOTION_ABI.active);
+    return this.machine.load(0x80000000 + this.layout.active);
   }
   get active() {
     return this.activeWord !== 0;
   }
   get skip() {
-    return this.machine.load(0x80000000 + MOTION_ABI.skip) !== 0;
+    return this.machine.load(0x80000000 + this.layout.skip) !== 0;
   }
   setRegisters(registers) {
-    for (let i = 0; i < MOTION_ABI.registerCount; i++)
-      this.view.setFloat32(MOTION_ABI.registers + i * 4, registers[i] ?? 0, true);
-    this.machine.setKnowledge(this.shared, MOTION_ABI.registers, 1024);
-    this.machine.store(0x80000000 + MOTION_ABI.active, 1);
+    for (let i = 0; i < this.layout.registerCount; i++)
+      this.view.setFloat32(this.layout.registers + i * 4, registers[i] ?? 0, true);
+    this.machine.setKnowledge(this.shared, this.layout.registers, 1024);
+    this.machine.store(0x80000000 + this.layout.active, 1);
   }
   setRegisterWords(bytes) {
     if (!(bytes instanceof Uint8Array) || bytes.length % 4)
       throw new TypeError('MOT register words must be raw DWORDs');
-    this.shared.fill(0, MOTION_ABI.registers, MOTION_ABI.registers + 1024);
-    this.shared.set(bytes.subarray(0, 1024), MOTION_ABI.registers);
-    this.machine.setKnowledge(this.shared, MOTION_ABI.registers, 1024);
-    this.machine.store(0x80000000 + MOTION_ABI.active, 1);
+    this.shared.fill(0, this.layout.registers, this.layout.registers + 1024);
+    this.shared.set(bytes.subarray(0, 1024), this.layout.registers);
+    this.machine.setKnowledge(this.shared, this.layout.registers, 1024);
+    this.machine.store(0x80000000 + this.layout.active, 1);
   }
   setExtra(bytes) {
     if (!(bytes instanceof Uint8Array)) throw new TypeError('MOT extra data must be bytes');
-    const old = this.machine.load(0x80000000 + MOTION_ABI.extraData);
+    const old = this.machine.load(0x80000000 + this.layout.extraData);
     if (old) this.machine.free(old);
     const address = bytes.length ? this.machine.allocate(bytes.length) : 0;
     if (bytes.length) this.machine.writeBytes(address, bytes);
-    this.machine.store(0x80000000 + MOTION_ABI.extraData, address);
-    this.machine.store(0x80000000 + MOTION_ABI.extraSize, bytes.length);
+    this.machine.store(0x80000000 + this.layout.extraData, address);
+    this.machine.store(0x80000000 + this.layout.extraSize, bytes.length);
   }
   setSkip(enabled = true) {
-    this.machine.store(0x80000000 + MOTION_ABI.skip, Number(enabled));
+    this.machine.store(0x80000000 + this.layout.skip, Number(enabled));
   }
   run() {
     // Native sub_8773A0 resets PC/SP/floor/FP, retaining data and heap allocations.
@@ -303,23 +340,23 @@ export class MotionInstance {
       throw new RangeError('MOT elapsed frame must be uint32');
     if (elapsed < this.delay && (!this.skipBypassesDelay || !this.skip))
       return { active: this.active, executed: 0, delayed: true };
-    this.machine.store(0x80000000 + MOTION_ABI.frame, elapsed - this.delay);
+    this.machine.store(0x80000000 + this.layout.frame, elapsed - this.delay);
     // Native updates still execute inactive records until their owner removes them.
     return this.run();
   }
   finish() {
-    const saved = this.shared.slice(MOTION_ABI.frame, MOTION_ABI.registers),
+    const saved = this.shared.slice(this.layout.frame, this.layout.registers),
       known =
         this.machine.unknownMemory
           ?.get(this.shared)
-          ?.slice(MOTION_ABI.frame, MOTION_ABI.registers) ?? null;
-    this.machine.store(0x80000000 + MOTION_ABI.frame, 0xffffffff);
+          ?.slice(this.layout.frame, this.layout.registers) ?? null;
+    this.machine.store(0x80000000 + this.layout.frame, 0xffffffff);
     this.setSkip();
     try {
       return this.run();
     } finally {
-      this.shared.set(saved, MOTION_ABI.frame);
-      this.machine.setKnowledge(this.shared, MOTION_ABI.frame, saved.length, known);
+      this.shared.set(saved, this.layout.frame);
+      this.machine.setKnowledge(this.shared, this.layout.frame, saved.length, known);
     }
   }
   native(id, args, machine) {
@@ -661,7 +698,7 @@ export class MotionInstance {
         return done();
       }
       case 38:
-        this.machine.store(0x80000000 + MOTION_ABI.active, 0);
+        this.machine.store(0x80000000 + this.layout.active, 0);
         return nativeReply(4);
       case 39:
         return word(this.random.rand());

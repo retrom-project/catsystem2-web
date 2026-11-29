@@ -144,20 +144,21 @@ function objects(configuration, extended) {
             ),
           );
   keyRows.push(leaf('enable_joypad', configuration.keys.enableJoypad));
+  const compact52 = configuration.blocks[1].length === 52;
   const message = [
     ...(extended ? [['enable_read_sel', 17]] : []),
     ...(configuration.blocks[1].length > 56 ? [['wipe', 14]] : []),
-    ['contskip', 13],
-    ['skipspeed', 12],
-    ['read_color', 11],
-    ['enable_read', 10],
+    ['contskip', compact52 ? 12 : 13],
+    ['skipspeed', compact52 ? 11 : 12],
+    ['read_color', compact52 ? 10 : 11],
+    ['enable_read', compact52 ? 9 : 10],
     ...(extended
       ? [
           ['autoleft', 16],
           ['ctrlmode', 15],
         ]
       : []),
-    ['log_limit', 9],
+    ...(!compact52 ? [['log_limit', 9]] : []),
     ['skip_full', 8],
     ['waitpcm', 7],
     ['still', 5],

@@ -2206,6 +2206,14 @@ export function installNativeGraphics(world) {
     world.runtime.register('main', id, (args, machine, task) =>
       nativeGraphics(id, args, machine, task, world),
     );
+  if (nativeABI(world.profile).messages.legacyTailSlots) {
+    world.runtime.register('main', 699, (args, machine, task) =>
+      nativeGraphics(0x350, args, machine, task, world),
+    );
+    world.runtime.register('main', 702, (args, machine, task) =>
+      nativeGraphics(0x351, args, machine, task, world),
+    );
+  }
   for (const id of NATIVE_MESH_IDS)
     world.runtime.register('main', id, (args, machine, task) =>
       nativeMesh(id, args, machine, task, world),

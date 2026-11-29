@@ -239,11 +239,12 @@ export class NativeConfiguration {
       const word = layout.volumeWord + i;
       set(voice, word, integer(root, `VOICE/vol/${name}`, get(voice, word)));
     }
+    const compact52 = message.length === 52;
     for (const [index, path] of [
-      [9, 'GAME/log/limit'],
-      [10, 'GAME/read/enable'],
-      [11, 'GAME/read/color'],
-      [12, 'GAME/skipspeed'],
+      ...(!compact52 ? [[9, 'GAME/log/limit']] : []),
+      [compact52 ? 9 : 10, 'GAME/read/enable'],
+      [compact52 ? 10 : 11, 'GAME/read/color'],
+      [compact52 ? 11 : 12, 'GAME/skipspeed'],
       [14, 'GAME/string/wipe'],
       [15, 'GAME/ctrlmode'],
       [16, 'GAME/autoleft'],
@@ -262,8 +263,11 @@ export class NativeConfiguration {
 
   applyPreferences(root) {
     this.fields.applyAdvancedPreferences(root);
-    for (const [block, word, path] of preferenceFields) {
-      const bytes = this.blocks[block];
+    const compact52 = this.blocks[1].length === 52;
+    for (const [block, rawWord, path] of preferenceFields) {
+      if (compact52 && block === 1 && rawWord === 9) continue;
+      const word = compact52 && block === 1 && rawWord >= 10 ? rawWord - 1 : rawWord,
+        bytes = this.blocks[block];
       if (word * 4 < bytes.length) set(bytes, word, integer(root, path, get(bytes, word)));
     }
     const [voice] = this.blocks,

@@ -62,10 +62,18 @@ export function installNativeWindowCommands(world) {
     });
     return nativeReply(2);
   });
-  const directClose = nativeABI(world.profile).messages.windowDirectClose;
+  const abi = nativeABI(world.profile),
+    directClose = abi.messages.windowDirectClose;
   if (directClose !== undefined)
     world.runtime.services.exit = (confirm) => world.window.post(confirm ? 0x10 : directClose);
-  for (const [id, message] of scriptMessages)
+  const commands = abi.messages.legacyTailSlots
+    ? [
+        [696, 0x469],
+        [697, 0x46a],
+        [698, 0x46b],
+      ]
+    : scriptMessages;
+  for (const [id, message] of commands)
     world.runtime.register('main', id, () => {
       world.window.post(message);
       return nativeReply(2);

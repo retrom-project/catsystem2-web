@@ -91,7 +91,7 @@ export class NativeFESConfiguration {
     Object.assign(this, { configuration, languages, isWindow, emit, changed, m2 });
   }
   recognized(name) {
-    const field = blockFields[name],
+    const field = this.blockField(name),
       volume = volumeFields.indexOf(name);
     return (
       FES_CONFIGURATION_FIELDS.includes(name) &&
@@ -104,7 +104,10 @@ export class NativeFESConfiguration {
     const volume = volumeFields.indexOf(name),
       { volumeWord, muteWord } = this.configuration.voiceLayout;
     if (volume >= 0) return [0, volume < 5 ? volumeWord + volume : muteWord + volume - 5];
-    return blockFields[name];
+    const field = blockFields[name];
+    if (field && field[0] === 1 && field[1] >= 10 && this.configuration.blocks[1].length === 52)
+      return [1, field[1] - 1];
+    return field;
   }
   get(name, ex1 = 0, ex2 = 0, { legacyVolume = false } = {}) {
     if (legacyVolume) {

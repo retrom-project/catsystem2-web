@@ -687,6 +687,338 @@ function deriveEngine68ABI() {
 
 const engine68 = deriveEngine68ABI();
 
+function deriveEngine19ABI({
+  engineVersion = '2.5.3.19',
+  profile = 'utatemeguri-engine-2.5.3.19',
+  executableSha256 = 'a9f8b08713aac278671853b2293a13b2623a122ede9341cb921901b09601cb52',
+  mainCount = 704,
+  blockSizes = [2856, 52, 28, 12],
+  systemVoiceRows = 32,
+  systemVoiceQueryWordIndex = -2959,
+  particleTaskMessageStart = 277,
+  soundFirstMessage = 163,
+  areaOffset = -29,
+  screenPrimaryOffset = -52,
+  screenMosaicOffset = -104,
+  scriptNotifications = { 570: 383, 571: 386, 572: 385 },
+  textCp932First = 390,
+} = {}) {
+  const toMessage = (min, offset = 0) => ({ min, max: min, offset });
+  const soundShift = 179 - soundFirstMessage;
+  const soundLastMessage = soundFirstMessage + 31;
+  const soundMessages = Array.from({ length: 32 }, (_, i) => soundFirstMessage + i).filter(
+    (id) => id !== soundFirstMessage + 20 && id !== soundFirstMessage + 23,
+  );
+  const toSound = (id) => toMessage(id + soundShift, -soundShift);
+  const fesSoundOffsets = [0, 2, 3, 4, 5, 6, 7, 10, 21, 26, 30, 31];
+  const controlInput = [
+    [5, 6],
+    [8, 9],
+    [9, 10],
+    [59, 64],
+  ];
+  const missingHeads = new Set([
+    'baseimg_pri',
+    'decode',
+    'fontcom',
+    'force_redraw',
+    'fw_actcode',
+    'fw_activate',
+    'fw_auth',
+    'fw_destroy',
+    'fw_hash',
+    'fw_init',
+    'fw_limitpos',
+    'fw_status',
+    'fw_uniquecode',
+    'getweek',
+    'lockactive',
+    'rdraw',
+    'rwipe',
+    'savecopy',
+    'sendbtn',
+    'wbreak',
+    'xchgcursor',
+  ]);
+  const commonShared = engine23.fes.commonHeads.shared.filter((head) => !missingHeads.has(head));
+  const missingDefs = new Set([
+    'SCROLL2',
+    'DIFIMAGE',
+    'RDRAW',
+    'RWIPE',
+    'NUMIMG',
+    'NVSTRING',
+    'WBREAK',
+  ]);
+  const sliced = sliceMainTable(engine23.tables.main, mainCount);
+  const remappedTail = new Set([696, 697, 698, 699, 700, 701, 702, 703]);
+  const filteredSignatures = [];
+  for (const group of sliced.signatures ?? []) {
+    const ids = group.ids.filter((id) => !remappedTail.has(id));
+    if (ids.length) filteredSignatures.push({ ...group, ids });
+  }
+  const tailOverrideSlots = [696, 697, 698, 699, 700, 701, 702, 703].filter((id) => id < mainCount);
+  const wordParam = (name, description) => ({
+    name,
+    description,
+    type: { kind: 'integer', bits: 32, signed: false },
+  });
+  const outWordParam = (name, description) => ({
+    name,
+    description,
+    type: {
+      kind: 'pointer',
+      addressSpace: 'vm',
+      direction: 'out',
+      target: { kind: 'integer', bits: 32, signed: true },
+    },
+  });
+  const tailSigDefs = {
+    696: { argumentWords: 0, parameters: [] },
+    697: { argumentWords: 0, parameters: [] },
+    698: { argumentWords: 0, parameters: [] },
+    699: {
+      argumentWords: 2,
+      parameters: [wordParam('task', 'Plane task ID'), wordParam('value', 'Plane command word')],
+    },
+    700: {
+      argumentWords: 4,
+      parameters: [
+        outWordParam('left', 'Drawing rectangle left'),
+        outWordParam('top', 'Drawing rectangle top'),
+        outWordParam('width', 'Drawing rectangle width'),
+        outWordParam('height', 'Drawing rectangle height'),
+      ],
+    },
+    701: {
+      argumentWords: 4,
+      parameters: [
+        wordParam('x', 'Movie X'),
+        wordParam('y', 'Movie Y'),
+        wordParam('width', 'Movie width'),
+        wordParam('height', 'Movie height'),
+      ],
+    },
+    702: {
+      argumentWords: 2,
+      parameters: [wordParam('task', 'Plane task ID'), wordParam('value', 'Plane command word')],
+    },
+    703: {
+      argumentWords: 4,
+      parameters: [
+        wordParam('x', 'Target X'),
+        wordParam('y', 'Target Y'),
+        wordParam('frames', 'Warp frame count'),
+        wordParam('force', 'Nonzero bypasses auto-cursor preference'),
+      ],
+    },
+  };
+  for (const id of tailOverrideSlots)
+    filteredSignatures.push({
+      ids: [id],
+      fields: {
+        ...tailSigDefs[id],
+        result: { kind: 'void', description: 'void' },
+        controlCodes: [2],
+        resultWritten: false,
+      },
+    });
+
+  return {
+    ...engine23,
+    id: `cs2-${engineVersion}`,
+    profile,
+    engineVersion,
+    executableSha256,
+    text: {
+      ...engine23.text,
+      cp932TaskKind: 47,
+      remainingTaskKinds: [47],
+      layoutModes: engine23.text.layoutModes.filter(
+        (mode) => !['vpcolor', 'weight'].includes(mode),
+      ),
+      resourceMessages: {
+        ...engine23.text.resourceMessages,
+        first: { cp932: textCp932First, nv: null, utf8: null },
+      },
+    },
+    configuration: {
+      ...engine23.configuration,
+      blockSizes,
+      systemVoiceRows,
+      systemVoiceQueryWordIndex,
+      defaults: {
+        ...engine23.configuration.defaults,
+        message: [
+          ...engine23.configuration.defaults.message.slice(0, 9),
+          ...engine23.configuration.defaults.message.slice(10, 14),
+        ],
+      },
+    },
+    graphics: {
+      ...engine23.graphics,
+      drawCompactPacket: true,
+      drawDefaultOffsetZero: true,
+    },
+    motion: {
+      ...engine23.motion,
+      compactStateBytes: 0x8c,
+    },
+    movie: {
+      ...engine23.movie,
+      singleton: true,
+    },
+    particle: {
+      ...engine23.particle,
+      taskMessageStart: particleTaskMessageStart,
+    },
+    sound: {
+      ...engine23.sound,
+      firstMessage: soundFirstMessage,
+      lastMessage: soundLastMessage,
+      delegateFrom: soundLastMessage + 1,
+    },
+    fes: {
+      ...engine23.fes,
+      controlResources: {
+        ...engine23.fes.controlResources,
+        kinds: [40, 42],
+      },
+      definitionTypes: engine23.fes.definitionTypes.filter((type) => !missingDefs.has(type)),
+      commonHeads: {
+        ...engine23.fes.commonHeads,
+        shared: commonShared,
+        count: commonShared.length,
+      },
+    },
+    messages: {
+      ...engine23.messages,
+      legacyTailSlots: true,
+      scriptNotifications,
+      root: {
+        ...engine23.messages.root,
+        soundReset: soundFirstMessage + 15,
+      },
+      channels: {
+        ...engine23.messages.channels,
+        taskQueries: {
+          unmapped: 'reject',
+          raw: [{ ...toMessage(175 - soundShift, soundShift), kinds: [12] }],
+          canonical: [{ ...toMessage(175, -soundShift), kinds: [12] }],
+        },
+        base: {
+          unmapped: 'reject',
+          raw: [
+            ...[1, 2, 3].map((id) => toMessage(id)),
+            ...[13, 23, 24, 29].map((id) => toMessage(id, -1)),
+            { ...toMessage(262, areaOffset), kinds: [0] },
+          ],
+          canonical: [
+            ...[1, 2, 3].map((id) => toMessage(id)),
+            ...[12, 22, 23, 28].map((id) => toMessage(id, 1)),
+            { ...toMessage(262 + areaOffset, -areaOffset), kinds: [0] },
+          ],
+        },
+        control: {
+          unmapped: 'reject',
+          raw: [
+            { min: 353, max: 358, offset: -40, kinds: [40] },
+            ...controlInput.map(([raw, canonical]) => ({
+              ...toMessage(canonical, raw - canonical),
+              kinds: [40],
+            })),
+            { min: 319, max: 325, offset: 40, kinds: [42] },
+            ...controlInput.map(([raw, canonical]) => ({
+              ...toMessage(raw, canonical - raw),
+              kinds: [42],
+            })),
+          ],
+          canonical: [
+            { min: 313, max: 318, offset: 40, kinds: [40] },
+            ...controlInput.map(([raw, canonical]) => ({
+              ...toMessage(raw, canonical - raw),
+              kinds: [40],
+            })),
+            { min: 359, max: 365, offset: -40, kinds: [42] },
+            ...controlInput.map(([raw, canonical]) => ({
+              ...toMessage(canonical, raw - canonical),
+              kinds: [42],
+            })),
+          ],
+        },
+        screen: {
+          unmapped: 'reject',
+          raw: [
+            { ...toMessage(389, screenPrimaryOffset), kinds: [0, 39] },
+            { min: 377, max: 388, offset: screenPrimaryOffset },
+            ...[516, 517, 518, 519, 520, 521, 522].map((id) => toMessage(id, screenMosaicOffset)),
+          ],
+          canonical: [
+            { ...toMessage(389 + screenPrimaryOffset, -screenPrimaryOffset), kinds: [0, 39] },
+            {
+              min: 377 + screenPrimaryOffset,
+              max: 388 + screenPrimaryOffset,
+              offset: -screenPrimaryOffset,
+            },
+            ...[516, 517, 518, 519, 520, 521, 522].map((id) =>
+              toMessage(id + screenMosaicOffset, -screenMosaicOffset),
+            ),
+          ],
+        },
+        planeMesh: {
+          unmapped: 'reject',
+          raw: [{ ...toMessage(83, -6), kinds: [2] }],
+          canonical: [{ ...toMessage(77, 6), kinds: [2] }],
+        },
+        area: {
+          unmapped: 'reject',
+          raw: [
+            ...[257, 258, 259, 261, 263, 264, 273, 274].map((id) => toMessage(id, areaOffset)),
+            { ...toMessage(260, areaOffset), kinds: [26, 27] },
+            { ...toMessage(262, areaOffset), kinds: [0, 26, 27] },
+            { ...toMessage(275, areaOffset), kinds: [27] },
+          ],
+          canonical: [
+            ...[257, 258, 259, 261, 263, 264, 273, 274].map((id) =>
+              toMessage(id + areaOffset, -areaOffset),
+            ),
+            { ...toMessage(260 + areaOffset, -areaOffset), kinds: [26, 27] },
+            { ...toMessage(262 + areaOffset, -areaOffset), kinds: [0, 26, 27] },
+            { ...toMessage(275 + areaOffset, -areaOffset), kinds: [27] },
+          ],
+        },
+        sound: {
+          unmapped: 'reject',
+          canonical: [
+            toMessage(19),
+            ...[1, 2, 3].map((id) => toMessage(id)),
+            toMessage(21, 1),
+            ...soundMessages.map((id) => toMessage(id, soundShift)),
+          ],
+          raw: [
+            ...[1, 2, 3].map((id) => toMessage(id)),
+            toMessage(22, -1),
+            ...soundMessages.map(toSound),
+          ],
+        },
+        fesSound: {
+          unmapped: 'reject',
+          raw: fesSoundOffsets.map((delta) => toSound(soundFirstMessage + delta)),
+        },
+      },
+    },
+    tables: {
+      ...engine23.tables,
+      main: {
+        ...sliced,
+        signatures: filteredSignatures,
+      },
+    },
+  };
+}
+
+const engine19 = deriveEngine19ABI();
+
 export const NATIVE_ABIS = freeze(
   Object.fromEntries(
     [
@@ -703,6 +1035,7 @@ export const NATIVE_ABIS = freeze(
       engine39,
       engine37,
       engine23,
+      engine19,
     ].map((abi) => [abi.profile, resolveABI(abi)]),
   ),
 );
@@ -737,11 +1070,12 @@ function validateConfiguration(abi) {
     voice = configuration?.defaults?.voiceRecords,
     compactVoice = voice?.stride === 88 && [32, 48].includes(voice.count),
     blockSizes = configuration?.blockSizes,
-    compactMessage = blockSizes?.[1] === 56,
+    compactMessageBytes = blockSizes?.[1] === 52 || blockSizes?.[1] === 56 ? blockSizes[1] : null,
+    compactMessage = compactMessageBytes !== null,
     word = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff,
     minimumBlocks = [
       compactVoice ? (voice.count === 32 ? 2856 : 4264) : 5628,
-      compactMessage ? 56 : 60,
+      compactMessageBytes ?? 60,
       28,
       12,
     ];
@@ -781,7 +1115,7 @@ function validateConfiguration(abi) {
     )
   )
     throw new Error(`Invalid ABI behavior data ${abi.id}: canonical configuration layout`);
-  return compactMessage ? 14 : 15;
+  return compactMessageBytes ? compactMessageBytes / 4 : 15;
 }
 
 function behaviorAt(abi, path) {
