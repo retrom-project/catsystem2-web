@@ -86,7 +86,7 @@ function sliceMainTable(main, count) {
     if (ids.length) slots[status] = ids;
   }
   const result = { count, slots };
-  for (const field of ['signatures', 'evidence', 'migrationReview']) {
+  for (const field of ['signatures', 'evidence', 'migrationReview', 'observedArgumentWords']) {
     const groups = filterGroups(main[field]);
     if (groups) result[field] = groups;
   }
@@ -420,42 +420,121 @@ const engine58 = deriveLegacy63ABI({
   includeRedirectHeads: true,
 });
 
-const engine90ExtraSlots = Array.from({ length: 25 }, (_, index) => 1055 + index);
-const engine90Configuration = { ...engine76.configuration };
-delete engine90Configuration.memory;
-const engine90Layouts = { ...engine76.layouts };
-delete engine90Layouts.configurationQuery;
-const engine90 = {
-  ...engine76,
-  id: 'cs2-2.6.1.90',
-  profile: 'amakano2-engine-2.6.1.90',
-  engineVersion: '2.6.1.90',
-  executableSha256: '8c64af7a27380e088cf6bbaa916eb4c15f5d32e360eb6668f1d5f4a0c61e8fa4',
-  configuration: engine90Configuration,
-  layouts: engine90Layouts,
-  tables: {
-    ...engine76.tables,
-    main: {
-      ...engine76.tables.main,
-      count: 1080,
+function deriveModernABI(
+  base,
+  { engineVersion, profile, executableSha256, mainCount, extraDeclared = [] },
+) {
+  const configuration = { ...base.configuration };
+  delete configuration.memory;
+  const layouts = { ...base.layouts };
+  delete layouts.configurationQuery;
+  let main;
+  if (mainCount < base.tables.main.count) {
+    main = sliceMainTable(base.tables.main, mainCount);
+  } else if (mainCount > base.tables.main.count) {
+    const declaredIds = extraDeclared.map((entry) => entry.id).sort((a, b) => a - b);
+    const declaredSet = new Set(declaredIds);
+    const extraSlots = Array.from(
+      { length: mainCount - base.tables.main.count },
+      (_, index) => base.tables.main.count + index,
+    );
+    const unknownExtra = extraSlots.filter((id) => !declaredSet.has(id));
+    main = {
+      ...base.tables.main,
+      count: mainCount,
       slots: {
-        ...engine76.tables.main.slots,
-        unknown: [...(engine76.tables.main.slots.unknown ?? []), ...engine90ExtraSlots],
+        ...base.tables.main.slots,
+        declared: [...(base.tables.main.slots.declared ?? []), ...declaredIds],
+        unknown: [...(base.tables.main.slots.unknown ?? []), ...unknownExtra],
       },
       observedArgumentWords: [
-        ...engine76.tables.main.observedArgumentWords,
-        { ids: engine90ExtraSlots, value: [] },
+        ...base.tables.main.observedArgumentWords,
+        ...(unknownExtra.length ? [{ ids: unknownExtra, value: [] }] : []),
+        ...extraDeclared.map((entry) => ({
+          ids: [entry.id],
+          value: entry.observedArgumentWords ?? [],
+        })),
       ],
+      evidence: [
+        ...base.tables.main.evidence,
+        ...extraDeclared.map((entry) => ({
+          ids: [entry.id],
+          value: entry.evidence,
+        })),
+      ],
+    };
+  } else {
+    main = base.tables.main;
+  }
+  return {
+    ...base,
+    id: `cs2-${engineVersion}`,
+    profile,
+    engineVersion,
+    executableSha256,
+    configuration,
+    layouts,
+    tables: {
+      ...base.tables,
+      main,
     },
+  };
+}
+
+const modernUtf8ExtraDeclared = [
+  {
+    id: 1063,
+    observedArgumentWords: [2],
+    evidence: 'reviewed-pe-2.6.1.80-utf8-from-cp932',
   },
-};
+];
+
+const engine73 = deriveModernABI(engine74, {
+  engineVersion: '2.6.1.73',
+  profile: 'amakano-engine-2.6.1.73',
+  executableSha256: 'd64ab86658427268e892baddc0a1bd14b25aefc209c7b0b0652e37d1f0f1f35d',
+  mainCount: 1003,
+});
+
+const engine80 = deriveModernABI(engine76, {
+  engineVersion: '2.6.1.80',
+  profile: 'island-engine-2.6.1.80',
+  executableSha256: '4ccb48ad4bb6bfb5a15a45b8e1f2c2e62072cfad9f1487f869561a473770ed94',
+  mainCount: 1065,
+  extraDeclared: modernUtf8ExtraDeclared,
+});
+
+const engine90 = deriveModernABI(engine76, {
+  engineVersion: '2.6.1.90',
+  profile: 'amakano2-engine-2.6.1.90',
+  executableSha256: '8c64af7a27380e088cf6bbaa916eb4c15f5d32e360eb6668f1d5f4a0c61e8fa4',
+  mainCount: 1080,
+  extraDeclared: modernUtf8ExtraDeclared,
+});
+
+const engine92 = deriveModernABI(engine76, {
+  engineVersion: '2.6.1.92',
+  profile: 'witchgarden-engine-2.6.1.92',
+  executableSha256: '25e982fc8148c4d9d064b9a3948caad806fba8d4ecab9987211a2426b102efb1',
+  mainCount: 1087,
+  extraDeclared: modernUtf8ExtraDeclared,
+});
 
 export const NATIVE_ABIS = freeze(
   Object.fromEntries(
-    [engine74, engine76, engine90, engine63, engine67, engine58, engine37, engine23].map((abi) => [
-      abi.profile,
-      resolveABI(abi),
-    ]),
+    [
+      engine73,
+      engine74,
+      engine76,
+      engine80,
+      engine90,
+      engine92,
+      engine63,
+      engine67,
+      engine58,
+      engine37,
+      engine23,
+    ].map((abi) => [abi.profile, resolveABI(abi)]),
   ),
 );
 

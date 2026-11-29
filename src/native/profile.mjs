@@ -102,6 +102,11 @@ export function nativeModuleMetadata(profile, module) {
 // Only exact, independently reviewed executable bytes enable these tables.
 // Content metadata and caller options cannot extend this registry.
 const reviewedBuilds = Object.freeze({
+  d64ab86658427268e892baddc0a1bd14b25aefc209c7b0b0652e37d1f0f1f35d: Object.freeze({
+    profile: 'amakano-engine-2.6.1.73',
+    narrowEncoding: 'gbk',
+    localized: true,
+  }),
   '0e1dde51e86e9152d8e1d27b82efb15916cb9f82d23dd30990212fafd96c8b9f': 'sdk-4.01-engine-2.6.1.74',
   '8d19d81e0516b85be17af6f11482d96da3da3cae297e9fe90d3614aac4d27fd4': 'sdk-4.01-engine-2.6.1.74',
   '66825cea7b9a4e237681958ea98b934cbf823eae42d37b58f7504768933b94bd': Object.freeze({
@@ -115,11 +120,15 @@ const reviewedBuilds = Object.freeze({
   '638e1bfc27fcde4d52f1f7749ad84b31fc1fb8ec79599037000cf126139866c0':
     'nekopara-vol3-engine-2.6.1.76',
   ae7b87b4251003f9f4849391cb748f0a0c9a08a4fca4995226540d81f0f82051: 'nekopara-vol3-engine-2.6.1.76',
+  '4ccb48ad4bb6bfb5a15a45b8e1f2c2e62072cfad9f1487f869561a473770ed94': 'island-engine-2.6.1.80',
+  dea4bad7c2e9e1dace04ba54f804ae2284a5c00329a4252c4e6da05372737ce0: 'island-engine-2.6.1.80',
   '8c64af7a27380e088cf6bbaa916eb4c15f5d32e360eb6668f1d5f4a0c61e8fa4': 'amakano2-engine-2.6.1.90',
   '24bc01435108ee9341b852caddaba7c5c8903460a28b810ced5658ae6c2b1784': 'amakano2-engine-2.6.1.90',
   '821577aa704fe5797186c31c647c67c83bb5cf307ccf3c60dcaf6a5316da0dd3': 'amakano2-engine-2.6.1.90',
   '63de0e14cd8ce11ad2d68e7ed6076641ff5e5b73d822603cc52764009d812976': 'amakano2-engine-2.6.1.90',
   '5869b7d03a636c200f5042f0c3fc37878a362615bf724f58d47aec5eb8b2d44c': 'amakano2-engine-2.6.1.90',
+  '25e982fc8148c4d9d064b9a3948caad806fba8d4ecab9987211a2426b102efb1': 'witchgarden-engine-2.6.1.92',
+  '69a06b969d65ae2a52e9ca86da2044d441cb9b7e3d394fcf58ca60f21b76e1f1': 'witchgarden-engine-2.6.1.92',
   '9f3a5ad0ed22074420685f1e2a3bc92436d68289c7bac854d5f7d7331dc3ef67': 'grisaia-jp-engine-2.6.1.23',
   ac226c8455eff72114d6b1b9929fae01ac49ba90b8ba579f049f179c4c6dd8d5: 'grisaia2-jp-engine-2.6.1.37',
   c2af2ee9baf4b26a3c2cf8a1c867f15f92b54ad1ac5fac381858046a47818f6c: 'grisaia3-jp-engine-2.6.1.58',

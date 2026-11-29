@@ -13,9 +13,12 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
   assert.deepEqual(
     Object.values(NATIVE_ABIS).map((abi) => abi.engineVersion),
     [
+      '2.6.1.73',
       '2.6.1.74',
       '2.6.1.76',
+      '2.6.1.80',
       '2.6.1.90',
+      '2.6.1.92',
       '2.6.1.63',
       '2.6.1.67',
       '2.6.1.58',
@@ -33,7 +36,10 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
       assert.ok(definition.entries.every((entry, id) => entry.id === id));
     }
   }
-  assert.equal(slots, 8826);
+  assert.equal(slots, 12401);
+  assert.equal(abiForEngineVersion('2.6.1.73').tables.main.count, 1003);
+  assert.equal(abiForEngineVersion('2.6.1.80').tables.main.count, 1065);
+  assert.equal(abiForEngineVersion('2.6.1.92').tables.main.count, 1087);
   const abi37 = abiForEngineVersion('2.6.1.37');
   assert.equal(abi37.tables.main.count, 882);
   assert.deepEqual(abi37.configuration.blockSizes, [2856, 56, 28, 12]);

@@ -36663,6 +36663,46 @@ export const NATIVE_SEMANTICS = freeze({
         review: 'declared',
       },
     },
+    1063: {
+      name: 'utf8.fromCP932',
+      family: 'utf8',
+      signature: {
+        argumentWords: 2,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'VMptr UTF8Destination',
+            name: 'UTF8Destination',
+            type: {
+              addressSpace: 'vm',
+              direction: 'out',
+              kind: 'pointer',
+              target: {
+                kind: 'unknown',
+              },
+            },
+          },
+          {
+            description: 'VMptr CP932Source',
+            name: 'CP932Source',
+            type: {
+              addressSpace: 'vm',
+              direction: 'in',
+              kind: 'pointer',
+              target: {
+                kind: 'unknown',
+              },
+            },
+          },
+        ],
+        result: {
+          description: 'void',
+          kind: 'void',
+        },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
   },
   generic: {
     0: {
