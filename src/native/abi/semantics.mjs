@@ -36703,6 +36703,149 @@ export const NATIVE_SEMANTICS = freeze({
         review: 'declared',
       },
     },
+    1065: {
+      name: 'camera.reset',
+      family: 'graphics',
+      signature: {
+        argumentWords: 1,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'int taskID',
+            name: 'taskID',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: true,
+            },
+          },
+        ],
+        result: {
+          description: 'void',
+          kind: 'void',
+        },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1066: {
+      name: 'plane.attachCamera',
+      family: 'graphics',
+      signature: {
+        argumentWords: 2,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'int taskID',
+            name: 'taskID',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: true,
+            },
+          },
+          {
+            description: 'int cameraTaskID',
+            name: 'cameraTaskID',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: true,
+            },
+          },
+        ],
+        result: {
+          description: 'void',
+          kind: 'void',
+        },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1067: {
+      name: 'plane.detachCamera',
+      family: 'graphics',
+      signature: {
+        argumentWords: 1,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'int taskID',
+            name: 'taskID',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: true,
+            },
+          },
+        ],
+        result: {
+          description: 'void',
+          kind: 'void',
+        },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1068: {
+      name: 'particle.attachCamera',
+      family: 'graphics',
+      signature: {
+        argumentWords: 2,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'int taskID',
+            name: 'taskID',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: true,
+            },
+          },
+          {
+            description: 'int cameraTaskID',
+            name: 'cameraTaskID',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: true,
+            },
+          },
+        ],
+        result: {
+          description: 'void',
+          kind: 'void',
+        },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1069: {
+      name: 'particle.detachCamera',
+      family: 'graphics',
+      signature: {
+        argumentWords: 1,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'int taskID',
+            name: 'taskID',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: true,
+            },
+          },
+        ],
+        result: {
+          description: 'void',
+          kind: 'void',
+        },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
   },
   generic: {
     0: {

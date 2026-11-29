@@ -100,7 +100,7 @@ export class NativeParticleTask {
     this.record = record;
     this.key = `task:${record.id}`;
     this.base = this.world.base(record);
-    this.state = { active: false, alpha: 256, attachment: -1, blendMode: 0 };
+    this.state = { active: false, alpha: 256, attachment: -1, blendMode: 0, cameraHandle: 0 };
     this.persistTaskFields = nativeABI(this.world.profile).particle?.taskFieldsPersistWithoutBank;
     if (this.persistTaskFields)
       Object.assign(this.state, { registers: null, family: null, atlas: null });
@@ -179,6 +179,23 @@ export class NativeParticleTask {
     return memory;
   }
   async message([sender, message, w, l], context = {}) {
+    const cameraMessages = nativeABI(this.world.profile).graphics?.cameraMessages;
+    if (cameraMessages && message === cameraMessages.attach) {
+      const handle = await this.world.sendNativeEngine(
+        l,
+        this.record.id,
+        cameraMessages.getHandle,
+        0,
+        0,
+      );
+      this.state.cameraHandle =
+        typeof handle === 'number' && handle !== NATIVE_UNWRITTEN_WORD ? handle >>> 0 : 0;
+      return 0;
+    }
+    if (cameraMessages && message === cameraMessages.detach) {
+      this.state.cameraHandle = 0;
+      return 0;
+    }
     const host = this.owner.host,
       offset = nativeParticleMessageOffset(this.world.profile),
       rawTransport = nativeABI(this.world.profile).particle?.taskMessagesUseRawTransport,

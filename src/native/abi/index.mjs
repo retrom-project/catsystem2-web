@@ -492,7 +492,15 @@ const engine58 = deriveLegacy63ABI({
 
 function deriveModernABI(
   base,
-  { engineVersion, profile, executableSha256, mainCount, blockSizes = null, extraDeclared = [] },
+  {
+    engineVersion,
+    profile,
+    executableSha256,
+    mainCount,
+    blockSizes = null,
+    extraDeclared = [],
+    cameraMessages = null,
+  },
 ) {
   const configuration = {
     ...base.configuration,
@@ -509,6 +517,7 @@ function deriveModernABI(
     engineVersion,
     executableSha256,
     configuration,
+    graphics: cameraMessages ? { ...base.graphics, cameraMessages } : base.graphics,
     layouts,
     tables: {
       ...base.tables,
@@ -524,6 +533,48 @@ const modernUtf8ExtraDeclared = [
     evidence: 'reviewed-pe-2.6.1.80-utf8-from-cp932',
   },
 ];
+
+const modernCameraExtraDeclared = [
+  {
+    id: 1065,
+    observedArgumentWords: [1],
+    evidence: 'reviewed-pe-2.6.1.90-92-camera-reset',
+  },
+  {
+    id: 1066,
+    observedArgumentWords: [2],
+    evidence: 'reviewed-pe-2.6.1.90-92-camera-attach',
+  },
+  {
+    id: 1067,
+    observedArgumentWords: [1],
+    evidence: 'reviewed-pe-2.6.1.90-92-camera-detach',
+  },
+  {
+    id: 1068,
+    observedArgumentWords: [2],
+    evidence: 'reviewed-pe-2.6.1.90-92-camera-attach',
+  },
+  {
+    id: 1069,
+    observedArgumentWords: [1],
+    evidence: 'reviewed-pe-2.6.1.90-92-camera-detach',
+  },
+];
+
+const engine90CameraMessages = {
+  getHandle: 0x24d,
+  reset: 0x24e,
+  attach: 0x24f,
+  detach: 0x250,
+};
+
+const engine92CameraMessages = {
+  getHandle: 0x24e,
+  reset: 0x24f,
+  attach: 0x250,
+  detach: 0x251,
+};
 
 const engine73 = deriveModernABI(engine74, {
   engineVersion: '2.6.1.73',
@@ -545,7 +596,8 @@ const engine90 = deriveModernABI(engine76, {
   profile: 'amakano2-engine-2.6.1.90',
   executableSha256: '8c64af7a27380e088cf6bbaa916eb4c15f5d32e360eb6668f1d5f4a0c61e8fa4',
   mainCount: 1080,
-  extraDeclared: modernUtf8ExtraDeclared,
+  extraDeclared: [...modernUtf8ExtraDeclared, ...modernCameraExtraDeclared],
+  cameraMessages: engine90CameraMessages,
 });
 
 const engine92 = deriveModernABI(engine76, {
@@ -553,7 +605,8 @@ const engine92 = deriveModernABI(engine76, {
   profile: 'witchgarden-engine-2.6.1.92',
   executableSha256: '25e982fc8148c4d9d064b9a3948caad806fba8d4ecab9987211a2426b102efb1',
   mainCount: 1087,
-  extraDeclared: modernUtf8ExtraDeclared,
+  extraDeclared: [...modernUtf8ExtraDeclared, ...modernCameraExtraDeclared],
+  cameraMessages: engine92CameraMessages,
 });
 
 function deriveEngine63FamilyABI({
@@ -1484,7 +1537,16 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       executableSha256,
       mainCount,
       blockSizes,
-      extraDeclared: hasUtf8FromCP932At1063 ? modernUtf8ExtraDeclared : [],
+      extraDeclared: [
+        ...(hasUtf8FromCP932At1063 ? modernUtf8ExtraDeclared : []),
+        ...(mainCount >= 1070 ? modernCameraExtraDeclared : []),
+      ],
+      cameraMessages:
+        mainCount >= 1070
+          ? mainCount >= 1085
+            ? engine92CameraMessages
+            : engine90CameraMessages
+          : null,
     });
   }
   // Family 2: Modern CP932 / SDK-4.01 (2.6.1.72..75)

@@ -165,6 +165,7 @@ export function supportsNativeTexturedBounds(graph, state, projection, layout) {
       Array.from(projection.screenMatrix).every((n, i) => n === (i % 5 === 0 ? 1 : 0)) &&
       projection.screenShift?.length === 2 &&
       projection.screenShift.every((n) => n === 0) &&
+      !projection.camera &&
       state.coordMode === 0 &&
       layout?.configurationSize?.length === 2 &&
       layout.configurationSize.every((n) => Number.isInteger(n) && n > 0) &&

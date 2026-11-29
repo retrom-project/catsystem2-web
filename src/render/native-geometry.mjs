@@ -71,25 +71,60 @@ export function projectNativeTriangle(
     cameraNear = 1000,
     screenMatrix = identity(),
     screenShift = [0, 0],
+    camera = null,
   } = {},
 ) {
   const origin =
     coordMode === 0 ? position : coordMode === 1 ? [f(width * 0.5), f(height * 0.5), 0] : [0, 0, 0];
   const near = f(f(65000 - f(priority)) - f(cameraNear)),
-    perspective = enabled && (!textured || triangle.some((v) => v.z !== 0));
+    perspective = enabled && (!textured || triangle.some((v) => v.z !== 0)),
+    centerX = f(width * 0.5),
+    centerY = f(height * 0.5);
   return triangle.map((vertex) => {
     const depth = f(65000 - f(vertex.z + f(priority)));
     let p;
+    const projectedZ = f(depth * f(1 / 65000));
     if (perspective && (forcePerspective || textured || vertex.z !== 0)) {
       const denominator = depth === near ? 1 : f(depth - near),
         scale = Math.max(0, f(f(cameraNear) / denominator));
       p = [
         f(f(f(vertex.x - origin[0]) * scale) + origin[0]),
         f(f(f(vertex.y - origin[1]) * scale) + origin[1]),
-        f(depth * f(1 / 65000)),
+        projectedZ,
         f(f(vertex.w ?? 1) * f(1 / denominator)),
       ];
-    } else p = [vertex.x, vertex.y, f(depth * f(1 / 65000)), vertex.w ?? 1];
+      if (camera) {
+        const transformed = transform(
+          [
+            f(f(p[0] - centerX) * camera.scale[0]),
+            f(f(p[1] - centerY) * camera.scale[1]),
+            p[2],
+            p[3],
+          ],
+          camera.matrix,
+        );
+        p = [
+          f(f(centerX - camera.pos[0]) + transformed[0]),
+          f(f(centerY - camera.pos[1]) + transformed[1]),
+          transformed[2],
+          p[3],
+        ];
+      }
+    } else {
+      p = [vertex.x, vertex.y, projectedZ, vertex.w ?? 1];
+      if (camera) {
+        const transformed = transform(
+          [f(f(p[0] - centerX) * camera.scale[0]), f(f(p[1] - centerY) * camera.scale[1]), 0, p[3]],
+          camera.matrix,
+        );
+        p = [
+          f(f(centerX - camera.pos[0]) + transformed[0]),
+          f(f(centerY - camera.pos[1]) + transformed[1]),
+          projectedZ,
+          p[3],
+        ];
+      }
+    }
     p = transform(p, screenMatrix);
     return {
       ...vertex,
@@ -162,7 +197,8 @@ export function supportsNativeColoredBounds(graph, state, projection) {
     projection.screenMatrix?.length !== 16 ||
     !Array.from(projection.screenMatrix).every((n, i) => n === (i % 5 === 0 ? 1 : 0)) ||
     projection.screenShift?.length !== 2 ||
-    !projection.screenShift.every((n) => n === 0)
+    !projection.screenShift.every((n) => n === 0) ||
+    Boolean(projection.camera)
   )
     return false;
   const position = motionVector(graph.kx2, MOTION_ABI.pos),
