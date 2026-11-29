@@ -136,13 +136,18 @@ export async function checkNativeStartupResources(world) {
         throw new Error(`${file}: ${type}/DATA startup resource read failed`, { cause });
       }
       if (type === 'V_CODE') {
-        // This registered SDK wrapper unconditionally replaces the decrypted
-        // comparison bytes before comparing. Game compares its actual output.
-        if (abi.startup.verification.comparison === 'open-cs2-literal')
-          output.set(new TextEncoder().encode('open_cs2\0'));
-        const expected = cString(output);
-        if (!author && (code.length !== expected.length || code.some((v, i) => v !== expected[i])))
+        const decrypted = cString(output),
+          matchesCode = (candidate) =>
+            code.length === candidate.length && code.every((v, i) => v === candidate[i]);
+        // The open SDK build compares against literal open_cs2, while commercial
+        // builds on the same engine version compare their decrypted V_CODE bytes.
+        if (abi.startup.verification.comparison === 'open-cs2-literal') {
+          const openLiteral = new TextEncoder().encode('open_cs2');
+          if (!author && !(decrypted.length && matchesCode(decrypted)) && !matchesCode(openLiteral))
+            throw new Error(`${file}: V_CODE/DATA does not match startup v_code`);
+        } else if (!author && !matchesCode(decrypted)) {
           throw new Error(`${file}: V_CODE/DATA does not match startup v_code`);
+        }
       }
     }
   }

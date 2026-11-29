@@ -367,19 +367,30 @@ export class GameFiles {
     let resolvedVCode2;
     const resolveVCode2 = async () => {
       if (resolvedVCode2 !== undefined) return resolvedVCode2;
+      let fallbackCode = null;
       for (const [path, file] of ordered) {
         if (!/\.exe$/i.test(path)) continue;
         try {
           const code = readNativeStartupVCode2(await file.read(0, file.size));
-          if (code?.length) {
+          if (!code?.length) continue;
+          const isToken = code.every(
+            (b) =>
+              (b >= 0x30 && b <= 0x39) ||
+              (b >= 0x41 && b <= 0x5a) ||
+              (b >= 0x61 && b <= 0x7a) ||
+              b === 0x2d ||
+              b === 0x5f,
+          );
+          if (isToken) {
             resolvedVCode2 = code;
             return resolvedVCode2;
           }
+          fallbackCode ??= code;
         } catch {
           // Non-CatSystem2 or malformed helper executables do not supply V_CODE2.
         }
       }
-      resolvedVCode2 = null;
+      resolvedVCode2 = fallbackCode;
       return resolvedVCode2;
     };
     for (const [path, file] of ordered.filter(([p]) => /\.int$/i.test(p))) {

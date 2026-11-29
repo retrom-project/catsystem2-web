@@ -369,3 +369,16 @@ test('GameFiles skips non-KIF auxiliary .int files while still validating KIF ar
   assert.equal(new TextDecoder().decode(await game.require('scene.int/start.cst')), 'ok');
   assert.equal(game.archives.length, 1);
 });
+
+test('GameFiles prefers alphanumeric V_CODE2 tokens over garbled DRM-wrapped executables', async () => {
+  const file = (bytes) => new BlobFile(new Blob([bytes])),
+    game = new GameFiles(
+      new Map([
+        ['_wrapped.exe', file(peWithVCode2('2.6.1.90', '!&r\\ {sX4'))],
+        ['clean.exe', file(peWithVCode2('2.6.1.90', 'WM-4MQSZ0CM'))],
+        ['kcs.int', file(encryptedKif([['main.kcs', ascii('ok-kcs')]], { vcode2: 'WM-4MQSZ0CM' }))],
+      ]),
+    );
+  await game.open();
+  assert.equal(new TextDecoder().decode(await game.require('kcs.int/main.kcs')), 'ok-kcs');
+});
