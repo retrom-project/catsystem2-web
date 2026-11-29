@@ -376,6 +376,48 @@ export class BrowserNativeWindow {
       );
     return yesNo ? (accepted ? 6 : 7) : !buttons || accepted ? 1 : 2;
   }
+  async inputText({
+    caption = '',
+    defaultText = '',
+    maxLength = 128,
+    allowCancel = true,
+    owner = null,
+  }) {
+    const initial = String(defaultText ?? '');
+    const result = await this.show(
+      caption || 'Input',
+      (body, actions, finish) => {
+        const input = element('input');
+        input.type = 'text';
+        input.value = initial;
+        if (Number.isInteger(maxLength) && maxLength > 0) input.maxLength = maxLength;
+        input.style.width = '100%';
+        input.style.boxSizing = 'border-box';
+        input.style.padding = '6px 8px';
+        input.onkeydown = (event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            finish(input.value);
+          }
+        };
+        body.append(input);
+        if (allowCancel) {
+          const accept = element('button', 'OK');
+          accept.onclick = () => finish(input.value);
+          actions.prepend(accept);
+        } else {
+          actions.firstElementChild.onclick = () => finish(input.value);
+        }
+      },
+      {
+        closeLabel: allowCancel ? 'Cancel' : 'OK',
+        focusFirst: true,
+        dismiss: allowCancel,
+        owner,
+      },
+    );
+    return typeof result === 'string' ? result : null;
+  }
   externalOpen(action) {
     if (this.#exiting) return 5;
     const bytes = action.type === 'fes-open-site' ? action.bytes : action.file;
@@ -413,11 +455,18 @@ export class BrowserNativeWindow {
   }
   async perform(action, world) {
     if (
-      ['fes-configuration', 'fes-message-box', 'fes-open-site'].includes(action.type) &&
+      ['fes-configuration', 'fes-message-box', 'fes-input-text', 'fes-open-site'].includes(
+        action.type,
+      ) &&
       action.owner != null
     ) {
       const owner = world.objects.objects.get(action.owner);
-      if (!owner || owner.state === 'releasing') return action.type === 'fes-open-site' ? 5 : false;
+      if (!owner || owner.state === 'releasing')
+        return action.type === 'fes-open-site'
+          ? 5
+          : action.type === 'fes-input-text'
+            ? null
+            : false;
     }
     switch (action.type) {
       case 'script-shell-open':
@@ -429,6 +478,8 @@ export class BrowserNativeWindow {
       case 'script-message-box':
       case 'fes-message-box':
         return this.messageBox(action);
+      case 'fes-input-text':
+        return this.inputText(action);
       case 'save-directory':
         return this.files(world);
       case 'fes-configuration':

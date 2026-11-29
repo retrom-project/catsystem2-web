@@ -802,6 +802,17 @@ export class NativeWorld {
       messageBox(message) {
         return world.window.action('fes-message-box', message);
       },
+      inputText(defaultText, options = {}) {
+        if (typeof world.host.nativeWindowAction === 'function')
+          return world.window.action('fes-input-text', {
+            caption: options.caption ?? '',
+            defaultText: String(defaultText ?? ''),
+            maxLength: options.maxLength ?? 128,
+            allowCancel: options.allowCancel ?? true,
+            owner: record.id,
+          });
+        return world.host.inputText?.(defaultText, options) ?? null;
+      },
       postWindowMessage(message) {
         world.window.post(message.message, message.wParam, message.lParam);
       },

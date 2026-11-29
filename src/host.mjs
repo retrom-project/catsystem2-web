@@ -423,8 +423,8 @@ export class EngineHost {
     if (slot < 0) throw new Error('No quick save yet');
     return e.restore(e.saves.get(slot).data);
   }
-  inputText(defaultText) {
-    return globalThis.prompt?.('Comment', defaultText) ?? null;
+  inputText(defaultText, options = {}) {
+    return globalThis.prompt?.(options.caption || 'Comment', defaultText) ?? null;
   }
   async systemAction(code) {
     const e = this.engine;

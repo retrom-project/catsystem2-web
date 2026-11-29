@@ -1523,13 +1523,34 @@ export class FESInstance {
         this.player.strings[p(0)] = this.cgGallery.get(block, p(3), p(4));
         break;
       }
-      case 'input_text':
+      case 'input_text': {
+        if (args.length < 3) break;
+        const resultIndex = p(0),
+          titleIndex = p(1),
+          textIndex = p(2),
+          maxLength = args[3] !== undefined ? p(3) : 128,
+          allowCancel = args[4] !== undefined ? p(4) !== 0 : true,
+          caption = String(this.player.strings[titleIndex] ?? ''),
+          defaultText = String(this.player.strings[textIndex] ?? '');
         this.player.enqueue(
-          Promise.resolve(host.inputText?.(this.text(args[1])) || '').then((v) => {
-            this.player.strings[p(0)] = v;
+          Promise.resolve(
+            host.inputText?.(defaultText, {
+              caption,
+              maxLength,
+              allowCancel,
+              owner: this.runtimeID,
+            }) ?? null,
+          ).then((value) => {
+            if (value !== null && value !== undefined) {
+              this.player.strings[textIndex] = String(value);
+              if (resultIndex !== -1) this.setGlobal(resultIndex >>> 0, 1);
+            } else if (resultIndex !== -1) {
+              this.setGlobal(resultIndex >>> 0, 0);
+            }
           }),
         );
-        break;
+        return { action: 'flush' };
+      }
       case 'xchgcursor':
         this.player.cursorOverButton = fesNarrowText(args[0]) === 'btndown';
         break;

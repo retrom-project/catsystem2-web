@@ -476,4 +476,53 @@ for (const profile of ['nekopara-vol3-engine-2.6.1.76', 'sdk-4.01-engine-2.6.1.7
       await world.close();
     }
   });
+
+  test(`${profile} FES input_text reads title/default from string bank, writes result var and awaits window action`, async () => {
+    const actions = [];
+    const world = fixture(profile, {
+      'input.fes': new TextEncoder().encode(
+        [
+          '#START',
+          'strvar 11 EnterName',
+          'strvar 10 DefaultHero',
+          'input_text 0 11 10 12 1',
+          'wait',
+          'if ($0==1)',
+          'input_text 1 11 10 12 1',
+          'wait',
+          'endif',
+          'exit 0',
+          '',
+        ].join('\n'),
+      ),
+    });
+    let callCount = 0;
+    world.host.nativeWindowAction = async (action) => {
+      actions.push(action);
+      callCount++;
+      return callCount === 1 ? 'ChosenHero' : null;
+    };
+    await world.initialize('main.kcs');
+    const id = await world.objects.create({ kind: 34, parent: world.main.id }),
+      implementation = world.objects.objects.get(id).implementation,
+      bank = world.runtime.variableBank(world.main),
+      strings = world.runtime.stringBank(world.main);
+    try {
+      await implementation.load('input.fes', world.main);
+      for (let i = 0; i < 6 && implementation.player.root.finished === null; i++)
+        await implementation.tick();
+      assert.equal(actions.length, 2);
+      assert.equal(actions[0].type, 'fes-input-text');
+      assert.equal(actions[0].caption, 'EnterName');
+      assert.equal(actions[0].defaultText, 'DefaultHero');
+      assert.equal(actions[0].maxLength, 12);
+      assert.equal(actions[0].allowCancel, true);
+      assert.equal(actions[1].defaultText, 'ChosenHero');
+      assert.equal(bank.get(0) | 0, 1);
+      assert.equal(bank.get(1) | 0, 0);
+      assert.equal(strings.get(10), 'ChosenHero');
+    } finally {
+      await world.close();
+    }
+  });
 }
