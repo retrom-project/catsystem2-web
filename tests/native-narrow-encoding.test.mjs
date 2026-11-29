@@ -5,10 +5,12 @@ import {
   decodeNarrowBytes,
   decodeNarrowUnit,
   detectNarrowEncodingFromBytes,
+  encodeNarrowBytes,
   narrowPairPolicy,
   narrowPunctuation,
   normalizeNarrowEncoding,
 } from '../src/native/data-text.mjs';
+import { kif } from './helpers.mjs';
 import { NativeTextParser } from '../src/native/text-parser.mjs';
 import { plainNativeText, scanNativeText } from '../src/native/text-scanner.mjs';
 import { NativeTextFonts } from '../src/native/font-backend.mjs';
@@ -306,4 +308,40 @@ test('GameFiles.applyStartup and NativeConfiguration decode GBK startup.xml titl
   const utf8Game = new GameFiles(new Map());
   utf8Game.applyStartup(utf8Startup, emptySources);
   assert.equal(utf8Game.title, '幸福2 樱花盛典');
+});
+
+test('encodeNarrowBytes round-trips CP932, GBK and Big5 strings', () => {
+  const gbk = encodeNarrowBytes('「这是中文测试。」', 'gbk');
+  assert.deepEqual(gbk, GBK_SAMPLE);
+  assert.equal(decodeNarrowBytes(gbk, 'gbk'), '「这是中文测试。」');
+
+  const big5 = encodeNarrowBytes('中文測試', 'big5');
+  assert.deepEqual(big5, BIG5_SAMPLE);
+  assert.equal(decodeNarrowBytes(big5, 'big5'), '中文測試');
+
+  const cp932 = encodeNarrowBytes('春風ABC', 'cp932');
+  assert.deepEqual(cp932, encodeCP932('春風ABC'));
+});
+
+test('GameFiles.resolveCategory and readCategory locate files added only in update*.int overlays', async () => {
+  const payload = new TextEncoder().encode('overlay-scene');
+  const memSource = (bytes) => ({
+    size: bytes.length,
+    read: async (offset = 0, length = bytes.length - offset) =>
+      bytes.subarray(offset, offset + length),
+  });
+  const startup = new TextEncoder().encode(
+    '<?xml version="1.0" encoding="UTF-8"?><document><INT><int00><name>scene</name><int>scene.int</int><ext>cst</ext><dir>scene</dir></int00></INT></document>',
+  );
+  const game = new GameFiles(
+    new Map([
+      ['startup.xml', memSource(startup)],
+      ['scene.int', memSource(kif([['start.cst', new TextEncoder().encode('base-scene')]]))],
+      ['update00.int', memSource(kif([['OP01.cst', payload]]))],
+    ]),
+  );
+  await game.open();
+  assert.equal(game.resolveCategory('start.cst', 'scene'), 'scene.int/start.cst');
+  assert.equal(game.resolveCategory('op01.cst', 'scene'), 'scene.int/op01.cst');
+  assert.deepEqual(await game.readCategory('op01.cst', 'scene'), payload);
 });

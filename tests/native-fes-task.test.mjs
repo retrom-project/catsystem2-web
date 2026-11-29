@@ -9,6 +9,7 @@ import { MotionLibrary } from '../src/motion/library.mjs';
 import { ParticleRandom } from '../src/ppi/random.mjs';
 import { NATIVE_UNWRITTEN_WORD } from '../src/native/engine-message.mjs';
 import { nativeFES } from '../src/native/fes.mjs';
+import { decodeNarrowBytes, encodeNarrowBytes } from '../src/native/data-text.mjs';
 import { memoryGame, u32, kcsProgram } from './helpers.mjs';
 
 function mainScript() {
@@ -526,3 +527,160 @@ for (const profile of ['nekopara-vol3-engine-2.6.1.76', 'sdk-4.01-engine-2.6.1.7
     }
   });
 }
+
+test('harukaze 2.6.1.68 native FES supports isdebug, touch_enable/touch_kill, malformed #OBJECT trailing operators, and canonical 0x8f bindSharedData', async () => {
+  const profile = 'harukaze-engine-2.6.1.68';
+  const world = fixture(
+    profile,
+    {
+      'quirks.fes': new TextEncoder().encode(
+        [
+          '#OBJECT',
+          'RECT 0 1948,970^',
+          '#START',
+          '$0=99',
+          'isdebug 0',
+          'touch_enable 1',
+          'touch_kill',
+          'exit 0',
+          '',
+        ].join('\n'),
+      ),
+    },
+    BrowserWorld,
+  );
+  await world.initialize('main.kcs');
+  const id = await world.objects.create({ kind: 34, parent: world.main.id }),
+    implementation = world.objects.objects.get(id).implementation,
+    bank = world.runtime.variableBank(world.main);
+  try {
+    await implementation.load('quirks.fes', world.main);
+    await implementation.tick();
+    assert.equal(bank.get(0) | 0, 0);
+    assert.equal(implementation.player.root.finished, 0);
+    // main 0x8f (bindSharedData) must send canonical 171 rather than hitting 2.6.1.68 taskQueries raw 171->175.
+    const child = await world.objects.create({ kind: 12, parent: world.main.id });
+    world.main.machine.writeString('main.kcs', 64);
+    const shared = await world.runtime.native(
+      'main',
+      0x8f,
+      [world.nativeTaskID(child), 64, 1],
+      world.main.machine,
+      world.main,
+      world.runtime.scheduler,
+    );
+    assert.equal(shared.control, 4);
+  } finally {
+    await world.close();
+  }
+});
+
+test('GBK FES strvar, input_text, and messagebox preserve GBK string-bank bytes without Shift_JIS mojibake', async () => {
+  const profile = 'amakano-engine-2.6.1.73';
+  const captionGbk = encodeNarrowBytes('输入姓氏', 'gbk');
+  const defaultGbk = encodeNarrowBytes('须贺川', 'gbk');
+  const fesBytes = (() => {
+    const parts = [
+      new TextEncoder().encode('#START\nstrvar 11 '),
+      captionGbk,
+      new TextEncoder().encode('\nstrvar 10 '),
+      defaultGbk,
+      new TextEncoder().encode('\ninput_text 0 11 10 8 1\nwait\nmessagebox 1 0 '),
+      captionGbk,
+      new TextEncoder().encode(' '),
+      defaultGbk,
+      new TextEncoder().encode('\nexit 0\n'),
+    ];
+    const total = parts.reduce((sum, p) => sum + p.length, 0);
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const part of parts) {
+      out.set(part, at);
+      at += part.length;
+    }
+    return out;
+  })();
+  const actions = [];
+  const game = memoryGame({ 'main.kcs': mainScript(), 'gbk.fes': fesBytes });
+  const world = new BrowserWorld({
+    game,
+    images: {},
+    host: {
+      nativeWindowAction: async (action) => {
+        actions.push(action);
+        return action.type === 'fes-input-text' ? '田中' : 1;
+      },
+    },
+    profile,
+    narrowEncoding: 'gbk',
+    random: new ParticleRandom(),
+    configuration: new NativeConfiguration({ profile, narrowEncoding: 'gbk' }),
+    storage: {
+      read: (name) => game.read(name),
+      write: async () => {},
+      exists: async () => false,
+      delete: async () => false,
+    },
+    motionLibrary: new MotionLibrary(),
+  });
+  await world.initialize('main.kcs');
+  const id = await world.objects.create({ kind: 34, parent: world.main.id }),
+    implementation = world.objects.objects.get(id).implementation,
+    strings = world.runtime.stringBank(world.main);
+  try {
+    await implementation.load('gbk.fes', world.main);
+    for (let i = 0; i < 6 && implementation.player.root.finished === null; i++)
+      await implementation.tick();
+    assert.equal(actions.length, 2);
+    assert.equal(actions[0].type, 'fes-input-text');
+    assert.equal(actions[0].caption, '输入姓氏');
+    assert.equal(actions[0].defaultText, '须贺川');
+    assert.equal(actions[1].type, 'fes-message-box');
+    assert.equal(actions[1].caption, '输入姓氏');
+    assert.equal(actions[1].message, '须贺川');
+    assert.equal(decodeNarrowBytes(strings.getBytes(10), 'gbk'), '田中');
+  } finally {
+    await world.close();
+  }
+});
+
+test('modern 2.6.1.90/92 natives (0x41f..0x426, 0x42e..0x432, 0x437) and send_message unwritten word mapping', async () => {
+  const profile = 'amakano2-engine-2.6.1.90';
+  const world = fixture(profile);
+  await world.initialize('main.kcs');
+  const main = world.main,
+    call = (id, args = []) =>
+      world.runtime.native('main', id, args, main.machine, main, world.runtime.scheduler);
+  try {
+    // 0x45 send_message maps NATIVE_UNWRITTEN_WORD to 0.
+    const idleTask = await world.objects.create({ kind: 1, parent: main.id });
+    const sent = await call(0x45, [world.nativeTaskID(idleTask), 9999, 0, 0]);
+    assert.equal(sent.control, 1);
+    assert.equal(sent.value, 0);
+
+    // 0x41f..0x426 emodef + sound.setCharacterRule stubs
+    assert.equal((await call(0x41f, [0])).control, 2);
+    assert.equal((await call(0x421, [0])).value, 0);
+    assert.equal((await call(0x425, [])).control, 2);
+    assert.equal((await call(0x426, [0, 0])).control, 2);
+
+    // 0x432 script.setFlag64 sets scriptStringDirty = 1 on calling script task.
+    const record = world.objects.objects.get(main.id);
+    record.scriptStringDirty = 0;
+    assert.equal((await call(0x432, [])).control, 2);
+    assert.equal(record.scriptStringDirty, 1);
+
+    // 0x437 language.getSelection returns ui (0), main (1), sub (2) or 0.
+    assert.equal((await call(0x437, [0])).control, 1);
+    assert.equal((await call(0x437, [1])).control, 1);
+    assert.equal((await call(0x437, [2])).control, 1);
+    assert.equal((await call(0x437, [9])).value, 0);
+
+    // 0x42e..0x431 streaming sound load variants are registered and callable.
+    main.machine.writeString('missing.ogg', 128);
+    assert.equal((await call(0x42e, [0, 128, 0, 0, 0])).control, 1);
+    assert.equal((await call(0x431, [0, 128, 0, 0, 0, 0])).control, 1);
+  } finally {
+    await world.close();
+  }
+});

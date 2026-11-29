@@ -267,8 +267,13 @@ export class NativeRuntime {
     )
       throw new Error('Invalid native registration');
     // Installers share implementations across versions. A later catalogue
-    // operation does not create a slot or handler in a shorter native table.
-    if (!entries[id]) return false;
+    // operation does not create a slot or handler in a shorter native table,
+    // unless a slot in this table aliases that canonical ID.
+    if (
+      !entries[id] &&
+      !entries.some((entry) => entry?.canonicalID === id && entry.status !== 'unknown')
+    )
+      return false;
     const key = `${table}:${id}`;
     if (this.handlers.has(key)) throw new Error(`Duplicate native registration ${key}`);
     this.handlers.set(key, handler);
@@ -317,11 +322,14 @@ export class NativeRuntime {
         this.dispatchNative(table, id, args, machine, task, scheduler),
       );
     const key = `${table}:${id}`;
+    const dispatchID = entry.canonicalID ?? id;
+    const dispatchKey = `${table}:${dispatchID}`;
     this.calls.set(key, (this.calls.get(key) || 0) + 1);
     let reply;
     if (entry.status === 'reserved') reply = nativeReply(2);
     else if (entry.status === 'constant-zero') reply = nativeReply(1, 0);
-    else if (this.handlers.has(key)) reply = this.handlers.get(key)(args, machine, task, scheduler);
+    else if (this.handlers.has(dispatchKey))
+      reply = this.handlers.get(dispatchKey)(args, machine, task, scheduler);
     else if (table === 'main') {
       const services = {
         ...this.services,
@@ -337,17 +345,20 @@ export class NativeRuntime {
         const record = this.services.world?.objects.objects.get(task.id);
         if (record) record.scriptStringDirty = 1;
       };
-      if (table === 'main' && NATIVE_BANK_IDS.includes(id)) {
-        services.variables = this.variableBank(task, id === 0xd1);
+      if (table === 'main' && NATIVE_BANK_IDS.includes(dispatchID)) {
+        services.variables = this.variableBank(task, dispatchID === 0xd1);
         services.allowVariableInitialization = task.context.allowVariableInitialization !== false;
       }
-      if (table === 'main' && id === 0x21b) services.variables = this.variableBank(task, false);
-      if (table === 'main' && [0x114, 0x115, 0x116, 0xf3, 0xfd, 0x150, 0xe7].includes(id)) {
+      if (table === 'main' && dispatchID === 0x21b)
+        services.variables = this.variableBank(task, false);
+      if (table === 'main' && [0x114, 0x115, 0x116, 0xf3, 0xfd, 0x150, 0xe7].includes(dispatchID)) {
         const abi = nativeABI(this.profile);
         const existingOnly =
-          ((id === 0x150 || id === 0xe7) && abi.scene?.historyCaptureUsesExistingBank) ||
-          (id === 0x116 && abi.stringBank?.expandUsesExistingBank);
-        const lookupOnly = (id === 0xf3 || id === 0xfd) && abi.stringBank?.cssOwnerLookupOnly;
+          ((dispatchID === 0x150 || dispatchID === 0xe7) &&
+            abi.scene?.historyCaptureUsesExistingBank) ||
+          (dispatchID === 0x116 && abi.stringBank?.expandUsesExistingBank);
+        const lookupOnly =
+          (dispatchID === 0xf3 || dispatchID === 0xfd) && abi.stringBank?.cssOwnerLookupOnly;
         services.strings = this.stringBank(task, !(existingOnly || lookupOnly));
         if (lookupOnly) services.createStrings = () => this.stringBank(task);
       }
@@ -407,30 +418,30 @@ export class NativeRuntime {
         );
         return owner ? this.variableBank(owner, false) : null;
       };
-      reply = nativeFiles(id, args, machine, services);
-      if (reply === undefined) reply = nativeStandard(id, args, machine, services);
-      if (reply === undefined) reply = nativeArguments(id, args, machine, services);
-      if (reply === undefined) reply = nativeTask(id, args, machine, task, services);
-      if (reply === undefined) reply = nativeXML(id, args, machine, services);
-      if (reply === undefined) reply = nativeCharacterNames(id, args, machine, services);
-      if (reply === undefined) reply = nativeDictionary(id, args, machine, services);
-      if (reply === undefined) reply = nativeOrderedMap(id, args, machine, services);
-      if (reply === undefined) reply = nativeRecordStack(id, args, machine, services);
-      if (reply === undefined) reply = nativeResourceCache(id, args, machine, services);
-      if (reply === undefined && NATIVE_HEAP_DATA_IDS.includes(id))
-        reply = nativeHeapData(id, args, machine, services);
-      if (reply === undefined && NATIVE_DATA_BUFFER_IDS.includes(id))
-        reply = nativeDataBuffer(id, args, machine, services);
-      if (reply === undefined) reply = nativeConfiguration(id, args, machine, services);
-      if (reply === undefined) reply = nativeBank(id, args, machine, services);
-      if (reply === undefined) reply = nativeEnvironment(id, args, machine, services);
-      if (reply === undefined) reply = nativeStringBank(id, args, machine, services);
-      if (reply === undefined) reply = nativeGallery(id, args, machine, services);
-      if (reply === undefined) reply = nativePersistence(id, args, machine, services);
-      if (reply === undefined) reply = nativeMotion(id, args, machine, services);
-      if (reply === undefined) reply = nativeSceneData(id, args, machine, services);
-      if (reply === undefined) reply = nativeHistoryCursor(id, args, machine, services);
-      if (reply === undefined) reply = nativeGalleryTable(id, args, machine, services);
+      reply = nativeFiles(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeStandard(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeArguments(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeTask(dispatchID, args, machine, task, services);
+      if (reply === undefined) reply = nativeXML(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeCharacterNames(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeDictionary(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeOrderedMap(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeRecordStack(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeResourceCache(dispatchID, args, machine, services);
+      if (reply === undefined && NATIVE_HEAP_DATA_IDS.includes(dispatchID))
+        reply = nativeHeapData(dispatchID, args, machine, services);
+      if (reply === undefined && NATIVE_DATA_BUFFER_IDS.includes(dispatchID))
+        reply = nativeDataBuffer(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeConfiguration(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeBank(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeEnvironment(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeStringBank(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeGallery(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativePersistence(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeMotion(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeSceneData(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeHistoryCursor(dispatchID, args, machine, services);
+      if (reply === undefined) reply = nativeGalleryTable(dispatchID, args, machine, services);
     }
     const validate = (value) => {
       if (value === undefined) throw unsupported();

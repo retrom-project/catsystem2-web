@@ -6,6 +6,7 @@ const semanticStatuses = new Set(['recovered', 'declared']);
 const registrationFields = new Set([
   'count',
   'slots',
+  'canonicalAliases',
   'signatures',
   'observedArgumentWords',
   'evidence',
@@ -65,17 +66,39 @@ function resolveTable(table, registration) {
   )
     throw new Error(`Invalid native table registration ${table}`);
   const entries = new Array(registration.count),
-    catalog = NATIVE_SEMANTICS[table];
+    catalog = NATIVE_SEMANTICS[table],
+    aliases = registration.canonicalAliases ?? null;
+  if (aliases !== null) {
+    if (!record(aliases)) throw new Error(`Invalid native canonical aliases ${table}`);
+    for (const [rawKey, canonicalID] of Object.entries(aliases)) {
+      const rawID = Number(rawKey);
+      if (
+        !/^(?:0|[1-9]\d*)$/.test(rawKey) ||
+        !Number.isSafeInteger(rawID) ||
+        rawID < 0 ||
+        rawID >= registration.count ||
+        !Number.isSafeInteger(canonicalID) ||
+        !Object.hasOwn(catalog, canonicalID)
+      )
+        throw new Error(`Invalid native canonical alias ${table}/${rawKey}->${canonicalID}`);
+    }
+  }
   for (const [status, slots] of Object.entries(registration.slots)) {
     const semantic = semanticStatuses.has(status);
     if (!semantic && !Object.hasOwn(NATIVE_SLOT_DEFAULTS, status))
       throw new Error(`Invalid native slot status ${table}/${status}`);
     for (const id of ids(slots, registration.count, `${table}/${status}`)) {
       if (entries[id]) throw new Error(`Overlapping native registration ${table}/${id}`);
-      if (semantic && !Object.hasOwn(catalog, id))
+      const canonicalID = aliases && Object.hasOwn(aliases, id) ? aliases[id] : id;
+      if (semantic && !Object.hasOwn(catalog, canonicalID))
         throw new Error(`Unreviewed native semantic ${table}/${id}`);
-      const definition = semantic ? catalog[id] : NATIVE_SLOT_DEFAULTS[status];
-      entries[id] = { id, status, ...structuredClone(definition) };
+      const definition = semantic ? catalog[canonicalID] : NATIVE_SLOT_DEFAULTS[status];
+      entries[id] = {
+        id,
+        ...(canonicalID !== id ? { canonicalID } : {}),
+        status,
+        ...structuredClone(definition),
+      };
     }
   }
   for (let id = 0; id < registration.count; id++)

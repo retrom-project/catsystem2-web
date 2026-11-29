@@ -9,7 +9,7 @@ import { expandNativeFESSoundConfigurationToken } from '../native/fes-sound-conf
 import { encodeCP932 } from '../kcs/strings.mjs';
 import { NATIVE_FES_SAVE_COMMANDS } from '../native/save-slots.mjs';
 import { nativeABI, nativeFESCommonHead } from '../native/abi/index.mjs';
-import { nativeDataString } from '../native/data-text.mjs';
+import { nativeDataString, decodeNarrowBytes, encodeNarrowBytes } from '../native/data-text.mjs';
 import { replaceFESMacros, fesRawTail } from './source.mjs';
 import {
   tokenizeFESByteLine,
@@ -1178,11 +1178,18 @@ export class FESInstance {
       case 'strvar': {
         // SDK 4.01 select.fes uses indexed string copying, rather than printf.
         if (fesNarrowText(args[0]) === 'get') {
+          const raw = host.stringBankBytes?.(p(2));
+          if (raw instanceof Uint8Array && host.setStringBankBytes?.(p(1), raw)) break;
           this.player.strings[p(1)] = this.player.strings[p(2)] ?? '';
           break;
         }
+        const narrowEncoding = host.narrowEncoding || 'cp932',
+          sourceText =
+            narrowEncoding !== 'cp932'
+              ? decodeNarrowBytes(nativeDataString(this.argumentBytes(args[1])), narrowEncoding)
+              : this.text(args[1]);
         let i = 2;
-        this.player.strings[p(0)] = this.text(args[1]).replace(/%%|%(0?\d*)d/g, (match, width) => {
+        const formatted = sourceText.replace(/%%|%(0?\d*)d/g, (match, width) => {
           if (match === '%%') return '%';
           const value = p(i++),
             digits = String(Math.abs(value)),
@@ -1191,6 +1198,12 @@ export class FESInstance {
             return `${negative ? '-' : ''}${digits.padStart(Math.max(0, Number(width) - Number(negative)), '0')}`;
           return String(value).padStart(Number(width) || 0, ' ');
         });
+        if (
+          narrowEncoding !== 'cp932' &&
+          host.setStringBankBytes?.(p(0), encodeNarrowBytes(formatted, narrowEncoding))
+        )
+          break;
+        this.player.strings[p(0)] = formatted;
         break;
       }
       case 'setstbl':
@@ -1405,12 +1418,15 @@ export class FESInstance {
           throw new Error('FES messagebox requires a variable, type, title and text');
         const index = this.value(this.soundArgument(tokens[0])),
           type = this.value(this.soundArgument(tokens[1])),
-          text = (token) =>
-            nativeArgumentDecoder
-              .decode(this.argumentBytes(token))
-              .split('\0', 1)[0]
-              .replace(/\\_/g, ' ')
-              .replace(/\\n/g, '\n');
+          narrowEncoding = host.narrowEncoding || 'cp932',
+          text = (token) => {
+            const raw = this.argumentBytes(token);
+            const decoded =
+              narrowEncoding !== 'cp932'
+                ? decodeNarrowBytes(raw, narrowEncoding)
+                : nativeArgumentDecoder.decode(raw);
+            return decoded.split('\0', 1)[0].replace(/\\_/g, ' ').replace(/\\n/g, '\n');
+          };
         // FES sends the ANSI packet in both profiles. Only IDOK and IDYES
         // map to one; -1 suppresses the variable-bank write altogether.
         this.player.enqueue(
@@ -1530,11 +1546,21 @@ export class FESInstance {
           textIndex = p(2),
           maxLength = args[3] !== undefined ? p(3) : 128,
           allowCancel = args[4] !== undefined ? p(4) !== 0 : true,
-          caption = String(this.player.strings[titleIndex] ?? ''),
-          defaultText = String(this.player.strings[textIndex] ?? '');
+          narrowEncoding = host.narrowEncoding || 'cp932',
+          readBankText = (idx) => {
+            const raw = host.stringBankBytes?.(idx);
+            if (raw instanceof Uint8Array)
+              return {
+                raw,
+                text: decodeNarrowBytes(nativeDataString(raw), narrowEncoding),
+              };
+            return { raw: null, text: String(this.player.strings[idx] ?? '') };
+          },
+          caption = readBankText(titleIndex).text,
+          defaultEntry = readBankText(textIndex);
         this.player.enqueue(
           Promise.resolve(
-            host.inputText?.(defaultText, {
+            host.inputText?.(defaultEntry.text, {
               caption,
               maxLength,
               allowCancel,
@@ -1542,7 +1568,13 @@ export class FESInstance {
             }) ?? null,
           ).then((value) => {
             if (value !== null && value !== undefined) {
-              this.player.strings[textIndex] = String(value);
+              const nextText = String(value);
+              const nextBytes =
+                nextText === defaultEntry.text && defaultEntry.raw
+                  ? defaultEntry.raw
+                  : encodeNarrowBytes(nextText, narrowEncoding);
+              if (!host.setStringBankBytes?.(textIndex, nextBytes))
+                this.player.strings[textIndex] = nextText;
               if (resultIndex !== -1) this.setGlobal(resultIndex >>> 0, 1);
             } else if (resultIndex !== -1) {
               this.setGlobal(resultIndex >>> 0, 0);
@@ -1554,6 +1586,47 @@ export class FESInstance {
       case 'xchgcursor':
         this.player.cursorOverButton = fesNarrowText(args[0]) === 'btndown';
         break;
+      case 'isdebug': {
+        if (this.runtime) {
+          const headBytes = encodeCP932(head);
+          if (
+            this.runtime.collection.lookup(headBytes, 0) ||
+            nativeFESCommonHead(this.runtime.world.profile, headBytes).kind !== 'present'
+          )
+            return this.executeNativeHead(words, args, bytes, execution, pc, mode);
+        }
+        if (args[0] === undefined) break;
+        const index = this.runtime
+          ? this.runtime.evaluateBankExpression(nativeDataString(this.argumentBytes(args[0]))) | 0
+          : p(0);
+        if (index >= 0) this.setGlobal(index, 0);
+        break;
+      }
+      case 'touch_enable': {
+        if (this.runtime) {
+          const headBytes = encodeCP932(head);
+          if (
+            this.runtime.collection.lookup(headBytes, 0) ||
+            nativeFESCommonHead(this.runtime.world.profile, headBytes).kind !== 'present'
+          )
+            return this.executeNativeHead(words, args, bytes, execution, pc, mode);
+        }
+        const enabled = args[0] !== undefined ? p(0) : 1;
+        this.player.enqueue(Promise.resolve(host.touchEnable?.(enabled)));
+        return { action: 'flush' };
+      }
+      case 'touch_kill': {
+        if (this.runtime) {
+          const headBytes = encodeCP932(head);
+          if (
+            this.runtime.collection.lookup(headBytes, 0) ||
+            nativeFESCommonHead(this.runtime.world.profile, headBytes).kind !== 'present'
+          )
+            return this.executeNativeHead(words, args, bytes, execution, pc, mode);
+        }
+        this.player.enqueue(Promise.resolve(host.touchKill?.()));
+        return { action: 'flush' };
+      }
       case 'keyskip':
         this.keySkipEnabled = true;
         this.keySkipControlOnly = false;

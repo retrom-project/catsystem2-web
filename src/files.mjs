@@ -629,11 +629,14 @@ export class GameFiles {
   resolveCategory(name, category) {
     if (!this.nativeResources) return this.has(name) ? name : null;
     const resolved = this.nativeResources.resolve(name, category);
-    return resolved !== null && this.has(resolved) ? resolved : null;
+    if (resolved === null) return null;
+    if (this.has(resolved)) return resolved;
+    return this.nativeSearch?.candidates(resolved, 3).some((item) => item.hit) ? resolved : null;
   }
   readCategory(name, category) {
     const resolved = this.resolveCategory(name, category);
-    return resolved === null ? Promise.resolve(null) : this.read(resolved);
+    if (resolved === null) return Promise.resolve(null);
+    return this.nativeSearch ? this.readNative(resolved, 3) : this.read(resolved);
   }
   async requireCategory(name, category) {
     const bytes = await this.readCategory(name, category);

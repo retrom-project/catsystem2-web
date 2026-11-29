@@ -656,9 +656,14 @@ export function installNativeScripts(world) {
         bytes: (address, count) => bytes.subarray(address, address + count),
       },
     });
-    await world.sendNativeEngine(args[0], task.id, 171, machine.shared.length, 0x80000000, {
-      machine,
-    });
+    await world.sendEngine(
+      world.resolveTaskID(args[0], task.id),
+      task.id,
+      171,
+      machine.shared.length,
+      0x80000000,
+      { machine },
+    );
     return nativeReply(args[2] ? 4 : 2);
   });
   const notifications = nativeABI(world.profile).messages.scriptNotifications;

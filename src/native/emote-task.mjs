@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { NativeGraphicTask } from './graphics.mjs';
 import { NativeSoundPacket } from './sound.mjs';
+import { mapABIMessage } from './abi/messages.mjs';
 import { bitsFloat, floatBits } from '../kcs/vm.mjs';
 import { MOTION_ABI, setMotionVector } from '../motion/abi.mjs';
 import { M2Render } from '../emote/m2-render.mjs';
@@ -114,10 +115,14 @@ export class M2Task extends NativeGraphicTask {
     if (target == null) return undefined;
     const receiver = this.world.objects.objects.get(target);
     if (!receiver) return undefined;
+    const raw = mapABIMessage(this.world.profile, 'sound', 'raw', message, receiver.kind, {
+      required: false,
+    });
+    if (raw === undefined) return undefined;
     return this.world.sendNativeEngine(
       receiver.nativeID,
       this.record.id,
-      message,
+      raw,
       this.m2.soundBank,
       l,
       { payload: packet, nativeSenderWorldID: this.record.id },

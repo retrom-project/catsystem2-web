@@ -531,6 +531,49 @@ export class NativeWorld {
         this.window.post(0x468);
         return nativeReply(2);
       });
+    const writeEmodefString = (machine, address, text) => {
+      if (!address) return;
+      try {
+        const bytes = new TextEncoder().encode(`${text}\0`);
+        machine.region(address >>> 0, bytes.length);
+        machine.write(address >>> 0, bytes);
+      } catch {
+        /* Unmapped destination pointer matches native null-checked copy. */
+      }
+    };
+    this.runtime.register('main', 0x41f, () => nativeReply(2));
+    this.runtime.register('main', 0x420, (args, machine) => {
+      writeEmodefString(machine, args[7] ?? 0, 'dummy');
+      return nativeReply(2);
+    });
+    this.runtime.register('main', 0x421, () => nativeReply(1, 0));
+    this.runtime.register('main', 0x422, (args, machine) => {
+      writeEmodefString(machine, args[1] ?? 0, '');
+      return nativeReply(2);
+    });
+    this.runtime.register('main', 0x423, (args, machine) => {
+      writeEmodefString(machine, args[1] ?? 0, '');
+      return nativeReply(2);
+    });
+    this.runtime.register('main', 0x424, (args, machine) => {
+      writeEmodefString(machine, args[0] ?? 0, '');
+      return nativeReply(2);
+    });
+    this.runtime.register('main', 0x425, () => nativeReply(2));
+    this.runtime.register('main', 0x426, () => nativeReply(2));
+    this.runtime.register('main', 0x432, (_args, _machine, task) => {
+      const record = this.objects.objects.get(task.id);
+      if (record) record.scriptStringDirty = 1;
+      return nativeReply(2);
+    });
+    this.runtime.register('main', 0x437, (args) => {
+      const group = (args[0] ?? 0) >>> 0,
+        language = this.configuration.language;
+      if (group === 0) return nativeReply(1, (language?.ui ?? 0) >>> 0);
+      if (group === 1) return nativeReply(1, (language?.main ?? 0) >>> 0);
+      if (group === 2) return nativeReply(1, (language?.sub ?? 0) >>> 0);
+      return nativeReply(1, 0);
+    });
     this.fesSound = new NativeFESSound(this, {
       onStart: (instance, object, frame) =>
         host.nativeFESSoundStarted?.(instance, object, frame, this),
@@ -793,6 +836,21 @@ export class NativeWorld {
           : null;
         return bank ? bank.expandBytes(bytes) : bytes.slice();
       },
+      narrowEncoding: world.narrowEncoding,
+      stringBankBytes(index) {
+        const bank = record.context?.stringBank
+          ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
+          : null;
+        return bank ? bank.getBytes(index) : null;
+      },
+      setStringBankBytes(index, bytes) {
+        const bank = record.context?.stringBank
+          ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
+          : null;
+        if (!bank) return false;
+        bank.setBytes(index, bytes);
+        return true;
+      },
       nativeSteamBroadcast() {
         return world.window.broadcast();
       },
@@ -815,6 +873,12 @@ export class NativeWorld {
       },
       postWindowMessage(message) {
         world.window.post(message.message, message.wParam, message.lParam);
+      },
+      touchEnable(enabled) {
+        return world.input?.services?.touchHold?.(enabled ? 1 : 0);
+      },
+      touchKill() {
+        return world.input?.services?.killTouch?.();
       },
       soundConfigTokens(line) {
         return world.fesSoundConfiguration.tokens(line);

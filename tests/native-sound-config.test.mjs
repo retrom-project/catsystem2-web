@@ -266,3 +266,21 @@ test('2.6.1.68 and unreviewed null missingIdPathFields profiles resolve missing 
   assert.equal(sound67.get('volume', { by: 'idPath', ids: [999] }), 100);
   assert.equal(sound67.get('mute', { by: 'idPath', ids: [999] }), 0);
 });
+
+test('modern 2.6.1.90/92 unconfigured soundconf returns selector defaults without throwing', () => {
+  const modernSound = new NativeSoundConfiguration({ profile: 'amakano2-engine-2.6.1.90' });
+  const services = { soundConfiguration: modernSound, format: (value) => value };
+  assert.equal(nativeSoundConfiguration(0x3aa, [], null, services).value, 0);
+  assert.equal(nativeSoundConfiguration(0x3b7, ['voice'], null, services).value, 1);
+  assert.equal(nativeSoundConfiguration(0x3b6, ['voice'], null, services).value, 100);
+  assert.equal(nativeSoundConfiguration(0x3bc, ['voice'], null, services).value, 100);
+  assert.equal(nativeSoundConfiguration(0x3e8, ['voice'], null, services).value, 0);
+  assert.equal(nativeSoundConfiguration(0x3e9, ['A_line'], null, services).value, 0xffffffff);
+
+  const legacySound = new NativeSoundConfiguration({ profile: 'nekopara-vol3-engine-2.6.1.76' });
+  const legacyServices = { soundConfiguration: legacySound, format: (value) => value };
+  assert.throws(
+    () => nativeSoundConfiguration(0x3b7, ['voice'], null, legacyServices),
+    /Native soundconf fields were not initialized/,
+  );
+});

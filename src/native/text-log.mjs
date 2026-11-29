@@ -440,10 +440,7 @@ export class NativeDisplayLogs {
     model.revision++;
   }
   async apply(id, args, machine, task) {
-    if (
-      !NATIVE_DISPLAY_LOG_IDS.includes(id) ||
-      id >= nativeABI(this.world.profile).tables.main.count
-    )
+    if (!NATIVE_DISPLAY_LOG_IDS.includes(id) || !hasMainSlot(nativeABI(this.world.profile), id))
       return undefined;
     const a = (i) => nativeDataArgument(args, machine, i),
       done = () => nativeReply(2),
@@ -525,12 +522,18 @@ export class NativeDisplayLogs {
   restore() {}
   close() {}
 }
+function hasMainSlot(abi, id) {
+  return (
+    id < abi.tables.main.count ||
+    abi.tables.main.entries.some((entry) => entry.canonicalID === id && entry.status !== 'unknown')
+  );
+}
 export function installNativeDisplayLogs(world) {
   const logs = (world.displayLogs = new NativeDisplayLogs(world)),
     abi = nativeABI(world.profile);
   if (abi.messages.legacyTailSlots) return;
   for (const id of NATIVE_DISPLAY_LOG_IDS)
-    if (id < abi.tables.main.count)
+    if (hasMainSlot(abi, id))
       world.runtime.register('main', id, (args, machine, task) =>
         logs.apply(id, args, machine, task),
       );

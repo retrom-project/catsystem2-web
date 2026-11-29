@@ -517,6 +517,7 @@ function deriveModernABI(
     engineVersion,
     executableSha256,
     configuration,
+    sound: { ...base.sound, sameIdAllowsUnconfiguredSoundTree: true },
     graphics: cameraMessages ? { ...base.graphics, cameraMessages } : base.graphics,
     layouts,
     tables: {
@@ -532,6 +533,16 @@ const modernUtf8ExtraDeclared = [
     observedArgumentWords: [2],
     evidence: 'reviewed-pe-2.6.1.80-utf8-from-cp932',
   },
+];
+
+const modernEmodefExtraDeclared = [
+  { id: 1055, observedArgumentWords: [0], evidence: 'reviewed-pe-2.6.1.90-92-emodef' },
+  { id: 1056, observedArgumentWords: [8], evidence: 'reviewed-pe-2.6.1.90-92-emodef' },
+  { id: 1057, observedArgumentWords: [0], evidence: 'reviewed-pe-2.6.1.90-92-emodef' },
+  { id: 1058, observedArgumentWords: [2], evidence: 'reviewed-pe-2.6.1.90-92-emodef' },
+  { id: 1059, observedArgumentWords: [2], evidence: 'reviewed-pe-2.6.1.90-92-emodef' },
+  { id: 1060, observedArgumentWords: [1], evidence: 'reviewed-pe-2.6.1.90-92-emodef' },
+  { id: 1061, observedArgumentWords: [5], evidence: 'reviewed-pe-2.6.1.90-92-emodef' },
 ];
 
 const modernCameraExtraDeclared = [
@@ -562,6 +573,44 @@ const modernCameraExtraDeclared = [
   },
 ];
 
+const modernLanguageSelectionExtraDeclared = [
+  {
+    id: 1062,
+    observedArgumentWords: [2],
+    evidence: 'reviewed-pe-2.6.1.90-92-sound-character-rule',
+  },
+  {
+    id: 1070,
+    observedArgumentWords: [4],
+    evidence: 'reviewed-pe-2.6.1.90-92-sound-load-stream',
+  },
+  {
+    id: 1071,
+    observedArgumentWords: [5],
+    evidence: 'reviewed-pe-2.6.1.90-92-sound-load-stream',
+  },
+  {
+    id: 1072,
+    observedArgumentWords: [5],
+    evidence: 'reviewed-pe-2.6.1.90-92-sound-load-stream',
+  },
+  {
+    id: 1073,
+    observedArgumentWords: [6],
+    evidence: 'reviewed-pe-2.6.1.90-92-sound-load-stream',
+  },
+  {
+    id: 1074,
+    observedArgumentWords: [0],
+    evidence: 'reviewed-pe-2.6.1.90-92-script-flag',
+  },
+  {
+    id: 1079,
+    observedArgumentWords: [1],
+    evidence: 'reviewed-pe-2.6.1.90-92-language-selection',
+  },
+];
+
 const engine90CameraMessages = {
   getHandle: 0x24d,
   reset: 0x24e,
@@ -588,7 +637,7 @@ const engine80 = deriveModernABI(engine76, {
   profile: 'island-engine-2.6.1.80',
   executableSha256: '4ccb48ad4bb6bfb5a15a45b8e1f2c2e62072cfad9f1487f869561a473770ed94',
   mainCount: 1065,
-  extraDeclared: modernUtf8ExtraDeclared,
+  extraDeclared: [...modernEmodefExtraDeclared, ...modernUtf8ExtraDeclared],
 });
 
 const engine90 = deriveModernABI(engine76, {
@@ -596,7 +645,12 @@ const engine90 = deriveModernABI(engine76, {
   profile: 'amakano2-engine-2.6.1.90',
   executableSha256: '8c64af7a27380e088cf6bbaa916eb4c15f5d32e360eb6668f1d5f4a0c61e8fa4',
   mainCount: 1080,
-  extraDeclared: [...modernUtf8ExtraDeclared, ...modernCameraExtraDeclared],
+  extraDeclared: [
+    ...modernEmodefExtraDeclared,
+    ...modernUtf8ExtraDeclared,
+    ...modernCameraExtraDeclared,
+    ...modernLanguageSelectionExtraDeclared,
+  ],
   cameraMessages: engine90CameraMessages,
 });
 
@@ -605,7 +659,12 @@ const engine92 = deriveModernABI(engine76, {
   profile: 'witchgarden-engine-2.6.1.92',
   executableSha256: '25e982fc8148c4d9d064b9a3948caad806fba8d4ecab9987211a2426b102efb1',
   mainCount: 1087,
-  extraDeclared: [...modernUtf8ExtraDeclared, ...modernCameraExtraDeclared],
+  extraDeclared: [
+    ...modernEmodefExtraDeclared,
+    ...modernUtf8ExtraDeclared,
+    ...modernCameraExtraDeclared,
+    ...modernLanguageSelectionExtraDeclared,
+  ],
   cameraMessages: engine92CameraMessages,
 });
 
@@ -778,6 +837,46 @@ function deriveEngine63FamilyABI({
   };
 }
 
+function promoteMainSlots(
+  main,
+  ids,
+  evidence,
+  { status = 'declared', canonicalAliases = null } = {},
+) {
+  const promoted = new Set(ids);
+  const filterGroups = (groups) =>
+    groups
+      ?.map((group) => ({ ...group, ids: group.ids.filter((id) => !promoted.has(id)) }))
+      .filter((group) => group.ids.length);
+  const slots = Object.fromEntries(
+    Object.entries(main.slots)
+      .map(([name, list]) => [name, list.filter((id) => !promoted.has(id))])
+      .filter(([, list]) => list.length),
+  );
+  slots[status] = [...(slots[status] ?? []), ...ids].sort((a, b) => a - b);
+  const nextAliases =
+    canonicalAliases && Object.keys(canonicalAliases).length
+      ? { ...(main.canonicalAliases ?? {}), ...canonicalAliases }
+      : main.canonicalAliases;
+  return {
+    ...main,
+    slots,
+    ...(nextAliases ? { canonicalAliases: nextAliases } : {}),
+    ...(main.signatures ? { signatures: filterGroups(main.signatures) } : {}),
+    ...(main.observedArgumentWords
+      ? { observedArgumentWords: filterGroups(main.observedArgumentWords) }
+      : {}),
+    ...(main.evidence
+      ? {
+          evidence: evidence
+            ? [...filterGroups(main.evidence), { ids: [...ids], value: evidence }]
+            : filterGroups(main.evidence),
+        }
+      : {}),
+    ...(main.migrationReview ? { migrationReview: filterGroups(main.migrationReview) } : {}),
+  };
+}
+
 function deriveEngine67FamilyABI({
   engineVersion = '2.6.1.68',
   profile = 'harukaze-engine-2.6.1.68',
@@ -794,6 +893,13 @@ function deriveEngine67FamilyABI({
   textCp932First = 432,
   controlKinds = null,
   missingIdPathFields = ['volume', 'play', 'sysplay', 'voicevol'],
+  emoteDriver = null,
+  requiredRenderer = null,
+  emoteFes = null,
+  applicationServices = null,
+  emoteMainSlots = null,
+  aliasedMainSlots = null,
+  reservedMainSlots = null,
 } = {}) {
   const shiftRule = (rule, { shiftBounds = false, delta = 0 }) => ({
     ...rule,
@@ -811,6 +917,30 @@ function deriveEngine67FamilyABI({
   };
   const unreviewed = { ...engine67.unreviewed };
   if (Array.isArray(missingIdPathFields)) delete unreviewed['sound.missingIdPathFields'];
+  if (emoteDriver !== null) delete unreviewed['plugins.emoteDriver'];
+  if (requiredRenderer !== null) delete unreviewed['plugins.requiredRenderer'];
+  if (emoteFes !== null) delete unreviewed['capabilities.emoteFes'];
+  let mainTable = resizeMainTable(engine67.tables.main, mainCount);
+  if (Array.isArray(emoteMainSlots) && emoteMainSlots.length) {
+    mainTable = promoteMainSlots(
+      mainTable,
+      emoteMainSlots,
+      `Engine ${engineVersion} native E-mote main table slots dispatch canonical M2 task messages.`,
+    );
+  }
+  if (aliasedMainSlots && Object.keys(aliasedMainSlots).length) {
+    mainTable = promoteMainSlots(
+      mainTable,
+      Object.keys(aliasedMainSlots)
+        .map(Number)
+        .sort((a, b) => a - b),
+      `Engine ${engineVersion} aliased main table slots dispatch canonical E-mote, display-log, and scene-history handlers.`,
+      { canonicalAliases: aliasedMainSlots },
+    );
+  }
+  if (Array.isArray(reservedMainSlots) && reservedMainSlots.length) {
+    mainTable = promoteMainSlots(mainTable, reservedMainSlots, null, { status: 'reserved' });
+  }
   return {
     ...engine67,
     id: `cs2-${engineVersion}`,
@@ -819,6 +949,15 @@ function deriveEngine67FamilyABI({
     executableSha256,
     configuration,
     unreviewed,
+    plugins: {
+      ...engine67.plugins,
+      ...(emoteDriver !== null ? { emoteDriver } : {}),
+      ...(requiredRenderer !== null ? { requiredRenderer } : {}),
+    },
+    capabilities: {
+      ...engine67.capabilities,
+      ...(emoteFes !== null ? { emoteFes } : {}),
+    },
     text: {
       ...engine67.text,
       resourceMessages: {
@@ -956,15 +1095,49 @@ function deriveEngine67FamilyABI({
     startup: {
       ...engine67.startup,
       loosePath: 'config/startup.xml',
+      ...(Array.isArray(applicationServices) ? { applicationServices } : {}),
     },
     tables: {
       ...engine67.tables,
-      main: resizeMainTable(engine67.tables.main, mainCount),
+      main: mainTable,
     },
   };
 }
 
-const engine68 = deriveEngine67FamilyABI();
+const engine68 = deriveEngine67FamilyABI({
+  emoteDriver: 'native',
+  requiredRenderer: true,
+  emoteFes: true,
+  applicationServices: ['startup-sound', 'textures', 'title', 'm2', 'root-script'],
+  emoteMainSlots: [
+    ...Array.from({ length: 28 }, (_, i) => 906 + i),
+    ...Array.from({ length: 10 }, (_, i) => 938 + i),
+  ],
+  aliasedMainSlots: {
+    948: 949,
+    949: 950,
+    950: 951,
+    951: 952,
+    952: 953,
+    953: 954,
+    954: 956,
+    955: 957,
+    956: 958,
+    957: 959,
+    958: 960,
+    959: 961,
+    960: 963,
+    961: 965,
+    962: 966,
+    966: 977,
+    967: 978,
+    968: 979,
+    969: 980,
+    970: 981,
+    971: 982,
+  },
+  reservedMainSlots: [963, 964, 965],
+});
 
 function deriveEngine23FamilyABI({
   engineVersion,
@@ -1538,8 +1711,10 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       mainCount,
       blockSizes,
       extraDeclared: [
+        ...(mainCount >= 1062 ? modernEmodefExtraDeclared : []),
         ...(hasUtf8FromCP932At1063 ? modernUtf8ExtraDeclared : []),
         ...(mainCount >= 1070 ? modernCameraExtraDeclared : []),
+        ...(mainCount >= 1080 ? modernLanguageSelectionExtraDeclared : []),
       ],
       cameraMessages:
         mainCount >= 1070

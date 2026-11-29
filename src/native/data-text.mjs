@@ -78,6 +78,7 @@ const NARROW_PUNCTUATION = Object.freeze({
   big5: Object.freeze({ space: 0xa140, period: 0xa143, quoteOpen: 0xa175 }),
 });
 const narrowDecoders = new Map();
+const narrowEncoders = new Map();
 
 export function normalizeNarrowEncoding(encoding = 'cp932') {
   const key = encoding == null ? 'cp932' : String(encoding).toLowerCase();
@@ -94,6 +95,42 @@ export function decodeNarrowBytes(bytes, encoding = 'cp932') {
     narrowDecoders.set(key, decoder);
   }
   return decoder.decode(bytes);
+}
+
+function narrowEncoderTable(encoding) {
+  let table = narrowEncoders.get(encoding);
+  if (table) return table;
+  table = new Map();
+  const decoder = new TextDecoder(NARROW_DECODER_LABELS[encoding]);
+  const pair = new Uint8Array(2);
+  for (let hi = 0x81; hi <= 0xfe; hi++) {
+    pair[0] = hi;
+    for (let lo = 0x40; lo <= 0xfe; lo++) {
+      if (lo === 0x7f) continue;
+      pair[1] = lo;
+      const ch = decoder.decode(pair);
+      if (ch.length === 1 && ch !== '\ufffd' && !table.has(ch)) table.set(ch, [hi, lo]);
+    }
+  }
+  narrowEncoders.set(encoding, table);
+  return table;
+}
+
+export function encodeNarrowBytes(text, encoding = 'cp932') {
+  const key = normalizeNarrowEncoding(encoding);
+  if (key === 'cp932') return encodeCP932(text);
+  const table = narrowEncoderTable(key),
+    out = [];
+  for (const ch of String(text ?? '')) {
+    const code = ch.charCodeAt(0);
+    if (ch.length === 1 && code < 0x80) out.push(code);
+    else {
+      const pair = table.get(ch);
+      if (pair) out.push(pair[0], pair[1]);
+      else out.push(0x3f);
+    }
+  }
+  return Uint8Array.from(out);
 }
 
 export function decodeNarrowUnit(code, encoding = 'cp932') {

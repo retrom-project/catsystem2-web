@@ -263,7 +263,14 @@ export class FESDefinitionModel {
   }
   readCompiled(compiled, values, targetIndex = 0) {
     return readFESDefinitionRecord(compiled, values, {
-      evaluate: (source) => this.instance.value(source),
+      evaluate: (source) => {
+        try {
+          return this.instance.value(source);
+        } catch (error) {
+          if (this.instance.runtime) return this.instance.runtime.evaluateBankExpression(source);
+          throw error;
+        }
+      },
       evaluateIDN: this.instance.runtime
         ? (source) => this.instance.operandValue(source)
         : undefined,

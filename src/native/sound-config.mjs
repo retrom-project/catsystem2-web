@@ -426,25 +426,26 @@ export function nativeSoundConfiguration(id, args, machine, services) {
   const query = services.format(args[0], machine);
   if (id === 0x3c4 || id === 0x3e3)
     return nativeReply(1, sound.effectiveVolume(query, { voice: id === 0x3e3 }) >>> 0);
-  if (
-    id === 0x3e8 &&
+  const unconfigured =
     abi.sound.sameIdAllowsUnconfiguredSoundTree &&
     sound.filename === '' &&
     !sound.loaded &&
     sound.master === null &&
-    sound.parts.length === 0
-  )
-    return nativeReply(1, missing.sameid);
+    sound.parts.length === 0;
+  if (id === 0x3e8 && unconfigured) return nativeReply(1, missing.sameid >>> 0);
+  if (id === 0x3e9 && unconfigured) return nativeReply(1, missing.id >>> 0);
   if (id === 0x3e8 || id === 0x3e9)
     return nativeReply(
       1,
       sound.get(id === 0x3e8 ? 'sameid' : 'id', { by: 'filename', query }) >>> 0,
     );
   const index = id - 0x3af,
-    fields = ['volume', 'play', 'sysplay', 'mastervol', 'voicevol', 'skipvol', 'mute'];
+    fields = ['volume', 'play', 'sysplay', 'mastervol', 'voicevol', 'skipvol', 'mute'],
+    field = fields[index % 7];
+  if (unconfigured) return nativeReply(1, missing[field] >>> 0);
   return nativeReply(
     1,
-    sound.get(fields[index % 7], {
+    sound.get(field, {
       by: ['filename', 'type', 'key'][Math.floor(index / 7)],
       query,
     }) >>> 0,
