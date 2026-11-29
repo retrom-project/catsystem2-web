@@ -166,8 +166,7 @@ export async function selectNativeProfile(game, explicit) {
     names = typeof game.names === 'function' ? game.names('exe') : [];
   // Explicit executable-free authoring is a separate low-level boundary.
   // Production automatic content loading always requires a reviewed PE.
-  if (requested && !names.length)
-    return { profile: requested, module: null, executable: null, narrowEncoding: 'cp932' };
+  if (requested && !names.length) return { profile: requested, module: null, executable: null };
   const found = [],
     observed = [],
     unreviewedKnown = [];
@@ -244,7 +243,7 @@ export async function selectNativeProfile(game, explicit) {
   const { profile, narrowEncoding, name, bytes } = selected[0];
   return {
     profile,
-    narrowEncoding,
+    ...(narrowEncoding !== 'cp932' ? { narrowEncoding } : {}),
     module: nativeModuleMetadata(profile, { name, resource: readPEVersionResource(bytes) }),
     executable: { name, bytes },
   };
