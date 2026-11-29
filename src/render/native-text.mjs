@@ -2,10 +2,38 @@
 // Canvas supplies glyph masks; the JS parser owns layout and reveal.
 // The fallback is a pinned OFL font, never a host system font.
 export const FIXED_TEXT_FAMILY = 'CatSystem2 Noto Sans JP';
+export const CJK_TEXT_FALLBACKS = Object.freeze({
+  cp932: Object.freeze([]),
+  gbk: Object.freeze([
+    'Noto Sans CJK SC',
+    'Noto Sans SC',
+    'Source Han Sans SC',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei',
+    'WenQuanYi Micro Hei',
+    'Droid Sans Fallback',
+    'sans-serif',
+  ]),
+  big5: Object.freeze([
+    'Noto Sans CJK TC',
+    'Noto Sans TC',
+    'Source Han Sans TC',
+    'PingFang TC',
+    'Microsoft JhengHei',
+    'Droid Sans Fallback',
+    'sans-serif',
+  ]),
+});
+const GENERIC_FAMILIES = new Set(['sans-serif', 'serif', 'monospace', 'system-ui']);
 let fixedFontLoading;
 export class CanvasTextGlyphs {
-  constructor({ family = () => FIXED_TEXT_FAMILY, canvas = () => new OffscreenCanvas(1, 1) } = {}) {
-    Object.assign(this, { family, canvasFactory: canvas });
+  constructor({
+    family = () => FIXED_TEXT_FAMILY,
+    fallbackFamilies = () => [],
+    canvas = () => new OffscreenCanvas(1, 1),
+  } = {}) {
+    Object.assign(this, { family, fallbackFamilies, canvasFactory: canvas });
     this.canvas = null;
     this.ctx = null;
     this.cache = new Map();
@@ -32,11 +60,22 @@ export class CanvasTextGlyphs {
     context ||= this.ctx;
     if (font.escapement || font.orientation)
       throw new Error('Native text GDI rotated font orientation is not recovered');
-    const face = this.family(font.face || '') || FIXED_TEXT_FAMILY;
-    if (typeof face !== 'string' || !face)
-      throw new Error(`Native text font family ${font.face} is unavailable`);
+    const primary = this.family(font.face || '');
+    const extras = this.fallbackFamilies(font.face || '') ?? [];
+    const rawChain = primary
+      ? [primary, ...extras]
+      : extras.length
+        ? [...extras, FIXED_TEXT_FAMILY]
+        : [FIXED_TEXT_FAMILY];
+    const chain = [];
+    for (const item of rawChain)
+      if (typeof item === 'string' && item && !chain.includes(item)) chain.push(item);
+    if (!chain.length) throw new Error(`Native text font family ${font.face} is unavailable`);
     const size = Math.abs(font.height) || 16;
-    context.font = `${font.italic ? 'italic ' : ''}${font.weight || 400} ${size}px ${JSON.stringify(face)}`;
+    const families = chain
+      .map((item) => (GENERIC_FAMILIES.has(item.toLowerCase()) ? item : JSON.stringify(item)))
+      .join(', ');
+    context.font = `${font.italic ? 'italic ' : ''}${font.weight || 400} ${size}px ${families}`;
     context.fontKerning = 'none';
     context.textBaseline = 'alphabetic';
     context.textAlign = 'left';

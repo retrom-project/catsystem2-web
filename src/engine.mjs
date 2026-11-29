@@ -7,7 +7,7 @@ import { EmoteProfiles } from './emote/profiles.mjs';
 import { EmoteRuntime } from './emote/runtime.mjs';
 import { EmoteGL } from './render/emote-gl.mjs';
 import { CanvasRenderer } from './render/canvas.mjs';
-import { CanvasTextGlyphs } from './render/native-text.mjs';
+import { CanvasTextGlyphs, CJK_TEXT_FALLBACKS, FIXED_TEXT_FAMILY } from './render/native-text.mjs';
 import { AudioMixer } from './audio.mjs';
 import { SaveStore } from './saves.mjs';
 import { parseXML, XMLNode } from './xml.mjs';
@@ -290,6 +290,15 @@ export class CatSystem2 {
     this.mode = 'running';
     this.onState(this.status());
   }
+  textGlyphFallbackFamilies() {
+    if (this.narrowEncoding && this.narrowEncoding !== 'cp932') {
+      const bundled = this.renderer?.defaultFont ? [this.renderer.defaultFont] : [];
+      return [...bundled, ...(CJK_TEXT_FALLBACKS[this.narrowEncoding] ?? [])];
+    }
+    if (this.languages?.some((lang) => /^(?:cn|zh|sc|tc|tw|chs|cht)$/i.test(lang.code || '')))
+      return [FIXED_TEXT_FAMILY, ...CJK_TEXT_FALLBACKS.gbk];
+    return [];
+  }
   gameSaveStatus() {
     return this.nativeStorage?.gameSaveStatus() ?? { progress: false, revision: '0' };
   }
@@ -328,6 +337,7 @@ export class CatSystem2 {
         explicitSeed: this.randomSeed,
         glyphs: new CanvasTextGlyphs({
           family: (name) => this.renderer.fonts.get(name.toLowerCase()),
+          fallbackFamilies: () => this.textGlyphFallbackFamilies(),
         }),
         fontFamilies: () => this.renderer.nativeFontFamilies(uiLanguage),
       },

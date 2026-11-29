@@ -13,6 +13,11 @@ import { NativeTextParser } from '../src/native/text-parser.mjs';
 import { plainNativeText, scanNativeText } from '../src/native/text-scanner.mjs';
 import { NativeTextFonts } from '../src/native/font-backend.mjs';
 import { LegacyTextState } from '../src/native/legacy-text-state.mjs';
+import {
+  CanvasTextGlyphs,
+  CJK_TEXT_FALLBACKS,
+  FIXED_TEXT_FAMILY,
+} from '../src/render/native-text.mjs';
 import { encodeCP932 } from '../src/kcs/strings.mjs';
 
 // GBK bytes for "「这是中文测试。」"
@@ -146,4 +151,34 @@ test('NativeTextParser, scanner, plainNativeText, FreeType code mapping and Lega
   assert.equal(legacy.w(468), 1);
   assert.equal(legacy.rows.length, 9);
   assert.equal(decodeNarrowUnit(legacy.rows[1][0], 'gbk'), '这');
+});
+
+test('CanvasTextGlyphs keeps JP font identical by default and composes CJK fallback chains when configured', () => {
+  const makeContext = () => ({ font: '' });
+  const jpCtx = makeContext();
+  const jpGlyphs = new CanvasTextGlyphs({
+    canvas: () => ({ getContext: () => jpCtx }),
+  });
+  jpGlyphs.prepare({ face: 'MS Gothic', height: -24, weight: 400, italic: 0 });
+  assert.equal(jpCtx.font, `400 24px "${FIXED_TEXT_FAMILY}"`);
+
+  const gbkCtx = makeContext();
+  const gbkGlyphs = new CanvasTextGlyphs({
+    family: () => undefined,
+    fallbackFamilies: () => CJK_TEXT_FALLBACKS.gbk,
+    canvas: () => ({ getContext: () => gbkCtx }),
+  });
+  gbkGlyphs.prepare({ face: 'SimHei', height: -24, weight: 700, italic: 0 });
+  assert.ok(gbkCtx.font.startsWith('700 24px "Noto Sans CJK SC",'));
+  assert.ok(gbkCtx.font.includes('"Droid Sans Fallback"'));
+  assert.ok(gbkCtx.font.includes(`, sans-serif, "${FIXED_TEXT_FAMILY}"`));
+
+  const bundledCtx = makeContext();
+  const bundledGlyphs = new CanvasTextGlyphs({
+    family: (name) => (name === 'CustomCN' ? 'cat_custom_cn' : undefined),
+    fallbackFamilies: () => ['cat_default_cn', ...CJK_TEXT_FALLBACKS.gbk],
+    canvas: () => ({ getContext: () => bundledCtx }),
+  });
+  bundledGlyphs.prepare({ face: 'CustomCN', height: -20, weight: 400, italic: 0 });
+  assert.ok(bundledCtx.font.startsWith('400 20px "cat_custom_cn", "cat_default_cn",'));
 });
