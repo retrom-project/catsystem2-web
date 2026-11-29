@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { nativeDataPair } from './data-text.mjs';
+import { nativeDataPair, narrowPairPolicy, narrowPunctuation } from './data-text.mjs';
 import { nativeUTF16 } from './utf8-codec.mjs';
 import { parseNativeIntegerPrefix } from './standard.mjs';
 
@@ -25,12 +25,17 @@ export function scanNativeText(
     rate = 60,
     state = null,
     pairs,
+    narrowEncoding = 'cp932',
     legacyNarrow = false,
     discardUnknownNarrowEscapes = false,
   } = {},
 ) {
-  const units =
-      input instanceof Uint8Array ? nativeTextUnits(input, utf8, pairs) : Array.from(input),
+  const effectivePairs = narrowPairPolicy(narrowEncoding, pairs),
+    punctuation = narrowPunctuation(narrowEncoding),
+    units =
+      input instanceof Uint8Array
+        ? nativeTextUnits(input, utf8, effectivePairs)
+        : Array.from(input),
     records = [],
     narrowEscapes = legacyNarrow
       ? '@cfnprswxy[\\'
@@ -86,9 +91,9 @@ export function scanNativeText(
       rate !== null &&
       code > 9 &&
       code !== 65535 &&
-      (!get(33) || (code !== 32 && code !== 0x8140))
+      (!get(33) || (code !== 32 && code !== punctuation.space))
     )
-      wait = (wait + get(code === 0x8142 ? 32 : 31)) >>> 0;
+      wait = (wait + get(code === punctuation.period ? 32 : 31)) >>> 0;
     records.push({
       code: code & 65535,
       mode,
@@ -248,7 +253,7 @@ export function scanNativeText(
       return true;
     }
     if (c === 's') {
-      emit(0x8140);
+      emit(punctuation.space);
       emit(0);
       return true;
     }
@@ -295,13 +300,14 @@ export function scanNativeText(
     },
   };
 }
-export function plainNativeText(bytes, utf8 = false, pairs, syntax) {
+export function plainNativeText(bytes, utf8 = false, pairs, syntax, narrowEncoding = 'cp932') {
   const out = [],
     encoder = new TextEncoder(),
     legacyNarrow = syntax === 'legacy-narrow';
   for (const r of scanNativeText(bytes, {
     utf8,
     pairs,
+    narrowEncoding,
     legacyNarrow,
     discardUnknownNarrowEscapes: syntax === 'narrow',
   }).records)

@@ -9,6 +9,7 @@ import { NativeTextObjects } from './text-objects.mjs';
 import { rasterTextGlyph, compositeTextGlyph } from './text-raster.mjs';
 import { openImage } from '../formats/hg3.mjs';
 import { nativeTextUnits } from './text-scanner.mjs';
+import { narrowPunctuation, normalizeNarrowEncoding } from './data-text.mjs';
 import { packedBitmapWords } from './raster-kernel.mjs';
 import { nativePublicationPixels } from './image.mjs';
 const ownedWriters = new WeakSet(),
@@ -23,12 +24,16 @@ const join = (arrays) => {
   return out;
 };
 export class JSTextRuntime {
-  constructor(engine, { world, glyphs, rate } = {}) {
+  constructor(engine, { world, glyphs, rate, narrowEncoding } = {}) {
     Object.assign(this, { engine, world, profile: engine.profile });
+    this.narrowEncoding = normalizeNarrowEncoding(
+      narrowEncoding ?? world?.narrowEncoding ?? 'cp932',
+    );
     this.glyphs = new NativeTextFonts(
       glyphs ?? engine.textWindows?.glyphs ?? new CanvasTextGlyphs(),
       world,
       engine.profile,
+      this.narrowEncoding,
     );
     this.rate = rate ?? world?.configuration?.getField?.('scene.textFrame') ?? 0;
     this.writers = new Map();
@@ -141,6 +146,7 @@ export class JSTextWriter {
     return new NativeTextParser({
       profile: this.runtime.profile,
       mode: this.mode === 'nv' ? 'cp932' : this.mode,
+      narrowEncoding: this.runtime.narrowEncoding,
       glyphs: this.runtime.glyphs,
       rate: this.runtime.rate,
       config,
@@ -244,12 +250,13 @@ export class JSTextWriter {
       image =
         typeof selector === 'number' ? this.decodedFonts?.find((f) => f.id === selector) : selector;
     if (selector !== undefined && (!image || image.bpp !== 4)) {
-      const space = record.slice();
+      const space = record.slice(),
+        narrowSpace = narrowPunctuation(this.runtime.narrowEncoding).space;
       space[1] =
         nativeABI(this.runtime.profile).text.freeTypeCharacterEncoding === 'cp932'
-          ? 0x8140
+          ? narrowSpace
           : 0x3000;
-      if (!parser.font(record).backend) space[1] = 0x8140;
+      if (!parser.font(record).backend) space[1] = narrowSpace;
       return rasterTextGlyph(parser, space);
     }
     return rasterTextGlyph(parser, record, {

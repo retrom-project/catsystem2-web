@@ -1,17 +1,35 @@
 // SPDX-License-Identifier: MPL-2.0
 // Incremental source decoding, style state and integer glyph layout.
-import { textProfiles, utf8TextProfiles } from './text-profile-data.mjs';
+import {
+  textProfiles,
+  gbkTextProfiles,
+  big5TextProfiles,
+  utf8TextProfiles,
+} from './text-profile-data.mjs';
 import { scanNativeText, nativeTextUnits } from './text-scanner.mjs';
 import { layoutText, textControl, textVisible } from './text-layout.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
 import { nativeABI } from './abi/index.mjs';
+import {
+  decodeNarrowBytes,
+  decodeNarrowUnit,
+  narrowPairPolicy,
+  normalizeNarrowEncoding,
+} from './data-text.mjs';
 const join = (a, b) => {
   const out = new Uint8Array(a.length + b.length);
   out.set(a);
   out.set(b, a.length);
   return out;
 };
-const narrow = new TextDecoder('shift_jis');
+const defaultProfiles = (utf8, narrowEncoding) =>
+  utf8
+    ? utf8TextProfiles
+    : narrowEncoding === 'gbk'
+      ? gbkTextProfiles
+      : narrowEncoding === 'big5'
+        ? big5TextProfiles
+        : textProfiles;
 export function parserDefaults(profile, mode = 'cp932') {
   const bytes = new Uint8Array(
       nativeABI(profile).layouts.textCores[mode === 'nv' ? 'cp932' : mode].configSize,
@@ -31,8 +49,21 @@ export function parserDefaults(profile, mode = 'cp932') {
   return bytes;
 }
 export class NativeTextParser {
-  constructor({ profile, mode = 'cp932', glyphs, rate = 0, config } = {}) {
-    Object.assign(this, { profile, mode, glyphs, rate });
+  constructor({
+    profile,
+    mode = 'cp932',
+    narrowEncoding = 'cp932',
+    glyphs,
+    rate = 0,
+    config,
+  } = {}) {
+    Object.assign(this, {
+      profile,
+      mode,
+      narrowEncoding: normalizeNarrowEncoding(narrowEncoding),
+      glyphs,
+      rate,
+    });
     this.config = parserDefaults(profile, mode);
     this.source = new Uint8Array();
     this.rawCursor = 0;
@@ -43,7 +74,9 @@ export class NativeTextParser {
     this.highest = 0;
     this.dirty = true;
     this.scanner = null;
-    this.profiles = (this.utf8 ? utf8TextProfiles : textProfiles).map((values) => new Set(values));
+    this.profiles = defaultProfiles(this.utf8, this.narrowEncoding).map(
+      (values) => new Set(values),
+    );
     if (config) this.configure(config);
   }
   c(index) {
@@ -69,7 +102,10 @@ export class NativeTextParser {
         face += String.fromCharCode(n);
       }
     } else
-      face = narrow.decode(bytes.subarray(0, bytes.includes(0) ? bytes.indexOf(0) : bytes.length));
+      face = decodeNarrowBytes(
+        bytes.subarray(0, bytes.includes(0) ? bytes.indexOf(0) : bytes.length),
+        this.narrowEncoding,
+      );
     const at = 128 + bytes.length,
       v = new DataView(this.config.buffer, this.config.byteOffset, this.config.byteLength);
     return {
@@ -106,7 +142,7 @@ export class NativeTextParser {
     const decoded = nativeTextUnits(
       this.source.subarray(this.rawCursor),
       this.utf8,
-      nativeABI(this.profile).text.characterLengthPairs,
+      narrowPairPolicy(this.narrowEncoding, nativeABI(this.profile).text.characterLengthPairs),
     );
     this.units.push(...decoded);
     this.rawCursor = this.source.length;
@@ -129,6 +165,7 @@ export class NativeTextParser {
         config,
         rate: this.rate,
         state: this.scanner,
+        narrowEncoding: this.narrowEncoding,
       });
     for (const r of result.records) {
       const row = textControl(r.code);
@@ -162,7 +199,7 @@ export class NativeTextParser {
             if (n > 255) bytes.push(n >> 8);
             bytes.push(n & 255);
           }
-          font.face = narrow.decode(Uint8Array.from(bytes));
+          font.face = decodeNarrowBytes(Uint8Array.from(bytes), this.narrowEncoding);
         }
       }
     }
@@ -178,9 +215,7 @@ export class NativeTextParser {
     ).getInt32(128 + fontBytes + 4 + index * 4, true);
   }
   character(r) {
-    return r[21]
-      ? String.fromCharCode(r[1])
-      : narrow.decode(Uint8Array.from(r[1] > 255 ? [r[1] >>> 8, r[1] & 255] : [r[1]]));
+    return r[21] ? String.fromCharCode(r[1]) : decodeNarrowUnit(r[1], this.narrowEncoding);
   }
   width(r) {
     if (!textVisible(r) && !(this.utf8 && this.hasASCII && r[21])) return 0;
@@ -192,7 +227,7 @@ export class NativeTextParser {
     const measuredCharacter =
       this.utf8 && !double
         ? String.fromCharCode(r[1])
-        : narrow.decode(Uint8Array.from(r[1] > 255 ? [r[1] >>> 8, r[1] & 255] : [r[1]]));
+        : decodeNarrowUnit(r[1], this.narrowEncoding);
     const metric = this.glyphs.measure(font, measuredCharacter);
     const measured = metric?.width;
     return Number.isFinite(measured)
@@ -210,6 +245,7 @@ export class NativeTextParser {
       shift: this.shift,
       profiles: this.profiles,
       cachedEnd: this.cachedEnd,
+      narrowEncoding: this.narrowEncoding,
     });
     this.cachedEnd = result.cachedEnd;
     this.highest = result.highest;

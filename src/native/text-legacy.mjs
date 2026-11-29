@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 import { NativeGraphicTask } from './graphics.mjs';
 import { nativeReply, NATIVE_RESULT_SENTINEL } from '../kcs/vm.mjs';
-import { nativeDataArgument, nativeDataCString } from './data-text.mjs';
+import {
+  nativeDataArgument,
+  nativeDataCString,
+  decodeNarrowBytes,
+  decodeNarrowUnit,
+  narrowPairPolicy,
+  narrowPunctuation,
+  normalizeNarrowEncoding,
+} from './data-text.mjs';
 import { nativeTextUnits } from './text-scanner.mjs';
 import { LegacyTextState } from './legacy-text-state.mjs';
 import { rasterTextGlyph, compositeTextGlyph } from './text-raster.mjs';
@@ -75,9 +83,10 @@ export class NativeLegacyTextRuntime {
     this.world = world;
     this.tasks = new Map();
     const text = world.profile && nativeABI(world.profile).text;
+    this.narrowEncoding = normalizeNarrowEncoding(world.narrowEncoding);
     this.configurationBytes = text?.legacyConfigurationBytes ?? 1116;
     this.clearPublishes = text?.legacyClearPublishes;
-    this.characterPairs = text?.characterLengthPairs;
+    this.characterPairs = narrowPairPolicy(this.narrowEncoding, text?.characterLengthPairs);
     this.wordOperations = text?.legacyTaskWordOperations ?? [];
     this.services = text?.legacyTextServices ?? [];
     this.graphRegistration = text?.legacyGraphRegistration;
@@ -181,7 +190,7 @@ export class NativeLegacyTextRuntime {
       return nativeReply(2);
     }
     if (id === 0x86) {
-      const units = nativeTextUnits(nativeDataCString(machine, arg(2))),
+      const units = nativeTextUnits(nativeDataCString(machine, arg(2)), false, this.characterPairs),
         bytes = new Uint8Array((units.length + 1) * 2),
         view = new DataView(bytes.buffer);
       units.forEach((code, i) =>
@@ -250,7 +259,7 @@ export class NativeLegacyTextTask {
   constructor(owner, record) {
     Object.assign(this, { owner, world: owner.world, record });
     this.plane = new NativeGraphicTask(this.world.graphics, record);
-    this.text = new LegacyTextState();
+    this.text = new LegacyTextState(owner.narrowEncoding);
     this.bitmap = 0;
     this.imageFont = null;
     this.glyphMap = new Map();
@@ -325,10 +334,8 @@ export class NativeLegacyTextTask {
       row[14] = t.w(467);
       const parser = {
         glyphs: runtime.glyphs,
-        character: (record) =>
-          new TextDecoder('shift_jis').decode(
-            Uint8Array.from(record[1] > 255 ? [record[1] >> 8, record[1] & 255] : [record[1]]),
-          ),
+        narrowEncoding: this.owner.narrowEncoding,
+        character: (record) => decodeNarrowUnit(record[1], this.owner.narrowEncoding),
         font: () => ({
           face: this.font ?? this.world.configuration?.fields?.font?.name ?? '',
           height: -row[7],
@@ -340,7 +347,7 @@ export class NativeLegacyTextTask {
       };
       const rect = this.glyphMap.get(r[0]),
         image = rect && this.imageFont?.bpp === 4 ? this.imageFont : null;
-      if (rect && !image) row[1] = 0x8140;
+      if (rect && !image) row[1] = narrowPunctuation(this.owner.narrowEncoding).space;
       const shape = rasterTextGlyph(parser, row, {
         image,
         sourceRect: rect ? { x: rect[0], y: rect[1], width: rect[2], height: rect[3] } : null,
@@ -514,7 +521,7 @@ export class NativeLegacyTextTask {
         if (m) for (let i = 0; i < 5; i++) t.w(471 + i, m.load(l + i * 4));
         return 0;
       case 14:
-        this.font = new TextDecoder('shift_jis').decode(this.read(m, l));
+        this.font = decodeNarrowBytes(this.read(m, l), this.owner.narrowEncoding);
         return 0;
       case 47: {
         if (t.w(182)) await this.plane.message(words, context);

@@ -15,7 +15,7 @@ import { CanvasTextGlyphs } from '../render/native-text.mjs';
 import { MOTION_ABI, setMotionVector } from '../motion/abi.mjs';
 import { nativeReply } from '../kcs.mjs';
 import { nativeEngineWord, NATIVE_UNWRITTEN_WORD } from './engine-message.mjs';
-import { nativeDataMapped } from './data-text.mjs';
+import { nativeDataMapped, decodeNarrowBytes } from './data-text.mjs';
 import { installNativeLegacyText } from './text-legacy.mjs';
 import { installNativeDisplayLogs } from './text-log.mjs';
 const copyTextFrame = NativeTextWriter.prototype.frame;
@@ -215,9 +215,10 @@ export class NativeTextTask {
     );
   }
   readString(memory, address) {
-    return new TextDecoder(this.mode === 'utf8' ? 'utf-8' : 'shift_jis').decode(
-      this.readBytes(memory, address),
-    );
+    const bytes = this.readBytes(memory, address);
+    return this.mode === 'utf8'
+      ? new TextDecoder('utf-8').decode(bytes)
+      : decodeNarrowBytes(bytes, this.world.narrowEncoding);
   }
   readBytes(memory, address) {
     const bytes = [];

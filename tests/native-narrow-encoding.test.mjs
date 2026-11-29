@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: MPL-2.0
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  decodeNarrowBytes,
+  decodeNarrowUnit,
+  detectNarrowEncodingFromBytes,
+  narrowPairPolicy,
+  narrowPunctuation,
+  normalizeNarrowEncoding,
+} from '../src/native/data-text.mjs';
+import { NativeTextParser } from '../src/native/text-parser.mjs';
+import { plainNativeText, scanNativeText } from '../src/native/text-scanner.mjs';
+import { NativeTextFonts } from '../src/native/font-backend.mjs';
+import { LegacyTextState } from '../src/native/legacy-text-state.mjs';
+import { encodeCP932 } from '../src/kcs/strings.mjs';
+
+// GBK bytes for "「这是中文测试。」"
+const GBK_SAMPLE = Uint8Array.from([
+  0xa1,
+  0xb8, // 「
+  0xd5,
+  0xe2, // 这
+  0xca,
+  0xc7, // 是
+  0xd6,
+  0xd0, // 中
+  0xce,
+  0xc4, // 文
+  0xb2,
+  0xe2, // 测
+  0xca,
+  0xd4, // 试
+  0xa1,
+  0xa3, // 。
+  0xa1,
+  0xb9, // 」
+]);
+
+// Big5 bytes for "中文測試"
+const BIG5_SAMPLE = Uint8Array.from([
+  0xa4,
+  0xa4, // 中
+  0xa4,
+  0xe5, // 文
+  0xb4,
+  0xfa, // 測
+  0xb8,
+  0xd5, // 試
+]);
+
+test('narrow encoding helpers decode CP932, GBK and Big5 cleanly', () => {
+  assert.equal(normalizeNarrowEncoding(), 'cp932');
+  assert.equal(normalizeNarrowEncoding('GBK'), 'gbk');
+  assert.equal(normalizeNarrowEncoding('big5'), 'big5');
+  assert.throws(() => normalizeNarrowEncoding('latin1'), /Unsupported narrow text encoding/);
+
+  assert.equal(decodeNarrowBytes(GBK_SAMPLE, 'gbk'), '「这是中文测试。」');
+  assert.equal(decodeNarrowUnit(0xd5e2, 'gbk'), '这');
+  assert.equal(decodeNarrowUnit(0xa1b8, 'gbk'), '「');
+  assert.equal(decodeNarrowBytes(BIG5_SAMPLE, 'big5'), '中文測試');
+  assert.equal(decodeNarrowUnit(0xb4fa, 'big5'), '測');
+  assert.equal(decodeNarrowBytes(encodeCP932('日本語'), 'cp932'), '日本語');
+
+  assert.equal(narrowPairPolicy('cp932', 'standard'), 'standard');
+  assert.equal(narrowPairPolicy('cp932', 'wide'), 'wide');
+  assert.equal(narrowPairPolicy('gbk', 'standard'), 'wide');
+  assert.equal(narrowPairPolicy('big5', 'standard'), 'wide');
+
+  assert.deepEqual(narrowPunctuation('cp932'), {
+    space: 0x8140,
+    period: 0x8142,
+    quoteOpen: 0x8175,
+  });
+  assert.deepEqual(narrowPunctuation('gbk'), { space: 0xa1a1, period: 0xa1a3, quoteOpen: 0xa1b8 });
+  assert.deepEqual(narrowPunctuation('big5'), { space: 0xa140, period: 0xa143, quoteOpen: 0xa175 });
+});
+
+test('GBK narrow encoding detector distinguishes GBK Chinese from CP932 Japanese without false positives', () => {
+  const repeatedGbk = new Uint8Array(GBK_SAMPLE.length * 4);
+  for (let i = 0; i < 4; i++) repeatedGbk.set(GBK_SAMPLE, i * GBK_SAMPLE.length);
+  assert.equal(detectNarrowEncodingFromBytes(repeatedGbk), 'gbk');
+
+  const jpDialogue = encodeCP932(
+    '「おはようございます。今日はいい天気ですね。学校へ行きましょう！」'.repeat(3),
+  );
+  assert.equal(detectNarrowEncodingFromBytes(jpDialogue), 'cp932');
+
+  assert.equal(
+    detectNarrowEncodingFromBytes(new TextEncoder().encode('Hello world 12345')),
+    'cp932',
+  );
+  assert.equal(detectNarrowEncodingFromBytes(GBK_SAMPLE), 'cp932');
+});
+
+test('NativeTextParser, scanner, plainNativeText, FreeType code mapping and LegacyTextState honor GBK narrow encoding', () => {
+  const glyphs = {
+    measure: () => ({ width: 20, height: 20, ascent: 16, descent: 4 }),
+    glyph: () => ({
+      width: 0,
+      height: 0,
+      originX: 0,
+      originY: 0,
+      advanceX: 20,
+      alpha: new Uint8Array(),
+    }),
+  };
+  const parser = new NativeTextParser({
+    profile: 'grisaia3-jp-engine-2.6.1.58',
+    mode: 'cp932',
+    narrowEncoding: 'gbk',
+    glyphs,
+  });
+  parser.append(GBK_SAMPLE);
+  parser.parse();
+  const decoded = parser.rows.map((r) => parser.character(r)).join('');
+  assert.equal(decoded, '「这是中文测试。」');
+
+  // \s emits the GBK fullwidth space 0xA1A1 rather than CP932 0x8140.
+  const scanned = scanNativeText(Uint8Array.from([0x5c, 0x73]), {
+    narrowEncoding: 'gbk',
+  });
+  assert.equal(scanned.records[0].code, 0xa1a1);
+
+  // plainNativeText preserves GBK multi-byte units while stripping ruby syntax.
+  const rubyBytes = Uint8Array.from([0x5b, 0xd5, 0xe2, 0xca, 0xc7, 0x2f, 0x7a, 0x68, 0x5d]);
+  const plain = plainNativeText(rubyBytes, false, 'wide', 'narrow', 'gbk');
+  assert.equal(decodeNarrowBytes(plain, 'gbk'), '这是');
+
+  // FreeType narrow code-unit decoder maps GBK units to Unicode codepoints.
+  const fonts = new NativeTextFonts(glyphs, null, 'grisaia3-jp-engine-2.6.1.58', 'gbk');
+  assert.equal(fonts.code(0xd5e2), '这'.charCodeAt(0));
+  assert.equal(fonts.code(0xa1b8), '「'.charCodeAt(0));
+
+  // Legacy Task 8 state recognizes GBK opening quote 「 (0xA1B8) for indent.
+  const legacy = new LegacyTextState('gbk');
+  const cfg = new Uint8Array(1116);
+  const view = new DataView(cfg.buffer);
+  view.setInt32(8, 600, true); // width (word 179)
+  view.setInt32(12, 200, true); // height (word 180)
+  view.setInt32(24, 24, true); // size (word 183)
+  view.setInt32(60, 128, true); // max rows (word 192)
+  legacy.configure(cfg);
+  legacy.w(469, 1); // enable opening quote indent
+  legacy.append(GBK_SAMPLE, 'wide');
+  assert.equal(legacy.w(468), 1);
+  assert.equal(legacy.rows.length, 9);
+  assert.equal(decodeNarrowUnit(legacy.rows[1][0], 'gbk'), '这');
+});

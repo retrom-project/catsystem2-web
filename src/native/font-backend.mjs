@@ -3,6 +3,7 @@ import { nativeABI } from './abi/index.mjs';
 import { NativeTextParser } from './text-parser.mjs';
 import { nativeCategoryFilename, readNativeResource } from './resource-file.mjs';
 import { CanvasTextGlyphs } from '../render/native-text.mjs';
+import { decodeNarrowUnit, normalizeNarrowEncoding } from './data-text.mjs';
 const pending = new Map(),
   verifiedAdvance = new WeakMap(),
   rasterOwners = new WeakMap(),
@@ -44,7 +45,12 @@ export function nativeTextFontPublication(owner, parser, config) {
     if (!(bytes instanceof Uint8Array) || bytes.length !== parser.config.length) return false;
     const font = Reflect.apply(
         parserFont,
-        { profile: parser.profile, utf8: parser.utf8, config: bytes },
+        {
+          profile: parser.profile,
+          utf8: parser.utf8,
+          narrowEncoding: parser.narrowEncoding,
+          config: bytes,
+        },
         [new Int32Array(22)],
       ),
       record = owner.fonts.get(font.face || 'default.ttf');
@@ -120,8 +126,13 @@ export function loadNativeFreeType(version) {
   return pending.get(version);
 }
 export class NativeTextFonts {
-  constructor(source, world, profile) {
-    Object.assign(this, { source, world, profile });
+  constructor(source, world, profile, narrowEncoding = world?.narrowEncoding ?? 'cp932') {
+    Object.assign(this, {
+      source,
+      world,
+      profile,
+      narrowEncoding: normalizeNarrowEncoding(narrowEncoding),
+    });
     this.fonts = new Map();
     this.glyphs = new Map();
     this.advances = new WeakMap();
@@ -135,7 +146,12 @@ export class NativeTextFonts {
   }
   async prepareConfiguration(profile, mode, config) {
     await this.ready();
-    const parser = new NativeTextParser({ profile, mode, glyphs: this });
+    const parser = new NativeTextParser({
+      profile,
+      mode,
+      narrowEncoding: this.narrowEncoding,
+      glyphs: this,
+    });
     parser.config = config;
     const font = parser.font(new Int32Array(22));
     if (!font.backend) return;
@@ -174,11 +190,7 @@ export class NativeTextFonts {
   }
   code(code) {
     if (nativeABI(this.profile).text.freeTypeCharacterEncoding !== 'cp932') return code & 65535;
-    return (
-      new TextDecoder('shift_jis')
-        .decode(Uint8Array.from(code > 255 ? [code >>> 8, code & 255] : [code]))
-        .charCodeAt(0) || 0
-    );
+    return decodeNarrowUnit(code, this.narrowEncoding).charCodeAt(0) || 0;
   }
   advance(font, code) {
     const f = this.fonts.get(font.face || 'default.ttf');

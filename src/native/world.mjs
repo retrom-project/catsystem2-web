@@ -99,6 +99,7 @@ import { NativeDispatchContext } from './dispatch-context.mjs';
 import { createEffekseerTask } from '../effekseer/task.mjs';
 import { binaryIdentity } from '../identity.mjs';
 import { nativeModuleMetadata } from './profile.mjs';
+import { normalizeNarrowEncoding } from './data-text.mjs';
 import { nativeCategoryFilename, readNativeResource } from './resource-file.mjs';
 import { EffekseerWorld, EFFEKSEER_FRAME_EXECUTOR } from '../effekseer/world.mjs';
 
@@ -136,12 +137,14 @@ export class NativeWorld {
     installM2 = installNativeM2,
     particleRegistry,
     frameSource = null,
+    narrowEncoding = 'cp932',
   }) {
     Object.assign(this, {
       game,
       images,
       host,
       profile,
+      narrowEncoding: normalizeNarrowEncoding(narrowEncoding),
       configuration,
       storage,
       audio,
@@ -371,6 +374,7 @@ export class NativeWorld {
       read: (name, category) =>
         this.game.readCategory ? this.game.readCategory(name, category) : this.game.read(name),
       services: {
+        narrowEncoding: this.narrowEncoding,
         nativeClipboard: host.nativeClipboard,
         nativeWindowHandle: () => this.window.handle,
         nativeDebugOutput: (bytes) => {

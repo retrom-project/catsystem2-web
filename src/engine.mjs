@@ -23,6 +23,8 @@ import { NativeConfiguration } from './native/config.mjs';
 import { NativeFileStorage } from './native/storage.mjs';
 import { parseNativeXML } from './native/xml.mjs';
 import { nativeABI, NATIVE_ABIS } from './native/abi/index.mjs';
+import { detectNarrowEncodingFromBytes, normalizeNarrowEncoding } from './native/data-text.mjs';
+import { NativeSceneReader } from './native/scene-data.mjs';
 import { loadNativeFreeType } from './native/font-backend.mjs';
 import { loadNativeZlib } from './native/zlib.mjs';
 import { NativeInputBindings } from './native/input-bindings.mjs';
@@ -60,6 +62,55 @@ export async function prepareBrowserModules({ signal, prepareSceneWorkers = fals
     }
   }
   if (prepareSceneWorkers) return await prepareSceneWorkerPool(signal);
+}
+
+async function detectGameNarrowEncoding(game) {
+  if (typeof game?.names !== 'function') return 'cp932';
+  const csts = game.names('cst');
+  if (!csts.length) return 'cp932';
+  const chunks = [];
+  let total = 0,
+    checked = 0;
+  for (const name of csts) {
+    if (checked >= 8 || total >= 4096) break;
+    const hit = typeof game.lookup === 'function' ? game.lookup(name) : null;
+    if (hit && hit.size < 128) continue;
+    checked++;
+    let bytes = null;
+    try {
+      bytes = await (game.readNative ? game.readNative(name, 3) : game.read(name));
+    } catch {
+      continue;
+    }
+    if (!bytes) continue;
+    const reader = new NativeSceneReader();
+    let loaded = false;
+    try {
+      loaded = await reader.load(bytes);
+    } catch {
+      continue;
+    }
+    if (!loaded) continue;
+    for (let block = 0; block < reader.blockCount && total < 4096; block++) {
+      const info = reader.blockInfo(block);
+      for (let line = 0; line < info.count && total < 4096; line++) {
+        const kind = reader.type(block, line);
+        if (kind !== 0x20 && kind !== 0x21) continue;
+        const text = reader.text(block, line);
+        if (!text?.length) continue;
+        chunks.push(text);
+        total += text.length;
+      }
+    }
+  }
+  if (!total) return 'cp932';
+  const sample = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    sample.set(chunk, at);
+    at += chunk.length;
+  }
+  return detectNarrowEncodingFromBytes(sample);
 }
 
 export class CatSystem2 {
@@ -162,6 +213,7 @@ export class CatSystem2 {
     this.nativeProfile = selected.profile;
     this.nativeModule = selected.module;
     this.nativeExecutable = selected.executable;
+    this.narrowEncoding = normalizeNarrowEncoding(selected.narrowEncoding);
     const abi = nativeABI(selected.profile),
       loosePath = abi.startup.loosePath,
       startupBytes = await (loosePath
@@ -196,6 +248,8 @@ export class CatSystem2 {
       .filter((n) => /^L\d+$/i.test(n.name))
       .map((n) => ({ code: n.value('prefix'), name: n.value('lang') }));
     if (!this.languages.length) this.languages = [{ code: 'jp', name: 'Japanese' }];
+    if (this.narrowEncoding === 'cp932' && this.languages.length <= 1)
+      this.narrowEncoding = await detectGameNarrowEncoding(this.game);
     this.identity = identity ?? (await this.game.fingerprint());
     const storageNamespace = this.#storageNamespace ?? this.identity;
     if (gameSave === undefined) {
@@ -263,6 +317,7 @@ export class CatSystem2 {
       host: this.host,
       frameSource: this.frameSource,
       profile: this.nativeProfile,
+      narrowEncoding: this.narrowEncoding,
       startupDocument: startup,
       nativeModule,
       bootstrapOwner: {
