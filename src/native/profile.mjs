@@ -104,10 +104,23 @@ export function nativeModuleMetadata(profile, module) {
 const reviewedBuilds = Object.freeze({
   '0e1dde51e86e9152d8e1d27b82efb15916cb9f82d23dd30990212fafd96c8b9f': 'sdk-4.01-engine-2.6.1.74',
   ee6bf5cbb84191f3e998d033cdcd774763a78cd06912f7da053b329038bc8be0: 'nekopara-vol3-engine-2.6.1.76',
+  // Identical 2.6.1.76 build (same timestamp; byte-identical .rdata/.data/_RDATA/.rsrc)
+  // with SteamStub .bind wrapper section.
+  '638e1bfc27fcde4d52f1f7749ad84b31fc1fb8ec79599037000cf126139866c0':
+    'nekopara-vol3-engine-2.6.1.76',
+  '8c64af7a27380e088cf6bbaa916eb4c15f5d32e360eb6668f1d5f4a0c61e8fa4': 'amakano2-engine-2.6.1.90',
   '9f3a5ad0ed22074420685f1e2a3bc92436d68289c7bac854d5f7d7331dc3ef67': 'grisaia-jp-engine-2.6.1.23',
+  ac226c8455eff72114d6b1b9929fae01ac49ba90b8ba579f049f179c4c6dd8d5: 'grisaia2-jp-engine-2.6.1.37',
+  c2af2ee9baf4b26a3c2cf8a1c867f15f92b54ad1ac5fac381858046a47818f6c: 'grisaia3-jp-engine-2.6.1.58',
   c8d4d7091347fc35b22b2dc0cb02793671cd726781d8462134ea602b191c729a: 'rebellions-jp-engine-2.6.1.63',
   d1889d60dbe3350b068605f94a49ae8e93eb388ce66e7abc36607eed2eda7010: 'bokutomo-engine-2.6.1.67',
 });
+
+function executableDepth(game, name) {
+  const path = typeof game.lookup === 'function' ? game.lookup(name)?.path : null;
+  if (typeof path !== 'string') return 0;
+  return path.replaceAll('\\', '/').split('/').length - 1;
+}
 
 export async function selectNativeProfile(game, explicit) {
   const requested = explicit ? nativeABI(explicit).profile : null,
@@ -116,7 +129,9 @@ export async function selectNativeProfile(game, explicit) {
   // Production automatic content loading always requires a reviewed PE.
   if (requested && !names.length) return { profile: requested, module: null, executable: null };
   const found = [],
-    observed = [];
+    observed = [],
+    unreviewedKnown = [];
+  let unreadableError = null;
   for (const name of names) {
     const bytes = Uint8Array.from(await game.require(name)),
       sha256 = await binaryIdentity(bytes);
@@ -124,10 +139,12 @@ export async function selectNativeProfile(game, explicit) {
     try {
       version = readEngineVersion(bytes);
     } catch (cause) {
-      throw new Error(
+      unreadableError ??= new Error(
         `Native executable ${name}: version unreadable, SHA-256 ${sha256}: ${cause.message}`,
         { cause },
       );
+      observed.push({ name, version: null, sha256, reason: 'version unreadable' });
+      continue;
     }
     const profile = Object.hasOwn(reviewedBuilds, sha256) ? reviewedBuilds[sha256] : null,
       abi = profile && nativeABI(profile),
@@ -140,22 +157,39 @@ export async function selectNativeProfile(game, explicit) {
       sha256,
       reason: profile ? 'reviewed build' : 'unreviewed executable fingerprint',
     });
-    if (knownVersion && !profile)
-      throw new Error(
-        `Native executable ${name}: version ${version}, SHA-256 ${sha256}: unreviewed executable fingerprint`,
-      );
+    if (knownVersion && !profile) {
+      unreviewedKnown.push({ name, version, sha256 });
+      continue;
+    }
     if (!profile) continue;
     if (version !== abi.engineVersion || (requested && requested !== profile))
       throw new Error(
         `Native executable ${name}: version ${version}, SHA-256 ${sha256}: does not match requested profile ${requested ?? profile}`,
       );
-    found.push({ profile, bytes, name });
+    found.push({ profile, bytes, name, depth: executableDepth(game, name) });
   }
-  if (found.length !== 1)
+  if (!found.length) {
+    if (unreadableError) throw unreadableError;
+    if (unreviewedKnown.length) {
+      const first = unreviewedKnown[0];
+      throw new Error(
+        `Native executable ${first.name}: version ${first.version}, SHA-256 ${first.sha256}: unreviewed executable fingerprint`,
+      );
+    }
     throw new Error(
       `A unique reviewed CatSystem2 executable fingerprint is required. Found ${JSON.stringify(observed)}.`,
     );
-  const { profile, name, bytes } = found[0];
+  }
+  let selected = found;
+  if (selected.length > 1) {
+    const shallowest = Math.min(...selected.map((item) => item.depth));
+    selected = selected.filter((item) => item.depth === shallowest);
+  }
+  if (selected.length !== 1)
+    throw new Error(
+      `A unique reviewed CatSystem2 executable fingerprint is required. Found ${JSON.stringify(observed)}.`,
+    );
+  const { profile, name, bytes } = selected[0];
   return {
     profile,
     module: nativeModuleMetadata(profile, { name, resource: readPEVersionResource(bytes) }),

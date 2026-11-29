@@ -281,6 +281,11 @@ const reviewRegistrations = freeze([
     reviews: [engine23WaitReview],
   },
   {
+    shared: engine63.fes.commonHeads.shared.filter((head) => !head.startsWith('_redirect')),
+    additions: engine63.fes.commonHeads.additions,
+    reviews: [engine63WaitReview],
+  },
+  {
     shared: engine63.fes.commonHeads.shared,
     additions: engine63.fes.commonHeads.additions,
     reviews: [engine63WaitReview],

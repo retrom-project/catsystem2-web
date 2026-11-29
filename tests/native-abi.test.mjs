@@ -12,7 +12,16 @@ import { nativeCatalog } from '../src/native/catalog.mjs';
 test('per-version ABI data covers every slot and preserves unresolved facts', () => {
   assert.deepEqual(
     Object.values(NATIVE_ABIS).map((abi) => abi.engineVersion),
-    ['2.6.1.74', '2.6.1.76', '2.6.1.63', '2.6.1.67', '2.6.1.23'],
+    [
+      '2.6.1.74',
+      '2.6.1.76',
+      '2.6.1.90',
+      '2.6.1.63',
+      '2.6.1.67',
+      '2.6.1.58',
+      '2.6.1.37',
+      '2.6.1.23',
+    ],
   );
   let slots = 0;
   for (const abi of Object.values(NATIVE_ABIS)) {
@@ -24,7 +33,31 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
       assert.ok(definition.entries.every((entry, id) => entry.id === id));
     }
   }
-  assert.equal(slots, 5509);
+  assert.equal(slots, 8826);
+  const abi37 = abiForEngineVersion('2.6.1.37');
+  assert.equal(abi37.tables.main.count, 882);
+  assert.deepEqual(abi37.configuration.blockSizes, [2856, 56, 28, 12]);
+  assert.equal(abi37.text.configurationLayout.bytes, 4952);
+  assert.equal(abi37.text.configurationLayout.keyStride, 28);
+  assert.equal(abi37.text.resourceMessages.first.cp932, 418);
+  assert.equal(abi37.text.resourceMessages.first.nv, 435);
+  assert.equal(abi37.sound.loadMessageFormat, 'filename');
+  assert.equal(abi37.fes.definitionTypes.includes('M2PLANE'), false);
+  assert.equal(abi37.fes.commonHeads.shared.includes('_redirect'), false);
+  const abi58 = abiForEngineVersion('2.6.1.58');
+  assert.equal(abi58.tables.main.count, 935);
+  assert.deepEqual(abi58.configuration.blockSizes, [5628, 56, 28, 12]);
+  assert.equal(abi58.text.configurationLayout.bytes, 4952);
+  assert.equal(abi58.text.resourceMessages.first.cp932, 425);
+  assert.equal(abi58.text.resourceMessages.first.nv, 443);
+  assert.equal(abi58.sound.loadMessageFormat, 'filename');
+  assert.equal(abi58.fes.definitionTypes.includes('M2PLANE'), true);
+  assert.equal(abi58.fes.commonHeads.shared.includes('_redirect'), true);
+  const abi90 = abiForEngineVersion('2.6.1.90');
+  assert.equal(abi90.xmlEncoding, 'UTF-8');
+  assert.equal(abi90.tables.main.count, 1080);
+  assert.equal(abi90.tables.main.entries[1055].status, 'unknown');
+  assert.equal(abi90.tables.main.entries[1079].status, 'unknown');
   assert.equal(
     ['2.6.1.74', '2.6.1.76']
       .flatMap((version) => Object.values(abiForEngineVersion(version).tables))
