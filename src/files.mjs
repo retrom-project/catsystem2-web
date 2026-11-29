@@ -636,7 +636,7 @@ export class GameFiles {
   readCategory(name, category) {
     const resolved = this.resolveCategory(name, category);
     if (resolved === null) return Promise.resolve(null);
-    return this.nativeSearch ? this.readNative(resolved, 3) : this.read(resolved);
+    return this.has(resolved) ? this.read(resolved) : this.readNative(resolved, 3);
   }
   async requireCategory(name, category) {
     const bytes = await this.readCategory(name, category);

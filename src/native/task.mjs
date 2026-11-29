@@ -178,7 +178,7 @@ export function nativeTask(id, args, machine, task, services) {
           (value) => {
             if (id === 0x45) world.runtime.variableBank(task, false)?.selectContext(task.id);
             return result(
-              value === NATIVE_UNWRITTEN_WORD
+              id === 0x45 && value === NATIVE_UNWRITTEN_WORD
                 ? 0
                 : nativeEngineWord(value, 'KCS script message result'),
             );

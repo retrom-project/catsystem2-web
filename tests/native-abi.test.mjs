@@ -80,8 +80,10 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
   const abi90 = abiForEngineVersion('2.6.1.90');
   assert.equal(abi90.xmlEncoding, 'UTF-8');
   assert.equal(abi90.tables.main.count, 1080);
-  assert.equal(abi90.tables.main.entries[1055].status, 'unknown');
-  assert.equal(abi90.tables.main.entries[1079].status, 'unknown');
+  assert.equal(abi90.tables.main.entries[1055].status, 'declared');
+  assert.equal(abi90.tables.main.entries[1064].status, 'unknown');
+  assert.equal(abi90.tables.main.entries[1078].status, 'unknown');
+  assert.equal(abi90.tables.main.entries[1079].status, 'declared');
   assert.equal(
     ['2.6.1.74', '2.6.1.76']
       .flatMap((version) => Object.values(abiForEngineVersion(version).tables))
