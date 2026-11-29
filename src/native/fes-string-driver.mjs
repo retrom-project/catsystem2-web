@@ -37,11 +37,19 @@ const payload = (bytes) => {
     write: (at, b) => bytes.set(b, at),
   };
 };
+const isNVType = (type) => type === 29 || type === 39;
+const nvCoreSize = (profile, type) =>
+  nativeABI(profile).layouts.textCores[type === 39 ? 'utf8' : 'cp932'].configSize;
 export function initializeFESString(object, { profile, configuration }) {
-  if (![21, 29, 37].includes(object.nativeType))
-    throw new TypeError('Expected STRING, NVSTRING or STRING8');
-  if (object.nativeType === 37 && !nativeABI(profile).capabilities.utf8Text)
-    throw new Error('The registered ABI has no STRING8 task implementation');
+  if (![21, 29, 37, 39].includes(object.nativeType))
+    throw new TypeError('Expected STRING, NVSTRING, STRING8 or NVSTRING8');
+  if (
+    (object.nativeType === 37 || object.nativeType === 39) &&
+    !nativeABI(profile).capabilities.utf8Text
+  )
+    throw new Error(
+      `The registered ABI has no ${object.nativeType === 39 ? 'NVSTRING8' : 'STRING8'} task implementation`,
+    );
   initializeFESPlane(object);
   Object.assign(object, { vramX: 0, vramY: 0, vramZ: 0, vramW: 1 });
   object.nativeTextState = createTextState(object, profile, configuration);
@@ -49,10 +57,10 @@ export function initializeFESString(object, { profile, configuration }) {
   object.dirty = true;
   return object;
 }
-function nvConfiguration(profile, configuration, current = null) {
+function nvConfiguration(profile, configuration, current = null, { utf8 = false } = {}) {
   const abi = nativeABI(profile),
-    size = abi.layouts.textCores.cp932.configSize,
-    bytes = nvTextConfig(profile, configuration, { fes: true });
+    size = abi.layouts.textCores[utf8 ? 'utf8' : 'cp932'].configSize,
+    bytes = nvTextConfig(profile, configuration, { fes: true, utf8 });
   if (current && abi.text.nvResetKeepsView) {
     const subView = 24 + size;
     bytes.set(current.subarray(0, 36));
@@ -66,11 +74,10 @@ function nvConfiguration(profile, configuration, current = null) {
   return bytes;
 }
 function createTextState(object, profile, configuration) {
-  const mode = object.nativeType === 37 ? 'utf8' : 'cp932',
-    layout =
-      object.nativeType === 29
-        ? null
-        : new NativeFESTextLayout({ profile: profile, type: object.nativeType });
+  const nv = isNVType(object.nativeType),
+    utf8 = object.nativeType === 37 || object.nativeType === 39,
+    mode = utf8 ? 'utf8' : 'cp932',
+    layout = nv ? null : new NativeFESTextLayout({ profile: profile, type: object.nativeType });
   if (layout) {
     layout.bytes.set(textConfig(profile, mode, configuration, { fes: true }), 764);
     layout.word(layout.abi.colors, -1);
@@ -83,7 +90,7 @@ function createTextState(object, profile, configuration) {
   }
   return {
     layout: layout?.snapshot(),
-    nv: object.nativeType === 29 ? nvConfiguration(profile, configuration) : null,
+    nv: nv ? nvConfiguration(profile, configuration, null, { utf8 }) : null,
     source: new Uint8Array(),
     secondary: new Uint8Array(),
     secondaryPending: false,
@@ -104,7 +111,7 @@ function createTextState(object, profile, configuration) {
     fontDirty: false,
     fontSource: null,
     fontMap: [],
-    ...(object.nativeType === 29
+    ...(nv
       ? { nvFixedDefault: true, nvFontDefault: true, nvWeightDefault: true, nvShadowDefault: true }
       : {}),
     section: false,
@@ -126,7 +133,7 @@ export class FESStringDriver {
     this.scratch = new WeakMap();
   }
   supports(object) {
-    return [21, 29, 37].includes(object.nativeType);
+    return [21, 29, 37, 39].includes(object.nativeType);
   }
   state(object) {
     if (!this.supports(object) || !object.nativeTextState)
@@ -185,12 +192,13 @@ export class FESStringDriver {
       this.saveLayout(object, layout);
     } else {
       const abi = nativeABI(this.world.profile),
-        size = abi.layouts.textCores.cp932.configSize,
+        size = nvCoreSize(this.world.profile, object.nativeType),
         offsets = [24, 24 + size + 16],
         view = new DataView(state.nv.buffer);
       if (abi.text.fesNVFontWritesName) {
         const face = fesNativeFontFace(this.world.profile, value);
-        if (face.length > abi.text.fesLayouts[21].fontBytes)
+        const capacity = abi.text.fesLayouts[object.nativeType === 39 ? 37 : 21].fontBytes;
+        if (face.length > capacity)
           throw new RangeError('FES font name exceeds the native font record');
         for (const offset of offsets) state.nv.set(face, offset + 128);
       } else if (fesSourceBytes(value).length >= 1024)
@@ -202,11 +210,23 @@ export class FESStringDriver {
   }
   validate(instance, object) {
     this.state(object);
-    if (object.nativeType === 37 && !nativeABI(this.world.profile).capabilities.utf8Text)
-      throw new Error('The registered ABI has no STRING8 task implementation');
+    if (
+      (object.nativeType === 37 || object.nativeType === 39) &&
+      !nativeABI(this.world.profile).capabilities.utf8Text
+    )
+      throw new Error(
+        `The registered ABI has no ${object.nativeType === 39 ? 'NVSTRING8' : 'STRING8'} task implementation`,
+      );
     const child = this.world.objects.objects.get(object.nativeTaskID),
       cp932Kind = nativeABI(this.world.profile).text.cp932TaskKind ?? 48,
-      kind = object.nativeType === 29 ? 49 : object.nativeType === 37 ? 63 : cp932Kind;
+      kind =
+        object.nativeType === 29
+          ? 49
+          : object.nativeType === 39
+            ? 64
+            : object.nativeType === 37
+              ? 63
+              : cp932Kind;
     if (!child || child.kind !== kind || child.parent !== instance.runtimeID)
       throw new Error('FES STRING has no live owned World text task');
     return child.implementation;
@@ -218,12 +238,24 @@ export class FESStringDriver {
     }
     this.state(object);
     if (object.deleted) return this.close(object);
-    if (object.nativeType === 37 && !nativeABI(this.world.profile).capabilities.utf8Text)
-      throw new Error('The registered ABI has no STRING8 task implementation');
+    if (
+      (object.nativeType === 37 || object.nativeType === 39) &&
+      !nativeABI(this.world.profile).capabilities.utf8Text
+    )
+      throw new Error(
+        `The registered ABI has no ${object.nativeType === 39 ? 'NVSTRING8' : 'STRING8'} task implementation`,
+      );
     const cp932Kind = nativeABI(this.world.profile).text.cp932TaskKind ?? 48;
     if (object.nativeTaskID == null)
       object.nativeTaskID = await this.world.objects.create({
-        kind: object.nativeType === 29 ? 49 : object.nativeType === 37 ? 63 : cp932Kind,
+        kind:
+          object.nativeType === 29
+            ? 49
+            : object.nativeType === 39
+              ? 64
+              : object.nativeType === 37
+                ? 63
+                : cp932Kind,
         parent: instance.runtimeID,
         creator: instance.runtimeID,
         name: object.nativeType === 37 ? 'FE string UTF8' : 'FE string',
@@ -289,7 +321,7 @@ export class FESStringDriver {
         s.remaining = -1;
         break;
       case 'name':
-        if (target.nativeType === 29) {
+        if (isNVType(target.nativeType)) {
           s.secondary = this.input(instance, target, args, context);
           s.secondaryPending = true;
         }
@@ -309,9 +341,11 @@ export class FESStringDriver {
       case 'apendmark':
         s.source = join(
           s.source,
-          target.nativeType === 37 ? new TextEncoder().encode('\uffff') : Uint8Array.of(255),
+          target.nativeType === 37 || target.nativeType === 39
+            ? new TextEncoder().encode('\uffff')
+            : Uint8Array.of(255),
         );
-        if (target.nativeType === 37) s.remaining = -1;
+        if (target.nativeType === 37 || target.nativeType === 39) s.remaining = -1;
         break;
       case 'draw':
         s.page = value(0, -1) | 0;
@@ -328,17 +362,17 @@ export class FESStringDriver {
         instance.setLocal(0, s.remainingPage);
         break;
       case 'linecnt':
-        if (args.length && target.nativeType !== 29) instance.setGlobal(value(0), s.line);
+        if (args.length && !isNVType(target.nativeType)) instance.setGlobal(value(0), s.line);
         break;
       case 'endpos':
         for (let i = 0; i < 2; i++)
           if (args[i] !== undefined && value(i) !== -1) instance.setGlobal(value(i), s.end[i]);
         break;
       case 'getdiv':
-        instance.setLocal(0, target.nativeType === 29 ? s.division : 0);
+        instance.setLocal(0, isNVType(target.nativeType) ? s.division : 0);
         break;
       case 'insert':
-        if (target.nativeType === 29) s.section = true;
+        if (isNVType(target.nativeType)) s.section = true;
         break;
       case 'userfont':
         if (args.length >= 2) this.setFontMapping(target, value(0), value(1));
@@ -356,7 +390,9 @@ export class FESStringDriver {
           layout.reset(this.world.configuration);
           this.saveLayout(target, layout);
         } else {
-          s.nv = nvConfiguration(this.world.profile, this.world.configuration, s.nv);
+          s.nv = nvConfiguration(this.world.profile, this.world.configuration, s.nv, {
+            utf8: target.nativeType === 39,
+          });
           s.nvFontDefault = true;
           s.nvFixedDefault = s.nvWeightDefault = s.nvShadowDefault = true;
         }
@@ -392,7 +428,7 @@ export class FESStringDriver {
   nvLayout(instance, object, args, context = {}) {
     const s = this.state(object),
       v = new DataView(s.nv.buffer),
-      size = nativeABI(this.world.profile).layouts.textCores.cp932.configSize,
+      size = nvCoreSize(this.world.profile, object.nativeType),
       sub = 24 + size + 16,
       evaluated = new Map(),
       p = (i, f = 0) => {
@@ -567,7 +603,7 @@ export class FESStringDriver {
   setDivision(object, division) {
     const s = this.state(object),
       v = new DataView(s.nv.buffer, s.nv.byteOffset, s.nv.byteLength),
-      size = nativeABI(this.world.profile).layouts.textCores.cp932.configSize,
+      size = nvCoreSize(this.world.profile, object.nativeType),
       sub = 24 + size;
     s.division = division | 0;
     [division, 0, (v.getInt32(0, true) - division) | 0, v.getInt32(4, true)].forEach((value, i) =>
@@ -637,7 +673,7 @@ export class FESStringDriver {
       object.alpha = object.color >>> 24;
       markFESObjectDirty(instance, object);
     }
-    if (object.nativeType === 29 && has('DIV')) this.setDivision(object, get('DIV'));
+    if (isNVType(object.nativeType) && has('DIV')) this.setDivision(object, get('DIV'));
     return true;
   }
   configurationChanged(object) {
@@ -655,7 +691,8 @@ export class FESStringDriver {
         for (let end = 0; end < bytes.length; end += width) {
           if ((width === 1 ? bytes[end] : view.getUint16(end, true)) !== 0) continue;
           const count = end + width,
-            capacity = (layout?.abi ?? abi.text.fesLayouts[21]).fontBytes;
+            capacity = (layout?.abi ?? abi.text.fesLayouts[object.nativeType === 39 ? 37 : 21])
+              .fontBytes;
           if (count > capacity)
             throw new RangeError('FES current font exceeds the configuration callback face record');
           return new Uint8Array(bytes.subarray(0, count));
@@ -675,7 +712,7 @@ export class FESStringDriver {
       }
       this.saveLayout(object, layout);
     } else {
-      const size = abi.layouts.textCores.cp932.configSize,
+      const size = nvCoreSize(this.world.profile, object.nativeType),
         view = new DataView(state.nv.buffer, state.nv.byteOffset, state.nv.byteLength),
         value = state.nvFontDefault ? face() : null;
       for (const offset of [24, 24 + size + 16]) {
@@ -694,17 +731,25 @@ export class FESStringDriver {
     const s = this.state(object),
       task = this.validate(instance, object);
     const runtime = await this.world.text.runtime(),
-      mode = object.nativeType === 29 ? 'nv' : object.nativeType === 37 ? 'utf8' : 'cp932',
+      nv = isNVType(object.nativeType),
+      mode =
+        object.nativeType === 29
+          ? 'nv'
+          : object.nativeType === 39
+            ? 'nv8'
+            : object.nativeType === 37
+              ? 'utf8'
+              : 'cp932',
       textABI = nativeABI(this.world.profile).text,
       messages = textABI.resourceMessages,
-      first = mode === 'nv' ? 489 : task.firstMessage,
+      first = nv ? 489 : task.firstMessage,
       scratch = this.workspace(object);
     let cursorMask = 0;
     if (s.first && object.sizePending) {
       const rect = await this.reference(instance, object.sizeReference, object);
       this.setView(object, rect?.[2] ?? 0, rect?.[3] ?? 0);
-      scratch.cursor[0] = rect?.[mode === 'nv' ? 2 : 3] ?? 0;
-      scratch.cursor[1] = rect?.[mode === 'nv' ? 3 : 2] ?? 0;
+      scratch.cursor[0] = rect?.[nv ? 2 : 3] ?? 0;
+      scratch.cursor[1] = rect?.[nv ? 3 : 2] ?? 0;
       cursorMask = 3;
     }
     const extentChanged = Boolean(object.sizeDirty);
@@ -727,7 +772,7 @@ export class FESStringDriver {
       s.pendingClear &&
       s.fullSource &&
       s.source.length === 0 &&
-      mode !== 'nv'
+      !nv
         ? this.world.text.beginPublication(
             task,
             layout.config(),
@@ -763,7 +808,7 @@ export class FESStringDriver {
         s.dirty = false;
       }
       if (s.pendingClear) {
-        await send(mode === 'nv' ? 5 : 4);
+        await send(nv ? 5 : 4);
         s.line = 0;
         s.pendingClear = false;
       }
@@ -778,9 +823,9 @@ export class FESStringDriver {
           if (bytes !== null && !(bytes instanceof Uint8Array))
             throw new TypeError('FES image-font service must return held bytes or null');
         }
-        await send(mode === 'nv' ? 10 : 9, 0, 0, null, { resourceBytes: bytes });
+        await send(nv ? 10 : 9, 0, 0, null, { resourceBytes: bytes });
         for (const [char, selector] of s.fontMap) {
-          if (mode === 'nv') {
+          if (nv) {
             scratch.cursor[0] = char;
             scratch.cursor[1] = selector;
             cursorMask = 3;
@@ -788,7 +833,7 @@ export class FESStringDriver {
             scratch.cursor[0] = selector;
             cursorMask |= 1;
           }
-          await send(mode === 'nv' ? 11 : 10, char, selector);
+          await send(nv ? 11 : 10, char, selector);
         }
         s.fontDirty = false;
       }
@@ -825,11 +870,11 @@ export class FESStringDriver {
           }
         if (layoutChanged) this.saveLayout(object, layout);
       }
-      if (mode === 'nv' && s.redraw) {
+      if (nv && s.redraw) {
         await send(17);
         s.redraw = false;
       }
-      if (mode === 'nv' && s.section) {
+      if (nv && s.section) {
         await send(14);
         s.section = false;
       }
@@ -845,27 +890,27 @@ export class FESStringDriver {
         cursorMask = 3;
         markFESObjectDirty(instance, object);
       }
-      if (mode === 'nv' && s.secondaryPending) {
+      if (nv && s.secondaryPending) {
         s.secondaryPending = false;
         if (s.secondary.length) await send(4, 0, 0, join(s.secondary, Uint8Array.of(0)));
         s.oldSecondaryLength = s.secondary.length;
       }
       if (s.fullSource) {
-        await send(mode === 'nv' ? 5 : 4);
+        await send(nv ? 5 : 4);
         if (s.source.length) await send(3, 0, 0, join(s.source, Uint8Array.of(0)));
         s.oldLength = s.source.length;
         s.fullSource = false;
-        if (mode !== 'nv' && messages.maxOperation >= 14) s.line = await send(14);
+        if (!nv && messages.maxOperation >= 14) s.line = await send(14);
       } else if (s.oldLength !== s.source.length) {
         await send(3, 0, 0, join(s.source.subarray(s.oldLength), Uint8Array.of(0)));
         s.oldLength = s.source.length;
-        if (mode !== 'nv' && messages.maxOperation >= 14) s.line = await send(14);
+        if (!nv && messages.maxOperation >= 14) s.line = await send(14);
       }
 
       if (publication) await this.world.text.flushPublications();
       if (object.dirty) {
         await this.graphics(instance, object);
-        await send(mode === 'nv' ? 13 : 12, 0, s.speed);
+        await send(nv ? 13 : 12, 0, s.speed);
         object.dirty = false;
       } else {
         const sleeping = !!instance.player.nativeInput?.state.sleeping;
@@ -874,15 +919,15 @@ export class FESStringDriver {
         object.textSleepMask = sleeping;
       }
       if (s.pagePending) {
-        await send(mode === 'nv' ? 9 : 8, 0, s.page);
+        await send(nv ? 9 : 8, 0, s.page);
         s.pagePending = false;
       }
       if (s.remaining !== 0) {
-        s.remaining = await send(mode === 'nv' ? 6 : 5);
-        if (mode !== 'nv' && messages.maxOperation >= 17) s.remainingPage = await send(17);
+        s.remaining = await send(nv ? 6 : 5);
+        if (!nv && messages.maxOperation >= 17) s.remainingPage = await send(17);
       }
       scratch.cursorWritten = 0;
-      await send(mode === 'nv' ? 12 : 11, 0, 4, null, { payload: scratch.cursorMemory });
+      await send(nv ? 12 : 11, 0, 4, null, { payload: scratch.cursorMemory });
       if (scratch.cursorWritten === 3 || (scratch.cursorWritten === 0 && cursorMask === 3)) {
         for (let i = 0; i < 2; i++) {
           if (scratch.cursor[i] !== s.end[i]) s.endChanged = true;
@@ -892,13 +937,13 @@ export class FESStringDriver {
       } else if (
         scratch.cursorWritten !== 0 ||
         cursorMask !== 0 ||
-        (!s.endKnown && !(mode === 'nv' && textABI.nvEndPositionRequiresSection))
+        (!s.endKnown && !(nv && textABI.nvEndPositionRequiresSection))
       )
         throw new Error(
           'FES text cursor query left outputs unwritten without a complete known end',
         );
       if (s.finish) {
-        await send(mode === 'nv' ? 7 : 6);
+        await send(nv ? 7 : 6);
         s.finish = false;
       }
     } catch (error) {

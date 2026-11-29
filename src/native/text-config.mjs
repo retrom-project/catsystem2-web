@@ -39,22 +39,34 @@ export function textConfig(profile, mode, configuration, { fes = false } = {}) {
   return out;
 }
 export function textPacket(profile, mode, configuration) {
-  const abi = nativeABI(profile).layouts?.textCores?.[mode];
+  const cores = nativeABI(profile).layouts?.textCores,
+    abi =
+      mode === 'nv8' && cores?.utf8
+        ? {
+            configSize: 24 + cores.utf8.configSize + 16 + cores.utf8.configSize,
+            packetSize: 4 + 24 + cores.utf8.configSize + 16 + cores.utf8.configSize + 12,
+          }
+        : cores?.[mode];
   if (!abi) throw new Error(`Unavailable text mode ${mode} for ${profile}`);
   return packTextConfiguration(
     abi,
-    mode === 'nv' ? nvTextConfig(profile, configuration) : textConfig(profile, mode, configuration),
+    mode === 'nv' || mode === 'nv8'
+      ? nvTextConfig(profile, configuration, { utf8: mode === 'nv8' })
+      : textConfig(profile, mode, configuration),
   );
 }
 
-export function nvTextConfig(profile, configuration, { fes = false } = {}) {
+export function nvTextConfig(profile, configuration, { fes = false, utf8 = false } = {}) {
   const abi = nativeABI(profile),
-    { cp932, nv } = abi.layouts.textCores;
-  if (!nv) throw new Error(`Unavailable text mode nv for ${profile}`);
-  const out = new Uint8Array(nv.configSize),
+    { cp932, nv, utf8: utf8Core } = abi.layouts.textCores;
+  const inner = utf8 ? utf8Core : cp932;
+  if ((!utf8 && !nv) || (utf8 && !utf8Core))
+    throw new Error(`Unavailable text mode ${utf8 ? 'nv8' : 'nv'} for ${profile}`);
+  const configSize = utf8 ? 24 + inner.configSize + 16 + inner.configSize : nv.configSize,
+    out = new Uint8Array(configSize),
     v = new DataView(out.buffer),
-    second = 24 + cp932.configSize + 16,
-    section = textConfig(profile, 'cp932', configuration, { fes });
+    second = 24 + inner.configSize + 16,
+    section = textConfig(profile, utf8 ? 'utf8' : 'cp932', configuration, { fes });
   v.setUint32(0, 800, true);
   v.setUint32(4, 600, true);
   for (const at of [8, second - 16]) {

@@ -7,6 +7,13 @@ import { nativeUTF8 as oracleNativeUTF8 } from '../oracle/utf8.mjs';
 import { nativeUTF8 } from '../src/native/utf8.mjs';
 import { KCSMachine, encodeCP932 } from '../src/kcs.mjs';
 import { Binary } from '../src/binary.mjs';
+import { FES_OBJECT_TYPES } from '../src/fes/types.mjs';
+import { NativeTextParser } from '../src/native/text-parser.mjs';
+import { JSNVTextWriter } from '../src/native/text-core.mjs';
+import { nvTextConfig } from '../src/native/text-config.mjs';
+import { encodeNarrowBytes } from '../src/native/data-text.mjs';
+import { nativeABI } from '../src/native/abi/index.mjs';
+import { FESStringDriver } from '../src/native/fes-string-driver.mjs';
 
 test('utf8.fromCP932 converts CP932 strings into UTF-8 buffers with the 256-byte cap', () => {
   const m = new KCSMachine({
@@ -28,6 +35,94 @@ test('utf8.fromCP932 converts CP932 strings into UTF-8 buffers with the 256-byte
   m.bytes(256, 4).set([0xde, 0xad, 0xbe, 0xef]);
   assert.deepEqual(nativeUTF8(0x427, [256, 1024], m, { id: 1 }, world), { control: 2 });
   assert.deepEqual([...m.bytes(256, 4)], [0xde, 0xad, 0xbe, 0xef]);
+});
+
+test('NVSTRING8 (type 39 / mode nv8) decodes UTF-8 and GBK NV text via parser.character and gates on utf8Text ABI', async () => {
+  assert.equal(FES_OBJECT_TYPES.NVSTRING8, 39);
+  assert.equal(nativeABI('island-engine-2.6.1.80').capabilities.utf8Text, true);
+  assert.equal(nativeABI('amakano2-engine-2.6.1.90').capabilities.utf8Text, true);
+  assert.ok(!nativeABI('harukaze-engine-2.6.1.68').capabilities.utf8Text);
+  const nonUtf8Driver = new FESStringDriver(
+    {
+      profile: 'harukaze-engine-2.6.1.68',
+      objects: { create: async () => 1 },
+    },
+    {
+      cacheFor: () => null,
+      lookup: () => null,
+      imageDataFor: () => null,
+    },
+  );
+  await assert.rejects(
+    () => nonUtf8Driver.initialize({}, { nativeType: 39, nativeTextState: {} }),
+    /has no NVSTRING8 task implementation/,
+  );
+
+  const drawnChars = [];
+  const glyphs = {
+    prepareConfiguration: async () => {},
+    measure: () => ({ width: 20, height: 20, ascent: 16, descent: 4 }),
+    glyph: (_font, ch) => {
+      drawnChars.push(ch);
+      return {
+        width: 4,
+        height: 4,
+        originX: 0,
+        originY: 0,
+        advanceX: 20,
+        alpha: new Uint8Array(16).fill(255),
+      };
+    },
+  };
+
+  // UTF-8 NVSTRING8 ('nv8') parses and rasterizes Chinese UTF-8 without Shift_JIS mojibake.
+  const utf8Parser = new NativeTextParser({
+    profile: 'island-engine-2.6.1.80',
+    mode: 'nv8',
+    glyphs,
+  });
+  utf8Parser.append(new TextEncoder().encode('单调声音'));
+  utf8Parser.parse();
+  assert.equal(utf8Parser.rows.map((r) => utf8Parser.character(r)).join(''), '单调声音');
+
+  const nv8Cfg = nvTextConfig('island-engine-2.6.1.80', null, { utf8: true });
+  const nv8View = new DataView(nv8Cfg.buffer);
+  nv8View.setUint32(0, 200, true);
+  nv8View.setUint32(4, 60, true);
+  const nv8Writer = new JSNVTextWriter(
+    { profile: 'island-engine-2.6.1.80', glyphs, bindings: () => ({ configSize: nv8Cfg.length }) },
+    { pointer: 1, mode: 'nv8' },
+  );
+  await nv8Writer.configure(nv8Cfg);
+  await nv8Writer.section();
+  await nv8Writer.appendEncoded(new TextEncoder().encode('单调'));
+  await nv8Writer.draw(0, -1);
+  await nv8Writer.draw(1000, -1);
+  assert.ok(drawnChars.includes('单'));
+  assert.ok(drawnChars.includes('调'));
+
+  // GBK NVSTRING ('nv' + narrowEncoding: 'gbk') also rasterizes decoded GBK characters.
+  drawnChars.length = 0;
+  const gbkCfg = nvTextConfig('amakano-engine-2.6.1.73', null, { utf8: false });
+  const gbkView = new DataView(gbkCfg.buffer);
+  gbkView.setUint32(0, 200, true);
+  gbkView.setUint32(4, 60, true);
+  const gbkWriter = new JSNVTextWriter(
+    {
+      profile: 'amakano-engine-2.6.1.73',
+      glyphs,
+      narrowEncoding: 'gbk',
+      bindings: () => ({ configSize: gbkCfg.length }),
+    },
+    { pointer: 2, mode: 'nv' },
+  );
+  await gbkWriter.configure(gbkCfg);
+  await gbkWriter.section();
+  await gbkWriter.appendEncoded(encodeNarrowBytes('中文', 'gbk'));
+  await gbkWriter.draw(0, -1);
+  await gbkWriter.draw(1000, -1);
+  assert.ok(drawnChars.includes('中'));
+  assert.ok(drawnChars.includes('文'));
 });
 test(
   'game UTF-8 primitives preserve original byte-limit boundary and CP932-key search across fresh process restore',

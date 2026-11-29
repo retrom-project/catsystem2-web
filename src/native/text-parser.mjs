@@ -32,7 +32,9 @@ const defaultProfiles = (utf8, narrowEncoding) =>
         : textProfiles;
 export function parserDefaults(profile, mode = 'cp932') {
   const bytes = new Uint8Array(
-      nativeABI(profile).layouts.textCores[mode === 'nv' ? 'cp932' : mode].configSize,
+      nativeABI(profile).layouts.textCores[
+        mode === 'nv' ? 'cp932' : mode === 'nv8' ? 'utf8' : mode
+      ].configSize,
     ),
     v = new DataView(bytes.buffer),
     set = (i, n) => v.setUint32(i * 4, n >>> 0, true);
@@ -88,7 +90,7 @@ export class NativeTextParser {
       : 0;
   }
   get utf8() {
-    return this.mode === 'utf8';
+    return this.mode === 'utf8' || this.mode === 'nv8';
   }
   font(record) {
     const wide = nativeABI(this.profile).text.settingsCharacterBytes === 2,

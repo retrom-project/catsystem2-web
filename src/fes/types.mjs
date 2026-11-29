@@ -39,6 +39,7 @@ export const FES_OBJECT_TYPES = Object.freeze({
   EFKPLANE: 36,
   STRING8: 37,
   LOGSTRING8: 38,
+  NVSTRING8: 39,
 });
 
 // Factory indexes 33..35 intentionally differ from runtime object type codes.
