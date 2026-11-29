@@ -84,6 +84,36 @@ function cString(bytes) {
   return bytes.subarray(0, end < 0 ? bytes.length : end);
 }
 
+function startupResourceCipher(bytes, language = 0) {
+  const keyResource = findNativeStartupResource(bytes, 'KEY_CODE', 'KEY', language);
+  let key = new TextEncoder().encode('open_cs2');
+  if (keyResource) {
+    let source;
+    // Original optional-key load/size/lock failures keep the default key.
+    try {
+      if (keyResource.size > 0 && keyResource.size <= 512) source = keyResource.read();
+    } catch {
+      source = undefined;
+    }
+    if (source) {
+      if (source.length === 512)
+        throw new RangeError('Startup KEY_CODE size 512 enters the original unsafe boundary');
+      const decoded = Uint8Array.from(source, (byte) => byte ^ 0xcd);
+      key = cString(decoded);
+    }
+  }
+  return new StartupBlowfish(key);
+}
+
+export function readNativeStartupVCode2(bytes, language = 0) {
+  const input = findNativeStartupResource(bytes, 'V_CODE2', 'DATA', language);
+  if (!input || !input.size) return null;
+  const cipher = startupResourceCipher(bytes, language),
+    output = cipher.decryptResource(input.read()),
+    code = cString(output);
+  return code.length ? code.slice() : null;
+}
+
 export async function checkNativeStartupResources(world) {
   const { profile } = world,
     abi = nativeABI(profile),
@@ -91,27 +121,10 @@ export async function checkNativeStartupResources(world) {
     author = await checkNativeStartupAuthor(world, code);
   const executable = world.bootstrapOwner?.executable;
   if (executable) {
-    const { name: file, bytes } = executable;
-    const resource = (type, name) =>
-        findNativeStartupResource(bytes, type, name, world.configuration.fields.uiLanguage ?? 0),
-      keyResource = resource('KEY_CODE', 'KEY');
-    let key = new TextEncoder().encode('open_cs2');
-    if (keyResource) {
-      let source;
-      // Original optional-key load/size/lock failures keep the default key.
-      try {
-        if (keyResource.size > 0 && keyResource.size <= 512) source = keyResource.read();
-      } catch {
-        source = undefined;
-      }
-      if (source) {
-        if (source.length === 512)
-          throw new RangeError('Startup KEY_CODE size 512 enters the original unsafe boundary');
-        const decoded = Uint8Array.from(source, (byte) => byte ^ 0xcd);
-        key = cString(decoded);
-      }
-    }
-    const cipher = new StartupBlowfish(key);
+    const { name: file, bytes } = executable,
+      language = world.configuration.fields.uiLanguage ?? 0,
+      resource = (type, name) => findNativeStartupResource(bytes, type, name, language),
+      cipher = startupResourceCipher(bytes, language);
     for (const type of ['V_CODE', 'V_CODE2']) {
       const input = resource(type, 'DATA');
       if (!input) continue;
@@ -131,8 +144,6 @@ export async function checkNativeStartupResources(world) {
         if (!author && (code.length !== expected.length || code.some((v, i) => v !== expected[i])))
           throw new Error(`${file}: V_CODE/DATA does not match startup v_code`);
       }
-      // V_CODE2 is really read and decrypted. The prepared/decrypted JS VFS
-      // has no private Settings+262 consumer, so no duplicate slot is invented.
     }
   }
 }

@@ -5,6 +5,79 @@ import { parseNativeXML, findNativeXML } from './native/xml.mjs';
 import { parseNativeInteger } from './native/standard.mjs';
 import { NativeResources } from './native/resources.mjs';
 import { NativeResourceSearch, nativeUpdatePriority } from './native/resource-search.mjs';
+import { StartupBlowfish } from './native/startup-blowfish.mjs';
+import { readNativeStartupVCode2 } from './native/startup-resources.mjs';
+import { NativeMT19937 } from './ppi/random.mjs';
+
+const KIF_ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const KIF_KEY_ENTRY = '__key__.dat';
+const sjisDecoder = new TextDecoder('shift_jis');
+
+function kifHash(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte << 24;
+    for (let bit = 0; bit < 8; bit++)
+      crc = ((crc << 1) ^ (crc & 0x80000000 ? 0x04c11db7 : 0)) >>> 0;
+    crc = ~crc >>> 0;
+  }
+  return crc >>> 0;
+}
+
+function decryptKifFilename(raw, v2Hash, index) {
+  const k = new NativeMT19937((v2Hash + index) >>> 0).nextUint32(),
+    baseShift = ((k >>> 24) + ((k >>> 16) & 0xff) + ((k >>> 8) & 0xff) + (k & 0xff)) & 0xff,
+    out = new Uint8Array(raw.length);
+  let len = 0;
+  for (let j = 0; j < raw.length && raw[j] !== 0; j++) {
+    const c = raw[j],
+      p = c >= 0x61 && c <= 0x7a ? c - 0x61 : c >= 0x41 && c <= 0x5a ? c - 0x41 + 26 : -1;
+    out[len++] =
+      p >= 0 ? KIF_ALPHABET.charCodeAt((((51 - ((baseShift + j) % 52) - p) % 52) + 52) % 52) : c;
+  }
+  return sjisDecoder.decode(out.subarray(0, len));
+}
+
+function kifVCode2Bytes(vcode2) {
+  if (typeof vcode2 === 'string') return new TextEncoder().encode(vcode2);
+  if (vcode2 instanceof Uint8Array) return vcode2;
+  return null;
+}
+
+function isKifKeyEntry(table, offset) {
+  const bytes = table.range(offset, 64),
+    end = bytes.indexOf(0),
+    len = end < 0 ? bytes.length : end;
+  if (len !== KIF_KEY_ENTRY.length) return false;
+  for (let i = 0; i < len; i++) if (bytes[i] !== KIF_KEY_ENTRY.charCodeAt(i)) return false;
+  return true;
+}
+
+class EncryptedKIFFile {
+  #archive;
+  #offset;
+
+  constructor(archive, offset, size, modifiedMs) {
+    this.#archive = archive;
+    this.#offset = offset;
+    this.size = size;
+    this.modifiedMs = modifiedMs;
+    Object.freeze(this);
+  }
+  async read(at, count, signal) {
+    if (
+      !Number.isSafeInteger(at) ||
+      !Number.isSafeInteger(count) ||
+      at < 0 ||
+      count < 0 ||
+      count > this.size - at
+    )
+      throw new Error('File read out of bounds');
+    signal?.throwIfAborted();
+    if (!count) return new Uint8Array();
+    return this.#archive.readDecryptedRange(this.#offset, this.size, at, count, signal);
+  }
+}
 
 export class HTTPFile {
   constructor(url, size, modifiedMs) {
@@ -74,14 +147,15 @@ export class RangeFile {
 
 const mountedBacking = (file) => {
   if (file instanceof BlobFile) return file.blob;
-  return file instanceof RangeFile ? file : file.url;
+  return file instanceof RangeFile || file instanceof EncryptedKIFFile ? file : file.url;
 };
 
 export function hasMountedRangeBacking(file) {
   return (
     (file instanceof HTTPFile && file.read === HTTPFile.prototype.read) ||
     (file instanceof BlobFile && file.read === BlobFile.prototype.read) ||
-    (file instanceof RangeFile && file.read === RangeFile.prototype.read)
+    (file instanceof RangeFile && file.read === RangeFile.prototype.read) ||
+    (file instanceof EncryptedKIFFile && file.read === EncryptedKIFFile.prototype.read)
   );
 }
 
@@ -115,28 +189,85 @@ export function matchesArchiveRange(range, hit, epoch) {
 }
 
 export class KIFArchive {
-  static async open(file, name) {
+  static async open(file, name, { vcode2, resolveVCode2 } = {}) {
     const header = new Binary(await file.read(0, 8), name);
     if (!header.magic('KIF\0')) throw new Error(`${name}: expected KIF archive`);
     const count = boundedCount(header.u32(4), 100000, 'KIF entries');
     const table = new Binary(await file.read(8, count * 72), name);
+    const minOffset = 8 + count * 72;
     const archive = new KIFArchive();
     archive.file = file;
     archive.name = name;
     archive.entries = [];
+    archive.encrypted = false;
+    let keyIndex = -1;
+    for (let i = 0; i < count; i++) {
+      if (!isKifKeyEntry(table, i * 72)) continue;
+      if (keyIndex >= 0) throw new Error(`${name}: duplicate ${KIF_KEY_ENTRY} entry`);
+      keyIndex = i;
+    }
+    if (keyIndex >= 0) {
+      const codeBytes = kifVCode2Bytes(vcode2 ?? (resolveVCode2 ? await resolveVCode2() : null));
+      if (!codeBytes?.length)
+        throw new Error(
+          `${name}: encrypted KIF; requires V_CODE2 key or a prepared/decrypted game directory`,
+        );
+      const v2Hash = kifHash(codeBytes),
+        seed = table.u32(keyIndex * 72 + 68),
+        fileKey = new NativeMT19937(seed).nextUint32(),
+        keyBytes = new Uint8Array(4);
+      new DataView(keyBytes.buffer).setUint32(0, fileKey, true);
+      archive.cipher = new StartupBlowfish(keyBytes);
+      archive.encrypted = true;
+      const pair = new Uint8Array(8),
+        pairView = new DataView(pair.buffer);
+      for (let i = 0; i < count; i++) {
+        if (i === keyIndex) continue;
+        const at = i * 72;
+        pairView.setUint32(0, (table.u32(at + 64) + i) >>> 0, true);
+        pairView.setUint32(4, table.u32(at + 68), true);
+        archive.cipher.decryptInto(pair, pair);
+        const offset = pairView.getUint32(0, true),
+          size = pairView.getUint32(4, true);
+        if (offset < minOffset || size > file.size - offset)
+          throw new Error(`${name}: invalid entry ${i}`);
+        archive.entries.push({
+          name: decryptKifFilename(table.range(at, 64), v2Hash, i),
+          offset,
+          size,
+          file: new EncryptedKIFFile(archive, offset, size, file.modifiedMs),
+        });
+      }
+      return archive;
+    }
     for (let i = 0; i < count; i++) {
       const at = i * 72,
         entry = { name: table.str(at, 64), offset: table.u32(at + 64), size: table.u32(at + 68) };
-      if (entry.name === '__key__.dat')
-        throw new Error(`${name}: encrypted KIF; use a prepared/decrypted game directory`);
-      if (entry.offset < 8 + count * 72 || entry.offset + entry.size > file.size)
+      if (entry.offset < minOffset || entry.size > file.size - entry.offset)
         throw new Error(`${name}: invalid entry ${i}`);
       archive.entries.push(entry);
     }
     return archive;
   }
+  async readDecryptedRange(entryOffset, entrySize, at, count, signal) {
+    const encryptedEnd = entrySize & ~7;
+    if (at >= encryptedEnd) return this.file.read(entryOffset + at, count, signal);
+    const encStart = at & ~7,
+      encStop = Math.min((at + count + 7) & ~7, encryptedEnd),
+      rawStart = encStart,
+      rawEnd = Math.max(at + count, encStop),
+      raw = await this.file.read(entryOffset + rawStart, rawEnd - rawStart, signal),
+      encLen = encStop - rawStart;
+    if (encLen > 0) {
+      const view = raw.subarray(0, encLen);
+      this.cipher.decryptInto(view, view);
+    }
+    return rawStart === at && rawEnd === at + count
+      ? raw
+      : raw.slice(at - rawStart, at - rawStart + count);
+  }
   async read(entry) {
-    return this.file.read(entry.offset, entry.size);
+    return entry.file ? entry.file.read(0, entry.size) : this.file.read(entry.offset, entry.size);
   }
 }
 
@@ -206,9 +337,14 @@ export class GameFiles {
     return game;
   }
   async open() {
-    const ordered = [...this.input].sort(([a], [b]) =>
-      a.toLowerCase().localeCompare(b.toLowerCase()),
-    );
+    const isPatchPath = (path) => /(^|\/)patch\//i.test(path),
+      pathDepth = (path) => resourcePath(path).split('/').length - 1,
+      ordered = resolveGameRootEntries([...this.input]).sort(
+        ([a], [b]) =>
+          Number(isPatchPath(a)) - Number(isPatchPath(b)) ||
+          pathDepth(a) - pathDepth(b) ||
+          a.toLowerCase().localeCompare(b.toLowerCase()),
+      );
     this.archives = [];
     const nativeArchives = new Map(),
       nativeLoose = new Map(),
@@ -228,17 +364,37 @@ export class GameFiles {
       const key = resourcePath(name);
       if (patch || !this.qualifiedIndex.has(key)) this.qualifiedIndex.set(key, hit);
     };
+    let resolvedVCode2;
+    const resolveVCode2 = async () => {
+      if (resolvedVCode2 !== undefined) return resolvedVCode2;
+      for (const [path, file] of ordered) {
+        if (!/\.exe$/i.test(path)) continue;
+        try {
+          const code = readNativeStartupVCode2(await file.read(0, file.size));
+          if (code?.length) {
+            resolvedVCode2 = code;
+            return resolvedVCode2;
+          }
+        } catch {
+          // Non-CatSystem2 or malformed helper executables do not supply V_CODE2.
+        }
+      }
+      resolvedVCode2 = null;
+      return resolvedVCode2;
+    };
     for (const [path, file] of ordered.filter(([p]) => /\.int$/i.test(p))) {
-      const archive = await KIFArchive.open(file, path);
+      const archive = await KIFArchive.open(file, path, { resolveVCode2 });
       this.archives.push(archive);
-      const patch = /(^|\/)patch\//i.test(path);
+      const patch = isPatchPath(path);
       const logicalArchive = resourcePath(path).replace(/^patch\//i, ''),
         mountedArchive = { name: logicalArchive, entries: new Map() };
       if (patch || !nativeArchives.has(logicalArchive))
         nativeArchives.set(logicalArchive, mountedArchive);
       for (const entry of archive.entries) {
         const key = resourcePath(entry.name).split('/').pop(),
-          hit = { file: archive.file, offset: entry.offset, size: entry.size, path, archive: true };
+          hit = archive.encrypted
+            ? { file: entry.file, offset: 0, size: entry.size, path, archive: true }
+            : { file: archive.file, offset: entry.offset, size: entry.size, path, archive: true };
         if (!mountedArchive.entries.has(resourcePath(entry.name)))
           mountedArchive.entries.set(resourcePath(entry.name), hit);
         if (patch || !this.index.has(key)) this.index.set(key, hit);
@@ -257,18 +413,16 @@ export class GameFiles {
       }
     }
     // Loose patch files override archives; base loose files supply startup.xml, fonts, etc.
-    for (const [path, file] of ordered.sort(
-      ([a], [b]) => Number(/(^|\/)patch\//i.test(a)) - Number(/(^|\/)patch\//i.test(b)),
-    )) {
+    for (const [path, file] of ordered) {
       if (/\.int$/i.test(path)) continue;
       const exact = resourcePath(path);
       if (!this.looseIndex.has(exact)) this.looseIndex.set(exact, file);
       const key = path.split('/').pop().toLowerCase();
-      const patch = /(^|\/)patch\//i.test(path),
+      const patch = isPatchPath(path),
         hit = { file, offset: 0, size: file.size, path },
         logicalPath = resourcePath(path).replace(/^patch\//i, '');
       if (patch || !nativeLoose.has(logicalPath)) nativeLoose.set(logicalPath, hit);
-      if (!this.index.has(key) || /(^|\/)patch\//i.test(path)) this.index.set(key, hit);
+      if (!this.index.has(key) || patch) this.index.set(key, hit);
       add(logicalPath, hit, patch);
       const slash = logicalPath.indexOf('/');
       if (slash > 0 && !logicalPath.slice(0, slash).endsWith('.int'))
@@ -517,6 +671,50 @@ function movieBlob(blob, release) {
 
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function resolveGameRootEntries(entries) {
+  const hasRootMarkers = entries.some(([path]) => {
+    const normalized = resourcePath(path).replace(/^patch\//i, '');
+    return (
+      normalized === 'startup.xml' ||
+      normalized === 'config/startup.xml' ||
+      normalized === 'config.int' ||
+      normalized === 'kcs.int' ||
+      normalized === 'scene.int'
+    );
+  });
+  if (hasRootMarkers) return entries;
+  const startupDirs = new Set(),
+    archiveDirs = new Set();
+  for (const [path] of entries) {
+    const normalized = resourcePath(path);
+    if (/^(?:patch|backup)\//i.test(normalized)) continue;
+    const startupMatch =
+      /^(.+)\/config\/startup\.xml$/i.exec(normalized) ?? /^(.+)\/startup\.xml$/i.exec(normalized);
+    if (startupMatch && !/(?:^|\/)(?:patch|backup)$/i.test(startupMatch[1]))
+      startupDirs.add(startupMatch[1]);
+    const archiveMatch = /^(.+)\/[^/]+\.int$/i.exec(normalized);
+    if (archiveMatch && !/(?:^|\/)(?:patch|backup)$/i.test(archiveMatch[1]))
+      archiveDirs.add(archiveMatch[1]);
+  }
+  const candidates = [...startupDirs].filter((dir) => archiveDirs.has(dir));
+  if (!candidates.length) return entries;
+  const minDepth = Math.min(...candidates.map((dir) => dir.split('/').length)),
+    shallowest = candidates.filter((dir) => dir.split('/').length === minDepth);
+  if (shallowest.length !== 1) return entries;
+  const prefix = `${shallowest[0]}/`,
+    rebased = [];
+  for (const [path, file] of entries) {
+    const normalized = resourcePath(path);
+    if (!normalized.startsWith(prefix)) continue;
+    const parts = path
+      .replaceAll('\\', '/')
+      .split('/')
+      .filter((part) => part && part !== '.');
+    rebased.push([parts.slice(minDepth).join('/'), file]);
+  }
+  return rebased.length ? rebased : entries;
 }
 
 function resourcePath(name) {

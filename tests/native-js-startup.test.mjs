@@ -415,11 +415,11 @@ test('startup resource lookup bounds named directories and matches the exact req
   );
 });
 
-test('encrypted KIF still has its separate prepared/decrypted input diagnostic', async () => {
+test('encrypted KIF without V_CODE2 key reports an explicit diagnostic', async () => {
   const bytes = kif([['__key__.dat', new Uint8Array([1, 2, 3, 4])]]);
   await assert.rejects(
     KIFArchive.open(new BlobFile(new Blob([bytes])), 'encrypted.int'),
-    /encrypted KIF; use a prepared\/decrypted game directory/,
+    /encrypted KIF; requires V_CODE2 key or a prepared\/decrypted game directory/,
   );
 });
 
