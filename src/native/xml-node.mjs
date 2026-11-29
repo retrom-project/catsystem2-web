@@ -18,7 +18,7 @@ export class NativeXMLNode extends XMLNode {
     this.children = children;
     this.#encoding = encoding;
     this.#bytes = Uint8Array.from(bytes);
-    new TextDecoder(encoding, { fatal: true }).decode(this.#bytes);
+    if (encoding === 'UTF-8') new TextDecoder(encoding, { fatal: true }).decode(this.#bytes);
     Object.defineProperty(this, 'text', {
       enumerable: true,
       get: () => new TextDecoder(this.#encoding, { ignoreBOM: true }).decode(this.#bytes),

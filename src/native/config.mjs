@@ -98,6 +98,7 @@ export class NativeConfiguration {
     uiLanguage,
     fontAvailability,
     displayModes,
+    narrowEncoding = 'cp932',
   } = {}) {
     let layout = Object.hasOwn(NATIVE_CONFIGURATION_LAYOUTS, profile)
       ? NATIVE_CONFIGURATION_LAYOUTS[profile]
@@ -138,6 +139,7 @@ export class NativeConfiguration {
       uiLanguage,
       fontAvailability,
       displayModes,
+      narrowEncoding,
     });
     for (const family of ['font', 'language', 'screen', 'keys']) this[family] = this.fields[family];
     const [voice, message, effect, window] = this.blocks,

@@ -156,6 +156,57 @@ export function detectNarrowEncodingFromBytes(bytes) {
   if (gbkHanzi >= sjisKana * 4 && sjisHalfwidth >= 20) return 'gbk';
   return 'cp932';
 }
+export function detectShortNarrowEncoding(bytes) {
+  if (!(bytes instanceof Uint8Array) || !bytes.length) return 'cp932';
+  let gbkHanzi = 0,
+    gbkTotal = 0,
+    gbkBad = 0;
+  for (let i = 0; i < bytes.length; ) {
+    const a = bytes[i];
+    if (a < 0x80) {
+      i++;
+      continue;
+    }
+    const b = bytes[i + 1];
+    if (a >= 0x81 && a <= 0xfe && b >= 0x40 && b <= 0xfe && b !== 0x7f) {
+      gbkTotal++;
+      if (a >= 0xb0 && a <= 0xf7 && b >= 0xa1 && b <= 0xfe) gbkHanzi++;
+      i += 2;
+    } else {
+      gbkBad++;
+      i++;
+    }
+  }
+  if (gbkHanzi < 2 || gbkBad > 0 || gbkTotal < 2) return 'cp932';
+  let sjisKana = 0,
+    sjisSuspect = 0;
+  for (let i = 0; i < bytes.length; ) {
+    const a = bytes[i];
+    if (a < 0x80) {
+      i++;
+      continue;
+    }
+    if (a >= 0xa1 && a <= 0xdf) {
+      sjisSuspect++;
+      i++;
+      continue;
+    }
+    if (a >= 0xf0 && a <= 0xfe) {
+      sjisSuspect++;
+      i += nativeDataPair(bytes, i, 'standard') ? 2 : 1;
+      continue;
+    }
+    if (nativeDataPair(bytes, i, 'standard')) {
+      const code = (a << 8) | bytes[i + 1];
+      if ((code >= 0x829f && code <= 0x82f1) || (code >= 0x8340 && code <= 0x8396)) sjisKana++;
+      i += 2;
+    } else {
+      sjisSuspect++;
+      i++;
+    }
+  }
+  return sjisKana === 0 && sjisSuspect >= 2 ? 'gbk' : 'cp932';
+}
 export function nativeDataCString(machine, address, capacity = 0x10000000) {
   const bytes = [];
   for (let at = 0; at < capacity; at++) {

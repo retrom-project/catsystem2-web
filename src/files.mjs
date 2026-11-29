@@ -2,6 +2,7 @@
 import { Binary, decodeText, boundedCount } from './binary.mjs';
 import { sourceIdentity } from './identity.mjs';
 import { parseNativeXML, findNativeXML } from './native/xml.mjs';
+import { decodeNarrowBytes, detectShortNarrowEncoding } from './native/data-text.mjs';
 import { parseNativeInteger } from './native/standard.mjs';
 import { NativeResources } from './native/resources.mjs';
 import { NativeResourceSearch, nativeUpdatePriority } from './native/resource-search.mjs';
@@ -12,6 +13,34 @@ import { NativeMT19937 } from './ppi/random.mjs';
 const KIF_ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const KIF_KEY_ENTRY = '__key__.dat';
 const sjisDecoder = new TextDecoder('shift_jis');
+
+function extractXMLTagBytes(bytes, tagName) {
+  let latin = '';
+  for (let at = 0; at < bytes.length; at += 16384)
+    latin += String.fromCharCode(...bytes.subarray(at, at + 16384));
+  const lower = latin.toLowerCase(),
+    open = lower.indexOf(`<${tagName}`);
+  if (open < 0) return null;
+  const gt = lower.indexOf('>', open);
+  if (gt < 0) return null;
+  const close = lower.indexOf(`</${tagName}>`, gt + 1);
+  if (close < 0) return null;
+  return bytes.subarray(gt + 1, close);
+}
+
+function decodeStartupTitle(startup, narrowEncoding = null) {
+  const titleBytes = extractXMLTagBytes(startup, 'title');
+  if (!titleBytes || !titleBytes.length) return '';
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(titleBytes).replace(/^\uFEFF/, '');
+  } catch {
+    const encoding =
+      narrowEncoding && narrowEncoding !== 'cp932'
+        ? narrowEncoding
+        : detectShortNarrowEncoding(titleBytes);
+    return decodeNarrowBytes(titleBytes, encoding);
+  }
+}
 
 function kifHash(bytes) {
   let crc = 0xffffffff;
@@ -501,19 +530,20 @@ export class GameFiles {
     game.applyStartup(startup, this.nativeSearch);
     return game;
   }
-  applyStartup(startup, sources) {
+  applyStartup(startup, sources, { narrowEncoding = null } = {}) {
     for (const [name, previous] of this.startupAliases ?? []) {
       if (previous) this.qualifiedIndex.set(name, previous);
       else this.qualifiedIndex.delete(name);
     }
     this.startupAliases = new Map();
     this.nativeResources = undefined;
+    this.startupBytes = startup ?? null;
     if (startup) {
       const xml = decodeText(startup),
         tag = (name) => xml.match(new RegExp(`<${name}[^>]*>([^<]*)</${name}>`, 'i'))?.[1];
       this.width = Number(tag('width')) || 1280;
       this.height = Number(tag('height')) || 720;
-      this.title = tag('title') || this.title;
+      this.title = decodeStartupTitle(startup, narrowEncoding) || tag('title') || this.title;
       if (/^\s*<\?xml/i.test(xml)) {
         const configuration = parseNativeXML(startup),
           dimension = (name, fallback) => {
@@ -546,6 +576,11 @@ export class GameFiles {
             .filter((archive) => nativeUpdatePriority(archive.name) === null)
             .map((archive) => ({ archive: archive.name, directory: '' })),
     });
+  }
+  applyStartupTitleEncoding(narrowEncoding) {
+    if (!this.startupBytes) return;
+    const decoded = decodeStartupTitle(this.startupBytes, narrowEncoding);
+    if (decoded) this.title = decoded;
   }
   has(name) {
     return !!this.lookup(name);

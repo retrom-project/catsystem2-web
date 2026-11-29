@@ -250,6 +250,7 @@ export class CatSystem2 {
     if (!this.languages.length) this.languages = [{ code: 'jp', name: 'Japanese' }];
     if (this.narrowEncoding === 'cp932' && this.languages.length <= 1)
       this.narrowEncoding = await detectGameNarrowEncoding(this.game);
+    if (this.narrowEncoding !== 'cp932') this.game.applyStartupTitleEncoding?.(this.narrowEncoding);
     this.identity = identity ?? (await this.game.fingerprint());
     const storageNamespace = this.#storageNamespace ?? this.identity;
     if (gameSave === undefined) {
@@ -347,6 +348,7 @@ export class CatSystem2 {
         gamedef,
         fontAvailability: (name) => this.renderer.fontAvailable(name),
         uiLanguage,
+        narrowEncoding: this.narrowEncoding,
       }),
       storage: this.nativeStorage,
       audio,

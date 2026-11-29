@@ -21,6 +21,7 @@ import {
 import { NativeConfiguration } from '../src/native/config.mjs';
 import { parseNativeXML } from '../src/native/xml.mjs';
 import { encodeCP932 } from '../src/kcs/strings.mjs';
+import { GameFiles } from '../src/files.mjs';
 
 // GBK bytes for "「这是中文测试。」"
 const GBK_SAMPLE = Uint8Array.from([
@@ -236,4 +237,73 @@ test('NativeConfiguration matches Chinese primary LCID when startup declares 102
   });
   assert.equal(french.language.ui, 0);
   assert.equal(french.language.main, 0);
+});
+
+test('GameFiles.applyStartup and NativeConfiguration decode GBK startup.xml titles without breaking Shift_JIS or UTF-8', () => {
+  const wrapStartup = (encoding, titleBytes, fontBytes = encodeCP932('ＭＳ ゴシック')) => {
+    const head = new TextEncoder().encode(
+      `<?xml version="1.0" encoding="${encoding}"?>\r\n<document><APP><title>`,
+    );
+    const mid = new TextEncoder().encode('</title></APP><FONT><name>');
+    const tail = new TextEncoder().encode('</name></FONT></document>');
+    const out = new Uint8Array(
+      head.length + titleBytes.length + mid.length + fontBytes.length + tail.length,
+    );
+    let at = 0;
+    for (const part of [head, titleBytes, mid, fontBytes, tail]) {
+      out.set(part, at);
+      at += part.length;
+    }
+    return out;
+  };
+  const emptySources = {
+    archives: new Map(),
+    loose: new Map(),
+    directories: new Map(),
+    lists: new Map(),
+    overrides: [],
+  };
+
+  // GBK title bytes ("中文标题Demo") inside Shift_JIS-declared startup.xml with Shift_JIS font name.
+  const gbkTitleBytes = Uint8Array.from([
+    0xd6, 0xd0, 0xce, 0xc4, 0xb1, 0xea, 0xcc, 0xe2, 0x44, 0x65, 0x6d, 0x6f,
+  ]);
+  const gbkStartup = wrapStartup('Shift_JIS', gbkTitleBytes);
+  const gbkGame = new GameFiles(new Map());
+  gbkGame.applyStartup(gbkStartup, emptySources);
+  assert.equal(gbkGame.title, '中文标题Demo');
+  const gbkConfig = new NativeConfiguration({
+    profile: 'amakano-engine-2.6.1.73',
+    startup: parseNativeXML(gbkStartup, 'shift_jis'),
+    narrowEncoding: 'gbk',
+  });
+  assert.equal(gbkConfig.fields.application.title, '中文标题Demo');
+
+  // Re-decoding via applyStartupTitleEncoding handles even 1-char GBK titles once narrowEncoding is known.
+  const shortGbkStartup = wrapStartup('Shift_JIS', Uint8Array.from([0xd6, 0xd0]));
+  const shortGame = new GameFiles(new Map());
+  shortGame.applyStartup(shortGbkStartup, emptySources);
+  shortGame.applyStartupTitleEncoding('gbk');
+  assert.equal(shortGame.title, '中');
+
+  // Shift_JIS title stays Shift_JIS.
+  const sjisStartup = wrapStartup('Shift_JIS', encodeCP932('春風センセーション！'));
+  const sjisGame = new GameFiles(new Map());
+  sjisGame.applyStartup(sjisStartup, emptySources);
+  assert.equal(sjisGame.title, '春風センセーション！');
+  const sjisConfig = new NativeConfiguration({
+    profile: 'harukaze-engine-2.6.1.68',
+    startup: parseNativeXML(sjisStartup, 'shift_jis'),
+  });
+  assert.equal(sjisConfig.fields.application.title, '春風センセーション！');
+
+  // UTF-8 title stays UTF-8.
+  const utf8Startup = wrapStartup(
+    'UTF-8',
+    new TextEncoder().encode('幸福2 樱花盛典'),
+    new TextEncoder().encode('Noto Sans'),
+  );
+  const utf8Game = new GameFiles(new Map());
+  utf8Game.applyStartup(utf8Startup, emptySources);
+  assert.equal(utf8Game.title, '幸福2 樱花盛典');
 });

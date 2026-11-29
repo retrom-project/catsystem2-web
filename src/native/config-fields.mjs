@@ -2,7 +2,13 @@
 // The ABI supplies the text encoding and layout for the configuration fields.
 import { NATIVE_ABIS, nativeABI, nativeABIBehavior } from './abi/index.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
-import { findNativeXML } from './xml.mjs';
+import { findNativeXML, nativeXMLTextBytes } from './xml.mjs';
+import { NativeXMLNode } from './xml-node.mjs';
+import {
+  decodeNarrowBytes,
+  detectShortNarrowEncoding,
+  normalizeNarrowEncoding,
+} from './data-text.mjs';
 import { parseNativeInteger } from './standard.mjs';
 
 const f = Math.fround;
@@ -81,13 +87,20 @@ export function nativeFullscreenAvailable(width, height, display) {
 }
 
 export class NativeConfigurationFields {
-  constructor({ profile, uiLanguage, fontAvailability, displayModes } = {}) {
+  constructor({
+    profile,
+    uiLanguage,
+    fontAvailability,
+    displayModes,
+    narrowEncoding = 'cp932',
+  } = {}) {
     const abi = nativeABI(profile),
       layout = abi.text.configurationLayout;
     if (!layout) throw new Error(`Unrecovered text configuration profile ${profile}`);
     this.profile = profile;
     this.abi = abi;
     this.layout = layout;
+    this.narrowEncoding = normalizeNarrowEncoding(narrowEncoding);
     this.uiLanguage = uiLanguage === undefined ? undefined : uiLanguage & 65535;
     this.fontAvailability = fontAvailability;
     this.displayModes = displayModes;
@@ -318,7 +331,16 @@ export class NativeConfigurationFields {
   }
   applyStartup(root) {
     const s = this.screen;
-    this.application.title = text(root, 'APP/title', this.application.title);
+    const titleNode = node(root, 'APP/title');
+    if (titleNode instanceof NativeXMLNode && titleNode.encoding === 'Shift_JIS') {
+      const raw = nativeXMLTextBytes(titleNode),
+        encoding =
+          this.narrowEncoding !== 'cp932' ? this.narrowEncoding : detectShortNarrowEncoding(raw);
+      this.application.title =
+        encoding !== 'cp932' ? decodeNarrowBytes(raw, encoding) : titleNode.text;
+    } else {
+      this.application.title = text(root, 'APP/title', this.application.title);
+    }
     this.application.touch = integer(root, 'APP/touch', this.application.touch);
     for (const [field, path] of [
       ['size', 'size'],
