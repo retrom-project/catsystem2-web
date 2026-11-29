@@ -8,18 +8,22 @@ import {
   nativeABI,
   nativeABIBehavior,
   validateABI,
+  clearDynamicABIs,
 } from '../src/native/abi/index.mjs';
 import { mapABIMessage } from '../src/native/abi/messages.mjs';
 import {
   readEngineVersion,
   selectNativeProfile,
+  selectNativeCheckpointProfile,
   verifyNativeExecutableStructure,
+  extractRuntimeNativeAnchors,
 } from '../src/native/profile.mjs';
 import { NativeConfiguration } from '../src/native/config.mjs';
 import { applyNativePreferences, serializeNativePreferences } from '../src/native/preferences.mjs';
 import { NativeFESConfiguration } from '../src/native/fes-config.mjs';
 import { readNativeStartupVCode2 } from '../src/native/startup-resources.mjs';
 import { MotionInstance } from '../src/motion/instance.mjs';
+import { encodeMotionRecords } from '../src/motion/checkpoint.mjs';
 import { startupVersionImage, startupXML } from './fixtures/ordinary-startup.mjs';
 
 for (const profile of Object.keys(NATIVE_ABIS)) {
@@ -195,21 +199,28 @@ function structuredTestPE({
   scriptNotify570 = 437,
   utf8Marker = false,
   wrapperName = null,
+  markers = [],
+  slotImmediates = {},
+  systemVoiceRows = null,
+  sysplayDisp = null,
+  queryDisp = null,
+  utf8FromCP932At1063 = false,
 } = {}) {
   const imageBase = 0x100000,
     textRva = 0x1000,
     textRaw = 0x400,
-    textSize = 0x400,
+    textSize = 0x800,
     dataRva = 0x2000,
-    dataRaw = 0x800,
+    dataRaw = 0xc00,
     dataSize = 0x2000,
     rsrcRva = 0x4000,
-    rsrcRaw = 0x2800,
+    rsrcRaw = 0x2c00,
     rsrcSize = 0x200,
     bytes = new Uint8Array(rsrcRaw + rsrcSize),
     view = new DataView(bytes.buffer),
     u16 = (at, v) => view.setUint16(at, v, true),
     u32 = (at, v) => view.setUint32(at, v, true),
+    i32 = (at, v) => view.setInt32(at, v, true),
     ascii = (at, text) => {
       for (let i = 0; i < text.length; i++) bytes[at + i] = text.charCodeAt(i);
     };
@@ -265,6 +276,58 @@ function structuredTestPE({
   for (let i = 0; i < mainCount; i++) u32(dataRaw + i * 4, defaultHandlerVA);
   if (360 < mainCount) u32(dataRaw + 360 * 4, handler360VA);
   if (570 < mainCount) u32(dataRaw + 570 * 4, handler570VA);
+  let stubCursor = 0xc0;
+  const emitSlot = (slot, writer) => {
+    if (slot >= mainCount) return;
+    const va = imageBase + textRva + stubCursor;
+    u32(dataRaw + slot * 4, va);
+    const next = writer(textRaw + stubCursor);
+    stubCursor = (next - textRaw + 15) & ~15;
+  };
+  for (const [slotText, imm] of Object.entries(slotImmediates)) {
+    const slot = Number(slotText);
+    emitSlot(slot, (at) => {
+      bytes[at] = 0x68;
+      u32(at + 1, imm);
+      bytes.set([0xc2, 0x10, 0x00], at + 5);
+      return at + 8;
+    });
+  }
+  if (systemVoiceRows !== null) {
+    emitSlot(583, (at) => {
+      bytes.set([0x83, 0xf8, systemVoiceRows, 0xc2, 0x10, 0x00], at);
+      return at + 6;
+    });
+  }
+  if (sysplayDisp !== null) {
+    emitSlot(582, (at) => {
+      // mov eax, [ecx + eax*4 + disp32]; ret 0x10
+      bytes.set([0x8b, 0x84, 0x81], at);
+      i32(at + 3, sysplayDisp);
+      bytes.set([0xc2, 0x10, 0x00], at + 7);
+      return at + 10;
+    });
+  }
+  if (queryDisp !== null) {
+    emitSlot(589, (at) => {
+      // mov eax, [ecx + disp32]; mov edx, [ecx + disp32 + 4]; ret 0x10
+      bytes.set([0x8b, 0x81], at);
+      i32(at + 2, queryDisp);
+      bytes.set([0x8b, 0x91], at + 6);
+      i32(at + 8, queryDisp + 4);
+      bytes.set([0xc2, 0x10, 0x00], at + 12);
+      return at + 15;
+    });
+  }
+  if (utf8FromCP932At1063 && mainCount > 1063) {
+    emitSlot(1063, (at) => {
+      // mov ecx, [esp+4]; push 0x100; nop pad to 48 bytes; ret 0x10
+      bytes.set([0x8b, 0x4c, 0x24, 0x04, 0x68], at);
+      u32(at + 5, 0x100);
+      bytes.set([0xc2, 0x10, 0x00], at + 9);
+      return at + 52;
+    });
+  }
   u32(dataRaw + mainCount * 4, 0);
   for (let i = 0; i < 45; i++) u32(dataRaw + 0x1200 + i * 4, defaultHandlerVA);
   u32(dataRaw + 0x1200 + 45 * 4, 0);
@@ -272,7 +335,11 @@ function structuredTestPE({
   u32(dataRaw + 0x1400 + 44 * 4, 0);
   for (let i = 0; i < 51; i++) u32(dataRaw + 0x1400 + 184 + i * 4, defaultHandlerVA);
   u32(dataRaw + 0x1400 + 184 + 51 * 4, 0);
-  if (utf8Marker) ascii(dataRaw + 0x1c00, 'STRING8\0');
+  let markerAt = dataRaw + 0x1c00;
+  for (const marker of [...(utf8Marker ? ['STRING8'] : []), ...markers]) {
+    ascii(markerAt, `${marker}\0`);
+    markerAt += marker.length + 1;
+  }
   // Write VS_VERSION_INFO in .rsrc
   for (const [at, id, target] of [
     [0, 16, 0x80000018],
@@ -713,4 +780,290 @@ test('2.5.3.19 MotionInstance uses compact 0x8c layout with registers at offset 
   assert.equal(instance.shared.length, 1188);
   assert.equal(instance.view.getFloat32(152, true), 42);
   assert.equal(instance.object.length, 0x90);
+});
+
+test('runtime dynamic ABI derivation supports all unregistered CS2 families and cold checkpoint restore', async () => {
+  const source = (records) => ({
+    names: () => Object.keys(records),
+    require: async (name) => records[name],
+  });
+  const families = [
+    {
+      name: 'modern-utf8-2.6.1.95',
+      pe: structuredTestPE({
+        version: '2.6.1.95',
+        mainCount: 1091,
+        blockSizes: [5628, 72, 32],
+        utf8Marker: true,
+        slotImmediates: { 262: 292 },
+        utf8FromCP932At1063: true,
+      }),
+      check: (abi) => {
+        assert.equal(abi.capabilities.utf8Text, true);
+        assert.equal(abi.tables.main.count, 1091);
+        assert.equal(abi.tables.main.entries[1063].status, 'declared');
+        assert.deepEqual(abi.configuration.blockSizes, [5628, 72, 32, 12]);
+      },
+    },
+    {
+      name: 'sdk401-2.6.1.75',
+      pe: structuredTestPE({
+        version: '2.6.1.75',
+        mainCount: 1012,
+        blockSizes: [5628, 60, 28],
+        slotImmediates: { 262: 281, 520: 372 },
+      }),
+      check: (abi) => {
+        assert.equal(abi.capabilities.utf8Text, false);
+        assert.equal(abi.tables.main.count, 1012);
+        assert.deepEqual(abi.configuration.blockSizes, [5628, 60, 28, 12]);
+      },
+    },
+    {
+      name: 'mid-freetype-2.6.1.69',
+      pe: structuredTestPE({
+        version: '2.6.1.69',
+        mainCount: 976,
+        blockSizes: [5628, 60, 28],
+        markers: ['FreeType'],
+        scriptNotify570: 426,
+        slotImmediates: {
+          156: 178,
+          262: 277,
+          272: 306,
+          520: 368,
+          571: 429,
+          572: 428,
+          611: 433,
+          690: 470,
+        },
+        sysplayDisp: 0x8000,
+        queryDisp: 0x4000,
+      }),
+      check: (abi) => {
+        assert.equal(abi.sound.firstMessage, 176);
+        assert.equal(abi.particle.taskMessageStart, 305);
+        assert.equal(abi.text.resourceMessages.first.cp932, 433);
+        assert.equal(abi.configuration.systemVoiceQueryWordIndex, -4096);
+        assert.deepEqual(abi.messages.scriptNotifications, { 570: 426, 571: 429, 572: 428 });
+      },
+    },
+    {
+      name: 'legacy63-2.6.1.41',
+      pe: structuredTestPE({
+        version: '2.6.1.41',
+        mainCount: 888,
+        blockSizes: [4264, 56, 28],
+        systemVoiceRows: 48,
+        scriptNotify570: 413,
+        slotImmediates: {
+          156: 170,
+          262: 264,
+          272: 293,
+          520: 355,
+          571: 416,
+          572: 415,
+          611: 420,
+          690: 455,
+        },
+        sysplayDisp: 0x6000,
+        queryDisp: 0x2ccc,
+      }),
+      check: (abi) => {
+        assert.equal(abi.sound.firstMessage, 168);
+        assert.equal(abi.configuration.systemVoiceRows, 48);
+        assert.equal(abi.configuration.systemVoiceQueryWordIndex, -3277);
+        assert.equal(abi.text.resourceMessages.first.cp932, 420);
+        assert.equal(abi.text.resourceMessages.first.nv, 437);
+      },
+    },
+    {
+      name: 'legacy23-2.6.1.24',
+      pe: structuredTestPE({
+        version: '2.6.1.24',
+        mainCount: 870,
+        blockSizes: [2856, 56, 28],
+        systemVoiceRows: 32,
+        scriptNotify570: 400,
+        slotImmediates: {
+          156: 168,
+          262: 260,
+          272: 289,
+          520: 342,
+          571: 403,
+          572: 402,
+          611: 407,
+          690: 420,
+        },
+      }),
+      check: (abi) => {
+        assert.equal(abi.sound.firstMessage, 166);
+        assert.deepEqual(abi.configuration.blockSizes, [2856, 56, 28, 12]);
+        assert.equal(abi.text.resourceMessages.first.cp932, 407);
+      },
+    },
+    {
+      name: 'legacy19-2.5.3.15',
+      pe: structuredTestPE({
+        version: '2.5.3.15',
+        mainCount: 704,
+        blockSizes: [2856, 52, 28],
+        systemVoiceRows: 32,
+        scriptNotify570: 383,
+        slotImmediates: {
+          156: 165,
+          262: 257,
+          272: 278,
+          520: 325,
+          571: 386,
+          572: 385,
+          611: 390,
+          690: 403,
+        },
+      }),
+      check: (abi) => {
+        assert.equal(abi.sound.firstMessage, 163);
+        assert.equal(abi.text.cp932TaskKind, 47);
+        assert.equal(abi.motion.compactStateBytes, 0x8c);
+        assert.deepEqual(abi.configuration.blockSizes, [2856, 52, 28, 12]);
+      },
+    },
+  ];
+
+  try {
+    for (const family of families) {
+      clearDynamicABIs();
+      const game = source({ [`${family.name}.exe`]: family.pe });
+      const selected = await selectNativeProfile(game);
+      assert.match(selected.profile, /^dynamic-engine-2\.(?:5|6)\.\d+\.\d+-[0-9a-f]{8}$/);
+      const abi = nativeABI(selected.profile);
+      family.check(abi);
+
+      // Verify NativeConfiguration and motion checkpoint layout lookup work for dynamic profile
+      const cfg = new NativeConfiguration({ profile: selected.profile });
+      assert.deepEqual(
+        cfg.blocks.map((b) => b.length),
+        abi.configuration.blockSizes,
+      );
+      const motBytes = encodeMotionRecords({ profile: selected.profile, records: new Map() }, 0);
+      assert.equal(motBytes.length, 8);
+
+      // Simulate cold reload: wipe dynamicABIs, then restore via selectNativeCheckpointProfile!
+      const checkpointState = {
+        configuration: { profile: selected.profile },
+        nativeModule: selected.module,
+      };
+      clearDynamicABIs();
+      assert.throws(() => nativeABI(selected.profile), /Unregistered CatSystem2 ABI/);
+      const restored = await selectNativeCheckpointProfile(game, checkpointState);
+      assert.equal(restored.profile, selected.profile);
+      assert.strictEqual(nativeABI(restored.profile).engineVersion, abi.engineVersion);
+
+      // Explicit profile mismatch still fails closed
+      await assert.rejects(
+        selectNativeProfile(game, 'grisaia-jp-engine-2.6.1.23'),
+        /does not match requested profile/,
+      );
+    }
+  } finally {
+    clearDynamicABIs();
+  }
+});
+
+test('runtime dynamic ABI derivation fails closed on wrapped, out-of-range, or inconsistent EXEs', async () => {
+  const source = (records) => ({
+    names: () => Object.keys(records),
+    require: async (name) => records[name],
+  });
+  try {
+    clearDynamicABIs();
+    // 1. Wrapped sections (.bind, .enigma1, .vmp0, UPX0) rejected
+    for (const wrapperName of ['.bind', '.enigma1', '.vmp0', 'UPX0']) {
+      const wrapped = structuredTestPE({
+        version: '2.6.1.95',
+        mainCount: 1091,
+        blockSizes: [5628, 72, 32],
+        utf8Marker: true,
+        wrapperName,
+      });
+      assert.equal(extractRuntimeNativeAnchors(wrapped), null);
+      await assert.rejects(
+        selectNativeProfile(source({ 'wrapped.exe': wrapped })),
+        /unique reviewed/,
+      );
+    }
+
+    // 2. Out-of-range major/minor version rejected
+    for (const badVersion of ['1.9.0.1', '3.0.0.1']) {
+      const badVerPE = structuredTestPE({
+        version: badVersion,
+        mainCount: 1091,
+        blockSizes: [5628, 72, 32],
+        utf8Marker: true,
+      });
+      await assert.rejects(selectNativeProfile(source({ 'bad.exe': badVerPE })), /unique reviewed/);
+    }
+
+    // 3. Inconsistent systemVoiceRows vs blockSizes[0] rejected (4264 requires 48 rows, not 32)
+    const inconsistentVoice = structuredTestPE({
+      version: '2.6.1.41',
+      mainCount: 888,
+      blockSizes: [4264, 56, 28],
+      systemVoiceRows: 32,
+      scriptNotify570: 413,
+      slotImmediates: {
+        156: 170,
+        262: 264,
+        272: 293,
+        520: 355,
+        571: 416,
+        572: 415,
+        611: 420,
+        690: 455,
+      },
+    });
+    await assert.rejects(
+      selectNativeProfile(source({ 'inconsistent.exe': inconsistentVoice })),
+      /unique reviewed/,
+    );
+
+    // 4. Missing message offsets on legacy build rejected
+    const incompleteLegacy = structuredTestPE({
+      version: '2.6.1.41',
+      mainCount: 888,
+      blockSizes: [4264, 56, 28],
+      systemVoiceRows: 48,
+    });
+    await assert.rejects(
+      selectNativeProfile(source({ 'incomplete.exe': incompleteLegacy })),
+      /unique reviewed/,
+    );
+
+    // 5. Cold checkpoint restore rejects mismatched EXE
+    const peA = structuredTestPE({
+      version: '2.6.1.95',
+      mainCount: 1091,
+      blockSizes: [5628, 72, 32],
+      utf8Marker: true,
+      slotImmediates: { 262: 292 },
+    });
+    const peB = structuredTestPE({
+      version: '2.6.1.96',
+      mainCount: 1091,
+      blockSizes: [5628, 72, 32],
+      utf8Marker: true,
+      slotImmediates: { 262: 292 },
+    });
+    const selA = await selectNativeProfile(source({ 'game.exe': peA }));
+    clearDynamicABIs();
+    await assert.rejects(
+      selectNativeCheckpointProfile(source({ 'game.exe': peB }), {
+        configuration: { profile: selA.profile },
+        nativeModule: selA.module,
+      }),
+      /Unregistered CatSystem2 ABI|Checkpoint does not match/,
+    );
+  } finally {
+    clearDynamicABIs();
+  }
 });

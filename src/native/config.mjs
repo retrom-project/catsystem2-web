@@ -99,7 +99,18 @@ export class NativeConfiguration {
     fontAvailability,
     displayModes,
   } = {}) {
-    const layout = NATIVE_CONFIGURATION_LAYOUTS[profile];
+    let layout = Object.hasOwn(NATIVE_CONFIGURATION_LAYOUTS, profile)
+      ? NATIVE_CONFIGURATION_LAYOUTS[profile]
+      : null;
+    if (!layout && typeof profile === 'string') {
+      try {
+        layout = Object.freeze({
+          sizes: Object.freeze([...nativeABI(profile).configuration.blockSizes]),
+        });
+      } catch {
+        layout = null;
+      }
+    }
     if (!layout) throw new Error(`Unrecovered native configuration profile ${profile}`);
     this.profile = profile;
     // These startup rules are immutable engine input, independent of mutable

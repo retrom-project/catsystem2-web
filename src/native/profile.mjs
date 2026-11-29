@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { NATIVE_ABIS, nativeABI } from './abi/index.mjs';
+import { NATIVE_ABIS, nativeABI, deriveRuntimeNativeABI } from './abi/index.mjs';
 import { Binary } from '../binary.mjs';
 import { binaryIdentity } from '../identity.mjs';
 
@@ -193,7 +193,68 @@ function scanHandlerPushImmediates(bytes, offset, limit = 160) {
   return values;
 }
 
-export function verifyNativeExecutableStructure(bytes, abi) {
+function readInt32LE(bytes, offset) {
+  return (
+    bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)
+  );
+}
+
+function extractSysVoiceRows(bytes, offset, limit = 160) {
+  const end = Math.min(bytes.length, offset + limit);
+  for (let i = offset; i + 2 < end; i++) {
+    if (bytes[i] === 0xc3 || (bytes[i] === 0xc2 && bytes[i + 2] === 0)) break;
+    if (
+      bytes[i] === 0x83 &&
+      bytes[i + 1] >= 0xf8 &&
+      bytes[i + 1] <= 0xff &&
+      (bytes[i + 2] === 0x20 || bytes[i + 2] === 0x30)
+    )
+      return bytes[i + 2];
+  }
+  return null;
+}
+
+function extractScaledDisp32(bytes, offset, limit = 96) {
+  const end = Math.min(bytes.length, offset + limit);
+  for (let i = offset; i + 6 < end; i++) {
+    if (bytes[i] === 0xc3 || (bytes[i] === 0xc2 && bytes[i + 2] === 0)) break;
+    if (bytes[i] === 0x8b && (bytes[i + 1] & 0xc7) === 0x84 && (bytes[i + 2] & 0xc0) === 0x80) {
+      const disp = readInt32LE(bytes, i + 3);
+      if (disp >= 0x1000 && disp <= 0x40000) return disp;
+    }
+  }
+  return null;
+}
+
+function extractFieldDisp32(bytes, offset, limit = 128) {
+  const end = Math.min(bytes.length, offset + limit);
+  const found = [];
+  for (let i = offset; i + 5 < end; i++) {
+    if (bytes[i] === 0xc3 || (bytes[i] === 0xc2 && bytes[i + 2] === 0)) break;
+    if (bytes[i] === 0x8b && (bytes[i + 1] & 0xc0) === 0x80 && (bytes[i + 1] & 0x07) !== 0x04) {
+      const disp = readInt32LE(bytes, i + 2);
+      if (disp >= 0x1000 && disp <= 0x40000) found.push(disp);
+    }
+  }
+  return found.length >= 2 && found[1] === found[0] + 4 ? found[0] : (found[0] ?? null);
+}
+
+function isUtf8FromCP932Stub(bytes, offset) {
+  if (offset < 0 || offset + 48 > bytes.length) return false;
+  const imms = scanHandlerPushImmediates(bytes, offset, 80);
+  return (
+    bytes[offset] === 0x8b &&
+    bytes[offset + 1] === 0x4c &&
+    bytes[offset + 2] === 0x24 &&
+    bytes[offset + 3] === 0x04 &&
+    imms.includes(0x100)
+  );
+}
+
+function inspectNativePE(
+  bytes,
+  { genericCount = 45, particleV1Count = 44, particleV2Count = 51 } = {},
+) {
   if (!(bytes instanceof Uint8Array) || bytes.length < 256) return null;
   let pe;
   try {
@@ -263,15 +324,13 @@ export function verifyNativeExecutableStructure(bytes, abi) {
     }
   }
   const mains = candidates.filter((c) => c.count >= 256).sort((a, b) => b.count - a.count),
-    generic = candidates.filter((c) => c.count === abi.tables.generic.count),
+    generic = candidates.filter((c) => c.count === genericCount),
     pairs = candidates
-      .filter((c) => c.count === abi.tables['particle-v1'].count)
+      .filter((c) => c.count === particleV1Count)
       .flatMap((first) =>
         candidates
           .filter(
-            (second) =>
-              second.count === abi.tables['particle-v2'].count &&
-              second.va === (first.va + 184) >>> 0,
+            (second) => second.count === particleV2Count && second.va === (first.va + 184) >>> 0,
           )
           .map((second) => [first, second]),
       );
@@ -283,11 +342,23 @@ export function verifyNativeExecutableStructure(bytes, abi) {
   )
     return null;
   const main = mains[0];
+  const slotOffset = (slot) =>
+    slot >= 0 && slot < main.count ? vaToOffset(pe.b.u32(main.rawOffset + slot * 4)) : -1;
+  return { main, slotOffset };
+}
+
+export function verifyNativeExecutableStructure(bytes, abi) {
+  const inspected = inspectNativePE(bytes, {
+    genericCount: abi.tables.generic.count,
+    particleV1Count: abi.tables['particle-v1'].count,
+    particleV2Count: abi.tables['particle-v2'].count,
+  });
+  if (!inspected) return null;
+  const { main, slotOffset } = inspected;
   if (Math.abs(main.count - abi.tables.main.count) > 32) return null;
   if (hasAsciiMarker(bytes, 'STRING8') !== Boolean(abi.capabilities.utf8Text)) return null;
   const readSlotImmediates = (slot) => {
-    if (slot >= main.count) return null;
-    const handlerOffset = vaToOffset(pe.b.u32(main.rawOffset + slot * 4));
+    const handlerOffset = slotOffset(slot);
     return handlerOffset >= 0 ? scanHandlerPushImmediates(bytes, handlerOffset) : null;
   };
   const blockImmediates = readSlotImmediates(360);
@@ -306,6 +377,62 @@ export function verifyNativeExecutableStructure(bytes, abi) {
   return {
     mainCount: main.count,
     blockSizes: [...blockImmediates.slice(0, 3), 12],
+  };
+}
+
+export function extractRuntimeNativeAnchors(bytes) {
+  const inspected = inspectNativePE(bytes);
+  if (!inspected) return null;
+  const { main, slotOffset } = inspected;
+  if (main.count < 600) return null;
+  const singleImm = (slot, minValue = 128) => {
+    const off = slotOffset(slot);
+    if (off < 0) return null;
+    const imms = scanHandlerPushImmediates(bytes, off, 140).filter(
+      (value) => value >= minValue && value <= 700,
+    );
+    return imms[0] ?? null;
+  };
+  const off360 = slotOffset(360);
+  const imms360 = off360 >= 0 ? scanHandlerPushImmediates(bytes, off360, 180) : [];
+  if (imms360.length < 3) return null;
+  const blockSizes = [...imms360.slice(0, 3), 12];
+  const off583 = slotOffset(583),
+    systemVoiceRows = off583 >= 0 ? extractSysVoiceRows(bytes, off583) : null;
+  const off582 = slotOffset(582),
+    off589 = slotOffset(589),
+    sysplayOffset = off582 >= 0 ? extractScaledDisp32(bytes, off582) : null,
+    queryOffset = off589 >= 0 ? extractFieldDisp32(bytes, off589) : null,
+    systemVoiceQueryWordIndex =
+      sysplayOffset !== null && queryOffset !== null && (queryOffset - sysplayOffset) % 4 === 0
+        ? (queryOffset - sysplayOffset) / 4
+        : null;
+  const particleFirst = singleImm(272),
+    notify570 = singleImm(570),
+    notify571 = singleImm(571),
+    notify572 = singleImm(572);
+  return {
+    mainCount: main.count,
+    blockSizes,
+    systemVoiceRows,
+    systemVoiceQueryWordIndex,
+    features: {
+      string8: hasAsciiMarker(bytes, 'STRING8'),
+      freeType: hasAsciiMarker(bytes, 'FreeType'),
+      m2Plane: hasAsciiMarker(bytes, 'M2PLANE'),
+      redirectHeads: hasAsciiMarker(bytes, '_redirect'),
+    },
+    soundFirst: singleImm(156),
+    drawEnable: singleImm(262),
+    particleTaskMessageStart: particleFirst !== null ? particleFirst - 1 : null,
+    controlFirst: singleImm(520),
+    scriptNotifications:
+      notify570 !== null && notify571 !== null && notify572 !== null
+        ? { 570: notify570, 571: notify571, 572: notify572 }
+        : null,
+    textCp932First: singleImm(611),
+    screenMosaicFirst: singleImm(690),
+    hasUtf8FromCP932At1063: main.count > 1063 && isUtf8FromCP932Stub(bytes, slotOffset(1063)),
   };
 }
 
@@ -335,6 +462,7 @@ export async function selectNativeProfile(game, explicit) {
   if (requested && !names.length) return { profile: requested, module: null, executable: null };
   const found = [],
     fallback = [],
+    dynamic = [],
     observed = [],
     unreviewedKnown = [];
   let unreadableError = null;
@@ -391,10 +519,32 @@ export async function selectNativeProfile(game, explicit) {
       });
       continue;
     }
+    if (!versionABI && typeof version === 'string') {
+      const anchors = extractRuntimeNativeAnchors(bytes);
+      const derived = anchors
+        ? deriveRuntimeNativeABI({ engineVersion: version, executableSha256: sha256, anchors })
+        : null;
+      if (derived) {
+        observed.push({ name, version, sha256, reason: 'runtime derived unregistered version' });
+        if (requested && requested !== derived.profile)
+          throw new Error(
+            `Native executable ${name}: version ${version}, SHA-256 ${sha256}: does not match requested profile ${requested}`,
+          );
+        dynamic.push({
+          profile: derived.profile,
+          narrowEncoding: 'cp932',
+          localized: localizedExecutablePattern.test(name),
+          bytes,
+          name,
+          depth: executableDepth(game, name),
+        });
+        continue;
+      }
+    }
     observed.push({ name, version, sha256, reason: 'unreviewed executable fingerprint' });
     if (versionABI) unreviewedKnown.push({ name, version, sha256 });
   }
-  const candidates = found.length ? found : fallback;
+  const candidates = found.length ? found : fallback.length ? fallback : dynamic;
   if (!candidates.length) {
     if (unreadableError) throw unreadableError;
     if (unreviewedKnown.length) {
@@ -429,11 +579,34 @@ export async function selectNativeProfile(game, explicit) {
   };
 }
 
+function tryNativeABI(profile) {
+  try {
+    return typeof profile === 'string' ? nativeABI(profile) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function selectNativeCheckpointProfile(game, state, explicit) {
-  const profile = nativeABI(state.configuration?.profile).profile;
+  const savedProfileName = state.configuration?.profile;
+  const coldDynamic =
+    typeof savedProfileName === 'string' &&
+    savedProfileName.startsWith('dynamic-engine-') &&
+    !tryNativeABI(savedProfileName);
+  let selected = null;
+  if (coldDynamic) {
+    const coldExplicit =
+      typeof explicit === 'string' &&
+      explicit.startsWith('dynamic-engine-') &&
+      !tryNativeABI(explicit)
+        ? undefined
+        : explicit;
+    selected = await selectNativeProfile(game, coldExplicit);
+  }
+  const profile = nativeABI(savedProfileName).profile;
   if (explicit && nativeABI(explicit).profile !== profile)
     throw new Error('Checkpoint does not match the requested native profile');
-  const selected = await selectNativeProfile(game, explicit);
+  if (!selected) selected = await selectNativeProfile(game, explicit);
   if (selected.profile !== profile)
     throw new Error('Checkpoint does not match the current native profile');
   const saved = nativeModuleMetadata(profile, state.nativeModule),
