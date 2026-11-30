@@ -376,3 +376,59 @@ test('canonical input bindings retain raw tuples before root assignment and clea
   await fresh.close();
   assert.deepEqual(released, [14]);
 });
+
+test('FESInput clears stale NativeInput active flag when a focused button is disabled so re-enabling re-focuses it', async () => {
+  const regions = new Map([
+    [101, { owner: 101, bounds: [10, 10, 100, 50], active: 1, enabled: 0 }],
+  ]);
+  const nativeInput = {
+    changed: false,
+    keys: new Uint32Array(320),
+    get: (id) => regions.get(id) ?? null,
+    async message(id, w, l, context) {
+      if (id === 152) return 0;
+      if (id === 125) {
+        context.payload.store(w, 20);
+        context.payload.store(l, 20);
+        return 0;
+      }
+      return 0;
+    },
+  };
+  const button = {
+    type: 'BUTTON',
+    nativeType: 6,
+    baseName: 'btdata',
+    index: 0,
+    key: 'btdata[0]',
+    enable: 0,
+    deleted: false,
+    nativeInputTaskID: 101,
+  };
+  const instance = {
+    runtime: {},
+    objects: [button],
+    collection: {
+      reference: () => ({ nameBytes: Uint8Array.from([98, 116, 100, 97, 116, 97]), index: 0 }),
+      lookup: () => button,
+    },
+  };
+  const record = { id: 50, parent: 1, state: 'running', implementation: {} };
+  const player = { root: instance, mouse: { x: 0, y: 0 } };
+  record.implementation.player = player;
+  const world = {
+    game: { width: 1280, height: 720 },
+    inputFor: () => nativeInput,
+    objects: { objects: new Map([[50, record]]), create: async () => 999 },
+    graphics: { send: async () => 0 },
+  };
+  const input = new FESInput(record, world);
+  input.state.lowButton = 999;
+  input.state.focus = instance.collection.reference(button);
+
+  await input.tick();
+
+  assert.equal(input.state.focus, null);
+  assert.equal(regions.get(101).active, 0);
+  assert.equal(nativeInput.changed, true);
+});

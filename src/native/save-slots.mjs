@@ -76,8 +76,20 @@ export class NativeSaveSlots {
       const bytes = await file.file(),
         space = await storage.diskSpace?.(),
         info = await storage.stat?.(name);
-      if ((space && space.availableBytes < bytes.length) || info?.attributes & 1) return false;
-      if (!(await storage.write(name, bytes, { updateModified }))) return false;
+      // Browser storage.estimate() is a coarse origin-wide approximation that
+      // includes evictable content caches; do not reject writes before trying
+      // the actual store (which also handles in-memory views and cache reclaim).
+      if (
+        (space && !space.estimated && space.availableBytes < bytes.length) ||
+        info?.attributes & 1
+      )
+        return false;
+      try {
+        if (!(await storage.write(name, bytes, { updateModified }))) return false;
+      } catch (error) {
+        if (error && typeof error === 'object' && error.name === 'QuotaExceededError') return false;
+        throw error;
+      }
       if (!updateModified && info) await storage.setTimes?.(name, { modifiedMs: info.modifiedMs });
       return true;
     });

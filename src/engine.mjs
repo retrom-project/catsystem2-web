@@ -128,6 +128,7 @@ export class CatSystem2 {
     steam = null,
     randomSeed,
     storageNamespace,
+    reclaimStorage = null,
     prepareSceneWorkers = true,
     sceneWorkers = null,
     transitionalExe = null,
@@ -147,6 +148,7 @@ export class CatSystem2 {
       requestedNativeProfile: nativeProfile,
       requestedUILanguage: uiLanguage,
       randomSeed,
+      reclaimStorage,
       prepareSceneWorkers,
       sceneWorkers,
       transitionalExe,
@@ -261,7 +263,9 @@ export class CatSystem2 {
         : this.game.read('config.int/gamedef.xml')),
       gamedef = gamedefBytes ? parseNativeXML(gamedefBytes, abi.xmlEncoding) : undefined;
     this.nativeDocuments = { startup, gamedef };
-    this.nativeStorage = new NativeFileStorage(this.game, storageNamespace);
+    this.nativeStorage = new NativeFileStorage(this.game, storageNamespace, undefined, {
+      reclaimStorage: this.reclaimStorage,
+    });
     await this.nativeStorage.open();
     if (gameSave !== undefined) await this.nativeStorage.prepareGameSave(gameSave, { signal });
     signal?.throwIfAborted();
@@ -291,7 +295,9 @@ export class CatSystem2 {
     return [];
   }
   gameSaveStatus() {
-    return this.nativeStorage?.gameSaveStatus() ?? { progress: false, revision: '0' };
+    return (
+      this.nativeStorage?.gameSaveStatus() ?? { progress: false, revision: '0', slotRevision: '0' }
+    );
   }
   async exportGameSave({ signal } = {}) {
     signal?.throwIfAborted();

@@ -140,7 +140,15 @@ export class FESInput {
       this.instance.clickL = control ? -1 : 0;
     }
     const focused = this.referenceObject(this.state.focus);
-    if (focused?.nativeType === 6 && !focused.enable) this.state.focus = null;
+    if (focused?.nativeType === 6 && !focused.enable) {
+      this.state.focus = null;
+      const region =
+        focused.nativeInputTaskID == null ? null : this.input.get(focused.nativeInputTaskID);
+      if (region?.active) {
+        region.active = 0;
+        this.input.changed = true;
+      }
+    }
     await this.sync();
   }
   async initializeLowButton() {
