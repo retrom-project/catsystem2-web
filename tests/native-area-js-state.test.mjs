@@ -550,6 +550,26 @@ test('2.6.1.63 kind 27 area crossfade computes exact diffBounds, blends identica
       [...vramBytes.subarray(2 * stride + 3 * 4, 2 * stride + 4 * 4)],
       [200, 120, 80, 255],
     );
+    // Re-initialize with vramDiffOnly active, then mutate destination outside diffBounds before finish().
+    await vram.blit(images.get(src), {
+      dx: 0,
+      dy: 0,
+      sx: 0,
+      sy: 0,
+      width: 8,
+      height: 6,
+      copy: true,
+      flipY: true,
+    });
+    await call(196, [nativeID, 128]);
+    assert.equal(area.vramDiffOnly, true);
+    await call(197, [nativeID]);
+    const topLeftAt = (6 - 1 - 0) * 8 * 4;
+    dstPixels.set([10, 20, 30, 255], topLeftAt);
+    await images.get(dst).changed();
+    await call(203, [nativeID]);
+    assert.equal(area.vramDiffOnly, false);
+    assert.deepEqual([...(await vram.pixels()).subarray(0, 4)], [10, 20, 30, 255]);
   } finally {
     await world.close();
   }

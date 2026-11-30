@@ -695,7 +695,15 @@ export class NativeAreaEffectTask {
       const vram = this.world.graphics.vramHandle
         ? this.world.graphics.images.get(this.world.graphics.vramHandle)
         : null;
-      if (this.vramDiffOnly && (!vram || vram.state.revision !== this.vramExpectedRevision))
+      if (
+        this.vramDiffOnly &&
+        (!vram ||
+          vram.state.revision !== this.vramExpectedRevision ||
+          (handle !== state.work &&
+            !(
+              handle === state.destination && bitmap.state.revision === this.diffDestinationRevision
+            )))
+      )
         this.vramDiffOnly = false;
       if (this.vramDiffOnly && this.diffBounds && this.record.kind === 27 && !offset && !extent) {
         const [bx0, by0, bx1, by1] = this.diffBounds;

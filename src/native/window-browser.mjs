@@ -14,9 +14,9 @@ const STYLE_ID = 'catsystem2-native-window-style',
   justify-content: center;
   padding: 20px;
   box-sizing: border-box;
-  background: rgba(7, 10, 18, 0.62);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(7, 10, 18, 0.52);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
   font-family: "Noto Sans SC", "Noto Sans JP", "PingFang SC", "Hiragino Sans", "Microsoft YaHei", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 .native-window {
@@ -351,8 +351,20 @@ export class BrowserNativeWindow {
     };
     this.cancel = () => finishDialog(false);
     close.onclick = this.cancel;
-    const stopEvent = (event) => event.stopPropagation();
-    for (const type of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'pointermove', 'wheel'])
+    const stopEvent = (event) => {
+      event.stopPropagation();
+      if ((event.type === 'pointerdown' || event.type === 'mousedown') && event.target === overlay)
+        event.preventDefault();
+    };
+    for (const type of [
+      'keydown',
+      'keyup',
+      'mousedown',
+      'pointerdown',
+      'pointerup',
+      'pointermove',
+      'wheel',
+    ])
       overlay.addEventListener(type, stopEvent);
     const onDocumentKeyDown = (event) => {
       if (event.key !== 'Escape') return;
@@ -398,8 +410,16 @@ export class BrowserNativeWindow {
       if (typeof doc.addEventListener === 'function')
         doc.addEventListener('keydown', onDocumentKeyDown, true);
       const target = focusTarget ?? (focusFirst ? buttons.firstElementChild : close);
-      target?.focus?.();
-      target?.select?.();
+      const applyFocus = () => {
+        if (this.dialog !== dialog || !target) return;
+        target.focus?.({ preventScroll: true });
+        target.select?.();
+      };
+      applyFocus();
+      if (typeof doc.defaultView?.requestAnimationFrame === 'function')
+        doc.defaultView.requestAnimationFrame(() => {
+          if (this.dialog === dialog && doc.activeElement !== target) applyFocus();
+        });
       return await result;
     } catch (error) {
       cleanup();

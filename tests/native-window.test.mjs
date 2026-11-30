@@ -445,6 +445,15 @@ test('BrowserNativeWindow mounts in canvas ownerDocument without showModal, focu
     assert.equal(stage.children.length, 2, 'overlay mounts inside canvas parent stage');
     assert.equal(focused?.tagName, 'input', 'inputText focuses the text field');
     assert.equal(focused?.value, '须贺川');
+    const overlay = stage.children[1],
+      backdropEvent = new Event('pointerdown', { cancelable: true });
+    let backdropStopped = false;
+    backdropEvent.stopPropagation = () => {
+      backdropStopped = true;
+    };
+    overlay.dispatchEvent(backdropEvent);
+    assert.equal(backdropEvent.defaultPrevented, true, 'backdrop pointerdown keeps input focus');
+    assert.equal(backdropStopped, true, 'backdrop pointerdown stops propagation to canvas');
     focused.value = '测试';
     focused.onkeydown({ key: 'Enter', isComposing: false, preventDefault() {} });
     assert.equal(await pending, '测试');
