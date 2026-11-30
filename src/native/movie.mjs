@@ -170,11 +170,13 @@ export class NativeMovies {
       this.handles.records.get(handle)?.type === 'movie' && Boolean(record.mode);
     session.configure(record);
     if (!(await session.play())) {
+      if (this.sessions.get(handle) !== session) return 0;
       record.windowVisible = false;
       if (session.playBlocked) record.running = false;
       session.configure(record);
       return 0;
     }
+    if (this.sessions.get(handle) !== session) return 0;
     record.repeat = repeat >>> 0;
     session.configure(record);
     return 1;
@@ -199,10 +201,13 @@ export class NativeMovies {
     if (record.repeat !== 0xffffffff) record.repeat = (record.repeat - 1) >>> 0;
     if (record.repeat) {
       await session.seek(0n);
+      if (this.sessions.get(handle) !== session) return;
       record.position = 0n;
-      if (!(await session.play()) && session.playBlocked) {
-        record.running = false;
+      const ok = await session.play();
+      if (this.sessions.get(handle) !== session) return;
+      if (!ok) {
         record.windowVisible = false;
+        if (session.playBlocked) record.running = false;
       }
     } else record.running = false;
     session.configure(record);
@@ -297,10 +302,10 @@ export class NativeMovies {
           .then((ok) => {
             if (!ok) {
               this.diagnostic({ type: 'movie-resume-failed', filename });
-              if (session.playBlocked && this.sessions.get(handle) === session) {
+              if (this.sessions.get(handle) === session) {
                 const current = this.get(handle);
-                current.running = false;
                 current.windowVisible = false;
+                if (session.playBlocked) current.running = false;
                 session.configure(current);
               }
             }

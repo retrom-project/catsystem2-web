@@ -338,7 +338,11 @@ export class NativeTextTask {
         const value = await this.plane.message(words, context);
         if (l) {
           const writer = await this.writer();
-          if (writer?.parser?.dirty && writer.parser.source.length) await this.restart();
+          if (
+            writer?.parser?.source.length &&
+            (writer.parser.dirty || (await writer.remaining(this.text.pageLimit)) > 0)
+          )
+            await this.restart();
         }
         return value;
       }

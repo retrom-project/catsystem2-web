@@ -470,6 +470,19 @@ test('autoplay-blocked BrowserNativeMovie.play() rolls back running and hides th
     } finally {
       await movies2.close();
     }
+    // Repeat restart blocked by autoplay inside ended() also rolls back running and hides <video>.
+    await nativeMovie(0x10b, [handle], {}, { id: 73 }, movies, (v) => v);
+    blockPlay = false;
+    assert.equal(
+      (await nativeMovie(0x10a, [handle, 2], {}, { id: 73 }, movies, (v) => v)).value,
+      1,
+    );
+    blockPlay = true;
+    await movies.sessions.get(handle).ended();
+    assert.equal(movies.get(handle).running, false);
+    assert.equal(movies.get(handle).windowVisible, false);
+    assert.equal(videos[0].hidden, true);
+
     await nativeMovie(0x10c, [handle], {}, { id: 73 }, movies, (v) => v);
   } finally {
     await movies.close();
