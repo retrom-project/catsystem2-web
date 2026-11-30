@@ -410,3 +410,64 @@ test('GameFiles opens .int.FWP KIF archives under logical .int names and prefers
   await both.open();
   assert.equal(new TextDecoder().decode(await both.require('scene.int/mic01.cst')), 'from-int');
 });
+
+test('GameFiles keeps .int.FWP archive entries out of looseQualifiedKeys and recognizes .int.FWP in root resolution', async () => {
+  const file = (bytes) =>
+      new BlobFile(new Blob([bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes)])),
+    startupWithMounts = ascii(
+      '<?xml version="1.0" encoding="utf-8"?><document><SCREEN><v_width>800</v_width><v_height>600</v_height></SCREEN><INT><int00><name>scene</name><int>scene.int</int><dir>override</dir><ext>cst</ext></int00><int01><name>leak</name><int>leak.int</int><dir>a.lst</dir><ext>cst</ext></int01></INT></document>',
+    );
+
+  // 1. .lst aliases to .int.FWP entries must not be classified as loose files,
+  //    and restoring a startup override over a .int.FWP entry must clear looseQualifiedKeys.
+  const game = new GameFiles(
+    new Map([
+      ['startup.xml', file(startupWithMounts)],
+      ['scene.int.FWP', file(kif([['mic01.cst', ascii('from-fwp')]]))],
+      ['patch/override/mic01.cst', file(ascii('from-patch'))],
+      ['a.lst', file(ascii('/scene.int\n'))],
+      ['b.lst', file(ascii('a.lst\n'))],
+    ]),
+  );
+  await game.open();
+  assert.equal(new TextDecoder().decode(await game.require('a.lst/mic01.cst')), 'from-fwp');
+  assert.equal(game.looseQualifiedKeys.has('a.lst/mic01.cst'), false);
+  assert.equal(game.has('b.lst/mic01.cst'), false);
+  assert.equal(game.has('leak.int/mic01.cst'), false);
+  assert.equal(new TextDecoder().decode(await game.require('scene.int/mic01.cst')), 'from-patch');
+  assert.equal(game.looseQualifiedKeys.has('scene.int/mic01.cst'), true);
+
+  const restored = game.withStartup(null);
+  assert.equal(new TextDecoder().decode(await restored.require('scene.int/mic01.cst')), 'from-fwp');
+  assert.equal(restored.looseQualifiedKeys.has('scene.int/mic01.cst'), false);
+
+  // 2. Nested game root containing startup.xml + only .int.FWP archives must rebase to root.
+  const nested = new GameFiles(
+    new Map([
+      ['wrapped/startup.xml', file(ascii('<startup><title>Nested FWP</title></startup>'))],
+      ['wrapped/scene.int.FWP', file(kif([['mic01.cst', ascii('nested-fwp')]]))],
+    ]),
+  );
+  await nested.open();
+  assert.equal(nested.title, 'Nested FWP');
+  assert.equal(new TextDecoder().decode(await nested.require('scene.int/mic01.cst')), 'nested-fwp');
+
+  // 3. Root scene.int.FWP / config.int.FWP / kcs.int.FWP counts as a root marker and prevents rebasing.
+  for (const marker of ['scene.int.FWP', 'config.int.FWP', 'kcs.int.FWP']) {
+    const rootMarker = new GameFiles(
+      new Map([
+        [marker, file(kif([['mic01.cst', ascii('root-fwp')]]))],
+        ['decoy/startup.xml', file(ascii('<startup><title>Decoy</title></startup>'))],
+        ['decoy/other.int', file(kif([['other.cst', ascii('decoy')]]))],
+      ]),
+    );
+    await rootMarker.open();
+    const logical = marker.replace(/\.fwp$/i, '').toLowerCase();
+    assert.equal(
+      new TextDecoder().decode(await rootMarker.require(`${logical}/mic01.cst`)),
+      'root-fwp',
+    );
+    assert.equal(rootMarker.has('other.int/other.cst'), false);
+    assert.equal(rootMarker.has('decoy/other.int/other.cst'), true);
+  }
+});

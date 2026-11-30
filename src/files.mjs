@@ -463,7 +463,7 @@ export class GameFiles {
       const key = resourcePath(name);
       if (patch || !this.qualifiedIndex.has(key)) {
         this.qualifiedIndex.set(key, hit);
-        if (!/\.int$/i.test(hit.path)) this.looseQualifiedKeys.add(key);
+        if (!isArchiveHit(hit)) this.looseQualifiedKeys.add(key);
         else this.looseQualifiedKeys.delete(key);
       }
     };
@@ -499,12 +499,6 @@ export class GameFiles {
       })();
       return resolvedVCode2Promise;
     };
-    const isArchivePath = (path) => /\.int(?:\.fwp)?$/i.test(path),
-      isFwpArchivePath = (path) => /\.int\.fwp$/i.test(path),
-      logicalArchiveName = (path) =>
-        resourcePath(path)
-          .replace(/^patch\//i, '')
-          .replace(/\.fwp$/i, '');
     const intEntries = ordered
       .filter(([p, file]) => isArchivePath(p) && file.size >= 8)
       .sort(
@@ -604,7 +598,7 @@ export class GameFiles {
         for (const name of this.looseQualifiedKeys)
           if (name.startsWith(loosePrefix)) {
             const hit = this.qualifiedIndex.get(name);
-            if (hit && !/\.int$/i.test(hit.path))
+            if (hit && !isArchiveHit(hit))
               pendingLoose.push([`${list}/${name.slice(loosePrefix.length)}`, hit]);
           }
         for (const [alias, hit] of pendingLoose) add(alias, hit, false);
@@ -645,7 +639,7 @@ export class GameFiles {
     for (const [name, previous] of this.startupAliases ?? []) {
       if (previous) {
         this.qualifiedIndex.set(name, previous);
-        if (!/\.int$/i.test(previous.path)) this.looseQualifiedKeys.add(name);
+        if (!isArchiveHit(previous)) this.looseQualifiedKeys.add(name);
         else this.looseQualifiedKeys.delete(name);
       } else {
         this.qualifiedIndex.delete(name);
@@ -678,7 +672,7 @@ export class GameFiles {
           for (const name of snapshotLoose) {
             if (!name.startsWith(prefix)) continue;
             const hit = this.qualifiedIndex.get(name);
-            if (!hit || /\.int$/i.test(hit.path)) continue;
+            if (!hit || isArchiveHit(hit)) continue;
             const key = `${archivePrefix}${name.slice(prefix.length)}`;
             if (!this.qualifiedIndex.has(key) || /^patch\//i.test(hit.path)) {
               if (!this.startupAliases.has(key))
@@ -962,15 +956,31 @@ function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function isArchivePath(path) {
+  return /\.int(?:\.fwp)?$/i.test(path);
+}
+
+function isFwpArchivePath(path) {
+  return /\.int\.fwp$/i.test(path);
+}
+
+function isArchiveHit(hit) {
+  return Boolean(hit?.archive || isArchivePath(hit?.path ?? ''));
+}
+
+function logicalArchiveName(path) {
+  return resourcePath(path)
+    .replace(/^patch\//i, '')
+    .replace(/\.fwp$/i, '');
+}
+
 function resolveGameRootEntries(entries) {
   const hasRootMarkers = entries.some(([path]) => {
     const normalized = resourcePath(path).replace(/^patch\//i, '');
     return (
       normalized === 'startup.xml' ||
       normalized === 'config/startup.xml' ||
-      normalized === 'config.int' ||
-      normalized === 'kcs.int' ||
-      normalized === 'scene.int'
+      /^(?:config|kcs|scene)\.int(?:\.fwp)?$/i.test(normalized)
     );
   });
   if (hasRootMarkers) return entries;
@@ -983,7 +993,7 @@ function resolveGameRootEntries(entries) {
       /^(.+)\/config\/startup\.xml$/i.exec(normalized) ?? /^(.+)\/startup\.xml$/i.exec(normalized);
     if (startupMatch && !/(?:^|\/)(?:patch|backup)$/i.test(startupMatch[1]))
       startupDirs.add(startupMatch[1]);
-    const archiveMatch = /^(.+)\/[^/]+\.int$/i.exec(normalized);
+    const archiveMatch = /^(.+)\/[^/]+\.int(?:\.fwp)?$/i.exec(normalized);
     if (archiveMatch && !/(?:^|\/)(?:patch|backup)$/i.test(archiveMatch[1]))
       archiveDirs.add(archiveMatch[1]);
   }
