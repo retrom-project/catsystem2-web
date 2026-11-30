@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NativeHandles } from '../src/native/handles.mjs';
 import { abiForEngineVersion } from '../src/native/abi/index.mjs';
-import { NativeMovies, nativeMovie } from '../src/native/movie.mjs';
+import { NativeMovies, nativeMovie, nativeSingletonMovie } from '../src/native/movie.mjs';
+import { BrowserNativeMovie } from '../src/native/movie-browser.mjs';
 import { serializeCheckpoint, deserializeCheckpoint } from '../src/checkpoint.mjs';
 import { dataWorld } from './fixtures/data-world.mjs';
 import { kcsProgram } from './helpers.mjs';
@@ -333,4 +334,145 @@ test('2.6.1.67 KCS movie window owns decoder playback, Root input packets and th
   assert.equal(world.graphics.cursorAllowed, 1);
   assert.equal(movies.sessions.size, 0);
   assert.deepEqual(inputPackets.at(-1).slice(1), [143, 0, 1]);
+});
+
+test('nativeSingletonMovie 0x10a plays once and stops cleanly on completion without repeat underflow', async () => {
+  const f = fixture(),
+    callSingleton = (id, words = []) =>
+      nativeSingletonMovie(id, words, {}, { id: 73 }, f.movies, (value) => value);
+  try {
+    assert.equal((await callSingleton(0x109, ['opening'])).value, 1);
+    const handle = f.movies.singletonHandles.get(73);
+    assert.ok(handle);
+    assert.equal((await callSingleton(0x10a, [])).value, 1);
+    assert.equal(f.movies.get(handle).repeat, 1);
+    assert.equal((await callSingleton(0x10d, [])).value, 1);
+    await f.sessions[0].ended();
+    assert.equal(f.movies.get(handle).repeat, 0);
+    assert.equal(f.movies.get(handle).running, false);
+    assert.equal((await callSingleton(0x10d, [])).value, 0);
+    assert.equal(f.sessions[0].plays, 1);
+    assert.equal((await callSingleton(0x10c, [])).value, 1);
+    assert.equal(f.handles.records.size, 0);
+  } finally {
+    await f.movies.close();
+  }
+});
+
+test('autoplay-blocked BrowserNativeMovie.play() rolls back running and hides the video element until retry', async () => {
+  const previousDocument = globalThis.document,
+    diagnostics = [],
+    videos = [];
+  let blockPlay = true;
+  globalThis.document = {
+    createElement: () => {
+      const video = new EventTarget();
+      Object.assign(video, {
+        style: {},
+        hidden: true,
+        src: '',
+        volume: 1,
+        currentTime: 0,
+        playsInline: false,
+        preload: '',
+        canPlayType: () => 'probably',
+        load() {
+          if (this.src) queueMicrotask(() => this.dispatchEvent(new Event('loadedmetadata')));
+        },
+        async play() {
+          if (blockPlay) {
+            const error = new Error('play() failed because the user did not interact first');
+            error.name = 'NotAllowedError';
+            throw error;
+          }
+        },
+        pause() {},
+        remove() {},
+        removeAttribute(name) {
+          this[name] = '';
+        },
+      });
+      videos.push(video);
+      return video;
+    },
+  };
+  const handles = new NativeHandles(),
+    movies = new NativeMovies({
+      handles,
+      dimensions: () => [640, 480],
+      inputGate: async () => {},
+      cursorGate: () => {},
+      cursorVisible: () => {},
+      diagnostic: (detail) => diagnostics.push(detail),
+      create: async () =>
+        new BrowserNativeMovie({
+          game: { movieSource: async () => ({ url: 'blob:test-movie' }) },
+          container: { append() {} },
+          width: 640,
+          height: 480,
+          diagnostic: (detail) => diagnostics.push(detail),
+        }),
+    });
+  try {
+    movies.activate();
+    const handle = (await nativeMovie(0x109, ['opening'], {}, { id: 73 }, movies, (v) => v)).value;
+    assert.ok(handle);
+    assert.equal(
+      (await nativeMovie(0x10a, [handle, 1], {}, { id: 73 }, movies, (v) => v)).value,
+      0,
+    );
+    assert.equal(movies.get(handle).running, false);
+    assert.equal(movies.get(handle).windowVisible, false);
+    assert.equal((await nativeMovie(0x10d, [handle], {}, { id: 73 }, movies, (v) => v)).value, 0);
+    assert.equal(videos[0].hidden, true);
+    assert.ok(diagnostics.some((d) => d.type === 'movie-play-failed'));
+
+    // After user gesture, a direct retry succeeds without requiring stop().
+    blockPlay = false;
+    assert.equal(
+      (await nativeMovie(0x10a, [handle, 1], {}, { id: 73 }, movies, (v) => v)).value,
+      1,
+    );
+    assert.equal(movies.get(handle).running, true);
+    assert.equal(movies.get(handle).windowVisible, true);
+    assert.equal(videos[0].hidden, false);
+
+    // Restoring into a blocked browser and calling activate() also rolls back instead of stalling.
+    const movieSnap = movies.snapshot(),
+      handleSnap = handles.snapshot();
+    blockPlay = true;
+    const handles2 = new NativeHandles(),
+      movies2 = new NativeMovies({
+        handles: handles2,
+        dimensions: () => [640, 480],
+        inputGate: async () => {},
+        cursorGate: () => {},
+        cursorVisible: () => {},
+        diagnostic: (detail) => diagnostics.push(detail),
+        create: async () =>
+          new BrowserNativeMovie({
+            game: { movieSource: async () => ({ url: 'blob:test-movie-2' }) },
+            container: { append() {} },
+            width: 640,
+            height: 480,
+            diagnostic: (detail) => diagnostics.push(detail),
+          }),
+      });
+    try {
+      handles2.restore(handleSnap);
+      await movies2.restore(movieSnap);
+      movies2.activate();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.equal(movies2.get(handle).running, false);
+      assert.equal(movies2.get(handle).windowVisible, false);
+      assert.equal(videos[1].hidden, true);
+      assert.ok(diagnostics.some((d) => d.type === 'movie-resume-failed'));
+    } finally {
+      await movies2.close();
+    }
+    await nativeMovie(0x10c, [handle], {}, { id: 73 }, movies, (v) => v);
+  } finally {
+    await movies.close();
+    globalThis.document = previousDocument;
+  }
 });

@@ -108,6 +108,7 @@ export class BrowserNativeMovie {
   }
   async play() {
     if (this.closed) return false;
+    this.playBlocked = false;
     try {
       await this.video.play();
       if (this.closed) {
@@ -116,6 +117,7 @@ export class BrowserNativeMovie {
       }
       return true;
     } catch (error) {
+      this.playBlocked = true;
       this.diagnostic({ type: 'movie-play-failed', message: error.message });
       return false;
     }

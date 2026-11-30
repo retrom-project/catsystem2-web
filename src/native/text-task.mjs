@@ -333,7 +333,15 @@ export class NativeTextTask {
       nativeCP932 = this.mode === 'cp932' && resourceMessages.cp932UsesNativeMessages,
       reply = nativeCP932 ? NATIVE_UNWRITTEN_WORD : 0;
     if (operation < 0 || operation > resourceMessages.maxOperation) {
-      if (message === 47 && !this.text.output) return 0;
+      if (message === 47) {
+        if (!this.text.output) return 0;
+        const value = await this.plane.message(words, context);
+        if (l) {
+          const writer = await this.writer();
+          if (writer?.parser?.dirty && writer.parser.source.length) await this.restart();
+        }
+        return value;
+      }
       return this.plane.message(words, context);
     }
     const runtime = await this.service.runtime(),

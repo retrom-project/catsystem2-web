@@ -196,7 +196,7 @@ export class NativeInputBindings {
   // Device events update sampled-on-press and live-on-both-edge
   // masks. The repeat word belongs to the logical key, shared by four slots.
   // Mouse and touch callbacks test both maps, preferring a touch-map match.
-  apply(category, code, down, sourceOverride) {
+  apply(category, code, down, sourceOverride, { preserveSampled = false } = {}) {
     const source = sourceOverride ?? sources[categories.indexOf(category)],
       limit = this.configuration.authorMode ? this.configuration.keys.rows.length : 32;
     for (let index = 0; index < limit; index++) {
@@ -220,6 +220,7 @@ export class NativeInputBindings {
         } else {
           this.live[at] &= ~source;
           if (
+            !preserveSampled &&
             category === 'mouse' &&
             this.configuration.profile &&
             nativeABI(this.configuration.profile).input?.mouseReleaseUpdatesSampled
@@ -332,16 +333,21 @@ export class NativeInputBindings {
         ...this.pulses.splice(0).map((code) => ({ category: 'wheel', code, down: true })),
       );
     }
+    const mousePressed = new Set();
     while (this.events.length) {
       const event = this.events.shift();
-      if (event.down) this.down[event.category].add(event.code);
-      else this.down[event.category].delete(event.code);
-      this.apply(event.category, event.code, event.down);
+      if (event.down) {
+        this.down[event.category].add(event.code);
+        if (event.category === 'mouse') mousePressed.add(event.code);
+      } else this.down[event.category].delete(event.code);
+      this.apply(event.category, event.code, event.down, undefined, {
+        preserveSampled: !event.down && event.category === 'mouse' && mousePressed.has(event.code),
+      });
     }
     const pulse = this.pulses.shift();
     if (pulse) {
       this.apply('mouse', pulse, true, 16);
-      this.apply('mouse', pulse, false, 16);
+      this.apply('mouse', pulse, false, 16, { preserveSampled: true });
     }
     const logicalSeen = new Set();
     while (this.logical.length && !logicalSeen.has(this.logical[0].index)) {

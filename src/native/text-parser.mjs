@@ -226,11 +226,7 @@ export class NativeTextParser {
       fixed = double ? !this.c(34) || font.fixed : font.fixed;
     if (font.backend) return this.glyphs.advance(font, r[1]);
     if (double && fixed) return r[7];
-    const measuredCharacter =
-      this.utf8 && !double
-        ? String.fromCharCode(r[1])
-        : decodeNarrowUnit(r[1], this.narrowEncoding);
-    const metric = this.glyphs.measure(font, measuredCharacter);
+    const metric = this.glyphs.measure(font, this.character(r));
     const measured = metric?.width;
     return Number.isFinite(measured)
       ? fixed && !(nativeABI(this.profile).text.gdiSBCSUsesMeasuredWidth && !double)

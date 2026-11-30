@@ -124,6 +124,78 @@ test('NVSTRING8 (type 39 / mode nv8) decodes UTF-8 and GBK NV text via parser.ch
   assert.ok(drawnChars.includes('中'));
   assert.ok(drawnChars.includes('文'));
 });
+test('proportional UTF-8 and Unicode-escape GDI measurement uses decoded Unicode characters instead of narrow bytes', () => {
+  for (const [profile, mode] of [
+    ['island-engine-2.6.1.80', 'utf8'],
+    ['witchgarden-engine-2.6.1.92', 'nv8'],
+  ]) {
+    const measured = [],
+      widths = new Map([
+        ['中', 24],
+        ['商', 22],
+        ['语', 24],
+        ['A', 12],
+        ['。', 18],
+      ]),
+      parser = new NativeTextParser({
+        profile,
+        mode,
+        glyphs: {
+          measure: (_font, text) => {
+            measured.push(text);
+            return {
+              width: widths.get(text) ?? 5,
+              height: 24,
+              ascent: 20,
+              descent: 4,
+              averageWidth: 12,
+              maximumWidth: 24,
+            };
+          },
+        },
+      }),
+      view = new DataView(parser.config.buffer, parser.config.byteOffset, parser.config.byteLength);
+    // Enable proportional double-byte width (c(34) = 1 at offset 124) with non-fixed GDI font.
+    view.setUint32(124, 1, true);
+    view.setUint32(128 + 128 + 12, 0, true);
+    view.setUint32(128 + 128 + 20, 0, true);
+    parser.append(new TextEncoder().encode('中商语A。'));
+    parser.parse();
+    assert.deepEqual(measured, ['中', '商', '语', 'A', '。'], `${profile}/${mode} measured chars`);
+    assert.deepEqual(
+      parser.rows.map((r) => r[6]),
+      [24, 22, 24, 12, 18],
+      `${profile}/${mode} glyph widths`,
+    );
+    assert.deepEqual(
+      parser.rows.map((r) => r[4]),
+      [0, 24, 46, 70, 82],
+      `${profile}/${mode} x positions`,
+    );
+  }
+  const cp932Measured = [],
+    cp932Parser = new NativeTextParser({
+      profile: 'nekopara-vol3-engine-2.6.1.76',
+      mode: 'cp932',
+      glyphs: {
+        measure: (_font, text) => {
+          cp932Measured.push(text);
+          return { width: 20, height: 20, ascent: 16, descent: 4 };
+        },
+      },
+    }),
+    cp932View = new DataView(
+      cp932Parser.config.buffer,
+      cp932Parser.config.byteOffset,
+      cp932Parser.config.byteLength,
+    );
+  cp932View.setUint32(124, 1, true);
+  cp932View.setUint32(128 + 64 + 12, 0, true);
+  cp932View.setUint32(128 + 64 + 20, 0, true);
+  cp932Parser.appendText('\\$8212;A');
+  cp932Parser.parse();
+  assert.deepEqual(cp932Measured, ['\u2014', 'A']);
+});
 test(
   'game UTF-8 primitives preserve original byte-limit boundary and CP932-key search across fresh process restore',
   { skip: !process.env.CATSYSTEM2_ENGINE_EXE },

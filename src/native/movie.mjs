@@ -162,12 +162,19 @@ export class NativeMovies {
     if (!record.prepared || record.running) return 0;
     // The original sets running before IGraphControl::Run. A failed Run does
     // not roll this word back; stop is required before another play attempt.
+    // When browser playback rejects play() (e.g. autoplay NotAllowedError),
+    // roll back running as well so scripts polling 0x10d do not stall forever.
     record.running = true;
     const session = this.sessions.get(handle) ?? (await this.ensureSession(handle, false));
     record.windowVisible =
       this.handles.records.get(handle)?.type === 'movie' && Boolean(record.mode);
     session.configure(record);
-    if (!(await session.play())) return 0;
+    if (!(await session.play())) {
+      record.windowVisible = false;
+      if (session.playBlocked) record.running = false;
+      session.configure(record);
+      return 0;
+    }
     record.repeat = repeat >>> 0;
     session.configure(record);
     return 1;
@@ -193,7 +200,10 @@ export class NativeMovies {
     if (record.repeat) {
       await session.seek(0n);
       record.position = 0n;
-      await session.play();
+      if (!(await session.play()) && session.playBlocked) {
+        record.running = false;
+        record.windowVisible = false;
+      }
     } else record.running = false;
     session.configure(record);
   }
@@ -285,7 +295,15 @@ export class NativeMovies {
         session
           .play()
           .then((ok) => {
-            if (!ok) this.diagnostic({ type: 'movie-resume-failed', filename });
+            if (!ok) {
+              this.diagnostic({ type: 'movie-resume-failed', filename });
+              if (session.playBlocked && this.sessions.get(handle) === session) {
+                const current = this.get(handle);
+                current.running = false;
+                current.windowVisible = false;
+                session.configure(current);
+              }
+            }
           })
           .catch((error) =>
             this.diagnostic({ type: 'movie-resume-failed', message: error.message }),
@@ -360,7 +378,7 @@ export async function nativeSingletonMovie(id, args, machine, task, movies, form
     if (opened) movies.singletonHandles.set(task.id, opened);
     return result(opened ? 1 : 0);
   }
-  if (id === 0x10a) return result(handle ? await movies.play(handle, 0) : 0);
+  if (id === 0x10a) return result(handle ? await movies.play(handle, 1) : 0);
   if (id === 0x10b) return result(handle ? await movies.stop(handle) : 0);
   if (id === 0x10c) {
     if (handle) {

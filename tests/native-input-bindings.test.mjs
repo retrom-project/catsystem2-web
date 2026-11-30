@@ -171,3 +171,75 @@ test('startup preferences can enable a pad after bindings exist while the script
   bindings.sample();
   assert.equal(bindings.query(0, 0), 4);
 });
+
+for (const profile of ['grisaia-jp-engine-2.6.1.23', 'utatemeguri-engine-2.5.3.19']) {
+  test(`${profile} mouseReleaseUpdatesSampled preserves wheel pulses and same-frame mouse clicks`, () => {
+    const config = new NativeConfiguration({ profile }),
+      input = new NativeInput({ configuration: config }),
+      bindings = new NativeInputBindings(input, config);
+    const confirm = config.keys.rows[0],
+      wheelUp = config.keys.rows[1],
+      wheelDown = config.keys.rows[2];
+    confirm.enabled = wheelUp.enabled = wheelDown.enabled = 1;
+    confirm.mouse.fill(0);
+    confirm.mouse[0] = 1;
+    wheelUp.mouse.fill(0);
+    wheelUp.mouse[0] = 6;
+    wheelDown.mouse.fill(0);
+    wheelDown.mouse[0] = 7;
+
+    // Wheel pulses survive sample() on the pulse frame and clear on the following frame.
+    bindings.wheel(true);
+    bindings.sample();
+    assert.equal(bindings.query(1, 0), 16);
+    assert.equal(input.keys[4], 1);
+    assert.equal(input.sources[4], 16);
+    bindings.sample();
+    assert.equal(bindings.query(1, 0), 0);
+    assert.equal(input.keys[4], 0);
+
+    bindings.wheel(false);
+    bindings.sample();
+    assert.equal(bindings.query(2, 0), 16);
+    assert.equal(input.keys[8], 1);
+    bindings.finishFrame();
+    assert.equal(bindings.query(2, 0), 0);
+
+    // Same-frame fast mouse press+release delivers one sampled press frame then releases.
+    bindings.mouse(0, true);
+    bindings.mouse(0, false);
+    bindings.sample();
+    assert.equal(bindings.query(0, 0), 2);
+    assert.equal(input.keys[0], 1);
+    assert.equal(input.sources[0], 2);
+    bindings.sample();
+    assert.equal(bindings.query(0, 0), 0);
+    assert.equal(input.keys[0], 0);
+
+    // Multi-frame hold then release still clears sampled immediately on the release frame.
+    bindings.mouse(0, true);
+    bindings.sample();
+    assert.equal(bindings.query(0, 0), 2);
+    bindings.mouse(0, false);
+    bindings.sample();
+    assert.equal(bindings.query(0, 0), 0);
+
+    // Same-frame release followed by re-press keeps the button pressed.
+    bindings.mouse(0, true);
+    bindings.sample();
+    assert.equal(bindings.query(0, 0), 2);
+    bindings.mouse(0, false);
+    bindings.mouse(0, true);
+    bindings.sample();
+    assert.equal(bindings.query(0, 0), 2);
+    bindings.sample();
+    assert.equal(bindings.query(0, 0), 2);
+    bindings.releaseAll();
+
+    // cancelWheel still clears pending pulses.
+    bindings.wheel(true);
+    bindings.cancelWheel();
+    bindings.sample();
+    assert.equal(bindings.query(1, 0), 0);
+  });
+}
