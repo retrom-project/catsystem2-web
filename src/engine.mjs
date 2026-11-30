@@ -22,7 +22,7 @@ import { NativeWorld } from './native/world.mjs';
 import { NativeConfiguration } from './native/config.mjs';
 import { NativeFileStorage } from './native/storage.mjs';
 import { parseNativeXML } from './native/xml.mjs';
-import { nativeABI, NATIVE_ABIS } from './native/abi/index.mjs';
+import { nativeABI } from './native/abi/index.mjs';
 import { detectNarrowEncodingFromBytes, normalizeNarrowEncoding } from './native/data-text.mjs';
 import { NativeSceneReader } from './native/scene-data.mjs';
 import { loadNativeFreeType } from './native/font-backend.mjs';
@@ -33,17 +33,17 @@ import { browserWindowsLanguageID } from './native/windows-language-ids.mjs';
 import { NativeSteam } from './native/steam.mjs';
 import { requireCheckpointRestoreOwner } from './native/original-adapter.mjs';
 
-export async function prepareBrowserModules({ signal, prepareSceneWorkers = false } = {}) {
+export async function prepareBrowserModules({
+  signal,
+  profile = null,
+  prepareSceneWorkers = false,
+} = {}) {
   signal?.throwIfAborted();
-  const freeTypeVersions = new Set(
-      Object.values(NATIVE_ABIS)
-        .map(({ text }) => text.freeTypeVersion)
-        .filter((version) => version !== undefined),
-    ),
+  const freeTypeVersions = profile ? [nativeABI(profile).text.freeTypeVersion] : ['2.7.1', '2.4.8'],
     prepared = Promise.all([
       import('./native/fes-text-layout.mjs'),
       loadNativeZlib(),
-      ...Array.from(freeTypeVersions, loadNativeFreeType),
+      ...freeTypeVersions.map(loadNativeFreeType),
       new CanvasTextGlyphs().ready(),
     ]);
   if (!signal) await prepared;
@@ -239,11 +239,9 @@ export class CatSystem2 {
       return bytes ? parseXML(decodeText(bytes)) : new XMLNode('document');
     };
     this.startup = startupBytes ? parseXML(decodeText(startupBytes)) : new XMLNode('document');
-    [this.adv, this.vram, this.profiles] = await Promise.all([
-      xml('adv.xml'),
-      xml('vram.xml'),
-      EmoteProfiles.load(this.game),
-    ]);
+    [this.adv, this.vram] = await Promise.all([xml('adv.xml'), xml('vram.xml')]);
+    this.profiles = null;
+    this.emote = null;
     this.languages = (this.startup.node('language')?.children || [])
       .filter((n) => /^L\d+$/i.test(n.name))
       .map((n) => ({ code: n.value('prefix'), name: n.value('lang') }));
@@ -259,11 +257,6 @@ export class CatSystem2 {
     }
     this.quickSaveStart = Number(this.adv.value('save', 'quicksave', 'start')) || 5000;
     this.temporarySaveStart = Number(this.adv.value('save', 'autoerase', 'start')) || 7000;
-    this.emote = new EmoteRuntime(
-      this.game,
-      this.profiles,
-      new EmoteGL(this.game.width, this.game.height),
-    );
     this.names = await this.host.speakerTable();
     await this.renderer.loadFonts(this.game);
     const gamedefBytes = await (this.game.readNative
@@ -339,6 +332,7 @@ export class CatSystem2 {
         glyphs: new CanvasTextGlyphs({
           family: (name) => this.renderer.fonts.get(name.toLowerCase()),
           fallbackFamilies: () => this.textGlyphFallbackFamilies(),
+          ensureFamily: (name) => this.renderer.ensureFontLoaded(name),
         }),
         fontFamilies: () => this.renderer.nativeFontFamilies(uiLanguage),
       },
@@ -473,7 +467,18 @@ export class CatSystem2 {
     this.skip = false;
     this.auto = false;
   }
+  async ensureLegacyEmote() {
+    if (this.emote) return this.emote;
+    this.profiles ??= await EmoteProfiles.load(this.game);
+    this.emote = new EmoteRuntime(
+      this.game,
+      this.profiles,
+      new EmoteGL(this.game.width, this.game.height),
+    );
+    return this.emote;
+  }
   async startStory(name) {
+    await this.ensureLegacyEmote();
     await this.particles?.close();
     this.titleFES = null;
     this.modal = null;
@@ -890,7 +895,7 @@ export class CatSystem2 {
         sourceIdentity: this.identity,
         world: this.world.snapshot(audioTime),
         audio: this.audio.snapshot(audioTime),
-        emote: this.emote.snapshot(),
+        emote: this.emote ? this.emote.snapshot() : { states: {}, randomState: 0x12345678 },
       };
       this.checkpointSize(state);
       return state;
@@ -982,7 +987,7 @@ export class CatSystem2 {
           this.host.nativeFESLoaded(record, record.implementation.player, next);
       this.bindNativeBanks();
       audio.activate();
-      this.emote.restore(saved.emote);
+      if (this.emote && saved.emote) this.emote.restore(saved.emote);
       this.frame = next.frame;
       this.mode = 'running';
       next.m2?.scenePreparation?.resume();

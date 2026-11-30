@@ -87,9 +87,9 @@ export function nativeGlyphRasterCache(owner, glyph) {
 }
 export function loadNativeFreeType(version) {
   const filename = version === '2.4.8' ? 'native_freetype_248.mjs' : 'native_freetype.mjs';
-  if (!pending.has(version))
+  if (!pending.has(filename))
     pending.set(
-      version,
+      filename,
       (async () => {
         let module;
         try {
@@ -119,11 +119,11 @@ export function loadNativeFreeType(version) {
         });
         return backend;
       })().catch((error) => {
-        pending.delete(version);
+        pending.delete(filename);
         throw error;
       }),
     );
-  return pending.get(version);
+  return pending.get(filename);
 }
 export class NativeTextFonts {
   constructor(source, world, profile, narrowEncoding = world?.narrowEncoding ?? 'cp932') {
@@ -154,7 +154,10 @@ export class NativeTextFonts {
     });
     parser.config = config;
     const font = parser.font(new Int32Array(22));
-    if (!font.backend) return;
+    if (!font.backend) {
+      await this.source.ensureFont?.(font.face);
+      return;
+    }
     const key = font.face || 'default.ttf';
     if (this.fonts.has(key)) return;
     let bytes = null;
@@ -171,7 +174,7 @@ export class NativeTextFonts {
         this.ownedFonts.add(record);
       };
     if (!bytes) {
-      publish({ bytes: null, face: 0, input: 0 });
+      publish({ bytes: null, face: 0, input: 0, length: 0 });
       return;
     }
     const input = m._malloc(bytes.length);
@@ -179,8 +182,8 @@ export class NativeTextFonts {
     const face = m._cs2_font_open(input, bytes.length, 0);
     if (!face) {
       m._free(input);
-      publish({ bytes: bytes.slice(), face: 0, input: 0 });
-    } else publish({ bytes: bytes.slice(), face, input });
+      publish({ bytes: bytes.slice(), face: 0, input: 0, length: 0 });
+    } else publish({ bytes: null, face, input, length: bytes.length });
   }
   measure(font, text) {
     return this.source.measure(font, text);
@@ -271,7 +274,10 @@ export class NativeTextFonts {
     return glyph;
   }
   snapshot() {
-    return [...this.fonts].map(([key, f]) => [key, f.bytes]);
+    return [...this.fonts].map(([key, f]) => [
+      key,
+      f.face ? this.module.HEAPU8.slice(f.input, f.input + f.length) : f.bytes,
+    ]);
   }
   restore(state) {
     this.close();

@@ -157,12 +157,16 @@ const wrapperSectionPattern = /^(\.bind|\.enigma\d*|\.vmp\d*|upx\d*|\.adata)$/i;
 const localizedExecutablePattern = /(?:_chs|_cn|_zh|_sc|_tc|chs\.exe|cn\.exe|汉化|中文)/i;
 
 function hasAsciiMarker(bytes, marker) {
-  const target = Array.from(marker, (ch) => ch.charCodeAt(0)),
-    limit = bytes.length - target.length;
-  outer: for (let i = 0; i <= limit; i++) {
-    if (bytes[i] !== target[0]) continue;
-    for (let j = 1; j < target.length; j++) if (bytes[i + j] !== target[j]) continue outer;
-    return true;
+  const len = marker.length;
+  if (!len || bytes.length < len) return false;
+  const first = marker.charCodeAt(0),
+    limit = bytes.length - len;
+  let i = bytes.indexOf(first, 0);
+  while (i !== -1 && i <= limit) {
+    let j = 1;
+    for (; j < len; j++) if (bytes[i + j] !== marker.charCodeAt(j)) break;
+    if (j === len) return true;
+    i = bytes.indexOf(first, i + 1);
   }
   return false;
 }
@@ -465,7 +469,10 @@ export async function selectNativeProfile(game, explicit) {
     unreviewedKnown = [];
   let unreadableError = null;
   for (const name of names) {
-    const bytes = Uint8Array.from(await game.require(name)),
+    const raw =
+        (typeof game.takeCachedExe === 'function' && game.takeCachedExe(name)) ||
+        (await game.require(name)),
+      bytes = raw instanceof Uint8Array ? raw : Uint8Array.from(raw),
       sha256 = await binaryIdentity(bytes);
     let version;
     try {

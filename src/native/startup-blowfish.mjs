@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Startup's fixed 16-round cipher. Public pi data: see licenses/startup-blowfish.txt.
 // P18 followed by four S256 tables, from the original designer's official data.
+const littleEndian = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1;
 const piHex =
   '243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89' +
   '452821e638d01377be5466cf34e90c6cc0ac29b7c97c50dd3f84d5b5b5470917' +
@@ -191,15 +192,6 @@ export class StartupBlowfish {
     return [(right ^ this.#p[17]) >>> 0, (left ^ this.#p[16]) >>> 0];
   }
 
-  #decrypt(left, right) {
-    for (let i = 17; i > 1; i--) {
-      left = (left ^ this.#p[i]) >>> 0;
-      right = (right ^ this.#round(left)) >>> 0;
-      [left, right] = [right, left];
-    }
-    return [(right ^ this.#p[0]) >>> 0, (left ^ this.#p[1]) >>> 0];
-  }
-
   // Same-offset in-place and disjoint views only. No IV, chaining or padding.
   // The original startup wrapper returns 0 before touching a misaligned payload.
   decryptInto(source, destination) {
@@ -215,14 +207,178 @@ export class StartupBlowfish {
       destination.byteOffset < source.byteOffset + source.length
     )
       throw new RangeError('Partial startup Blowfish overlap is unsupported');
+    const p = this.#p,
+      s = this.#s,
+      p0 = p[0],
+      p1 = p[1],
+      p2 = p[2],
+      p3 = p[3],
+      p4 = p[4],
+      p5 = p[5],
+      p6 = p[6],
+      p7 = p[7],
+      p8 = p[8],
+      p9 = p[9],
+      p10 = p[10],
+      p11 = p[11],
+      p12 = p[12],
+      p13 = p[13],
+      p14 = p[14],
+      p15 = p[15],
+      p16 = p[16],
+      p17 = p[17],
+      len = source.length;
+    const aligned =
+      littleEndian && (source.byteOffset & 3) === 0 && (destination.byteOffset & 3) === 0;
+    if (aligned) {
+      const words = len >>> 2,
+        src32 = new Uint32Array(source.buffer, source.byteOffset, words),
+        dst32 = new Uint32Array(destination.buffer, destination.byteOffset, words);
+      for (let i = 0; i < words; i += 2) {
+        let l = src32[i],
+          r = src32[i + 1];
+        l ^= p17;
+        r ^=
+          ((s[l >>> 24] + s[256 + ((l >>> 16) & 255)]) ^ s[512 + ((l >>> 8) & 255)]) +
+          s[768 + (l & 255)];
+        r ^= p16;
+        l ^=
+          ((s[r >>> 24] + s[256 + ((r >>> 16) & 255)]) ^ s[512 + ((r >>> 8) & 255)]) +
+          s[768 + (r & 255)];
+        l ^= p15;
+        r ^=
+          ((s[l >>> 24] + s[256 + ((l >>> 16) & 255)]) ^ s[512 + ((l >>> 8) & 255)]) +
+          s[768 + (l & 255)];
+        r ^= p14;
+        l ^=
+          ((s[r >>> 24] + s[256 + ((r >>> 16) & 255)]) ^ s[512 + ((r >>> 8) & 255)]) +
+          s[768 + (r & 255)];
+        l ^= p13;
+        r ^=
+          ((s[l >>> 24] + s[256 + ((l >>> 16) & 255)]) ^ s[512 + ((l >>> 8) & 255)]) +
+          s[768 + (l & 255)];
+        r ^= p12;
+        l ^=
+          ((s[r >>> 24] + s[256 + ((r >>> 16) & 255)]) ^ s[512 + ((r >>> 8) & 255)]) +
+          s[768 + (r & 255)];
+        l ^= p11;
+        r ^=
+          ((s[l >>> 24] + s[256 + ((l >>> 16) & 255)]) ^ s[512 + ((l >>> 8) & 255)]) +
+          s[768 + (l & 255)];
+        r ^= p10;
+        l ^=
+          ((s[r >>> 24] + s[256 + ((r >>> 16) & 255)]) ^ s[512 + ((r >>> 8) & 255)]) +
+          s[768 + (r & 255)];
+        l ^= p9;
+        r ^=
+          ((s[l >>> 24] + s[256 + ((l >>> 16) & 255)]) ^ s[512 + ((l >>> 8) & 255)]) +
+          s[768 + (l & 255)];
+        r ^= p8;
+        l ^=
+          ((s[r >>> 24] + s[256 + ((r >>> 16) & 255)]) ^ s[512 + ((r >>> 8) & 255)]) +
+          s[768 + (r & 255)];
+        l ^= p7;
+        r ^=
+          ((s[l >>> 24] + s[256 + ((l >>> 16) & 255)]) ^ s[512 + ((l >>> 8) & 255)]) +
+          s[768 + (l & 255)];
+        r ^= p6;
+        l ^=
+          ((s[r >>> 24] + s[256 + ((r >>> 16) & 255)]) ^ s[512 + ((r >>> 8) & 255)]) +
+          s[768 + (r & 255)];
+        l ^= p5;
+        r ^=
+          ((s[l >>> 24] + s[256 + ((l >>> 16) & 255)]) ^ s[512 + ((l >>> 8) & 255)]) +
+          s[768 + (l & 255)];
+        r ^= p4;
+        l ^=
+          ((s[r >>> 24] + s[256 + ((r >>> 16) & 255)]) ^ s[512 + ((r >>> 8) & 255)]) +
+          s[768 + (r & 255)];
+        l ^= p3;
+        r ^=
+          ((s[l >>> 24] + s[256 + ((l >>> 16) & 255)]) ^ s[512 + ((l >>> 8) & 255)]) +
+          s[768 + (l & 255)];
+        r ^= p2;
+        l ^=
+          ((s[r >>> 24] + s[256 + ((r >>> 16) & 255)]) ^ s[512 + ((r >>> 8) & 255)]) +
+          s[768 + (r & 255)];
+        dst32[i] = (r ^ p0) >>> 0;
+        dst32[i + 1] = (l ^ p1) >>> 0;
+      }
+      return len;
+    }
     const input = new DataView(source.buffer, source.byteOffset, source.byteLength),
       output = new DataView(destination.buffer, destination.byteOffset, destination.byteLength);
-    for (let at = 0; at < source.length; at += 8) {
-      const [left, right] = this.#decrypt(input.getUint32(at, true), input.getUint32(at + 4, true));
-      output.setUint32(at, left, true);
-      output.setUint32(at + 4, right, true);
+    for (let at = 0; at < len; at += 8) {
+      let l = input.getUint32(at, true),
+        r = input.getUint32(at + 4, true);
+      l ^= p17;
+      r ^=
+        ((s[l >>> 24] + s[256 + ((l >>> 16) & 255)]) ^ s[512 + ((l >>> 8) & 255)]) +
+        s[768 + (l & 255)];
+      r ^= p16;
+      l ^=
+        ((s[r >>> 24] + s[256 + ((r >>> 16) & 255)]) ^ s[512 + ((r >>> 8) & 255)]) +
+        s[768 + (r & 255)];
+      l ^= p15;
+      r ^=
+        ((s[l >>> 24] + s[256 + ((l >>> 16) & 255)]) ^ s[512 + ((l >>> 8) & 255)]) +
+        s[768 + (l & 255)];
+      r ^= p14;
+      l ^=
+        ((s[r >>> 24] + s[256 + ((r >>> 16) & 255)]) ^ s[512 + ((r >>> 8) & 255)]) +
+        s[768 + (r & 255)];
+      l ^= p13;
+      r ^=
+        ((s[l >>> 24] + s[256 + ((l >>> 16) & 255)]) ^ s[512 + ((l >>> 8) & 255)]) +
+        s[768 + (l & 255)];
+      r ^= p12;
+      l ^=
+        ((s[r >>> 24] + s[256 + ((r >>> 16) & 255)]) ^ s[512 + ((r >>> 8) & 255)]) +
+        s[768 + (r & 255)];
+      l ^= p11;
+      r ^=
+        ((s[l >>> 24] + s[256 + ((l >>> 16) & 255)]) ^ s[512 + ((l >>> 8) & 255)]) +
+        s[768 + (l & 255)];
+      r ^= p10;
+      l ^=
+        ((s[r >>> 24] + s[256 + ((r >>> 16) & 255)]) ^ s[512 + ((r >>> 8) & 255)]) +
+        s[768 + (r & 255)];
+      l ^= p9;
+      r ^=
+        ((s[l >>> 24] + s[256 + ((l >>> 16) & 255)]) ^ s[512 + ((l >>> 8) & 255)]) +
+        s[768 + (l & 255)];
+      r ^= p8;
+      l ^=
+        ((s[r >>> 24] + s[256 + ((r >>> 16) & 255)]) ^ s[512 + ((r >>> 8) & 255)]) +
+        s[768 + (r & 255)];
+      l ^= p7;
+      r ^=
+        ((s[l >>> 24] + s[256 + ((l >>> 16) & 255)]) ^ s[512 + ((l >>> 8) & 255)]) +
+        s[768 + (l & 255)];
+      r ^= p6;
+      l ^=
+        ((s[r >>> 24] + s[256 + ((r >>> 16) & 255)]) ^ s[512 + ((r >>> 8) & 255)]) +
+        s[768 + (r & 255)];
+      l ^= p5;
+      r ^=
+        ((s[l >>> 24] + s[256 + ((l >>> 16) & 255)]) ^ s[512 + ((l >>> 8) & 255)]) +
+        s[768 + (l & 255)];
+      r ^= p4;
+      l ^=
+        ((s[r >>> 24] + s[256 + ((r >>> 16) & 255)]) ^ s[512 + ((r >>> 8) & 255)]) +
+        s[768 + (r & 255)];
+      l ^= p3;
+      r ^=
+        ((s[l >>> 24] + s[256 + ((l >>> 16) & 255)]) ^ s[512 + ((l >>> 8) & 255)]) +
+        s[768 + (l & 255)];
+      r ^= p2;
+      l ^=
+        ((s[r >>> 24] + s[256 + ((r >>> 16) & 255)]) ^ s[512 + ((r >>> 8) & 255)]) +
+        s[768 + (r & 255)];
+      output.setUint32(at, (r ^ p0) >>> 0, true);
+      output.setUint32(at + 4, (l ^ p1) >>> 0, true);
     }
-    return source.length;
+    return len;
   }
 
   // This is only the zeroed low-level resource buffer, not V_CODE validation.

@@ -31,12 +31,19 @@ export class CanvasTextGlyphs {
   constructor({
     family = () => FIXED_TEXT_FAMILY,
     fallbackFamilies = () => [],
+    ensureFamily = null,
     canvas = () => new OffscreenCanvas(1, 1),
   } = {}) {
-    Object.assign(this, { family, fallbackFamilies, canvasFactory: canvas });
+    Object.assign(this, { family, fallbackFamilies, ensureFamily, canvasFactory: canvas });
     this.canvas = null;
     this.ctx = null;
     this.cache = new Map();
+  }
+  async ensureFont(face) {
+    if (!this.ensureFamily) return;
+    await this.ensureFamily(face || '');
+    for (const fallback of this.fallbackFamilies(face || '') ?? [])
+      await this.ensureFamily(fallback);
   }
   async ready() {
     if (typeof FontFace === 'undefined') return;

@@ -44,6 +44,8 @@ function emptyExpressions() {
     touchTables: {},
   };
 }
+const loadedProfilesCache = new WeakMap();
+
 export class EmoteProfiles {
   constructor(texts) {
     this.texts = texts;
@@ -82,10 +84,32 @@ export class EmoteProfiles {
     }
   }
   static async load(game) {
+    const index = game?.index;
+    if (index instanceof Map) {
+      const cached = loadedProfilesCache.get(index);
+      if (cached && cached.size === index.size) return cached.promise;
+      const promise = EmoteProfiles.#loadFresh(game).catch((error) => {
+        if (loadedProfilesCache.get(index)?.promise === promise) loadedProfilesCache.delete(index);
+        throw error;
+      });
+      loadedProfilesCache.set(index, { size: index.size, promise });
+      return promise;
+    }
+    return EmoteProfiles.#loadFresh(game);
+  }
+  static async #loadFresh(game) {
     const names = [...game.index.keys()].filter((n) => /\.(cnf|pfl|dif|inc|def|inf)$/.test(n));
-    const texts = new Map(
-      await Promise.all(names.map(async (n) => [n, decodeText(await game.require(n))])),
+    if (!names.length) return new EmoteProfiles(new Map());
+    const texts = new Map();
+    if (typeof game.readMany === 'function') {
+      const chunks = await game.readMany(names);
+      for (const [name, bytes] of chunks) texts.set(name, decodeText(bytes));
+      return new EmoteProfiles(texts);
+    }
+    const entries = await Promise.all(
+      names.map(async (n) => [n, decodeText(await game.require(n))]),
     );
+    for (const [name, text] of entries) texts.set(name, text);
     return new EmoteProfiles(texts);
   }
   text(name = '') {
