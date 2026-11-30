@@ -3,10 +3,206 @@
 import { NativeConfiguration } from './config.mjs';
 import { NativeFESConfiguration } from './fes-config.mjs';
 import { nativeDataString } from './data-text.mjs';
-const element = (tag, text) => {
-    const node = document.createElement(tag);
+const STYLE_ID = 'catsystem2-native-window-style',
+  OVERLAY_CSS = `
+.native-window-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  box-sizing: border-box;
+  background: rgba(7, 10, 18, 0.62);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  font-family: "Noto Sans SC", "Noto Sans JP", "PingFang SC", "Hiragino Sans", "Microsoft YaHei", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.native-window {
+  position: static;
+  margin: 0;
+  padding: 0;
+  width: min(440px, 100%);
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(28, 34, 48, 0.98) 0%, rgba(18, 22, 32, 0.98) 100%);
+  color: #edf2f9;
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.56), 0 1px 0 rgba(255, 255, 255, 0.06) inset;
+  box-sizing: border-box;
+}
+.native-window > h2 {
+  margin: 0;
+  padding: 16px 20px 13px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #f8fafc;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  letter-spacing: 0.01em;
+}
+.native-window-body {
+  padding: 16px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #d6dfec;
+}
+.native-window-body p {
+  margin: 0;
+}
+.native-window-body [role="alert"] {
+  color: #fca5a5;
+  font-size: 13px;
+}
+.native-window-body [role="alert"]:empty {
+  display: none;
+}
+.native-window-body input[type="text"],
+.native-window-body input[type="number"],
+.native-window-body select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 9px;
+  background: rgba(9, 12, 20, 0.85);
+  color: #f8fafc;
+  font-size: 15px;
+  line-height: 1.4;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.native-window-body input[type="text"]:focus,
+.native-window-body input[type="number"]:focus,
+.native-window-body select:focus {
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.24);
+}
+.native-window-body fieldset {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.native-window-body legend {
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+.native-window-body .native-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.native-window-body .native-setting input[type="text"],
+.native-window-body .native-setting input[type="number"],
+.native-window-body .native-setting select {
+  width: 160px;
+  padding: 6px 9px;
+  font-size: 13px;
+}
+.native-window-body .native-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.native-window-body .native-file span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.native-window-body dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 14px;
+}
+.native-window-body dt {
+  color: #94a3b8;
+  font-weight: 600;
+}
+.native-window-body dd {
+  margin: 0;
+  color: #f1f5f9;
+}
+.native-window-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(11, 14, 22, 0.35);
+}
+.native-window-buttons button,
+.native-window-body button {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 9px;
+  padding: 8px 18px;
+  min-width: 84px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  font-family: inherit;
+  cursor: pointer;
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.08);
+  transition: background-color 140ms ease, border-color 140ms ease, transform 80ms ease;
+}
+.native-window-buttons button:hover,
+.native-window-body button:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+.native-window-buttons button:active,
+.native-window-body button:active {
+  transform: translateY(1px);
+}
+.native-window-buttons button:focus-visible,
+.native-window-body button:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+.native-window-buttons button[data-primary="true"] {
+  border-color: rgba(96, 165, 250, 0.72);
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+  color: #ffffff;
+}
+.native-window-buttons button[data-primary="true"]:hover {
+  background: linear-gradient(180deg, #60a5fa 0%, #3b82f6 100%);
+}
+`,
+  makeElement = (doc, tag, text) => {
+    const node = doc.createElement(tag);
     if (text !== undefined) node.textContent = text;
     return node;
+  },
+  ensureOverlayStyle = (doc) => {
+    if (!doc?.head || typeof doc.getElementById !== 'function' || doc.getElementById(STYLE_ID))
+      return;
+    const style = doc.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = OVERLAY_CSS;
+    doc.head.append(style);
   },
   fields = [
     [
@@ -92,6 +288,13 @@ export class BrowserNativeWindow {
     this.dialog = null;
     this.dialogOwner = null;
   }
+  document() {
+    return this.engine?.canvas?.ownerDocument ?? document;
+  }
+  mountPoint(doc) {
+    const parent = this.engine?.canvas?.parentElement;
+    return parent && parent.ownerDocument === doc ? parent : doc.body;
+  }
   async show(
     title,
     build,
@@ -105,31 +308,66 @@ export class BrowserNativeWindow {
   ) {
     if (this.#exiting) return false;
     if (this.dialog) throw new Error('A native window dialog is already open');
-    const dialog = element('dialog'),
+    const doc = this.document(),
+      mount = this.mountPoint(doc),
+      element = (tag, text) => makeElement(doc, tag, text);
+    ensureOverlayStyle(doc);
+    const overlay = element('div'),
+      dialog = element('dialog'),
       heading = element('h2', title),
       body = element('div'),
       buttons = element('div'),
       close = element('button', closeLabel);
+    overlay.className = 'native-window-overlay';
     dialog.className = 'native-window';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
     body.className = 'native-window-body';
     buttons.className = 'native-window-buttons';
+    close.type = 'button';
     dialog.append(heading, body, buttons);
     buttons.append(close);
-    document.body.append(dialog);
+    overlay.append(dialog);
+    mount.append(overlay);
     this.dialog = dialog;
     this.dialogOwner = owner;
     let answer = false,
+      focusTarget = null,
+      settled = false,
       settle;
     const result = new Promise((resolve) => {
       settle = resolve;
     });
-    this.cancel = () => {
-      answer = false;
-      if (dialog.open) dialog.close();
-      else dialog.dispatchEvent(new Event('close'));
+    const finishDialog = (value) => {
+      if (settled) return;
+      answer = value;
+      if (dialog.open) {
+        if (typeof dialog.close === 'function') dialog.close();
+        else {
+          dialog.open = false;
+          dialog.dispatchEvent(new Event('close'));
+        }
+      } else dialog.dispatchEvent(new Event('close'));
     };
+    this.cancel = () => finishDialog(false);
     close.onclick = this.cancel;
-    dialog.addEventListener('keydown', (event) => event.stopPropagation());
+    const stopEvent = (event) => event.stopPropagation();
+    for (const type of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'pointermove', 'wheel'])
+      overlay.addEventListener(type, stopEvent);
+    const onDocumentKeyDown = (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (dismiss) this.cancel?.();
+    };
+    const cleanup = () => {
+      if (typeof doc.removeEventListener === 'function')
+        doc.removeEventListener('keydown', onDocumentKeyDown, true);
+      this.dialog = null;
+      this.dialogOwner = null;
+      this.cancel = null;
+      overlay.remove();
+    };
     dialog.addEventListener('cancel', (event) => {
       if (!dismiss) event.preventDefault();
       else answer = false;
@@ -137,37 +375,44 @@ export class BrowserNativeWindow {
     dialog.addEventListener(
       'close',
       () => {
-        this.dialog = null;
-        this.dialogOwner = null;
-        this.cancel = null;
-        dialog.remove();
+        if (settled) return;
+        settled = true;
+        cleanup();
         settle(answer);
       },
       { once: true },
     );
     try {
-      await build(body, buttons, (value) => {
-        answer = value;
-        dialog.close();
+      await build(body, buttons, (value) => finishDialog(value), {
+        element,
+        focus: (node) => {
+          focusTarget = node;
+        },
       });
       if (this.dialog !== dialog) return await result;
-      dialog.showModal();
-      (focusFirst ? buttons.firstElementChild : close).focus();
+      const primary = buttons.firstElementChild;
+      if (primary && (primary !== close || !dismiss || buttons.children.length === 1))
+        primary.setAttribute('data-primary', 'true');
+      if (typeof dialog.show === 'function') dialog.show();
+      else dialog.open = true;
+      if (typeof doc.addEventListener === 'function')
+        doc.addEventListener('keydown', onDocumentKeyDown, true);
+      const target = focusTarget ?? (focusFirst ? buttons.firstElementChild : close);
+      target?.focus?.();
+      target?.select?.();
       return await result;
     } catch (error) {
-      this.dialog = null;
-      this.dialogOwner = null;
-      this.cancel = null;
-      dialog.remove();
+      cleanup();
       throw error;
     }
   }
   confirm({ caption, message }) {
     return this.show(
       caption,
-      (body, buttons, finish) => {
+      (body, buttons, finish, { element }) => {
         body.append(element('p', message));
         const yes = element('button', 'Yes');
+        yes.type = 'button';
         yes.onclick = () => finish(true);
         buttons.prepend(yes);
       },
@@ -178,7 +423,7 @@ export class BrowserNativeWindow {
     const storage = world.storage;
     if (!storage.store?.records)
       throw new Error('Browser save directory requires persistent game storage');
-    return this.show('Game save files', (body) => {
+    return this.show('Game save files', (body, _buttons, _finish, { element }) => {
       const list = element('div'),
         upload = element('input'),
         refresh = () => {
@@ -192,6 +437,8 @@ export class BrowserNativeWindow {
             const row = element('div'),
               download = element('button', 'Download'),
               remove = element('button', 'Delete');
+            download.type = 'button';
+            remove.type = 'button';
             row.className = 'native-file';
             row.append(
               element(
@@ -241,7 +488,7 @@ export class BrowserNativeWindow {
       service = world.fesConfiguration;
     return this.show(
       volume ? 'Audio output' : system ? 'System configuration' : 'Game configuration',
-      (body, buttons, finish) => {
+      (body, buttons, finish, { element }) => {
         const dialog = this.dialog,
           error = element('p');
         error.setAttribute('role', 'alert');
@@ -303,6 +550,7 @@ export class BrowserNativeWindow {
         }
         body.append(error);
         const apply = element('button', 'Apply');
+        apply.type = 'button';
         buttons.prepend(apply);
         apply.onclick = async () => {
           error.textContent = '';
@@ -357,12 +605,13 @@ export class BrowserNativeWindow {
     const yesNo = buttons === 4,
       accepted = await this.show(
         caption,
-        (body, actions, finish) => {
+        (body, actions, finish, { element }) => {
           const label = element('p', message);
           label.style.whiteSpace = 'pre-wrap';
           body.append(label);
           if (buttons) {
             const accept = element('button', yesNo ? 'Yes' : 'OK');
+            accept.type = 'button';
             accept.onclick = () => finish(true);
             actions.prepend(accept);
           }
@@ -386,23 +635,22 @@ export class BrowserNativeWindow {
     const initial = String(defaultText ?? '');
     const result = await this.show(
       caption || 'Input',
-      (body, actions, finish) => {
+      (body, actions, finish, { element, focus }) => {
         const input = element('input');
         input.type = 'text';
         input.value = initial;
         if (Number.isInteger(maxLength) && maxLength > 0) input.maxLength = maxLength;
-        input.style.width = '100%';
-        input.style.boxSizing = 'border-box';
-        input.style.padding = '6px 8px';
         input.onkeydown = (event) => {
-          if (event.key === 'Enter') {
+          if (event.key === 'Enter' && !event.isComposing) {
             event.preventDefault();
             finish(input.value);
           }
         };
         body.append(input);
+        focus(input);
         if (allowCancel) {
           const accept = element('button', 'OK');
+          accept.type = 'button';
           accept.onclick = () => finish(input.value);
           actions.prepend(accept);
         } else {
@@ -496,7 +744,7 @@ export class BrowserNativeWindow {
       case 'system-information':
         return this.show(
           action.type === 'version' ? 'CatSystem2 Web' : 'System information',
-          (body) => {
+          (body, _buttons, _finish, { element }) => {
             const entries =
               action.type === 'version'
                 ? [
@@ -520,7 +768,7 @@ export class BrowserNativeWindow {
           },
         );
       case 'configuration-tool':
-        return this.show('External configuration tool', (body) => {
+        return this.show('External configuration tool', (body, _buttons, _finish, { element }) => {
           body.append(
             element(
               'p',
@@ -529,7 +777,7 @@ export class BrowserNativeWindow {
           );
         });
       case 'minimize':
-        return this.show('Game paused', (body, buttons, finish) => {
+        return this.show('Game paused', (body, buttons, finish, { element }) => {
           body.append(element('p', 'Resume when you are ready.'));
           buttons.firstChild.textContent = 'Resume';
           buttons.firstChild.onclick = () => finish(true);

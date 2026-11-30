@@ -499,8 +499,21 @@ export class GameFiles {
       })();
       return resolvedVCode2Promise;
     };
-    const intEntries = ordered.filter(([p, file]) => /\.int$/i.test(p) && file.size >= 8);
+    const isArchivePath = (path) => /\.int(?:\.fwp)?$/i.test(path),
+      isFwpArchivePath = (path) => /\.int\.fwp$/i.test(path),
+      logicalArchiveName = (path) =>
+        resourcePath(path)
+          .replace(/^patch\//i, '')
+          .replace(/\.fwp$/i, '');
+    const intEntries = ordered
+      .filter(([p, file]) => isArchivePath(p) && file.size >= 8)
+      .sort(
+        ([a], [b]) =>
+          Number(isPatchPath(a)) - Number(isPatchPath(b)) ||
+          Number(isFwpArchivePath(a)) - Number(isFwpArchivePath(b)),
+      );
     const openedArchives = new Array(intEntries.length).fill(null);
+    const openedArchivePaths = new Set();
     if (intEntries.length) {
       let cursor = 0;
       const concurrency = Math.min(6, intEntries.length);
@@ -522,9 +535,10 @@ export class GameFiles {
       const archive = openedArchives[i];
       if (!archive) continue;
       const [path] = intEntries[i];
+      openedArchivePaths.add(path);
       this.archives.push(archive);
       const patch = isPatchPath(path);
-      const logicalArchive = resourcePath(path).replace(/^patch\//i, ''),
+      const logicalArchive = logicalArchiveName(path),
         mountedArchive = { name: logicalArchive, entries: new Map() };
       if (patch || !nativeArchives.has(logicalArchive))
         nativeArchives.set(logicalArchive, mountedArchive);
@@ -551,7 +565,7 @@ export class GameFiles {
     }
     // Loose patch files override archives; base loose files supply startup.xml, fonts, etc.
     for (const [path, file] of ordered) {
-      if (/\.int$/i.test(path)) continue;
+      if (/\.int$/i.test(path) || openedArchivePaths.has(path)) continue;
       const exact = resourcePath(path);
       if (!this.looseIndex.has(exact)) this.looseIndex.set(exact, file);
       const key = path.split('/').pop().toLowerCase();

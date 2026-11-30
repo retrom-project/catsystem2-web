@@ -103,7 +103,8 @@ export class FESPlaneDriver {
   async metadata(instance, object, reference) {
     if (!reference) throw new Error('FES plane metadata request has no resource reference');
     const state = workspace(object),
-      pointer = await this.cacheFor(instance).data(reference.name);
+      name = instance.player?.expand ? instance.player.expand(reference.name) : reference.name,
+      pointer = await this.cacheFor(instance).data(name);
     try {
       state.metadata.fill(0);
       if (pointer)

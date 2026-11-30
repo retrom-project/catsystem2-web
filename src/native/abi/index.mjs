@@ -1004,7 +1004,7 @@ function deriveEngine67FamilyABI({
       ...engine67.text,
       resourceMessages: {
         ...engine67.text.resourceMessages,
-        first: { nv: null, cp932: textCp932First, utf8: null },
+        first: { nv: textCp932First + 19, cp932: textCp932First, utf8: null },
       },
     },
     particle: {

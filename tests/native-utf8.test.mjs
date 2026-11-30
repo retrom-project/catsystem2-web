@@ -123,6 +123,10 @@ test('NVSTRING8 (type 39 / mode nv8) decodes UTF-8 and GBK NV text via parser.ch
   await gbkWriter.draw(1000, -1);
   assert.ok(drawnChars.includes('中'));
   assert.ok(drawnChars.includes('文'));
+
+  // 2.6.1.67 NVSTRING ('nv') exposes the 408-byte dual CP932 layout for novel-mode scenes.
+  const nv67Cfg = nvTextConfig('bokutomo-engine-2.6.1.67', null, { fes: true, utf8: false });
+  assert.equal(nv67Cfg.length, 408);
 });
 test('proportional UTF-8 and Unicode-escape GDI measurement uses decoded Unicode characters instead of narrow bytes', () => {
   for (const [profile, mode] of [

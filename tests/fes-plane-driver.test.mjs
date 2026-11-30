@@ -333,3 +333,45 @@ for (const profile of profiles)
       await h.world.close();
     }
   });
+
+test('FES plane SIZE2 and POS2 metadata expands %LANG% placeholders through instance.player.expand', async () => {
+  const world = await dataWorld('nekopara-vol3-engine-2.6.1.76', {
+    'sys_meswnd_en.hg3': hg3(12, 8, new Uint8Array(12 * 8 * 4).fill(255)),
+  });
+  const cache = new FESImageCache(world, world.main.id),
+    object = plane('pl_toolbar', 4, {
+      x: 99,
+      y: 88,
+      width: 0,
+      height: 0,
+      sizeDirty: true,
+      dirty: true,
+    }),
+    player = {
+      nativeInput: { state: { sleeping: false } },
+      nativeDraw: { offset: [0, 0] },
+      expand: (name) => name.replace(/%LANG%/g, 'en'),
+    },
+    instance = {
+      runtimeID: world.main.id,
+      objects: [object],
+      byKey: new Map([[object.key, object]]),
+      player,
+    },
+    driver = new FESPlaneDriver(world, { cacheFor: () => cache });
+  try {
+    Object.assign(object, {
+      sizeReference: { name: 'sys_meswnd_%LANG%.hg3', index: 0 },
+      sizePending: true,
+      positionReference: { name: 'sys_meswnd_%LANG%.hg3', index: 0 },
+      positionPending: true,
+    });
+    await driver.update(instance, object);
+    assert.deepEqual([object.width, object.height], [12, 8]);
+    assert.deepEqual([object.x, object.y], [0, 0]);
+    assert.equal(object.positionPending, false);
+  } finally {
+    cache.close();
+    await world.close();
+  }
+});

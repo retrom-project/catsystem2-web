@@ -203,7 +203,8 @@ export class FESControlDriver {
     if (typeof cache?.data !== 'function')
       throw new Error('FES control has no owning encoded-byte cache');
     const scratch = this.workspace(object),
-      pointer = await cache.data(reference.name);
+      name = instance.player?.expand ? instance.player.expand(reference.name) : reference.name,
+      pointer = await cache.data(name);
     try {
       scratch.metadata.fill(0);
       if (pointer)

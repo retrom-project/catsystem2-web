@@ -276,7 +276,7 @@ export default {
     ],
     resourceMessages: {
       first: {
-        nv: null,
+        nv: 450,
         cp932: 431,
         utf8: null,
       },
@@ -5310,8 +5310,6 @@ export default {
     },
   },
   unreviewed: {
-    'text.resourceMessages.first.nv':
-      'Not admitted by the selected own first normal construction/three native wrappers; require own evidence at the actual consumer.',
     'text.resourceMessages.first.utf8':
       'Not admitted by the selected own first normal construction/three native wrappers; require own evidence at the actual consumer.',
     'sound.controlBytes':
@@ -5406,6 +5404,13 @@ export default {
       wide: false,
     },
     textCores: {
+      nv: {
+        size: 488,
+        configSize: 408,
+        packetSize: 456,
+        bitmapAt: 420,
+        dirtyAt: 424,
+      },
       cp932: {
         size: 72,
         configSize: 184,

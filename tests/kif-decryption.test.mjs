@@ -382,3 +382,31 @@ test('GameFiles prefers alphanumeric V_CODE2 tokens over garbled DRM-wrapped exe
   await game.open();
   assert.equal(new TextDecoder().decode(await game.require('kcs.int/main.kcs')), 'ok-kcs');
 });
+
+test('GameFiles opens .int.FWP KIF archives under logical .int names and prefers exact .int when both exist', async () => {
+  const file = (bytes) => new BlobFile(new Blob([bytes])),
+    fwpOnly = new GameFiles(
+      new Map([
+        ['scene.int.FWP', file(kif([['mic01.cst', ascii('from-fwp')]]))],
+        ['not_kif.int.FWP', file(ascii('plain-non-kif-file'))],
+      ]),
+    );
+  await fwpOnly.open();
+  assert.equal(new TextDecoder().decode(await fwpOnly.require('mic01.cst')), 'from-fwp');
+  assert.equal(new TextDecoder().decode(await fwpOnly.require('scene.int/mic01.cst')), 'from-fwp');
+  assert.equal(new TextDecoder().decode(await fwpOnly.require('scene/mic01.cst')), 'from-fwp');
+  assert.equal(
+    new TextDecoder().decode(await fwpOnly.readNative('scene.int/mic01.cst', 3)),
+    'from-fwp',
+  );
+  assert.equal(fwpOnly.archives.length, 1);
+
+  const both = new GameFiles(
+    new Map([
+      ['scene.int.FWP', file(kif([['mic01.cst', ascii('from-fwp')]]))],
+      ['scene.int', file(kif([['mic01.cst', ascii('from-int')]]))],
+    ]),
+  );
+  await both.open();
+  assert.equal(new TextDecoder().decode(await both.require('scene.int/mic01.cst')), 'from-int');
+});

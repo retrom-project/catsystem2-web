@@ -405,3 +405,51 @@ test('2.6.1.63 queued window request survives cold restore and accepted close re
     await fresh.world.close({ flushFiles: false });
   }
 });
+
+test('BrowserNativeWindow mounts in canvas ownerDocument without showModal, focuses inputText, and supports Escape', async () => {
+  const { nativeWindowDOM } = await import('./fixtures/native-window-dom.mjs');
+  const dom = nativeWindowDOM();
+  try {
+    let showModalCalled = false,
+      focused = null;
+    const stage = dom.document.createElement('div'),
+      canvas = dom.document.createElement('canvas');
+    stage.ownerDocument = dom.document;
+    canvas.ownerDocument = dom.document;
+    canvas.parentElement = stage;
+    dom.document.body.append(stage);
+    stage.append(canvas);
+    const originalCreate = dom.document.createElement;
+    dom.document.createElement = (tag) => {
+      const node = originalCreate(tag);
+      node.ownerDocument = dom.document;
+      node.showModal = () => {
+        showModalCalled = true;
+        node.open = true;
+      };
+      node.focus = () => {
+        focused = node;
+      };
+      return node;
+    };
+    const service = new BrowserNativeWindow({ canvas });
+    const pending = service.inputText({
+      caption: '输入姓氏',
+      defaultText: '须贺川',
+      maxLength: 12,
+      allowCancel: true,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(showModalCalled, false, 'must not call showModal and inert parent host chrome');
+    assert.equal(service.dialog.open, true);
+    assert.equal(stage.children.length, 2, 'overlay mounts inside canvas parent stage');
+    assert.equal(focused?.tagName, 'input', 'inputText focuses the text field');
+    assert.equal(focused?.value, '须贺川');
+    focused.value = '测试';
+    focused.onkeydown({ key: 'Enter', isComposing: false, preventDefault() {} });
+    assert.equal(await pending, '测试');
+    assert.equal(stage.children.length, 1, 'overlay is removed on close');
+  } finally {
+    dom.dispose();
+  }
+});
