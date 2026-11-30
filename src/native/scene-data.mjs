@@ -208,6 +208,22 @@ export class NativeSceneReader {
     return toUTF8 ? nativeUTF8(source) : source.slice();
   }
 
+  extraText(index, language = '') {
+    const locale =
+      this.translations && Object.hasOwn(this.translations, language)
+        ? this.translations[language]
+        : undefined;
+    if (!locale) return null;
+    const entryIndex = (this.blockCount - 1 + (index | 0)) | 0;
+    const entry = entryIndex >= 0 && entryIndex < locale.length ? locale[entryIndex] : null;
+    const segments = [];
+    for (const part of (entry?.text ?? '').split('\x1f')) {
+      if (!part) break;
+      segments.push(part.split('\0')[0]);
+    }
+    return utf8.encode(segments.join(''));
+  }
+
   info(kind, block = 0) {
     if (!this.body) return -1;
     if (kind === 2) return this.block;
@@ -424,7 +440,7 @@ export class NativeSceneData {
 
 const explicit = new Set([
   0x144, 0x145, 0x146, 0x147, 0x148, 0x149, 0x14a, 0x14b, 0x14c, 0x14d, 0x14e, 0x14f, 0x150, 0x151,
-  0x152, 0x260, 0x3a6, 0x3d2, 0x3d3, 0x3d4, 0x3d5, 0x3d6, 0x3e1, 0x409, 0x40d, 0x40e,
+  0x152, 0x260, 0x3a6, 0x3d2, 0x3d3, 0x3d4, 0x3d5, 0x3d6, 0x3e1, 0x409, 0x40d, 0x40e, 0x428,
 ]);
 const implicit = new Map([
   [0xdc, 0x145],
@@ -621,6 +637,15 @@ export function nativeSceneData(id, args, machine, services = {}) {
           ? cbytes(machine, destination).length
           : 0,
     );
+  }
+  if (id === 0x428) {
+    const destination = argument(1);
+    if (!mapped(machine, destination)) return word(0);
+    if (!services.format) return undefined;
+    const language = services.format(argument(3), machine);
+    const bytes = reader.extraText(argument(2), language);
+    machine.writeStringBytes(bytes ?? empty(), destination);
+    return word(bytes ? bytes.length : 0);
   }
   if (id === 0x3a6) {
     if (!services.formatBytes && !services.format) return undefined;

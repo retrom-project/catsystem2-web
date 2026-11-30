@@ -540,10 +540,15 @@ export class FESImages {
     if (object.nativeType === 22) {
       const file = this.filename(instance, object);
       this.clearRequests(object);
+      await this.applyGeometry(instance, object, true);
+      if (object.width <= 0 || object.height <= 0) {
+        object.sizeDirty = false;
+        await this.replace(object, 0);
+        return false;
+      }
       const pointer = await this.cache(instance).data(file);
       if (!pointer) return false;
       try {
-        await this.applyGeometry(instance, object, true);
         const h = await composeFESWindow(
           images,
           object.width,

@@ -511,14 +511,21 @@ test('ABI message data retains every original control, screen and area boundary 
   );
 });
 
-test('the .63 and .67 cursor announcements have individually registered receivers', () => {
+test('the .63 and .67 cursor and window announcements have individually registered receivers', () => {
   for (const [profile, scriptForward, soundBaseOnly] of [
-    ['rebellions-jp-engine-2.6.1.63', [9, 10, 22], [22]],
-    ['bokutomo-engine-2.6.1.67', [4, 9, 10, 18, 19, 20, 21, 22, 64, 65, 446], [22, 158]],
+    ['rebellions-jp-engine-2.6.1.63', [9, 10, 22], [20, 21, 22, 158]],
+    ['bokutomo-engine-2.6.1.67', [4, 9, 10, 18, 19, 20, 21, 22, 64, 65, 446], [20, 21, 22, 158]],
   ]) {
     for (const direction of ['canonical', 'raw']) {
       assert.equal(mapABIMessage(profile, 'sound', direction, 22), 22);
-      assert.throws(() => mapABIMessage(profile, 'sound', direction, 21), /Unreviewed ABI message/);
+      assert.throws(() => mapABIMessage(profile, 'sound', direction, 25), /Unreviewed ABI message/);
+    }
+    for (const message of [20, 21, 158]) {
+      assert.equal(mapABIMessage(profile, 'sound', 'canonical', message), message);
+      assert.throws(
+        () => mapABIMessage(profile, 'sound', 'raw', message),
+        /Unreviewed ABI message/,
+      );
     }
     for (const [field, expected] of [
       ['soundBaseOnly', soundBaseOnly],
@@ -531,6 +538,7 @@ test('the .63 and .67 cursor announcements have individually registered receiver
         assert.throws(() => validateABI(invalid), /Invalid ABI message policy/);
       }
     }
+    assert.equal(nativeABI(profile).fes.frameDecodeResources, true);
   }
 });
 

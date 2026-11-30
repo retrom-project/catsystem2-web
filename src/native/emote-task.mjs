@@ -344,6 +344,9 @@ export class M2Task extends NativeGraphicTask {
         ]);
         return Number(Boolean(key));
       }
+      case 555:
+        this.model?.playTimeline(name(l) ?? '');
+        return undefined;
       default:
         return super.message(words, context);
     }

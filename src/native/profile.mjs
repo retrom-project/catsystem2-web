@@ -119,12 +119,10 @@ const reviewedBuilds = Object.freeze({
   // with SteamStub .bind wrapper section.
   '638e1bfc27fcde4d52f1f7749ad84b31fc1fb8ec79599037000cf126139866c0':
     'nekopara-vol3-engine-2.6.1.76',
-  ae7b87b4251003f9f4849391cb748f0a0c9a08a4fca4995226540d81f0f82051: 'nekopara-vol3-engine-2.6.1.76',
   '4ccb48ad4bb6bfb5a15a45b8e1f2c2e62072cfad9f1487f869561a473770ed94': 'island-engine-2.6.1.80',
   dea4bad7c2e9e1dace04ba54f804ae2284a5c00329a4252c4e6da05372737ce0: 'island-engine-2.6.1.80',
   '8c64af7a27380e088cf6bbaa916eb4c15f5d32e360eb6668f1d5f4a0c61e8fa4': 'amakano2-engine-2.6.1.90',
   '24bc01435108ee9341b852caddaba7c5c8903460a28b810ced5658ae6c2b1784': 'amakano2-engine-2.6.1.90',
-  '821577aa704fe5797186c31c647c67c83bb5cf307ccf3c60dcaf6a5316da0dd3': 'amakano2-engine-2.6.1.90',
   '63de0e14cd8ce11ad2d68e7ed6076641ff5e5b73d822603cc52764009d812976': 'amakano2-engine-2.6.1.90',
   '5869b7d03a636c200f5042f0c3fc37878a362615bf724f58d47aec5eb8b2d44c': 'amakano2-engine-2.6.1.90',
   '25e982fc8148c4d9d064b9a3948caad806fba8d4ecab9987211a2426b102efb1': 'witchgarden-engine-2.6.1.92',
@@ -503,7 +501,7 @@ export async function selectNativeProfile(game, explicit) {
       continue;
     }
     const verified = versionABI ? verifyNativeExecutableStructure(bytes, versionABI) : null;
-    if (verified) {
+    if (verified && verified.mainCount <= versionABI.tables.main.count) {
       observed.push({ name, version, sha256, reason: 'verified version structure fallback' });
       if (requested && requested !== versionABI.profile)
         throw new Error(
@@ -519,7 +517,10 @@ export async function selectNativeProfile(game, explicit) {
       });
       continue;
     }
-    if (!versionABI && typeof version === 'string') {
+    if (
+      (!versionABI || (verified && verified.mainCount > versionABI.tables.main.count)) &&
+      typeof version === 'string'
+    ) {
       const anchors = extractRuntimeNativeAnchors(bytes);
       const derived = anchors
         ? deriveRuntimeNativeABI({ engineVersion: version, executableSha256: sha256, anchors })

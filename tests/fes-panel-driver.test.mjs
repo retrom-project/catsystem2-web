@@ -599,4 +599,29 @@ for (const profile of profiles) {
       await world.close();
     }
   });
+  test(`${profile} SAVEPANEL setSave accepts readable bundled save without file-time metadata`, async () => {
+    const storage = await cssStore(),
+      statlessStorage = {
+        ...storage.storage,
+        stat: async () => null,
+      },
+      world = await imageWorld(profile, { 'authored.hg3': atlas() }, true, {
+        storage: statlessStorage,
+      });
+    try {
+      const { api } = await setupImages(world),
+        object = imageObject(api, 12, 'bundled', {
+          renderID: 5,
+          pri: 24,
+          disp: true,
+          displayValue: 1,
+        });
+      setFESPanelFile(object, 'authored');
+      const loaded = await api.images.setSave(api.instance, object, 7, 0x400, 0);
+      assert.equal(loaded, true);
+      assert.deepEqual(object.panel.save.date, [0, 0, 0, 0, 0, 0]);
+    } finally {
+      await world.close();
+    }
+  });
 }

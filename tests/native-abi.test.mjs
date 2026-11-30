@@ -81,7 +81,8 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
   assert.equal(abi90.xmlEncoding, 'UTF-8');
   assert.equal(abi90.tables.main.count, 1080);
   assert.equal(abi90.tables.main.entries[1055].status, 'declared');
-  assert.equal(abi90.tables.main.entries[1064].status, 'unknown');
+  assert.equal(abi90.tables.main.entries[1064].status, 'declared');
+  assert.equal(abi90.tables.main.entries[1075].status, 'unknown');
   assert.equal(abi90.tables.main.entries[1078].status, 'unknown');
   assert.equal(abi90.tables.main.entries[1079].status, 'declared');
   assert.equal(

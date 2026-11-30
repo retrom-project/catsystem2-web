@@ -108,3 +108,70 @@ test('extractEmotePSBKey reads the decimal xorshift128 seed from a synthetic PE 
   assert.notEqual(encrypted[40], 13);
   assert.deepEqual(decryptPSBBody(encrypted, extracted), plain);
 });
+
+test('decryptPSBBody handles PSB v3 and v4 header/body encryption flags and rejects wrong keys', () => {
+  const key = 246813579;
+  const makeXor = (seed) => {
+    let x = 123456789,
+      y = 362436069,
+      z = 521288629,
+      w = seed >>> 0,
+      current = 0;
+    return (buf, start, end) => {
+      for (let i = start; i < end; i++) {
+        if (current === 0) {
+          const t = (x ^ (x << 11)) >>> 0;
+          x = y;
+          y = z;
+          z = w;
+          w = (w ^ (w >>> 19) ^ t ^ (t >>> 8)) >>> 0;
+          current = w;
+        }
+        buf[i] ^= current & 0xff;
+        current >>>= 8;
+      }
+    };
+  };
+  const headerAdler32 = (buf, version) => {
+    let s1 = 1,
+      s2 = 0;
+    const step = (a, b) => {
+      for (let i = a; i < b; i++) {
+        s1 = (s1 + buf[i]) % 65521;
+        s2 = (s2 + s1) % 65521;
+      }
+    };
+    step(8, 40);
+    if (version >= 4) step(44, 56);
+    return ((s2 << 16) | s1) >>> 0;
+  };
+  for (const version of [3, 4]) {
+    const headerSize = version === 4 ? 56 : 44,
+      bodyEnd = headerSize + 16,
+      plain = new Uint8Array(bodyEnd + 8),
+      pv = new DataView(plain.buffer);
+    pv.setUint32(0, 0x50534200, false);
+    pv.setUint16(4, version, true);
+    pv.setUint16(6, 0, true);
+    pv.setUint32(8, headerSize, true);
+    pv.setUint32(12, headerSize, true);
+    pv.setUint32(24, bodyEnd, true);
+    if (version === 4) pv.setUint32(44, bodyEnd, true);
+    pv.setUint32(40, headerAdler32(plain, version), true);
+    for (let i = headerSize; i < plain.length; i++) plain[i] = (i * 7) & 0xff;
+
+    for (const flags of [1, 2, 3]) {
+      const enc = plain.slice(),
+        ev = new DataView(enc.buffer),
+        xor = makeXor(key);
+      ev.setUint16(6, flags, true);
+      if (flags & 1) {
+        xor(enc, 8, 44);
+        if (version >= 4) xor(enc, 44, 56);
+      }
+      if (flags & 2) xor(enc, headerSize, bodyEnd);
+      assert.deepEqual(decryptPSBBody(enc, key), plain);
+      if (flags & 1) assert.deepEqual(decryptPSBBody(enc, key + 1), enc);
+    }
+  }
+});

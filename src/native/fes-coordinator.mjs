@@ -327,6 +327,7 @@ export class FESCoordinator {
       // dynamic create retains the collection's independent count0 behavior.
       if (!count) count = 1;
       const created = this.collection.create(type, reference.nameBytes, count, { scalar });
+      this.registerObjectNames(reference.nameBytes, created);
       if (type === 'BUTTON')
         this.instance.keyNames.add(fesByteView(this.collection.reference(created[0]).nameBytes));
     }
@@ -336,10 +337,23 @@ export class FESCoordinator {
         await this.definitions.rowCompiled(compiled, row.target, row.values);
     }
   }
+  registerObjectNames(name, created) {
+    if (!nativeABI(this.world?.profile).fes?.registerObjectHandlesInBank) return;
+    const record = this.world.objects.objects.get(this.instance.player.nativeOwner),
+      bank = record && this.world.runtime.variableBank(record, false),
+      key = this.instance.nativeVariableContextKey ?? this.instance.player.nativeVariableContextKey;
+    if (!bank || !key || !bank.selectContext(key)) return;
+    for (let index = 0; index < created.length; index++) {
+      const object = created[index];
+      if (object) bank.setName(name, index, object.handle);
+    }
+  }
   createObjects(typeIndex, name, count) {
     const type = (this.definitionTypes ?? FES_OBJECT_DEFINITION_ORDER)[typeIndex];
     if (!type) throw new Error('Unknown FES object factory index ' + typeIndex);
-    return this.collection.create(type, name, count);
+    const created = this.collection.create(type, name, count);
+    this.registerObjectNames?.(name, created);
+    return created;
   }
   topObject() {
     if (!this.top) {

@@ -492,11 +492,13 @@ export function createNativeScriptTask(world, record) {
         return NATIVE_UNWRITTEN_WORD;
       }
       const cursorMessage = messagePolicy.cursorVisibility ?? 22;
+      const eventShift = cursorMessage - 22;
+      const activateMessage = 18 + eventShift;
       const immediate = new Map([
         [4, 0xffff0001],
         [9, 0xffff0003],
         [10, 0xffff0004],
-        [18, 0xffff0016],
+        [activateMessage, 0xffff0016],
         [cursorMessage, 0xffff0014],
         [30, 0xffff0018],
         [31, 0xffff0019],
@@ -505,9 +507,9 @@ export function createNativeScriptTask(world, record) {
         [446, 0xffff0015],
       ]);
       const queued = new Map([
-        [19, 0xffff0011],
-        [20, 0xffff0012],
-        [21, 0xffff0013],
+        [19 + eventShift, 0xffff0011],
+        [20 + eventShift, 0xffff0012],
+        [21 + eventShift, 0xffff0013],
       ]);
       if (
         (immediate.has(id) || queued.has(id)) &&
@@ -518,13 +520,13 @@ export function createNativeScriptTask(world, record) {
       if (immediate.has(id)) {
         if (!this.task) return [9, 10, 30, 31, 65].includes(id) ? 1 : NATIVE_UNWRITTEN_WORD;
         const reply = await world.runtime.scheduler.send(record.id, [
-          id === 18 ? 0xffffffff : sender,
+          id === activateMessage ? 0xffffffff : sender,
           immediate.get(id),
-          id === 18 || id === cursorMessage || id === 446 ? 0 : wParam,
-          id === 18 ? 0 : lParam,
+          id === activateMessage || id === cursorMessage || id === 446 ? 0 : wParam,
+          id === activateMessage ? 0 : lParam,
         ]);
         if ([9, 10].includes(id)) return 0;
-        if ([4, 18, 64, 446].includes(id)) return NATIVE_UNWRITTEN_WORD;
+        if ([4, activateMessage, 64, 446].includes(id)) return NATIVE_UNWRITTEN_WORD;
         if ([30, 31, 65].includes(id)) return 1;
         return reply.result;
       }

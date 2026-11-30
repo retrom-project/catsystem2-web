@@ -449,3 +449,41 @@ for (const profile of ['sdk-4.01-engine-2.6.1.74', 'nekopara-vol3-engine-2.6.1.7
     },
   );
 }
+
+test('modern and 2.6.1.67 AreaWipe accepts a smaller stencil placed at maskOrigin inside a larger source bitmap', async () => {
+  for (const profile of [
+    'bokutomo-engine-2.6.1.67',
+    'sdk-4.01-engine-2.6.1.74',
+    'nekopara-vol3-engine-2.6.1.76',
+    'amakano2-engine-2.6.1.90',
+  ]) {
+    const world = await dataWorld(profile);
+    try {
+      const { machine } = world.main,
+        call = (id, args) => world.runtime.native('main', id, args, machine, world.main),
+        images = world.graphics.images,
+        taskID = await world.objects.create({ kind: 26, parent: world.root }),
+        nativeID = world.nativeTaskID(taskID),
+        area = world.areaEffects.tasks.get(taskID),
+        handles = [
+          [12, 10],
+          [16, 16],
+          [8, 6],
+        ].map(([w, h]) => images.create(w, h, world.main.id)),
+        params = areaPixelParameters(
+          { kind: 26, duration: 4, extent: [12, 10], maskOrigin: [2, 2] },
+          handles,
+        );
+      params.forEach((value, i) => machine.store(128 + i * 4, value));
+      assert.deepEqual(await call(196, [nativeID, 128]), { control: 2 });
+      assert.equal(area.state.initialized, true);
+      assert.deepEqual([area.state.width, area.state.height], [12, 10]);
+      assert.deepEqual([area.state.blendWidth, area.state.blendHeight], [8, 6]);
+      assert.deepEqual(await call(197, [nativeID]), { control: 2 });
+      await area.drawTick();
+      assert.deepEqual(await call(203, [nativeID]), { control: 2 });
+    } finally {
+      await world.close();
+    }
+  }
+});

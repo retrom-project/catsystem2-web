@@ -655,4 +655,31 @@ for (const profile of profiles) {
       await world.close();
     }
   });
+  test(`${profile} IMGWND skips composition while size is unset and composes once sized`, async () => {
+    const expected = windowFixture.outputs[1],
+      world = await imageWorld(profile, { 'window.hg3': windowBytes(expected.missing) });
+    try {
+      const { api } = await setupImages(world),
+        window = imageObject(api, 22, 'window', {
+          renderID: 8,
+          disp: false,
+          width: -1,
+          height: -1,
+        });
+      setFESImageFile(window, 'window');
+      await api.images.initialize(api.instance, window);
+      await syncImages(api);
+      assert.equal(window.nativeImageHandle, 0);
+      assert.equal(window.imageChanged, false);
+      window.width = expected.width;
+      window.height = expected.height;
+      window.sizeDirty = true;
+      window.disp = true;
+      await syncImages(api);
+      const bitmap = world.graphics.images.get(window.nativeImageHandle);
+      assert.equal(Buffer.from(await bitmap.pixels()).toString('hex'), expected.rgbaHex);
+    } finally {
+      await world.close();
+    }
+  });
 }

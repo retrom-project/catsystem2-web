@@ -4,6 +4,7 @@
 const f = Math.fround;
 const easing = new Map([
   ['fix', 0],
+  ['fade', 0],
   ['linear', 1],
   ['sin_fs', -f(1.2)],
   ['sin_sf', f(1.2)],
@@ -79,7 +80,7 @@ export class M2Variables {
     if (mode === undefined) throw new Error(`Unsupported M2 DIF curve ${rule.curve}`);
     const speed = this.speeds.get(name) ?? this.speed,
       duration =
-        animate && this.playing && this.enabled && rule.curve !== 'fix'
+        animate && this.playing && this.enabled && rule.curve !== 'fix' && rule.curve !== 'fade'
           ? f(f(rule.frames) / speed)
           : 0;
     if (!Number.isFinite(duration) || duration < 0)

@@ -1414,13 +1414,21 @@ async function verifyCursorVisibility(t, profile, cursorMessage = 22) {
       ['Script', [sender, cursorMessage, 0, 1], 1, false, 0],
       ['FES', [sender, cursorMessage, 0, 1], NATIVE_UNWRITTEN_WORD, true, 0],
     ]);
-    const unreviewed = cursorMessage === 22 ? 21 : 22;
+    const unreviewed = cursorMessage === 22 ? 25 : 22;
     await assert.rejects(
       world.engineMessages.dispatch(sound.record.id, input.id, unreviewed),
       new RegExp(`Unreviewed ABI message .*/sound/canonical/${unreviewed}`),
     );
 
     world.sound.audio = audio;
+    if (cursorMessage === 22) {
+      for (const event of [20, 21]) {
+        assert.deepEqual(
+          await world.engineMessages.dispatch(sound.record.id, input.id, event, 0, 0),
+          { routed: true, handled: false, result: NATIVE_UNWRITTEN_WORD },
+        );
+      }
+    }
     assert.deepEqual(
       await world.engineMessages.dispatch(
         sound.record.id,

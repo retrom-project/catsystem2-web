@@ -3164,3 +3164,39 @@ test('2.6.1.67 KCS Input reads the selected region activity word', async (t) => 
   );
   assert.equal(missing.machine.load(128), 0xa5a5a5a5);
 });
+
+test('legacy and .63-.68 return-to-title and window events reach Script without rejecting Sound', async () => {
+  for (const targetProfile of [
+    'grisaia-jp-engine-2.6.1.23',
+    'grisaia2-jp-engine-2.6.1.37',
+    'grisaia3-jp-engine-2.6.1.58',
+    'rebellions-jp-engine-2.6.1.63',
+    'bokutomo-engine-2.6.1.67',
+    'harukaze-engine-2.6.1.68',
+  ]) {
+    const world = await dataWorld(targetProfile, {
+      'main.kcs': kcsProgram([[37, 1024], [43, 0x47, 4], [59]]),
+    });
+    const actions = [];
+    world.host.nativeWindowAction = async (action) => {
+      actions.push(action.type);
+      return action.type === 'confirm-title';
+    };
+    try {
+      world.window.post(0x468, 0, 0);
+      await world.processWindowMessages();
+      assert.deepEqual(world.main.messages, [[0, 0xffff0013, 0, 0]], targetProfile);
+      world.main.messages.length = 0;
+
+      await world.window.command(119);
+      assert.deepEqual(actions, ['confirm-title'], targetProfile);
+      assert.deepEqual(world.main.messages, [[0, 0xffff0013, 0, 0]], targetProfile);
+      world.main.messages.length = 0;
+
+      await world.window.command(40034);
+      assert.deepEqual(world.main.messages, [[0, 0xffff0012, 0, 0]], targetProfile);
+    } finally {
+      await world.close({ flushFiles: false });
+    }
+  }
+});

@@ -10,8 +10,9 @@ import { ParticleRandom } from '../src/ppi/random.mjs';
 import { NATIVE_UNWRITTEN_WORD } from '../src/native/engine-message.mjs';
 import { nativeFES } from '../src/native/fes.mjs';
 import { decodeNarrowBytes, encodeNarrowBytes } from '../src/native/data-text.mjs';
-import { memoryGame, u32, kcsProgram, kif } from './helpers.mjs';
+import { memoryGame, u32, kcsProgram, kif, hg3 } from './helpers.mjs';
 import { GameFiles } from '../src/files.mjs';
+import { deriveRuntimeNativeABI, clearDynamicABIs, nativeABI } from '../src/native/abi/index.mjs';
 
 function mainScript() {
   const code = Uint8Array.from([
@@ -732,5 +733,295 @@ test('NativeFESTask.loadSource loads FES files added only in update*.int overlay
     assert.equal(world.objects.objects.get(id).exitCode, 7);
   } finally {
     await world.close();
+  }
+});
+
+test('2.6.1.63 and 2.6.1.67 FES decode resolves button HG3 origins before btn lock 1', async () => {
+  const buttonHg3 = (ox, oy, width, height) => {
+    const rgba = new Uint8Array(width * height * 4).fill(255),
+      bytes = hg3(width, height, rgba),
+      view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    // stdinfo payload starts at byte 36: w, h, bpp, ox, oy, cw, ch, alphaHint, bx, by
+    view.setInt32(36 + 12, ox, true);
+    view.setInt32(36 + 16, oy, true);
+    view.setInt32(36 + 20, 1280, true);
+    view.setInt32(36 + 24, 212, true);
+    view.setInt32(36 + 32, ox, true);
+    view.setInt32(36 + 36, oy, true);
+    return bytes;
+  };
+  const fesSource = [
+    '#DEFINE',
+    'PLANE pl',
+    'BUTTON btn',
+    '#OBJECT SIZE VRAM DISP PRI',
+    'pl 1280,212 0,0 1 1000',
+    '#OBJECT FILE ID.0 DISP PL PARENT ENABLE PRI',
+    'btn toolbar.hg3 0 1 pl pl 1 100',
+    '#START',
+    'pl pos 0 508',
+    'decode',
+    'next LOCK',
+    '#LOCK',
+    'btn lock 1',
+    'next WAIT',
+    '#WAIT',
+  ].join('\r\n');
+  for (const profile of ['rebellions-jp-engine-2.6.1.63', 'bokutomo-engine-2.6.1.67']) {
+    const game = memoryGame({
+      'main.kcs': kcsProgram([[59]]),
+      'toolbar.hg3': buttonHg3(724, 187, 55, 21),
+      'toolbar.fes': new TextEncoder().encode(fesSource),
+    });
+    const world = new BrowserWorld({
+      game,
+      images: {},
+      host: {},
+      profile,
+      random: new ParticleRandom(),
+      configuration: new NativeConfiguration({ profile }),
+      storage: {
+        read: (name) => game.read(name),
+        write: async () => {},
+        exists: async () => false,
+        delete: async () => false,
+      },
+      motionLibrary: new MotionLibrary(),
+    });
+    await world.initialize('main.kcs');
+    const id = await world.objects.create({ kind: 34, parent: world.main.id }),
+      implementation = world.objects.objects.get(id).implementation;
+    try {
+      assert.equal(await implementation.load('toolbar', world.main), true);
+      await implementation.tick();
+      await implementation.tick();
+      const button = implementation.player.root.byKey.get('btn');
+      assert.ok(button, `${profile} button exists`);
+      assert.equal(button.buttonLock, 1, `${profile} button locked`);
+      assert.deepEqual(button.lockedPosition, [724, 187], `${profile} lockedPosition`);
+      const region = world.input.get(button.nativeInputTaskID);
+      assert.ok(region, `${profile} input region registered`);
+      assert.deepEqual(
+        [...region.bounds],
+        [724, 508 + 187, 724 + 55, 508 + 187 + 21],
+        `${profile} input region bounds`,
+      );
+    } finally {
+      await world.close();
+    }
+  }
+});
+
+test('native FES variable dereference resolves unknown identifier index to 0 like original CCalc', async () => {
+  const fesSource = [
+    '#START',
+    '$g_MISSING_MACRO = 7',
+    '$5 = $g_MISSING_MACRO + 2',
+    '\\g_MISSING_LOCAL = 11',
+    '$6 = \\g_MISSING_LOCAL',
+    '\\130 = 131 = -1',
+    'next WAIT',
+    '#WAIT',
+    'wait 1',
+  ].join('\r\n');
+  const game = memoryGame({
+    'main.kcs': mainScript(),
+    'test.fes': new TextEncoder().encode(fesSource),
+  });
+  const world = new BrowserWorld({
+    game,
+    images: {},
+    host: {},
+    profile: 'witchgarden-engine-2.6.1.92',
+    configuration: new NativeConfiguration({ profile: 'witchgarden-engine-2.6.1.92' }),
+    motionLibrary: new MotionLibrary(),
+    random: new ParticleRandom(),
+    storage: { read: (name) => game.read(name), write: async () => {} },
+  });
+  try {
+    await world.initialize('main.kcs');
+    const id = await world.objects.create({ kind: 34, parent: world.main.id, name: 'test' });
+    const fes = world.objects.objects.get(id).implementation;
+    assert.equal(await fes.load('test', world.main), true);
+    await fes.tick();
+    assert.equal(fes.player.root.global(0), 7);
+    assert.equal(fes.player.root.global(5), 9);
+    assert.equal(fes.player.root.local(0), 11);
+    assert.equal(fes.player.root.global(6), 11);
+  } finally {
+    await world.close();
+  }
+});
+
+test('displayLog 1081/1082 append and read extra word with 8-word persistence on 2.6.1.92 and derived 1087-slot 2.6.1.90', async () => {
+  const derived = deriveRuntimeNativeABI({
+    engineVersion: '2.6.1.90',
+    executableSha256: 'a'.repeat(64),
+    anchors: {
+      mainCount: 1087,
+      blockSizes: [5628, 72, 32, 12],
+      systemVoiceRows: 48,
+      systemVoiceQueryWordIndex: -7565,
+      features: { string8: true, freeType: true, m2Plane: true, redirectHeads: true },
+      soundFirst: 182,
+      drawEnable: 292,
+      particleTaskMessageStart: 320,
+      controlFirst: 383,
+      scriptNotifications: { 570: 448, 571: 451, 572: 450 },
+      textCp932First: 455,
+      screenMosaicFirst: 516,
+      hasUtf8FromCP932At1063: true,
+    },
+  });
+  assert.ok(derived);
+  assert.equal(derived.tables.main.count, 1087);
+  assert.equal(derived.displayLog.blockRecordWords, 8);
+  try {
+    for (const profile of ['witchgarden-engine-2.6.1.92', derived.profile]) {
+      assert.equal(nativeABI(profile).displayLog.blockRecordWords, 8);
+      const game = memoryGame({ 'main.kcs': mainScript() });
+      const world = new BrowserWorld({
+        game,
+        images: {},
+        host: {},
+        profile,
+        configuration: new NativeConfiguration({ profile }),
+        motionLibrary: new MotionLibrary(),
+        random: new ParticleRandom(),
+        storage: { read: (name) => game.read(name), write: async () => {} },
+      });
+      try {
+        await world.initialize('main.kcs');
+        const task = world.main;
+        const machine = task.machine;
+        const writeCString = (addr, text) => {
+          const bytes = new TextEncoder().encode(text);
+          machine.bytes(addr, bytes.length + 1).set([...bytes, 0]);
+        };
+        writeCString(64, 'scene01');
+        writeCString(96, 'Alice');
+        writeCString(128, 'Hello world');
+        const created = await world.runtime.native('main', 696, [], machine, task);
+        assert.equal(created.control, 1);
+        const logHandle = created.value;
+        assert.deepEqual(
+          await world.runtime.native(
+            'main',
+            1082,
+            [logHandle, 64, 3, 96, 128, 1, 0, 12, 42],
+            machine,
+            task,
+          ),
+          { control: 2 },
+        );
+        assert.deepEqual(await world.runtime.native('main', 1081, [logHandle, 0], machine, task), {
+          control: 1,
+          value: 42,
+        });
+        assert.deepEqual(await world.runtime.native('main', 1081, [logHandle, 99], machine, task), {
+          control: 1,
+          value: 0xffffffff,
+        });
+        assert.deepEqual(await world.runtime.native('main', 1081, [0, 0], machine, task), {
+          control: 2,
+        });
+        // Round-trip through 8-word persistence (0x352 save / 0x353 load)
+        const fileHandle = world.runtime.handles.add(
+          'global-file',
+          new (await import('../src/native/persistence.mjs')).NativeGlobalFile(),
+        );
+        assert.deepEqual(
+          await world.runtime.native('main', 0x352, [fileHandle, 1, logHandle], machine, task),
+          { control: 1, value: 1 },
+        );
+        await world.runtime.native('main', 0x36c, [logHandle], machine, task);
+        assert.deepEqual(await world.runtime.native('main', 1081, [logHandle, 0], machine, task), {
+          control: 1,
+          value: 0xffffffff,
+        });
+        assert.deepEqual(
+          await world.runtime.native('main', 0x353, [fileHandle, 1, logHandle], machine, task),
+          { control: 1, value: 1 },
+        );
+        assert.deepEqual(await world.runtime.native('main', 1081, [logHandle, 0], machine, task), {
+          control: 1,
+          value: 42,
+        });
+      } finally {
+        await world.close();
+      }
+    }
+  } finally {
+    clearDynamicABIs();
+  }
+});
+
+test('2.6.1.23/63/67 FES retains object handles in its variable bank after delete so _CLICK_L_ == deleted stays false', async () => {
+  const source = new TextEncoder().encode(
+    [
+      '#DEFINE',
+      'BUTTON livebtn',
+      'BUTTON gonebtn',
+      '#OBJECT SIZE DISP ENABLE',
+      'livebtn 16,16 1 1',
+      'gonebtn 16,16 1 1',
+      '#START',
+      'gonebtn delete',
+      '$1 = 1',
+      'next WAIT',
+      '#WAIT',
+      'if (_CLICK_L_ == gonebtn)',
+      '$1 = 99',
+      'endif',
+      '$2 = gonebtn',
+      '$3 = _CLICK_L_',
+      '',
+    ].join('\n'),
+  );
+  for (const profile of [
+    'grisaia-jp-engine-2.6.1.23',
+    'rebellions-jp-engine-2.6.1.63',
+    'bokutomo-engine-2.6.1.67',
+  ]) {
+    const game = memoryGame({
+      'main.kcs': kcsProgram([[59]]),
+      'screen.fes': source,
+    });
+    const world = new BrowserWorld({
+      game,
+      images: {},
+      host: {},
+      profile,
+      random: new ParticleRandom(),
+      configuration: new NativeConfiguration({ profile }),
+      storage: {
+        read: (name) => game.read(name),
+        write: async () => {},
+        exists: async () => false,
+        delete: async () => false,
+      },
+      motionLibrary: new MotionLibrary(),
+    });
+    await world.initialize('main.kcs');
+    try {
+      world.runtime.variableBank(world.main, true).initialize(64);
+      const id = await world.objects.create({ kind: 34, parent: world.main.id, name: 'screen' }),
+        task = world.objects.objects.get(id).implementation;
+      assert.equal(await task.load('screen', world.main), true);
+      for (let step = 0; step < 6; step++) await task.tick();
+      assert.equal(
+        task.player.root.global(1),
+        1,
+        `${profile}: deleted button must not match idle _CLICK_L_ (0)`,
+      );
+      assert.ok(
+        task.player.root.global(2) >= 0x1001,
+        `${profile}: deleted button retains its non-zero handle`,
+      );
+      assert.equal(task.player.root.global(3), 0, `${profile}: idle _CLICK_L_ remains 0`);
+      assert.equal(task.player.root.collection.lookup('gonebtn', 0), null);
+    } finally {
+      await world.close();
+    }
   }
 });

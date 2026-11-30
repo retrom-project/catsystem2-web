@@ -82,8 +82,8 @@ export class FESPanelImages extends FESDifImages {
           time === null || time === undefined
             ? null
             : nativeSystemTime(time + BigInt(offset) * 600000000n);
-      if (!date) throw new Error(`SAVEPANEL CSS file-time metadata is unavailable: ${path}`);
-      save.date = [date[0], date[1], date[3], date[4], date[5], date[6]];
+      if (date) save.date = [date[0], date[1], date[3], date[4], date[5], date[6]];
+      else save.date.fill(0);
       const bytes = file.read(entry),
         first = start >>> 0;
       if (bytes && first < save.flags.length) {

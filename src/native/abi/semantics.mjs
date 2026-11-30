@@ -36866,6 +36866,70 @@ export const NATIVE_SEMANTICS = freeze({
         review: 'declared',
       },
     },
+    1064: {
+      name: 'scene.localizedExtraText',
+      family: 'scene',
+      signature: {
+        argumentWords: 4,
+        controlCodes: [1],
+        parameters: [
+          {
+            description: 'handle scene',
+            name: 'scene',
+            type: {
+              handleKind: 'unknown',
+              kind: 'handle',
+              ownership: 'unknown',
+            },
+          },
+          {
+            description: 'char* destination',
+            name: 'destination',
+            type: {
+              addressSpace: 'vm',
+              direction: 'out',
+              kind: 'pointer',
+              target: {
+                bits: 8,
+                encoding: 'unknown',
+                kind: 'character',
+              },
+            },
+          },
+          {
+            description: 'i32 index',
+            name: 'index',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: true,
+            },
+          },
+          {
+            description: 'const char* language',
+            name: 'language',
+            type: {
+              addressSpace: 'vm',
+              direction: 'in',
+              kind: 'pointer',
+              target: {
+                bits: 8,
+                encoding: 'unknown',
+                kind: 'character',
+              },
+            },
+          },
+        ],
+        result: {
+          bits: 32,
+          description: 'u32',
+          kind: 'integer',
+          signed: false,
+        },
+        resultWritten: true,
+        review: 'declared',
+      },
+    },
     1065: {
       name: 'camera.reset',
       family: 'graphics',
@@ -37109,6 +37173,186 @@ export const NATIVE_SEMANTICS = freeze({
           signed: false,
         },
         resultWritten: true,
+        review: 'declared',
+      },
+    },
+    1080: {
+      name: 'emote.message555',
+      family: 'emote',
+      signature: {
+        argumentWords: 2,
+        controlCodes: [1],
+        parameters: [
+          {
+            description: 'task target',
+            name: 'target',
+            type: {
+              kind: 'object-id',
+              objectKind: 'task',
+            },
+          },
+          {
+            description: 'format* name',
+            name: 'name',
+            type: {
+              addressSpace: 'unknown',
+              direction: 'unknown',
+              kind: 'pointer',
+              target: {
+                encoding: 'unknown',
+                kind: 'format-string',
+              },
+            },
+          },
+        ],
+        result: {
+          bits: 32,
+          description: 'word',
+          kind: 'bits',
+        },
+        resultWritten: true,
+        review: 'declared',
+      },
+    },
+    1081: {
+      name: 'displayLog.extra',
+      family: 'displayLog',
+      signature: {
+        argumentWords: 2,
+        controlCodes: [1, 2],
+        parameters: [
+          {
+            description: 'handle log',
+            name: 'log',
+            type: {
+              handleKind: 'unknown',
+              kind: 'handle',
+              ownership: 'unknown',
+            },
+          },
+          {
+            description: 'u32 row',
+            name: 'row',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: false,
+            },
+          },
+        ],
+        result: {
+          bits: 32,
+          description: 'i32',
+          kind: 'integer',
+          signed: true,
+        },
+        resultWritten: true,
+        review: 'declared',
+      },
+    },
+    1082: {
+      name: 'displayLog.appendExtra',
+      family: 'displayLog',
+      signature: {
+        argumentWords: 9,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'handle log',
+            name: 'log',
+            type: {
+              handleKind: 'unknown',
+              kind: 'handle',
+              ownership: 'unknown',
+            },
+          },
+          {
+            description: 'format* scene',
+            name: 'scene',
+            type: {
+              addressSpace: 'unknown',
+              direction: 'unknown',
+              kind: 'pointer',
+              target: {
+                encoding: 'unknown',
+                kind: 'format-string',
+              },
+            },
+          },
+          {
+            description: 'u32 block',
+            name: 'block',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: false,
+            },
+          },
+          {
+            description: 'format* name',
+            name: 'name',
+            type: {
+              addressSpace: 'unknown',
+              direction: 'unknown',
+              kind: 'pointer',
+              target: {
+                encoding: 'unknown',
+                kind: 'format-string',
+              },
+            },
+          },
+          {
+            description: 'format* text',
+            name: 'text',
+            type: {
+              addressSpace: 'unknown',
+              direction: 'unknown',
+              kind: 'pointer',
+              target: {
+                encoding: 'unknown',
+                kind: 'format-string',
+              },
+            },
+          },
+          {
+            description: 'word voice',
+            name: 'voice',
+            type: {
+              bits: 32,
+              kind: 'bits',
+            },
+          },
+          {
+            description: 'word paragraph',
+            name: 'paragraph',
+            type: {
+              bits: 32,
+              kind: 'bits',
+            },
+          },
+          {
+            description: 'u32 pathIndex',
+            name: 'pathIndex',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: false,
+            },
+          },
+          {
+            description: 'word extra',
+            name: 'extra',
+            type: {
+              bits: 32,
+              kind: 'bits',
+            },
+          },
+        ],
+        result: {
+          description: 'void',
+          kind: 'void',
+        },
+        resultWritten: false,
         review: 'declared',
       },
     },

@@ -86,7 +86,20 @@ function evaluateTokens(tokens, text, context, depth, operand) {
         else if (/^\d+$/.test(number || '')) index = { kind: 'number', value: Number(number) };
         else if (!operand && context.macro?.(number) !== undefined)
           index = { kind: 'macro', value: context.macro(number) };
-        else throw new Error(`Invalid variable index in ${text}`);
+        else if (
+          context.player?.nativeNamedVariable &&
+          ((operand && number?.kind === 'identifier') ||
+            (!operand && typeof number === 'string' && /^[a-z_][a-z_\d]*$/i.test(number)))
+        ) {
+          let elementIndex;
+          if (take('[')) {
+            elementIndex = expression(1);
+            required(']');
+          }
+          index = operand
+            ? { ...number, index: elementIndex }
+            : { kind: 'identifier', name: number, index: elementIndex };
+        } else throw new Error(`Invalid variable index in ${text}`);
       }
       node = { kind: 'variable', local: token === '\\', index };
     } else if (/^(0x[\da-f]+|\d+)$/i.test(token))

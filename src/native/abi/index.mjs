@@ -350,6 +350,7 @@ function deriveLegacy63ABI({
             { min: 186 + soundDelta, max: 186 + soundDelta, offset: soundShift },
             { min: 190 + soundDelta, max: 190 + soundDelta, offset: soundShift },
             { min: 19, max: 19, offset: 0 },
+            { min: 20, max: 20, offset: 1 },
             ...[1, 2, 3].map((id) => ({ min: id, max: id, offset: 0 })),
             ...shiftedSoundBaseIds.map((id) => ({ min: id - 1, max: id - 1, offset: 1 })),
             ...soundRaw.map((raw) => ({ min: raw, max: raw, offset: soundShift })),
@@ -519,6 +520,7 @@ function deriveModernABI(
     configuration,
     sound: { ...base.sound, sameIdAllowsUnconfiguredSoundTree: true },
     graphics: cameraMessages ? { ...base.graphics, cameraMessages } : base.graphics,
+    ...(mainCount >= 1083 ? { displayLog: { blockRecordWords: 8 } } : {}),
     layouts,
     tables: {
       ...base.tables,
@@ -532,6 +534,14 @@ const modernUtf8ExtraDeclared = [
     id: 1063,
     observedArgumentWords: [2],
     evidence: 'reviewed-pe-2.6.1.80-utf8-from-cp932',
+  },
+];
+
+const modernSceneExtraTextDeclared = [
+  {
+    id: 1064,
+    observedArgumentWords: [4],
+    evidence: 'reviewed-pe-2.6.1.80-92-scene-localized-extra-text',
   },
 ];
 
@@ -614,6 +624,24 @@ const modernLanguageSelectionExtraDeclared = [
   },
 ];
 
+const modernDisplayLogExtraDeclared = [
+  {
+    id: 1080,
+    observedArgumentWords: [2],
+    evidence: 'reviewed-pe-2.6.1.90-92-emote-timeline',
+  },
+  {
+    id: 1081,
+    observedArgumentWords: [2],
+    evidence: 'reviewed-pe-2.6.1.90-92-display-log-extra',
+  },
+  {
+    id: 1082,
+    observedArgumentWords: [9],
+    evidence: 'reviewed-pe-2.6.1.90-92-display-log-append-extra',
+  },
+];
+
 const engine90CameraMessages = {
   getHandle: 0x24d,
   reset: 0x24e,
@@ -644,6 +672,7 @@ const engine80 = deriveModernABI(engine76, {
     ...modernEmodefExtraDeclared,
     ...modernSoundCharacterRuleExtraDeclared,
     ...modernUtf8ExtraDeclared,
+    ...modernSceneExtraTextDeclared,
   ],
 });
 
@@ -656,6 +685,7 @@ const engine90 = deriveModernABI(engine76, {
     ...modernEmodefExtraDeclared,
     ...modernSoundCharacterRuleExtraDeclared,
     ...modernUtf8ExtraDeclared,
+    ...modernSceneExtraTextDeclared,
     ...modernCameraExtraDeclared,
     ...modernLanguageSelectionExtraDeclared,
   ],
@@ -671,8 +701,10 @@ const engine92 = deriveModernABI(engine76, {
     ...modernEmodefExtraDeclared,
     ...modernSoundCharacterRuleExtraDeclared,
     ...modernUtf8ExtraDeclared,
+    ...modernSceneExtraTextDeclared,
     ...modernCameraExtraDeclared,
     ...modernLanguageSelectionExtraDeclared,
+    ...modernDisplayLogExtraDeclared,
   ],
   cameraMessages: engine92CameraMessages,
 });
@@ -1723,8 +1755,10 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
         ...(mainCount >= 1062 ? modernEmodefExtraDeclared : []),
         ...(mainCount >= 1063 ? modernSoundCharacterRuleExtraDeclared : []),
         ...(hasUtf8FromCP932At1063 ? modernUtf8ExtraDeclared : []),
+        ...(mainCount >= 1065 ? modernSceneExtraTextDeclared : []),
         ...(mainCount >= 1070 ? modernCameraExtraDeclared : []),
         ...(mainCount >= 1080 ? modernLanguageSelectionExtraDeclared : []),
+        ...(mainCount >= 1083 ? modernDisplayLogExtraDeclared : []),
       ],
       cameraMessages:
         mainCount >= 1070

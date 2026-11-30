@@ -403,6 +403,7 @@ export default {
     controlResources: { scroll2Skin: 'state-direct' },
     fileList: { patternEncoding: 'cp932', keyEncoding: 'cp932' },
     frameDecodeResources: true,
+    discardLiteralAssignmentWrites: true,
     macroLiterals: { string: 'unescape-quote', character: 'wrap-raw' },
     variableBankOffset: 1800,
     imageBlockOffset: 1500,
@@ -523,6 +524,7 @@ export default {
     resizeRGB24: false,
     compositeWideBase: false,
     preserveRGB24: true,
+    positionedAreaWipeKinds: [26, 29, 30],
     renderSources: {
       stride: 72,
       bytes: 276,
