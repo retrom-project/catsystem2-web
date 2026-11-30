@@ -454,16 +454,36 @@ export class NativeBitmap {
   }
   async fill(x, y, width, height, color) {
     settleBitmapObservation(this);
-    const rect = intersect(
-      [x | 0, y | 0, (x + width) | 0, (y + height) | 0],
-      [0, 0, this.width, this.height],
-    );
+    const w = this.width,
+      h = this.height,
+      rect = intersect([x | 0, y | 0, (x + width) | 0, (y + height) | 0], [0, 0, w, h]);
     if (rect[0] === rect[2] || rect[1] === rect[3]) return false;
     const rgba = await nativeBitmapPixels(this),
-      value = [(color >>> 16) & 255, (color >>> 8) & 255, color & 255, color >>> 24];
-    for (let row = rect[1]; row < rect[3]; row++)
-      for (let column = rect[0]; column < rect[2]; column++)
-        rgba.set(value, (row * this.width + column) * 4);
+      r = (color >>> 16) & 255,
+      g = (color >>> 8) & 255,
+      b = color & 255,
+      a = color >>> 24,
+      words = packedBitmapWords(rgba);
+    if (words) {
+      const packed = (r | (g << 8) | (b << 16) | (a << 24)) >>> 0;
+      if (rect[0] === 0 && rect[2] === w) words.fill(packed, rect[1] * w, rect[3] * w);
+      else
+        for (let row = rect[1]; row < rect[3]; row++) {
+          const base = row * w;
+          words.fill(packed, base + rect[0], base + rect[2]);
+        }
+    } else {
+      for (let row = rect[1]; row < rect[3]; row++) {
+        let at = (row * w + rect[0]) * 4;
+        const end = (row * w + rect[2]) * 4;
+        for (; at < end; at += 4) {
+          rgba[at] = r;
+          rgba[at + 1] = g;
+          rgba[at + 2] = b;
+          rgba[at + 3] = a;
+        }
+      }
+    }
     nativeBitmapState(this).source = null;
     await this.changed();
     return true;

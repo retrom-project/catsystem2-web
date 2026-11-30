@@ -24,7 +24,7 @@ import {
   nativePixelsWereBorrowed,
 } from './image.mjs';
 import { NativeHandles } from './handles.mjs';
-import { copyBitmapRow } from './raster-kernel.mjs';
+import { ownedPixelsSource, copyOwnedBitmapRow } from './raster-kernel.mjs';
 import { identity } from '../motion/matrix.mjs';
 import {
   nativeGraphGeometry,
@@ -40,6 +40,7 @@ import {
   snapshotD3DContext,
   restoreD3DContext,
   nativeTextureReadOwned,
+  withNativeTextureConsumerScope,
 } from '../render/particles-gl.mjs';
 import {
   initializeFESGraphics,
@@ -801,14 +802,15 @@ export function captureTextPublicationSink(graphics, width, height, offset) {
         columns = Math.min(width, targetWidth - left),
         rows = Math.min(height, targetHeight - top);
       if (columns > 0 && rows > 0) {
+        const src = ownedPixelsSource(frame.rgba),
+          rowBytes = columns * 4;
         for (let row = 0; row < rows; row++)
-          copyBitmapRow(
+          copyOwnedBitmapRow(
             rgba,
             ((row + top) * targetWidth + left) * 4,
-            frame.rgba,
-            row * width * 4,
-            columns * 4,
-            true,
+            src.buffer,
+            src.byteOffset + row * width * 4,
+            rowBytes,
           );
         state.source = null;
         for (let step = 0; step < revisionSteps; step++) state.revision = (state.revision || 0) + 1;
@@ -2189,15 +2191,17 @@ export class NativeGraphicTask {
                   ) && Object.getOwnPropertyDescriptor(vertex, 'diffuse') === undefined,
               ),
           );
-        const frames = nativeTexturePageFrames(
-          this.graphics.texturePages,
-          pageIndices,
-          gpu,
-          this.graphics,
-          { ...options, pureGeometry },
-        );
-        for (let i = 0; i < frames.length; i++) pageDraws[i].frame = frames[i];
-        gpu.drawTexturePages(draws, options);
+        withNativeTextureConsumerScope(gpu, () => {
+          const frames = nativeTexturePageFrames(
+            this.graphics.texturePages,
+            pageIndices,
+            gpu,
+            this.graphics,
+            { ...options, pureGeometry },
+          );
+          for (let i = 0; i < frames.length; i++) pageDraws[i].frame = frames[i];
+          gpu.drawTexturePages(draws, options);
+        });
       }
       return;
     }

@@ -13,6 +13,17 @@ const typedPixels = Object.getPrototypeOf(Uint8ClampedArray.prototype),
 
 // A previously owned publication retains its original intrinsic byte sink.
 // Ordinary bitmap providers keep their existing live method calls.
+export function ownedPixelsSource(input) {
+  return {
+    buffer: Reflect.apply(pixelBuffer, input, []),
+    byteOffset: Reflect.apply(pixelOffset, input, []),
+  };
+}
+
+export function copyOwnedBitmapRow(destination, at, sourceBuffer, sourceOffset, bytes) {
+  Reflect.apply(pixelSet, destination, [new OwnedPixels(sourceBuffer, sourceOffset, bytes), at]);
+}
+
 export function copyBitmapRow(destination, at, input, start, bytes, owned = false) {
   if (owned)
     Reflect.apply(pixelSet, destination, [
