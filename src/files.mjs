@@ -504,10 +504,11 @@ export class GameFiles {
       .sort(
         ([a], [b]) =>
           Number(isPatchPath(a)) - Number(isPatchPath(b)) ||
-          Number(isFwpArchivePath(a)) - Number(isFwpArchivePath(b)),
+          (isPatchPath(a)
+            ? Number(isFwpArchivePath(b)) - Number(isFwpArchivePath(a))
+            : Number(isFwpArchivePath(a)) - Number(isFwpArchivePath(b))),
       );
     const openedArchives = new Array(intEntries.length).fill(null);
-    const openedArchivePaths = new Set();
     if (intEntries.length) {
       let cursor = 0;
       const concurrency = Math.min(6, intEntries.length);
@@ -529,7 +530,6 @@ export class GameFiles {
       const archive = openedArchives[i];
       if (!archive) continue;
       const [path] = intEntries[i];
-      openedArchivePaths.add(path);
       this.archives.push(archive);
       const patch = isPatchPath(path);
       const logicalArchive = logicalArchiveName(path),
@@ -559,7 +559,7 @@ export class GameFiles {
     }
     // Loose patch files override archives; base loose files supply startup.xml, fonts, etc.
     for (const [path, file] of ordered) {
-      if (/\.int$/i.test(path) || openedArchivePaths.has(path)) continue;
+      if (isArchivePath(path)) continue;
       const exact = resourcePath(path);
       if (!this.looseIndex.has(exact)) this.looseIndex.set(exact, file);
       const key = path.split('/').pop().toLowerCase();

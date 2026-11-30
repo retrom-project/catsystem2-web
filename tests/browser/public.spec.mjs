@@ -910,6 +910,141 @@ test('FES dialog buttons produce the original Win32 result and Yes/No ignores Es
   }
 });
 
+test('FES text input dialogs render centered in-stage without showModal, block game key leakage, and support Enter/OK/Escape', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const outcome = await page.evaluate(async () => {
+    const { BrowserNativeWindow } = await import('/src/native/window-browser.mjs');
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;left:0;top:48px;width:640px;height:400px;border:0';
+    const topButton = document.createElement('button');
+    topButton.id = 'host-exit-button';
+    topButton.textContent = 'Exit';
+    topButton.style.cssText = 'position:fixed;left:8px;top:8px;z-index:10';
+    let hostClicked = 0;
+    topButton.onclick = () => hostClicked++;
+    document.body.append(topButton, frame);
+    const frameDoc = frame.contentDocument;
+    const stage = frameDoc.createElement('div');
+    const canvas = frameDoc.createElement('canvas');
+    canvas.tabIndex = 0;
+    stage.append(canvas);
+    frameDoc.body.append(stage);
+    const leakedKeys = [];
+    frameDoc.addEventListener('keydown', (event) => leakedKeys.push(event.key));
+    const win = new BrowserNativeWindow({ canvas });
+
+    // 1. Submit via Enter (ignoring IME composition Enter) while keeping host top button clickable
+    //    and preventing focus-blurred keystrokes from leaking to the iframe document.
+    const first = win.perform({
+      type: 'fes-input-text',
+      caption: '输入姓氏',
+      defaultText: '须贺川',
+      maxLength: 12,
+      allowCancel: true,
+    });
+    await new Promise((r) => frame.contentWindow.requestAnimationFrame(() => r()));
+    const overlay = stage.querySelector('.native-window-overlay');
+    const dialog = stage.querySelector('dialog.native-window');
+    const input = dialog.querySelector('input[type="text"]');
+    const rect = dialog.getBoundingClientRect();
+    const initialActive = frameDoc.activeElement === input;
+    topButton.click();
+    // Backdrop pointerdown keeps focus and does not reach canvas.
+    let canvasPointerDown = 0;
+    canvas.addEventListener('pointerdown', () => canvasPointerDown++);
+    overlay.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+    const focusAfterBackdrop = frameDoc.activeElement === input;
+    // Keydown while focused on canvas outside dialog must not leak to frameDoc listener.
+    canvas.focus();
+    canvas.dispatchEvent(
+      new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }),
+    );
+    // IME composition Enter must not submit.
+    input.focus();
+    input.value = '新姓氏';
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    const stillOpenDuringIme = dialog.open;
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        isComposing: false,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    const firstValue = await first;
+
+    // 2. Escape cancels when allowCancel=true, and is ignored when allowCancel=false.
+    const second = win.perform({
+      type: 'fes-input-text',
+      caption: 'Cancelable',
+      defaultText: 'abc',
+      allowCancel: true,
+    });
+    await new Promise((r) => frame.contentWindow.requestAnimationFrame(() => r()));
+    frameDoc.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    const secondValue = await second;
+
+    const third = win.perform({
+      type: 'fes-input-text',
+      caption: 'Required',
+      defaultText: 'kept',
+      allowCancel: false,
+    });
+    await new Promise((r) => frame.contentWindow.requestAnimationFrame(() => r()));
+    frameDoc.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    const requiredStillOpen = stage.querySelector('dialog.native-window')?.open ?? false;
+    stage.querySelector('dialog.native-window button').click();
+    const thirdValue = await third;
+
+    topButton.remove();
+    frame.remove();
+    return {
+      mountedInIframe: Boolean(overlay && dialog),
+      centeredX: rect.left > 40 && rect.right < 600,
+      centeredY: rect.top > 40 && rect.bottom < 360,
+      initialActive,
+      hostClicked,
+      canvasPointerDown,
+      focusAfterBackdrop,
+      leakedKeys,
+      stillOpenDuringIme,
+      firstValue,
+      secondValue,
+      requiredStillOpen,
+      thirdValue,
+    };
+  });
+  expect(outcome).toEqual({
+    mountedInIframe: true,
+    centeredX: true,
+    centeredY: true,
+    initialActive: true,
+    hostClicked: 1,
+    canvasPointerDown: 0,
+    focusAfterBackdrop: true,
+    leakedKeys: [],
+    stillOpenDuringIme: true,
+    firstValue: '新姓氏',
+    secondValue: null,
+    requiredStillOpen: true,
+    thirdValue: 'kept',
+  });
+});
+
 for (const profile of [sdkProfile, gameProfile])
   test(`${profile} default JS FES source bytes reach StageRenderer text pixels and survive redeclaration, CIMAGE entry gates and fresh restore`, async ({
     page,

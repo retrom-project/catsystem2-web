@@ -425,6 +425,18 @@ export class EngineHost {
     return e.restore(e.saves.get(slot).data);
   }
   inputText(defaultText, options = {}) {
+    if (this.engine?.canvas?.ownerDocument)
+      return this.nativeWindowAction(
+        {
+          type: 'fes-input-text',
+          caption: options.caption || 'Input',
+          defaultText: String(defaultText ?? ''),
+          maxLength: options.maxLength ?? 128,
+          allowCancel: options.allowCancel ?? true,
+          owner: options.owner ?? null,
+        },
+        this.engine.world,
+      );
     return globalThis.prompt?.(options.caption || 'Comment', defaultText) ?? null;
   }
   async systemAction(code) {

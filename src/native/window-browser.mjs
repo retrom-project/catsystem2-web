@@ -366,15 +366,26 @@ export class BrowserNativeWindow {
       'wheel',
     ])
       overlay.addEventListener(type, stopEvent);
-    const onDocumentKeyDown = (event) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (dismiss) this.cancel?.();
+    const onDocumentKey = (event) => {
+      if (event.type === 'keydown' && event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (dismiss) this.cancel?.();
+        return;
+      }
+      if (
+        event.key !== 'F12' &&
+        event.code !== 'F12' &&
+        typeof overlay.contains === 'function' &&
+        !overlay.contains(event.target)
+      )
+        event.stopPropagation();
     };
     const cleanup = () => {
-      if (typeof doc.removeEventListener === 'function')
-        doc.removeEventListener('keydown', onDocumentKeyDown, true);
+      if (typeof doc.removeEventListener === 'function') {
+        doc.removeEventListener('keydown', onDocumentKey, true);
+        doc.removeEventListener('keyup', onDocumentKey, true);
+      }
       this.dialog = null;
       this.dialogOwner = null;
       this.cancel = null;
@@ -407,8 +418,10 @@ export class BrowserNativeWindow {
         primary.setAttribute('data-primary', 'true');
       if (typeof dialog.show === 'function') dialog.show();
       else dialog.open = true;
-      if (typeof doc.addEventListener === 'function')
-        doc.addEventListener('keydown', onDocumentKeyDown, true);
+      if (typeof doc.addEventListener === 'function') {
+        doc.addEventListener('keydown', onDocumentKey, true);
+        doc.addEventListener('keyup', onDocumentKey, true);
+      }
       const target = focusTarget ?? (focusFirst ? buttons.firstElementChild : close);
       const applyFocus = () => {
         if (this.dialog !== dialog || !target) return;

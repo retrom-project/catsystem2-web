@@ -420,4 +420,24 @@ test('NativeDataBuffers caches decoded HG3 images per pointer and invalidates on
   assert.notStrictEqual(restored.image, replaced.image);
   assert.equal(restored.frame.rgba[0], 255);
   buffers.releasePointer(pointer);
+
+  // Borrowed VM regions must not serve stale cached images if backing bytes mutate in place.
+  const backing = new Uint8Array(Math.max(imgA.length, imgB.length));
+  backing.set(imgA);
+  const borrowedMemory = new NativeBufferMemory({ resolveReference: () => backing }),
+    borrowedAddress = borrowedMemory.borrow({
+      kind: 'vm',
+      taskID: 1,
+      memoryID: 1,
+      length: backing.length,
+    }),
+    borrowedBuffers = new RuntimeDataBuffers({ memory: borrowedMemory }),
+    borrowedPointer = borrowedBuffers.wrapPointer(borrowedAddress, backing.length, {
+      borrowed: true,
+    });
+  assert.equal((await borrowedBuffers.decodeImage(borrowedPointer, 0)).frame.rgba[0], 255);
+  backing.fill(0);
+  backing.set(imgB);
+  assert.equal((await borrowedBuffers.decodeImage(borrowedPointer, 0)).frame.rgba[0], 9);
+  borrowedBuffers.releasePointer(borrowedPointer);
 });

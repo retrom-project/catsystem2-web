@@ -400,6 +400,8 @@ test('GameFiles opens .int.FWP KIF archives under logical .int names and prefers
     'from-fwp',
   );
   assert.equal(fwpOnly.archives.length, 1);
+  assert.equal(fwpOnly.has('not_kif.int.fwp'), false);
+  assert.equal(fwpOnly.looseIndex.has('not_kif.int.fwp'), false);
 
   const both = new GameFiles(
     new Map([
@@ -409,6 +411,35 @@ test('GameFiles opens .int.FWP KIF archives under logical .int names and prefers
   );
   await both.open();
   assert.equal(new TextDecoder().decode(await both.require('scene.int/mic01.cst')), 'from-int');
+
+  const patchBoth = new GameFiles(
+    new Map([
+      ['scene.int', file(kif([['mic01.cst', ascii('base-int')]]))],
+      ['patch/scene.int', file(kif([['mic01.cst', ascii('patch-int')]]))],
+      ['patch/scene.int.FWP', file(kif([['mic01.cst', ascii('patch-fwp')]]))],
+    ]),
+  );
+  await patchBoth.open();
+  assert.equal(
+    new TextDecoder().decode(await patchBoth.require('scene.int/mic01.cst')),
+    'patch-int',
+  );
+  assert.equal(
+    new TextDecoder().decode(await patchBoth.readNative('scene.int/mic01.cst', 3)),
+    'patch-int',
+  );
+
+  const patchFwpOnly = new GameFiles(
+    new Map([
+      ['scene.int', file(kif([['mic01.cst', ascii('base-int')]]))],
+      ['patch/scene.int.FWP', file(kif([['mic01.cst', ascii('patch-fwp')]]))],
+    ]),
+  );
+  await patchFwpOnly.open();
+  assert.equal(
+    new TextDecoder().decode(await patchFwpOnly.require('scene.int/mic01.cst')),
+    'patch-fwp',
+  );
 });
 
 test('GameFiles keeps .int.FWP archive entries out of looseQualifiedKeys and recognizes .int.FWP in root resolution', async () => {

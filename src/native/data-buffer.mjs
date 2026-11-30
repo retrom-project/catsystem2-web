@@ -209,9 +209,9 @@ export class NativeDataBuffers {
   }
   async decodeImage(pointer, selector = 0) {
     this.require(pointer);
-    const [address, size] = this.words(pointer);
+    const [address, size, , , borrowed] = this.words(pointer);
     if (!size) return null;
-    const cached = this.#decodedImages.get(pointer);
+    const cached = borrowed ? null : this.#decodedImages.get(pointer);
     if (cached && cached.address === address && cached.size === size) {
       this.#decodedImages.delete(pointer);
       this.#decodedImages.set(pointer, cached);
@@ -225,9 +225,11 @@ export class NativeDataBuffers {
       jpeg = bytes[0] === 255 && bytes[1] === 216;
     if (!format.magic('HG-2') && !format.magic('HG-3') && !jpeg) return null;
     const image = await openImage(bytes);
-    this.#decodedImages.set(pointer, { address, size, image, jpeg });
-    if (this.#decodedImages.size > 64)
-      this.#decodedImages.delete(this.#decodedImages.keys().next().value);
+    if (!borrowed) {
+      this.#decodedImages.set(pointer, { address, size, image, jpeg });
+      if (this.#decodedImages.size > 64)
+        this.#decodedImages.delete(this.#decodedImages.keys().next().value);
+    }
     const frame = image.frame(jpeg ? 0 : selector >>> 0);
     if (!frame) return null;
     return { image, frame: await image.decode(frame) };

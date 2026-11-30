@@ -458,6 +458,27 @@ test('BrowserNativeWindow mounts in canvas ownerDocument without showModal, focu
     focused.onkeydown({ key: 'Enter', isComposing: false, preventDefault() {} });
     assert.equal(await pending, '测试');
     assert.equal(stage.children.length, 1, 'overlay is removed on close');
+
+    // EngineHost.inputText routes through nativeWindowAction when canvas has an ownerDocument,
+    // avoiding browser window.prompt().
+    const originalPrompt = globalThis.prompt;
+    let promptCalled = false;
+    globalThis.prompt = () => {
+      promptCalled = true;
+      return 'browser-prompt';
+    };
+    try {
+      const host = new EngineHost({ canvas, world: null });
+      const hostPending = host.inputText('初始名', { caption: '输入名字', maxLength: 16 });
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(promptCalled, false, 'EngineHost.inputText must not call globalThis.prompt');
+      assert.equal(focused?.value, '初始名');
+      focused.value = '新名字';
+      focused.onkeydown({ key: 'Enter', isComposing: false, preventDefault() {} });
+      assert.equal(await hostPending, '新名字');
+    } finally {
+      globalThis.prompt = originalPrompt;
+    }
   } finally {
     dom.dispose();
   }
