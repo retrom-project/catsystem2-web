@@ -527,6 +527,57 @@ test('NativeSaveSlots.write ignores coarse browser storage.estimate exhaustion a
     assert.equal(reclaimCalls, 2);
     assert.equal(await slots.load('save0004.dat'), null);
 
+    // If reclaimStorage itself rejects (e.g. ContentIOError / timeout), datasave still degrades cleanly to false.
+    const failingReclaim = new NativeFileStorage(
+      { lookup: () => null, read: async () => null },
+      'account:reclaim-fail',
+      undefined,
+      {
+        reclaimStorage: async () => {
+          throw new Error('CONTENT_IO_CACHE_UNAVAILABLE');
+        },
+      },
+    );
+    try {
+      await failingReclaim.open();
+      await failingReclaim.prepareGameSave(null);
+      failingReclaim.store.put = async () => {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      };
+      const failingSlots = new NativeSaveSlots({ storage: failingReclaim });
+      assert.equal(await failingSlots.write('save0000.dat', nativeSave(66)), false);
+    } finally {
+      failingReclaim.close();
+    }
+
+    // Platform store writes and slot moves also reclaim + retry once on QuotaExceededError.
+    storage.store.put = originalPut;
+    const originalPlatformPut = storage.platformStore.put.bind(storage.platformStore);
+    let failPlatform = true;
+    storage.platformStore.put = async (...args) => {
+      if (failPlatform) {
+        failPlatform = false;
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      }
+      return originalPlatformPut(...args);
+    };
+    assert.equal(await storage.writePlatform('steam', Uint8Array.of(1, 2, 3)), true);
+    assert.equal(reclaimCalls, 3);
+    assert.deepEqual(await storage.readPlatform('steam'), Uint8Array.of(1, 2, 3));
+
+    const originalMove = storage.store.move.bind(storage.store);
+    let failMove = true;
+    storage.store.move = async (...args) => {
+      if (failMove) {
+        failMove = false;
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      }
+      return originalMove(...args);
+    };
+    assert.equal(await storage.move('save0003.dat', 'save0005.dat'), true);
+    assert.equal(reclaimCalls, 4);
+    assert.equal((await slots.load('save0005.dat')).read(1024)[0], 44);
+
     // diskSpace() also degrades safely when navigator.storage.estimate() rejects.
     globalThis.navigator.storage.estimate = async () => {
       throw new DOMException('Denied', 'SecurityError');

@@ -116,15 +116,29 @@ export class NativeFileStorage {
     const kind = gameSaveFileKind(name);
     return kind === 'slot' || kind === 'index';
   }
-  async #putRecord(files, name, data, info, companion) {
+  async #withQuotaReclaim(files, byteLength, action) {
     try {
-      return await files.put(name, data, info, companion);
+      return await action();
     } catch (error) {
-      if (files !== this.store || !this.#reclaimStorage || !isQuotaError(error)) throw error;
-      const targetBytes = Math.max(32 * 1024 * 1024, (data?.bytes?.length ?? 0) * 2);
-      await this.#reclaimStorage({ targetBytes });
-      return await files.put(name, data, info, companion);
+      if (
+        (files !== this.store && files !== this.platformStore) ||
+        !this.#reclaimStorage ||
+        !isQuotaError(error)
+      )
+        throw error;
+      const targetBytes = Math.max(32 * 1024 * 1024, (byteLength ?? 0) * 2);
+      try {
+        await this.#reclaimStorage({ targetBytes });
+      } catch {
+        throw error;
+      }
+      return await action();
     }
+  }
+  async #putRecord(files, name, data, info, companion) {
+    return this.#withQuotaReclaim(files, data?.bytes?.length, () =>
+      files.put(name, data, info, companion),
+    );
   }
   async #put(name, data, info, companion, ignoreAutomaticTime = false) {
     const files = this.#files(name);
@@ -160,7 +174,7 @@ export class NativeFileStorage {
   }
   async writePlatform(name, bytes) {
     if (!(bytes instanceof Uint8Array)) throw new TypeError('Native platform state requires bytes');
-    await this.platformStore.put(this.platformKey(name), { bytes: bytes.slice() }, {});
+    await this.#putRecord(this.platformStore, this.platformKey(name), { bytes: bytes.slice() }, {});
     return true;
   }
   has(name) {
@@ -319,9 +333,11 @@ export class NativeFileStorage {
     return this.withGameSaveWrite([a, b], async () => {
       if ((await this.read(b)) !== null) return false;
       const trackFrom = this.#tracks(a),
-        trackTo = this.#tracks(b);
-      if (!trackFrom && !trackTo) return files.move(a, b);
-      if (!(await files.move(a, b))) return false;
+        trackTo = this.#tracks(b),
+        moveBytes = files.get(a)?.data?.bytes?.length,
+        moved = () => this.#withQuotaReclaim(files, moveBytes, () => files.move(a, b));
+      if (!trackFrom && !trackTo) return moved();
+      if (!(await moved())) return false;
       const record = files.get(b),
         valid = trackTo && record && (await this.#gameSave.accepts(b, record.data.bytes));
       const changes = [];
