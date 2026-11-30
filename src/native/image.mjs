@@ -153,16 +153,32 @@ const intersect = (a, b) => {
   return rect[0] < rect[2] && rect[1] < rect[3] ? rect : [0, 0, 0, 0];
 };
 
+function cloneBitmapState(state) {
+  const out = {};
+  for (const [key, value] of Object.entries(state)) {
+    if (key === 'owner') continue;
+    if (value === null || typeof value !== 'object') out[key] = value;
+    else if (value instanceof Uint8ClampedArray || value instanceof Uint8Array)
+      out[key] = value.slice();
+    else if (
+      Array.isArray(value) &&
+      (value.length === 0 || value.every((item) => item === null || typeof item !== 'object'))
+    )
+      out[key] = value.slice();
+    else out[key] = structuredClone(value);
+  }
+  return out;
+}
+
 export class NativeBitmap {
   constructor(registry, state, { dataHandle = 0, owner = state?.owner ?? null } = {}) {
     ownedBitmaps.add(this);
     this.registry = registry;
     this.dataHandle = dataHandle;
     this.owner = owner;
-    this._state = state ? structuredClone(state) : null;
+    this._state = state ? cloneBitmapState(state) : null;
     if (this._state) {
       ownedBitmapStates.add(this._state);
-      delete this._state.owner;
       this._state.revision ??= 0;
     }
     this.cachedFrame = null;

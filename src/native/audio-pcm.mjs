@@ -143,7 +143,72 @@ function nativeReadEnd(source, end) {
     : Math.ceil(end / 2) * 2;
 }
 
-export function sourcePCM(bytes, metadata, buffer) {
+class AudioBufferPCMView {
+  constructor(buffer) {
+    this.buffer = buffer;
+    this.channels = buffer.numberOfChannels;
+    this.frames = buffer.length;
+    this.length = this.frames * this.channels * 2;
+  }
+  subarray(start = 0, end = this.length) {
+    const len = this.length;
+    const s = start < 0 ? Math.max(0, len + start) : Math.min(len, Math.trunc(start));
+    const e =
+      end === undefined ? len : end < 0 ? Math.max(0, len + end) : Math.min(len, Math.trunc(end));
+    if (e <= s) return new Uint8Array(0);
+    const count = e - s,
+      out = new Uint8Array(count),
+      channels = this.channels,
+      stride = channels * 2,
+      firstFrame = Math.floor(s / stride),
+      lastFrame = Math.floor((e - 1) / stride);
+    if (channels === 1) {
+      const plane = this.buffer.getChannelData(0);
+      for (let f = firstFrame; f <= lastFrame; f++) {
+        const sample = pcm16(plane[f]),
+          base = f * 2 - s;
+        if (base >= 0 && base + 1 < count) {
+          out[base] = sample & 255;
+          out[base + 1] = (sample >>> 8) & 255;
+        } else {
+          if (base >= 0 && base < count) out[base] = sample & 255;
+          if (base + 1 >= 0 && base + 1 < count) out[base + 1] = (sample >>> 8) & 255;
+        }
+      }
+    } else if (channels === 2) {
+      const left = this.buffer.getChannelData(0),
+        right = this.buffer.getChannelData(1);
+      for (let f = firstFrame; f <= lastFrame; f++) {
+        const l = pcm16(left[f]),
+          r = pcm16(right[f]),
+          base = f * 4 - s;
+        if (base >= 0 && base + 3 < count) {
+          out[base] = l & 255;
+          out[base + 1] = (l >>> 8) & 255;
+          out[base + 2] = r & 255;
+          out[base + 3] = (r >>> 8) & 255;
+        } else {
+          if (base >= 0 && base < count) out[base] = l & 255;
+          if (base + 1 >= 0 && base + 1 < count) out[base + 1] = (l >>> 8) & 255;
+          if (base + 2 >= 0 && base + 2 < count) out[base + 2] = r & 255;
+          if (base + 3 >= 0 && base + 3 < count) out[base + 3] = (r >>> 8) & 255;
+        }
+      }
+    } else {
+      const planes = Array.from({ length: channels }, (_, c) => this.buffer.getChannelData(c));
+      for (let f = firstFrame; f <= lastFrame; f++)
+        for (let c = 0; c < channels; c++) {
+          const sample = pcm16(planes[c][f]),
+            base = f * stride + c * 2 - s;
+          if (base >= 0 && base < count) out[base] = sample & 255;
+          if (base + 1 >= 0 && base + 1 < count) out[base + 1] = (sample >>> 8) & 255;
+        }
+    }
+    return out;
+  }
+}
+
+export function sourcePCM(bytes, metadata, buffer, { lazy = false } = {}) {
   if (
     metadata.codec === 'wav' &&
     metadata.formatTag === 1 &&
@@ -174,11 +239,19 @@ export function sourcePCM(bytes, metadata, buffer) {
       precision: 'source-pcm',
     };
   }
+  const channels = buffer.numberOfChannels,
+    frames = buffer.length;
+  if (lazy)
+    return {
+      pcm: new AudioBufferPCMView(buffer),
+      channels,
+      bitsPerSample: 16,
+      sampleRate: buffer.sampleRate,
+      precision: 'browser-decoder',
+    };
   // Ogg and compressed WAVE are decoded at their source rate. Retain signed
   // interleaved PCM for the native activity query instead of an RMS envelope.
-  const channels = buffer.numberOfChannels,
-    frames = buffer.length,
-    pcm = new Uint8Array(frames * channels * 2),
+  const pcm = new Uint8Array(frames * channels * 2),
     view = new DataView(pcm.buffer);
   if (channels === 1) {
     const plane = buffer.getChannelData(0);

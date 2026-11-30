@@ -140,7 +140,7 @@ export class EmoteDocument {
   ) {
     const psbOptions = { allowUnverifiedVersion: true, psbKey };
     const psb = expandedPSB ? new PSB(expandedPSB, psbOptions) : await readPSB(bytes, psbOptions);
-    const document = new EmoteDocument(psb, options);
+    const document = new EmoteDocument(psb, { ...options, ownedPSB: true });
     if (
       ![3, 4].includes(document.containerVersion) ||
       Math.fround(document.motionVersion) !== Math.fround(3.03) ||
@@ -160,7 +160,7 @@ export class EmoteDocument {
     holdPreparedAtlas(document, preparedAtlas);
     return document;
   }
-  constructor(psb, { name = '' } = {}) {
+  constructor(psb, { name = '', ownedPSB = false } = {}) {
     const root = psb.root;
     if (root?.id !== 'motion' || !['win', 'krkr'].includes(root.spec))
       throw new Error(`Unsupported E-mote document ${name}: id=${root?.id}, spec=${root?.spec}`);
@@ -173,6 +173,7 @@ export class EmoteDocument {
       );
     if (!root.object || !root.source) throw new Error(`Incomplete E-mote document ${name}`);
     this.psb = psb;
+    this.ownedPSB = ownedPSB;
     this.name = name;
     this.containerVersion = psb.version;
     this.motionVersion = root.version;
@@ -180,6 +181,13 @@ export class EmoteDocument {
     this.metadata = metadata;
     this.objects = new Map(Object.entries(root.object));
     this.sources = new Map(Object.entries(root.source));
+    this.expectedTextures = new Set();
+    for (const [sourceName, source] of this.sources) {
+      if (source?.texture?.pixel) this.expectedTextures.add(sourceName);
+      else if (source?.icon)
+        for (const [iconName, icon] of Object.entries(source.icon))
+          if (icon?.pixel) this.expectedTextures.add(`${sourceName}/${iconName}`);
+    }
     this.variables = new Map(
       (metadata.variableList ?? []).map((variable) => [variable.label, variable]),
     );
@@ -204,6 +212,21 @@ export class EmoteDocument {
     if (!this.textures.has(key)) {
       const texture = preparedTexture(this, sourceName, data) ?? decodeTexture(this.psb, data);
       this.textures.set(key, texture);
+      if (
+        this.ownedPSB &&
+        this.psb?.b &&
+        !Object.isFrozen(this.psb) &&
+        this.expectedTextures.size > 0 &&
+        this.textures.size >= this.expectedTextures.size
+      ) {
+        let allLoaded = true;
+        for (const expected of this.expectedTextures)
+          if (!this.textures.has(expected)) {
+            allLoaded = false;
+            break;
+          }
+        if (allLoaded) this.psb.b = null;
+      }
     }
     return this.textures.get(key);
   }

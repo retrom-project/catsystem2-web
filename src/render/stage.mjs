@@ -48,7 +48,8 @@ export class StageRenderer {
     this.graphicsDevice?.close();
     this.gpu?.close();
     this.effects = new WeakMap();
-    if (this.plane) this.plane.width = this.plane.height = this.mask.width = this.mask.height = 0;
+    if (this._plane) this._plane.width = this._plane.height = 0;
+    if (this._mask) this._mask.width = this._mask.height = 0;
     stageSurfaceOwner(this).clear();
     this.surfaceTargets.clear();
     this.surfaceDepths.clear();
@@ -70,12 +71,30 @@ export class StageRenderer {
     this.effects = new WeakMap();
     if (renderer) this.attach(renderer, emote);
   }
+  get plane() {
+    return (this._plane ??= new OffscreenCanvas(
+      this.renderer.canvas.width,
+      this.renderer.canvas.height,
+    ));
+  }
+  set plane(value) {
+    this._plane = value;
+  }
+  get mask() {
+    return (this._mask ??= new OffscreenCanvas(
+      this.renderer.canvas.width,
+      this.renderer.canvas.height,
+    ));
+  }
+  set mask(value) {
+    this._mask = value;
+  }
   attach(renderer, emote) {
     if (this.renderer) throw new Error('Stage renderer already has a presentation target');
     this.renderer = renderer;
     this.emote = emote;
-    this.plane = new OffscreenCanvas(renderer.canvas.width, renderer.canvas.height);
-    this.mask = new OffscreenCanvas(renderer.canvas.width, renderer.canvas.height);
+    this._plane = null;
+    this._mask = null;
     this.gpu = new ParticlesGL(renderer.canvas.width, renderer.canvas.height, this.graphicsDevice);
     this.bindGraphicsDevice(this.gpu.graphicsDevice);
   }

@@ -67,7 +67,12 @@ export function blendTypePixel(output, at, input, offset, opacity, mode, affine)
   const alpha = (((input[offset + 3] + 1) * (opacity & 65535)) >>> 8) & 255,
     destinationAlpha = output[at + 3];
   if (!alpha) {
-    if (!destinationAlpha) output.set([input[offset], input[offset + 1], input[offset + 2], 0], at);
+    if (!destinationAlpha) {
+      output[at] = input[offset];
+      output[at + 1] = input[offset + 1];
+      output[at + 2] = input[offset + 2];
+      output[at + 3] = 0;
+    }
     return;
   }
   let overlap = alpha * destinationAlpha,
@@ -114,7 +119,10 @@ function blendAffineBitmapPixel(output, at, input, offset, opacity) {
     destinationAlpha = output[at + 3];
   if (!alpha) return;
   if (alpha === 255 || !destinationAlpha) {
-    output.set([input[offset], input[offset + 1], input[offset + 2], alpha], at);
+    output[at] = input[offset];
+    output[at + 1] = input[offset + 1];
+    output[at + 2] = input[offset + 2];
+    output[at + 3] = alpha;
   } else if (destinationAlpha === 255) {
     for (let c = 0; c < 3; c++)
       output[at + c] += Math.imul(input[offset + c] - output[at + c], alpha) >> 8;
@@ -184,12 +192,30 @@ export function rasterizeRetainedBitmap(
   } = {},
 ) {
   if (!item.visible || !item.alpha || !state.width || !state.height) return;
+  let hasAlpha = false;
+  if (state.bpp === 4) {
+    if (state.alphaHint === 2) hasAlpha = true;
+    else if (!state.alphaHint) {
+      const pixelWords = packedBitmapWords(pixels);
+      if (pixelWords) {
+        for (let i = 0; i < pixelWords.length; i++) {
+          if (pixelWords[i] >>> 24 !== 255) {
+            hasAlpha = true;
+            break;
+          }
+        }
+      } else {
+        for (let i = 3; i < pixels.length; i += 4) {
+          if (pixels[i] !== 255) {
+            hasAlpha = true;
+            break;
+          }
+        }
+      }
+    }
+  }
   const mask = state.mask ?? 0,
     blend = state.blendType ?? 0,
-    hasAlpha =
-      state.bpp === 4 &&
-      (state.alphaHint === 2 ||
-        (!state.alphaHint && pixels.some((v, i) => i % 4 === 3 && v !== 255))),
     copy = item.alpha === 255 && !hasAlpha,
     useBlend = Boolean(blend && !copy),
     clip = [
@@ -306,20 +332,20 @@ export function rasterizeRetainedBitmap(
       continue;
     }
     if (normal && state.bpp === 3) {
-      for (let column = 0; column < count; column++)
-        output.set(
-          [
-            input[start + column * 4],
-            input[start + column * 4 + 1],
-            input[start + column * 4 + 2],
-            255,
-          ],
-          at + column * 4,
-        );
+      for (let column = 0, s = start, d = at; column < count; column++, s += 4, d += 4) {
+        output[d] = input[s];
+        output[d + 1] = input[s + 1];
+        output[d + 2] = input[s + 2];
+        output[d + 3] = 255;
+      }
       continue;
     }
-    if (preserveTransparentRGB && normal && area[0] > 0 && emptyPixel(output, at - 4))
-      output.set([input[start], input[start + 1], input[start + 2], 0], at - 4);
+    if (preserveTransparentRGB && normal && area[0] > 0 && emptyPixel(output, at - 4)) {
+      output[at - 4] = input[start];
+      output[at - 3] = input[start + 1];
+      output[at - 2] = input[start + 2];
+      output[at - 1] = 0;
+    }
     if (copyToClear) output.set(input.subarray(start, start + count * 4), at);
     else if (packedBlend)
       blendPackedRow(output, at, input, start, count, outputWords, inputWords, item.alpha);

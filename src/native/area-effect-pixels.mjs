@@ -27,54 +27,118 @@ export function blendAreaPixels(
   const alpha = kind === 28 || kind === 31,
     extended = kind === 30 || kind === 31,
     placed = alpha || positionedWipeMask,
-    [placeX, placeY] = placed ? maskOrigin : [0, 0],
-    [maskX, maskY] = placed ? [0, 0] : maskOrigin;
-  for (let y = 0; y < blendHeight; y++)
-    for (let x = 0; x < blendWidth; x++) {
-      const input = physicalPixel(
-          source,
-          sourceOrigin[0] + x + placeX,
-          sourceOrigin[1] + y + placeY,
-        ),
-        target = ((height - 1 - y - placeY) * width + x + placeX) * 4,
-        end =
-          destination &&
-          physicalPixel(
-            destination,
-            destinationOrigin[0] + x + placeX,
-            destinationOrigin[1] + y + placeY,
-          ),
-        level = mask ? mask.rgba[physicalPixel(mask, x + maskX, y + maskY) + 2] : 0;
-      let weight;
-      if (kind === 27)
-        weight = Math.min(256, Math.floor((Math.imul(elapsed, 256) >>> 0) / duration));
-      else if (extended) {
-        const delay = duration - Math.floor(Math.imul(duration, level) / 255);
-        weight = Math.max(
-          0,
-          Math.min(256, Math.floor(Math.imul(elapsed - delay, 256) / blendDuration)),
-        );
-      } else
-        weight = Math.max(
-          0,
-          Math.min(256, Math.floor((Math.imul(elapsed, 512) >>> 0) / duration) - 256 + level),
-        );
-      if (alpha) {
-        const a = (source.rgba[input + 3] * weight) >> 8;
-        output[target + 3] = fadeIn ? a : 255 - a;
-      } else if (kind === 29) {
-        const previous = level < 256 - Math.floor((Math.imul(elapsed, 256) >>> 0) / duration);
-        output.set(
-          previous
-            ? source.rgba.subarray(input, input + 4)
-            : destination.rgba.subarray(end, end + 4),
-          target,
-        );
-      } else
-        for (let c = 0; c < 4; c++)
-          output[target + c] =
-            (source.rgba[input + c] * (256 - weight) + destination.rgba[end + c] * weight) >> 8;
+    placeX = placed ? maskOrigin[0] : 0,
+    placeY = placed ? maskOrigin[1] : 0,
+    maskX = placed ? 0 : maskOrigin[0],
+    maskY = placed ? 0 : maskOrigin[1],
+    srcRgba = source.rgba,
+    srcW = source.width,
+    srcH = source.height,
+    srcBaseX = sourceOrigin[0] + placeX,
+    srcBaseY = sourceOrigin[1] + placeY,
+    dstRgba = destination?.rgba ?? null,
+    dstW = destination?.width ?? 0,
+    dstH = destination?.height ?? 0,
+    dstBaseX = destination ? destinationOrigin[0] + placeX : 0,
+    dstBaseY = destination ? destinationOrigin[1] + placeY : 0,
+    maskRgba = mask?.rgba ?? null,
+    maskW = mask?.width ?? 0,
+    maskH = mask?.height ?? 0;
+
+  let constWeight = 0,
+    weightLut = null,
+    wipeThreshold = 0;
+  if (kind === 27) {
+    constWeight = Math.min(256, Math.floor((Math.imul(elapsed, 256) >>> 0) / duration));
+  } else if (kind === 29) {
+    wipeThreshold = 256 - Math.floor((Math.imul(elapsed, 256) >>> 0) / duration);
+  } else if (extended) {
+    weightLut = new Uint16Array(256);
+    for (let level = 0; level < 256; level++) {
+      const delay = duration - Math.floor(Math.imul(duration, level) / 255);
+      weightLut[level] = Math.max(
+        0,
+        Math.min(256, Math.floor(Math.imul(elapsed - delay, 256) / blendDuration)),
+      );
     }
+  } else {
+    const base = Math.floor((Math.imul(elapsed, 512) >>> 0) / duration) - 256;
+    weightLut = new Uint16Array(256);
+    for (let level = 0; level < 256; level++)
+      weightLut[level] = Math.max(0, Math.min(256, base + level));
+  }
+
+  if (alpha) {
+    for (let y = 0; y < blendHeight; y++) {
+      let srcAt = ((srcH - 1 - (srcBaseY + y)) * srcW + srcBaseX) * 4,
+        outAt = ((height - 1 - y - placeY) * width + placeX) * 4,
+        maskAt = maskRgba ? ((maskH - 1 - (y + maskY)) * maskW + maskX) * 4 + 2 : 0;
+      for (let x = 0; x < blendWidth; x++, srcAt += 4, outAt += 4, maskAt += 4) {
+        const weight = weightLut[maskRgba ? maskRgba[maskAt] : 0],
+          a = (srcRgba[srcAt + 3] * weight) >> 8;
+        output[outAt + 3] = fadeIn ? a : 255 - a;
+      }
+    }
+    return;
+  }
+
+  if (kind === 29) {
+    for (let y = 0; y < blendHeight; y++) {
+      let srcAt = ((srcH - 1 - (srcBaseY + y)) * srcW + srcBaseX) * 4,
+        dstAt = ((dstH - 1 - (dstBaseY + y)) * dstW + dstBaseX) * 4,
+        outAt = ((height - 1 - y - placeY) * width + placeX) * 4,
+        maskAt = maskRgba ? ((maskH - 1 - (y + maskY)) * maskW + maskX) * 4 + 2 : 0;
+      for (let x = 0; x < blendWidth; x++, srcAt += 4, dstAt += 4, outAt += 4, maskAt += 4) {
+        const level = maskRgba ? maskRgba[maskAt] : 0;
+        if (level < wipeThreshold) {
+          output[outAt] = srcRgba[srcAt];
+          output[outAt + 1] = srcRgba[srcAt + 1];
+          output[outAt + 2] = srcRgba[srcAt + 2];
+          output[outAt + 3] = srcRgba[srcAt + 3];
+        } else {
+          output[outAt] = dstRgba[dstAt];
+          output[outAt + 1] = dstRgba[dstAt + 1];
+          output[outAt + 2] = dstRgba[dstAt + 2];
+          output[outAt + 3] = dstRgba[dstAt + 3];
+        }
+      }
+    }
+    return;
+  }
+
+  if (kind === 27) {
+    const invWeight = 256 - constWeight;
+    for (let y = 0; y < blendHeight; y++) {
+      let srcAt = ((srcH - 1 - (srcBaseY + y)) * srcW + srcBaseX) * 4,
+        dstAt = ((dstH - 1 - (dstBaseY + y)) * dstW + dstBaseX) * 4,
+        outAt = ((height - 1 - y - placeY) * width + placeX) * 4;
+      for (let x = 0; x < blendWidth; x++, srcAt += 4, dstAt += 4, outAt += 4) {
+        output[outAt] = (srcRgba[srcAt] * invWeight + dstRgba[dstAt] * constWeight) >> 8;
+        output[outAt + 1] =
+          (srcRgba[srcAt + 1] * invWeight + dstRgba[dstAt + 1] * constWeight) >> 8;
+        output[outAt + 2] =
+          (srcRgba[srcAt + 2] * invWeight + dstRgba[dstAt + 2] * constWeight) >> 8;
+        output[outAt + 3] =
+          (srcRgba[srcAt + 3] * invWeight + dstRgba[dstAt + 3] * constWeight) >> 8;
+      }
+    }
+    return;
+  }
+
+  for (let y = 0; y < blendHeight; y++) {
+    let srcAt = ((srcH - 1 - (srcBaseY + y)) * srcW + srcBaseX) * 4,
+      dstAt = ((dstH - 1 - (dstBaseY + y)) * dstW + dstBaseX) * 4,
+      outAt = ((height - 1 - y - placeY) * width + placeX) * 4,
+      maskAt = maskRgba ? ((maskH - 1 - (y + maskY)) * maskW + maskX) * 4 + 2 : 0;
+    for (let x = 0; x < blendWidth; x++, srcAt += 4, dstAt += 4, outAt += 4, maskAt += 4) {
+      const weight = weightLut[maskRgba ? maskRgba[maskAt] : 0],
+        invWeight = 256 - weight;
+      output[outAt] = (srcRgba[srcAt] * invWeight + dstRgba[dstAt] * weight) >> 8;
+      output[outAt + 1] = (srcRgba[srcAt + 1] * invWeight + dstRgba[dstAt + 1] * weight) >> 8;
+      output[outAt + 2] = (srcRgba[srcAt + 2] * invWeight + dstRgba[dstAt + 2] * weight) >> 8;
+      output[outAt + 3] = (srcRgba[srcAt + 3] * invWeight + dstRgba[dstAt + 3] * weight) >> 8;
+    }
+  }
 }
 // Only the hidden RGB of fully transparent borrowed pixels is replaced.
 export async function prepareAreaWipeSource(
@@ -99,7 +163,9 @@ export async function prepareAreaWipeSource(
         input[at + 3]
       )
         continue;
-      input.set(output.subarray(target, target + 3), at);
+      input[at] = output[target];
+      input[at + 1] = output[target + 1];
+      input[at + 2] = output[target + 2];
       changed = true;
     }
   if (changed) {

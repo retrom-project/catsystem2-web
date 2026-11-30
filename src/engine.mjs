@@ -225,10 +225,7 @@ export class CatSystem2 {
       this.images.game = this.game;
       const { width, height } = this.game;
       if (this.canvas.width !== width || this.canvas.height !== height)
-        for (const target of [this.canvas, this.renderer.base, this.renderer.buffer]) {
-          target.width = width;
-          target.height = height;
-        }
+        this.renderer.resize(width, height);
     }
     this.motionLibrary = new MotionLibrary(this.game, {
       profile: this.nativeProfile,

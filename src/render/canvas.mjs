@@ -11,10 +11,46 @@ export class CanvasRenderer {
     this.fontFaces = new Set();
     this.fontMetadata = [];
     this.pendingFonts = new Map();
-    this.base = new OffscreenCanvas(canvas.width, canvas.height);
-    this.baseContext = this.base.getContext('2d');
-    this.buffer = new OffscreenCanvas(canvas.width, canvas.height);
-    this.ctx = this.buffer.getContext('2d');
+    this._base = null;
+    this._baseContext = null;
+    this._buffer = null;
+    this._ctx = null;
+  }
+  get base() {
+    return (this._base ??= new OffscreenCanvas(this.canvas.width, this.canvas.height));
+  }
+  set base(value) {
+    this._base = value;
+  }
+  get baseContext() {
+    return (this._baseContext ??= this.base.getContext('2d'));
+  }
+  set baseContext(value) {
+    this._baseContext = value;
+  }
+  get buffer() {
+    return (this._buffer ??= new OffscreenCanvas(this.canvas.width, this.canvas.height));
+  }
+  set buffer(value) {
+    this._buffer = value;
+  }
+  get ctx() {
+    return (this._ctx ??= this.buffer.getContext('2d'));
+  }
+  set ctx(value) {
+    this._ctx = value;
+  }
+  resize(width, height) {
+    this.canvas.width = width;
+    this.canvas.height = height;
+    if (this._base) {
+      this._base.width = width;
+      this._base.height = height;
+    }
+    if (this._buffer) {
+      this._buffer.width = width;
+      this._buffer.height = height;
+    }
   }
   frameCanvas(frame) {
     if (!this.frames.has(frame)) {

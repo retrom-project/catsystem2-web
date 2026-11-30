@@ -177,6 +177,7 @@ function outputState(state, pixels) {
 
 export class NativeRetainedDraw {
   #lastForce = null;
+  #spareRows = null;
 
   constructor(world) {
     this.world = world;
@@ -769,13 +770,22 @@ export class NativeRetainedDraw {
         area[2] === renderer.width &&
         area.every(Number.isInteger) &&
         bitmapPixels instanceof Uint8ClampedArray &&
-        bitmapPixels.buffer instanceof ArrayBuffer,
-      rows = band
-        ? new Uint8ClampedArray((area[3] - area[1]) * rowBytes)
-        : reuse
-          ? bitmapPixels.slice(start, start + (area[3] - area[1]) * rowBytes)
-          : new Uint8ClampedArray(replaceRows ? bitmapPixels.length : bitmapPixels),
-      clearSources =
+        bitmapPixels.buffer instanceof ArrayBuffer;
+    let reusedSpare = false,
+      rows;
+    if (band) rows = new Uint8ClampedArray((area[3] - area[1]) * rowBytes);
+    else if (reuse) rows = bitmapPixels.slice(start, start + (area[3] - area[1]) * rowBytes);
+    else if (
+      replaceRows &&
+      this.#spareRows &&
+      this.#spareRows.length === bitmapPixels.length &&
+      this.#spareRows !== bitmapPixels
+    ) {
+      rows = this.#spareRows;
+      this.#spareRows = null;
+      reusedSpare = true;
+    } else rows = new Uint8ClampedArray(replaceRows ? bitmapPixels.length : bitmapPixels);
+    const clearSources =
         replaceRows && renderer.clearColor === 0 && draw.state.pending && items.length <= 32
           ? readyRasterSources(graphics, bitmap, bitmapPixels, items)
           : null,
@@ -803,6 +813,8 @@ export class NativeRetainedDraw {
         end = (renderer.height - area[1]) * rowBytes;
       rows.set(bitmapPixels.subarray(0, first));
       rows.set(bitmapPixels.subarray(end), end);
+      if (reusedSpare && !renderer.externalPaint && renderer.clearColor === 0)
+        rows.fill(0, first, end);
     }
     let publication = null,
       revision,
@@ -941,6 +953,20 @@ export class NativeRetainedDraw {
     } finally {
       if (publication) publication.publishing = false;
     }
+    const recyclePrevious = () => {
+      if (
+        !reuse &&
+        publication &&
+        previous &&
+        !previous.borrowed &&
+        !previous.publishing &&
+        previous.pixels !== rows &&
+        previous.pixels instanceof Uint8ClampedArray &&
+        previous.pixels.length === rows.length &&
+        this.#lastForce?.backing !== previous
+      )
+        this.#spareRows = previous.pixels;
+    };
     if (
       hasArea &&
       this.#lastForce === remembered &&
@@ -961,6 +987,7 @@ export class NativeRetainedDraw {
             touched: [renderer.height, 0],
             texturePublication,
           };
+          recyclePrevious();
           return;
         }
         if (prior && reuse && !forceOutput) {
@@ -973,6 +1000,7 @@ export class NativeRetainedDraw {
       }
       this.#lastForce = null;
     }
+    recyclePrevious();
   }
   async remove(draw, key) {
     const id = this.key(draw, key),
@@ -994,10 +1022,12 @@ export class NativeRetainedDraw {
   }
   restore(state) {
     this.#lastForce = null;
+    this.#spareRows = null;
     this.items = new Map(structuredClone(state.items));
   }
   async close() {
     this.#lastForce = null;
+    this.#spareRows = null;
     for (const record of this.items.values()) await this.sources.release(record.source);
     this.items.clear();
   }

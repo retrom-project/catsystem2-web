@@ -215,7 +215,7 @@ export class AudioMixer {
     if (buffer.length * buffer.numberOfChannels > maxSamples) return null;
     this.sourceRates.set(buffer, sourceSampleRate(bytes) || buffer.sampleRate);
     this.sourceMetadata.set(buffer, readAudioSource(bytes, buffer));
-    const pcm = sourcePCM(bytes, this.sourceMetadata.get(buffer), buffer);
+    const pcm = sourcePCM(bytes, this.sourceMetadata.get(buffer), buffer, { lazy: true });
     if (Number.isFinite(maxSamples)) {
       const windows = new NativePCMWindows(pcm);
       windows.fill(0, pcm.pcm.subarray(0, windows.halfSecondBytes * 8), { initial: true });
