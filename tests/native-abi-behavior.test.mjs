@@ -28,6 +28,7 @@ import { encodeMotionRecords } from '../src/motion/checkpoint.mjs';
 import { nativeMotion } from '../src/native/motion.mjs';
 import { NativeMovies, nativeSingletonMovie } from '../src/native/movie.mjs';
 import { NativeHandles } from '../src/native/handles.mjs';
+import { encodeDisplayLog, decodeDisplayLog } from '../src/native/text-log.mjs';
 import { startupVersionImage, startupXML } from './fixtures/ordinary-startup.mjs';
 
 for (const profile of Object.keys(NATIVE_ABIS)) {
@@ -1211,4 +1212,46 @@ test('2.5.3.19 compact motion setState preserves display word and singleton movi
   assert.equal((await nativeSingletonMovie(0x10d, [], {}, { id: 7 }, movies2, () => '')).value, 1);
   assert.equal((await nativeSingletonMovie(0x10c, [], {}, { id: 7 }, movies2, () => '')).value, 1);
   assert.equal(movies2.sessions.size, 0);
+});
+
+test('all registered ABIs route shifted window events 20, 21, and active close/title preparation 158 through sound canonical channel', () => {
+  for (const [profile, abi] of Object.entries(NATIVE_ABIS)) {
+    const cursorVisibility = abi.messages.cursorVisibility ?? 22,
+      eventShift = cursorVisibility - 22;
+    assert.equal(
+      mapABIMessage(profile, 'sound', 'canonical', 21 + eventShift),
+      21,
+      `${profile} must map shifted return-to-title event ${21 + eventShift} to canonical 21`,
+    );
+    assert.doesNotThrow(
+      () => mapABIMessage(profile, 'sound', 'canonical', 20 + eventShift),
+      `${profile} must accept shifted config event ${20 + eventShift}`,
+    );
+    const sends158 =
+      abi.messages.windowClosePreparation !== false ||
+      abi.messages.windowTitleConfirmation?.prepare !== false;
+    if (sends158) {
+      assert.equal(
+        mapABIMessage(profile, 'sound', 'canonical', 158),
+        158,
+        `${profile} must accept window preparation event 158`,
+      );
+    }
+  }
+});
+
+test('encodeDisplayLog pads 7-word blocks when serializing 8-word display log records', () => {
+  const encoded = encodeDisplayLog(
+    {
+      blockBase: 0,
+      rowBase: 0,
+      scenes: [Uint8Array.of(0x61)],
+      blocks: [[0, 0, 1, 0, 0, 0xffffffff, 7]],
+      rows: [{ tag: 0, first: Uint8Array.of(0x62), second: new Uint8Array() }],
+      speakers: [],
+    },
+    8,
+  );
+  const decoded = decodeDisplayLog(encoded, 8);
+  assert.deepEqual(decoded.blocks, [[0, 0, 1, 0, 0, 0xffffffff, 7, 0xffffffff]]);
 });

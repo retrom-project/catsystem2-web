@@ -351,6 +351,7 @@ function deriveLegacy63ABI({
             { min: 190 + soundDelta, max: 190 + soundDelta, offset: soundShift },
             { min: 19, max: 19, offset: 0 },
             { min: 20, max: 20, offset: 1 },
+            { min: 158, max: 158, offset: 0 },
             ...[1, 2, 3].map((id) => ({ min: id, max: id, offset: 0 })),
             ...shiftedSoundBaseIds.map((id) => ({ min: id - 1, max: id - 1, offset: 1 })),
             ...soundRaw.map((raw) => ({ min: raw, max: raw, offset: soundShift })),
@@ -1617,6 +1618,7 @@ function deriveEngine19ABI({
           unmapped: 'reject',
           canonical: [
             toMessage(19),
+            toMessage(20, 1),
             ...[1, 2, 3].map((id) => toMessage(id)),
             toMessage(21, 1),
             ...soundMessages.map((id) => toMessage(id, soundShift)),

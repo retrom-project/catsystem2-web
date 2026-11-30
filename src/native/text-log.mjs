@@ -147,7 +147,9 @@ export function encodeDisplayLog(model, blockWords = 7) {
   word(sections[0], model.scenes.length);
   model.scenes.forEach((b) => str(sections[0], b));
   word(sections[1], model.blocks.length);
-  model.blocks.forEach((b) => b.slice(0, blockWords).forEach((n) => word(sections[1], n)));
+  model.blocks.forEach((b) => {
+    for (let j = 0; j < blockWords; j++) word(sections[1], b[j] ?? 0xffffffff);
+  });
   word(sections[2], model.rows.length);
   model.rows.forEach((r) => {
     word(sections[2], r.tag);
