@@ -15,6 +15,11 @@ export class CanvasRenderer {
     this._baseContext = null;
     this._buffer = null;
     this._ctx = null;
+    this._direct = false;
+  }
+  get directContext() {
+    this._direct = true;
+    return this.context;
   }
   get base() {
     return (this._base ??= new OffscreenCanvas(this.canvas.width, this.canvas.height));
@@ -72,14 +77,18 @@ export class CanvasRenderer {
   clearBase() {
     this.baseContext.clearRect(0, 0, this.base.width, this.base.height);
   }
-  begin() {
-    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.ctx.globalAlpha = 1;
-    this.ctx.globalCompositeOperation = 'source-over';
-    this.ctx.fillStyle = '#000';
-    this.ctx.fillRect(0, 0, this.buffer.width, this.buffer.height);
+  begin(context = this.ctx) {
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.globalAlpha = 1;
+    context.globalCompositeOperation = 'source-over';
+    context.fillStyle = '#000';
+    context.fillRect(0, 0, context.canvas.width, context.canvas.height);
   }
   present() {
+    if (this._direct) {
+      this._direct = false;
+      return;
+    }
     this.context.drawImage(this.buffer, 0, 0);
   }
   async image(name, id, x, y, alpha = 1, options = {}) {

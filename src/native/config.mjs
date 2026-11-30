@@ -10,14 +10,18 @@ import { NativeScriptReplacements } from './script-replacement.mjs';
 import { NATIVE_ABIS, nativeABI, nativeABIBehavior } from './abi/index.mjs';
 import { serializeNativePreferences } from './preferences.mjs';
 
-export const NATIVE_CONFIGURATION_LAYOUTS = Object.freeze(
-  Object.fromEntries(
-    Object.entries(NATIVE_ABIS).map(([profile, abi]) => [
-      profile,
-      { sizes: abi.configuration.blockSizes },
-    ]),
-  ),
-);
+const configurationLayoutsContainer = {};
+for (const profile of Object.keys(NATIVE_ABIS)) {
+  let cached = null;
+  Object.defineProperty(configurationLayoutsContainer, profile, {
+    enumerable: true,
+    configurable: false,
+    get() {
+      return (cached ??= { sizes: NATIVE_ABIS[profile].configuration.blockSizes });
+    },
+  });
+}
+export const NATIVE_CONFIGURATION_LAYOUTS = Object.freeze(configurationLayoutsContainer);
 
 const words = (bytes) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 const get = (bytes, index) => words(bytes).getUint32(index * 4, true);

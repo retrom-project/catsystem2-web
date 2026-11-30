@@ -1645,28 +1645,48 @@ function deriveEngine19ABI({
   };
 }
 
-const engine19 = deriveEngine19ABI();
+const rawABISpecs = [
+  [engine73.profile, engine73.engineVersion, () => engine73],
+  [engine74.profile, engine74.engineVersion, () => engine74],
+  [engine76.profile, engine76.engineVersion, () => engine76],
+  [engine80.profile, engine80.engineVersion, () => engine80],
+  [engine90.profile, engine90.engineVersion, () => engine90],
+  [engine92.profile, engine92.engineVersion, () => engine92],
+  [engine63.profile, engine63.engineVersion, () => engine63],
+  [engine67.profile, engine67.engineVersion, () => engine67],
+  [engine68.profile, engine68.engineVersion, () => engine68],
+  [engine58.profile, engine58.engineVersion, () => engine58],
+  [engine39.profile, engine39.engineVersion, () => engine39],
+  [engine37.profile, engine37.engineVersion, () => engine37],
+  [engine23.profile, engine23.engineVersion, () => engine23],
+  ['utatemeguri-engine-2.5.3.19', '2.5.3.19', () => deriveEngine19ABI()],
+];
 
-export const NATIVE_ABIS = freeze(
-  Object.fromEntries(
-    [
-      engine73,
-      engine74,
-      engine76,
-      engine80,
-      engine90,
-      engine92,
-      engine63,
-      engine67,
-      engine68,
-      engine58,
-      engine39,
-      engine37,
-      engine23,
-      engine19,
-    ].map((abi) => [abi.profile, resolveABI(abi)]),
-  ),
-);
+const resolvedABICache = new Map(),
+  abiGettersByVersion = new Map(),
+  abisContainer = {};
+for (const [profile, engineVersion, factory] of rawABISpecs) {
+  const get = () => {
+    let resolved = resolvedABICache.get(profile);
+    if (!resolved) {
+      resolved = freeze(resolveABI(factory()));
+      resolvedABICache.set(profile, resolved);
+    }
+    return resolved;
+  };
+  if (!abiGettersByVersion.has(engineVersion)) abiGettersByVersion.set(engineVersion, get);
+  Object.defineProperty(abisContainer, profile, {
+    enumerable: true,
+    configurable: false,
+    get,
+  });
+}
+
+export const NATIVE_ABIS = Object.freeze(abisContainer);
+
+export function nativeABIByVersion(version) {
+  return abiGettersByVersion.get(version)?.() ?? null;
+}
 
 const dynamicABIs = new Map();
 
@@ -1945,7 +1965,8 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       blockSizes,
       systemVoiceRows: 32,
       systemVoiceQueryWordIndex:
-        systemVoiceQueryWordIndex ?? engine19.configuration.systemVoiceQueryWordIndex,
+        systemVoiceQueryWordIndex ??
+        NATIVE_ABIS['utatemeguri-engine-2.5.3.19'].configuration.systemVoiceQueryWordIndex,
       particleTaskMessageStart,
       soundFirstMessage,
       areaOffset,
@@ -1982,7 +2003,7 @@ export function nativeFESCommonHead(profile, bytes) {
 
 export function abiForEngineVersion(version) {
   const abi =
-    Object.values(NATIVE_ABIS).find((candidate) => candidate.engineVersion === version) ??
+    nativeABIByVersion(version) ??
     [...dynamicABIs.values()].find((candidate) => candidate.engineVersion === version);
   if (!abi)
     throw new Error(

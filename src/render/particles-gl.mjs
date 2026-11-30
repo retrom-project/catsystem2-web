@@ -625,6 +625,44 @@ function settleNativeTextureCache(gpu) {
 function forgetNativeTextureReader(gpu, frame) {
   nativeTextureReadOwners.get(frame)?.readers.delete(gpu);
 }
+const fast2dVertexSource = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 position;
+layout(location=1) in vec4 diffuse;
+layout(location=2) in vec2 texcoord;
+uniform vec2 resolution;
+uniform bool backgroundPass;
+out vec4 vertexColor;
+out vec2 uv;
+void main(){
+  float clipW=backgroundPass?1.0:1.0/position.w;
+  vec2 xy=position.xy+(backgroundPass?vec2(0.0):vec2(0.5));
+  gl_Position=vec4((xy/resolution*vec2(2.0,2.0)-vec2(1.0))*clipW,(position.z*2.0-1.0)*clipW,clipW);
+  vertexColor=diffuse;uv=texcoord;gl_PointSize=1.0;
+}`;
+const fast2dFragmentSource = `#version 300 es
+precision highp float;
+precision highp int;
+in vec4 vertexColor;
+in vec2 uv;
+uniform sampler2D image;
+uniform bool backgroundPass;
+uniform int directModulation;
+uniform bool alphaTest;
+uniform int alphaFunction;
+uniform float alphaReference;
+out vec4 color;
+void main(){
+  if(backgroundPass){color=texture(image,uv);return;}
+  color=texture(image,uv)*vertexColor;
+  if(directModulation==5)color.rgb*=2.0;
+  color=clamp(color,0.0,1.0);
+  if(alphaTest){
+    float a=floor(color.a*255.0+0.5);
+    bool pass=alphaFunction==8||(alphaFunction==2&&a<alphaReference)||(alphaFunction==3&&a==alphaReference)||(alphaFunction==4&&a<=alphaReference)||(alphaFunction==5&&a>alphaReference)||(alphaFunction==6&&a!=alphaReference)||(alphaFunction==7&&a>=alphaReference);
+    if(!pass)discard;
+  }
+}`;
 const vertexSource = `#version 300 es
 precision highp float;
 layout(location=0) in vec4 position;
@@ -1121,6 +1159,7 @@ function glShadowState(gpu) {
       scissorEnabled: false,
       shadowStateValid: false,
       textureSamplerMode: new WeakMap(),
+      uberProgram: null,
     };
     nativeGLShadowStates.set(gpu, state);
   }
@@ -1208,56 +1247,30 @@ export class ParticlesGL {
       }
       return s;
     };
-    this.program = gl.createProgram();
-    for (const [type, source] of [
-      [gl.VERTEX_SHADER, vertexSource],
-      [gl.FRAGMENT_SHADER, fragmentSource],
-    ]) {
-      const compiled = shader(type, source);
-      gl.attachShader(this.program, compiled);
-      gl.deleteShader(compiled);
-    }
-    gl.linkProgram(this.program);
-    if (!gl.getProgramParameter(this.program, gl.LINK_STATUS))
-      throw new Error(gl.getProgramInfoLog(this.program));
+    const compileProgram = (vSource, fSource) => {
+      const program = gl.createProgram();
+      for (const [type, source] of [
+        [gl.VERTEX_SHADER, vSource],
+        [gl.FRAGMENT_SHADER, fSource],
+      ]) {
+        const compiled = shader(type, source);
+        gl.attachShader(program, compiled);
+        gl.deleteShader(compiled);
+      }
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+        throw new Error(gl.getProgramInfoLog(program));
+      return program;
+    };
+    this.program = compileProgram(fast2dVertexSource, fast2dFragmentSource);
     gl.useProgram(this.program);
     this.uniform = nativeTextureRecord(
       Object.fromEntries(
         [
           'resolution',
           'backgroundPass',
-          'effekseerPass',
-          'effekseerTextured',
-          'effekseerCamera',
-          'effekseerProjection',
-          'effekseerViewportSize',
           'image',
-          'addressMode',
-          'filters',
-          'borderColor',
-          'srgbTexture',
-          'textureOperations',
           'directModulation',
-          'followingColorOperation',
-          'textureColorArgs',
-          'textureAlphaArgs',
-          'textureFactor',
-          'textureConstant',
-          'nativeAnisotropy',
-          'maxAnisotropy',
-          'hardwareSample',
-          'srgbWrite',
-          'destination',
-          'blending',
-          'blendFactors',
-          'blendOperations',
-          'blendConstant',
-          'fogEnabled',
-          'fogMode',
-          'fogParameters',
-          'fogColor',
-          'lineAntialias',
-          'lineSegment',
           'alphaTest',
           'alphaFunction',
           'alphaReference',
@@ -1305,6 +1318,7 @@ export class ParticlesGL {
       scissorEnabled: false,
       shadowStateValid: false,
       textureSamplerMode: new WeakMap(),
+      uberProgram: null,
     });
     this.textureTransparency = new WeakMap();
     this.pendingTextureTransparency = new Map();
@@ -1313,7 +1327,6 @@ export class ParticlesGL {
     this.textureBudget = 128 * 1024 * 1024;
     this.ownedTextures = new Set([this.background, this.destination]);
     gl.uniform1i(this.uniform.image, 0);
-    gl.uniform1i(this.uniform.destination, 1);
     gl.uniform2f(this.uniform.resolution, width, height);
     this.targetTexture = gl.createTexture();
     this.ownedTextures.add(this.targetTexture);
@@ -1435,7 +1448,8 @@ export class ParticlesGL {
       ) &&
       [...this.nativeDepth].every((d) => gl.isTexture(d.texture)) &&
       (!this.depthProgram || gl.isProgram(this.depthProgram.program)) &&
-      (!this.blendProgram || gl.isProgram(this.blendProgram.program))
+      (!this.blendProgram || gl.isProgram(this.blendProgram.program)) &&
+      (!glShadowState(this).uberProgram || gl.isProgram(glShadowState(this).uberProgram.program))
     );
   }
   invalidateContents() {
@@ -1511,6 +1525,7 @@ export class ParticlesGL {
         nativeDepth: new Set(depths),
       });
       nativeTextureCacheStorage.set(this, nativeTextureCacheStorage.get(next));
+      nativeGLShadowStates.set(this, nativeGLShadowStates.get(next));
       rememberNativeTextureCache(this);
       if (this.gl.isVertexArray(previousVertexArray))
         this.gl.deleteVertexArray(previousVertexArray);
@@ -2495,7 +2510,7 @@ export class ParticlesGL {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, addressing[addrV]);
         samplerModes.set(texture, modeKey);
       }
-    } else if (hardwareSample) {
+    } else if (hardwareSample && (this.ownedTextures.has(texture) || frame?.nativeTarget)) {
       const addrU = samplers.get(1),
         addrV = samplers.get(2),
         mag = samplers.get(5),
@@ -2519,6 +2534,83 @@ export class ParticlesGL {
       samplerModes.set(texture, -1);
     }
     return texture;
+  }
+  #ensureUberProgram() {
+    const shadow = glShadowState(this);
+    if (shadow.uberProgram) return shadow.uberProgram;
+    const gl = this.gl,
+      shader = (type, source) => {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, source);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          const message = gl.getShaderInfoLog(s);
+          gl.deleteShader(s);
+          throw new Error(message);
+        }
+        return s;
+      },
+      program = gl.createProgram();
+    for (const [type, source] of [
+      [gl.VERTEX_SHADER, vertexSource],
+      [gl.FRAGMENT_SHADER, fragmentSource],
+    ]) {
+      const compiled = shader(type, source);
+      gl.attachShader(program, compiled);
+      gl.deleteShader(compiled);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      const message = gl.getProgramInfoLog(program);
+      gl.deleteProgram(program);
+      throw new Error(message);
+    }
+    const uniform = Object.fromEntries(
+      [
+        'resolution',
+        'backgroundPass',
+        'effekseerPass',
+        'effekseerTextured',
+        'effekseerCamera',
+        'effekseerProjection',
+        'effekseerViewportSize',
+        'image',
+        'addressMode',
+        'filters',
+        'borderColor',
+        'srgbTexture',
+        'textureOperations',
+        'directModulation',
+        'followingColorOperation',
+        'textureColorArgs',
+        'textureAlphaArgs',
+        'textureFactor',
+        'textureConstant',
+        'nativeAnisotropy',
+        'maxAnisotropy',
+        'hardwareSample',
+        'srgbWrite',
+        'destination',
+        'blending',
+        'blendFactors',
+        'blendOperations',
+        'blendConstant',
+        'fogEnabled',
+        'fogMode',
+        'fogParameters',
+        'fogColor',
+        'lineAntialias',
+        'lineSegment',
+        'alphaTest',
+        'alphaFunction',
+        'alphaReference',
+      ].map((n) => [n, gl.getUniformLocation(program, n)]),
+    );
+    gl.useProgram(program);
+    gl.uniform1i(uniform.image, 0);
+    gl.uniform1i(uniform.destination, 1);
+    shadow.uberProgram = { program, uniform };
+    return shadow.uberProgram;
   }
   drawGeometry(geometry, frame, options) {
     return this.#drawGeometry(geometry, frame, options);
@@ -2578,26 +2670,6 @@ export class ParticlesGL {
     );
     if (s.get(27) || s.get(194)) this.requireTargetContent(this.target);
     bindShadowFramebuffer(this, gl.FRAMEBUFFER, this.target.framebuffer);
-    gl.useProgram(this.program);
-    this.bindVertexLayout();
-    gl.uniform1i(this.uniform.backgroundPass, 0);
-    gl.uniform1i(this.uniform.effekseerPass, Number(Boolean(effekseer)));
-    if (effekseer) {
-      gl.uniform1i(this.uniform.effekseerTextured, Number(Boolean(frame)));
-      gl.uniformMatrix4fv(this.uniform.effekseerCamera, false, effekseer.camera);
-      gl.uniformMatrix4fv(this.uniform.effekseerProjection, false, effekseer.projection);
-      gl.uniform2f(
-        this.uniform.effekseerViewportSize,
-        effekseer.viewport[2],
-        effekseer.viewport[3],
-      );
-      if (!frame)
-        frame = this.effekseerWhite ??= {
-          width: 1,
-          height: 1,
-          rgba: new Uint8Array([255, 255, 255, 255]),
-        };
-    }
     const addrU = t.get(1),
       addrV = t.get(2),
       magFilter = t.get(5),
@@ -2614,38 +2686,36 @@ export class ParticlesGL {
         addrU <= 3 &&
         addrV >= 1 &&
         addrV <= 3;
-    if (!texturePages) this.#bindGeometryTexture(frame, t, nativeAnisotropy, false, hardwareSample);
-    let discardTransparentPages = false;
-    gl.uniform1i(this.uniform.nativeAnisotropy, Number(Boolean(nativeAnisotropy)));
-    gl.uniform1i(this.uniform.hardwareSample, Number(hardwareSample));
-    gl.uniform1f(this.uniform.maxAnisotropy, Math.min(16, Math.max(1, t.get(10))));
-    gl.uniform2i(this.uniform.addressMode, addrU, addrV);
-    gl.uniform2i(this.uniform.filters, minFilter, magFilter);
-    gl.uniform4fv(this.uniform.borderColor, colorVector(t.get(4)));
-    gl.uniform1i(this.uniform.srgbTexture, Number(srgbTexture));
+    let discardTransparentPages = false,
+      directModulation = 0,
+      colorOperation = 4,
+      alphaOperation = 4,
+      colorArgs = null,
+      alphaArgs = null,
+      following = 0,
+      textureStage = null;
     // Programmable normal EFK PS replaces texture-stage operations. Keep the
     // inherited stages untouched; ordinary draws still validate/use them.
     if (!effekseer) {
-      const textureStage = state?.stages?.get(0),
-        colorOperation = textureStage?.get(1) ?? 4,
-        alphaOperation = textureStage?.get(4) ?? 4,
-        colorArgs = [
-          textureStage?.get(2) ?? 2,
-          textureStage?.get(3) ?? 0,
-          textureStage?.get(26) ?? 1,
-        ],
-        alphaArgs = [
-          textureStage?.get(5) ?? 2,
-          textureStage?.get(6) ?? 0,
-          textureStage?.get(27) ?? 1,
-        ];
+      textureStage = state?.stages?.get(0);
+      colorOperation = textureStage?.get(1) ?? 4;
+      alphaOperation = textureStage?.get(4) ?? 4;
+      colorArgs = [
+        textureStage?.get(2) ?? 2,
+        textureStage?.get(3) ?? 0,
+        textureStage?.get(26) ?? 1,
+      ];
+      alphaArgs = [
+        textureStage?.get(5) ?? 2,
+        textureStage?.get(6) ?? 0,
+        textureStage?.get(27) ?? 1,
+      ];
       for (const operation of [colorOperation, alphaOperation])
         if (operation < 1 || operation > 26 || [17, 22, 23].includes(operation))
           throw new Error(`D3D texture operation ${operation} requires dependent texture sampling`);
       for (const argument of [...colorArgs, ...alphaArgs])
         if (argument & ~63 || (argument & 15) > 6)
           throw new Error(`Invalid D3D texture-stage argument ${argument}`);
-      let following = 0;
       for (const [stage, states] of state?.stages || []) {
         if (!stage || states.get(1) === undefined || states.get(1) === 1) continue;
         if (
@@ -2667,7 +2737,7 @@ export class ParticlesGL {
       }
       const alphaFunction = s.get(25);
       // Wireframes can apply antialias coverage even without an explicit line viewport.
-      const directModulation =
+      directModulation =
         !lineViewport &&
         s.get(8) === 3 &&
         !s.get(194) &&
@@ -2686,46 +2756,104 @@ export class ParticlesGL {
         directModulation !== 0 &&
         s.get(15) &&
         (alphaFunction === 5 || (alphaFunction === 7 && (s.get(24) & 255) > 0)) &&
-        t.get(1) !== 4 &&
-        t.get(2) !== 4 &&
-        t.get(5) !== 3 &&
-        t.get(6) !== 3;
-      gl.uniform1i(this.uniform.directModulation, directModulation);
-      gl.uniform1i(this.uniform.followingColorOperation, following);
-      gl.uniform2i(this.uniform.textureOperations, colorOperation, alphaOperation);
-      gl.uniform3i(this.uniform.textureColorArgs, ...colorArgs);
-      gl.uniform3i(this.uniform.textureAlphaArgs, ...alphaArgs);
-      gl.uniform4fv(this.uniform.textureFactor, colorVector(s.get(60)));
-      gl.uniform4fv(this.uniform.textureConstant, colorVector(textureStage?.get(32) ?? 0xffffffff));
+        addrU !== 4 &&
+        addrV !== 4 &&
+        magFilter !== 3 &&
+        minFilter !== 3;
     }
-    gl.uniform1i(this.uniform.srgbWrite, Number(Boolean(s.get(194))));
-    gl.uniform1i(this.uniform.blending, Number(Boolean(s.get(27))));
-    gl.uniform4i(
-      this.uniform.blendFactors,
-      s.get(19),
-      s.get(20),
-      s.get(206) ? s.get(207) : s.get(19),
-      s.get(206) ? s.get(208) : s.get(20),
-    );
-    gl.uniform2i(this.uniform.blendOperations, s.get(171), s.get(206) ? s.get(209) : s.get(171));
-    gl.uniform4fv(this.uniform.blendConstant, colorVector(s.get(193)));
-    gl.uniform1i(this.uniform.fogEnabled, Number(Boolean(s.get(28))));
-    gl.uniform1i(this.uniform.fogMode, s.get(35));
-    gl.uniform4f(
-      this.uniform.fogParameters,
-      bitsFloat(s.get(36)),
-      bitsFloat(s.get(37)),
-      bitsFloat(s.get(38)),
-      0,
-    );
-    gl.uniform3fv(this.uniform.fogColor, colorVector(s.get(34)).slice(0, 3));
-    gl.uniform1i(this.uniform.lineAntialias, 0);
-    gl.uniform1i(this.uniform.alphaTest, Number(Boolean(s.get(15))));
-    gl.uniform1i(this.uniform.alphaFunction, s.get(25));
-    gl.uniform1f(
-      this.uniform.alphaReference,
-      effekseer ? Math.fround((s.get(24) & 255) / 255) : s.get(24) & 255,
-    );
+    const useFast2d =
+      !effekseer &&
+      hardwareSample &&
+      directModulation !== 0 &&
+      !s.get(194) &&
+      !s.get(28) &&
+      !s.get(176) &&
+      !glShadowState(this).uberProgram;
+    let activeUniform = this.uniform;
+    if (useFast2d) {
+      gl.useProgram(this.program);
+      this.bindVertexLayout();
+      gl.uniform2f(this.uniform.resolution, this.target.width, this.target.height);
+      gl.uniform1i(this.uniform.backgroundPass, 0);
+      gl.uniform1i(this.uniform.directModulation, directModulation);
+      gl.uniform1i(this.uniform.alphaTest, Number(Boolean(s.get(15))));
+      gl.uniform1i(this.uniform.alphaFunction, s.get(25));
+      gl.uniform1f(this.uniform.alphaReference, s.get(24) & 255);
+      if (!texturePages) this.#bindGeometryTexture(frame, t, false, false, true);
+    } else {
+      const uber = this.#ensureUberProgram();
+      activeUniform = uber.uniform;
+      gl.useProgram(uber.program);
+      this.bindVertexLayout();
+      gl.uniform2f(activeUniform.resolution, this.target.width, this.target.height);
+      gl.uniform1i(activeUniform.backgroundPass, 0);
+      gl.uniform1i(activeUniform.effekseerPass, Number(Boolean(effekseer)));
+      if (effekseer) {
+        gl.uniform1i(activeUniform.effekseerTextured, Number(Boolean(frame)));
+        gl.uniformMatrix4fv(activeUniform.effekseerCamera, false, effekseer.camera);
+        gl.uniformMatrix4fv(activeUniform.effekseerProjection, false, effekseer.projection);
+        gl.uniform2f(
+          activeUniform.effekseerViewportSize,
+          effekseer.viewport[2],
+          effekseer.viewport[3],
+        );
+        if (!frame)
+          frame = this.effekseerWhite ??= {
+            width: 1,
+            height: 1,
+            rgba: new Uint8Array([255, 255, 255, 255]),
+          };
+      }
+      if (!texturePages)
+        this.#bindGeometryTexture(frame, t, nativeAnisotropy, false, hardwareSample);
+      gl.uniform1i(activeUniform.nativeAnisotropy, Number(Boolean(nativeAnisotropy)));
+      gl.uniform1i(activeUniform.hardwareSample, Number(hardwareSample));
+      gl.uniform1f(activeUniform.maxAnisotropy, Math.min(16, Math.max(1, t.get(10))));
+      gl.uniform2i(activeUniform.addressMode, addrU, addrV);
+      gl.uniform2i(activeUniform.filters, minFilter, magFilter);
+      gl.uniform4fv(activeUniform.borderColor, colorVector(t.get(4)));
+      gl.uniform1i(activeUniform.srgbTexture, Number(srgbTexture));
+      if (!effekseer) {
+        gl.uniform1i(activeUniform.directModulation, directModulation);
+        gl.uniform1i(activeUniform.followingColorOperation, following);
+        gl.uniform2i(activeUniform.textureOperations, colorOperation, alphaOperation);
+        gl.uniform3i(activeUniform.textureColorArgs, ...colorArgs);
+        gl.uniform3i(activeUniform.textureAlphaArgs, ...alphaArgs);
+        gl.uniform4fv(activeUniform.textureFactor, colorVector(s.get(60)));
+        gl.uniform4fv(
+          activeUniform.textureConstant,
+          colorVector(textureStage?.get(32) ?? 0xffffffff),
+        );
+      }
+      gl.uniform1i(activeUniform.srgbWrite, Number(Boolean(s.get(194))));
+      gl.uniform1i(activeUniform.blending, Number(Boolean(s.get(27))));
+      gl.uniform4i(
+        activeUniform.blendFactors,
+        s.get(19),
+        s.get(20),
+        s.get(206) ? s.get(207) : s.get(19),
+        s.get(206) ? s.get(208) : s.get(20),
+      );
+      gl.uniform2i(activeUniform.blendOperations, s.get(171), s.get(206) ? s.get(209) : s.get(171));
+      gl.uniform4fv(activeUniform.blendConstant, colorVector(s.get(193)));
+      gl.uniform1i(activeUniform.fogEnabled, Number(Boolean(s.get(28))));
+      gl.uniform1i(activeUniform.fogMode, s.get(35));
+      gl.uniform4f(
+        activeUniform.fogParameters,
+        bitsFloat(s.get(36)),
+        bitsFloat(s.get(37)),
+        bitsFloat(s.get(38)),
+        0,
+      );
+      gl.uniform3fv(activeUniform.fogColor, colorVector(s.get(34)).slice(0, 3));
+      gl.uniform1i(activeUniform.lineAntialias, 0);
+      gl.uniform1i(activeUniform.alphaTest, Number(Boolean(s.get(15))));
+      gl.uniform1i(activeUniform.alphaFunction, s.get(25));
+      gl.uniform1f(
+        activeUniform.alphaReference,
+        effekseer ? Math.fround((s.get(24) & 255) / 255) : s.get(24) & 255,
+      );
+    }
     const capability = (key, enabled) => (enabled ? gl.enable(key) : gl.disable(key)),
       comparison = [
         null,
@@ -2871,7 +2999,7 @@ export class ParticlesGL {
       if (!length) return;
       const dx = (b.x - a.x) / length,
         dy = (b.y - a.y) / length;
-      gl.uniform4f(this.uniform.lineSegment, a.x, a.y, b.x, b.y);
+      gl.uniform4f(activeUniform.lineSegment, a.x, a.y, b.x, b.y);
       submit(gl.TRIANGLE_STRIP, [
         { ...a, x: a.x - dx * 0.5 + dy, y: a.y - dy * 0.5 - dx },
         { ...b, x: b.x + dx * 0.5 + dy, y: b.y + dy * 0.5 - dx },
@@ -2894,13 +3022,13 @@ export class ParticlesGL {
       if (s.get(176)) {
         setShadowScissor(this, true);
         gl.scissor(bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1]);
-        gl.uniform1i(this.uniform.lineAntialias, 1);
+        gl.uniform1i(activeUniform.lineAntialias, 1);
         for (const { vertices } of geometry) {
           if (!valid(vertices)) continue;
           const [a, b] = vertices;
           antialiasedLine(a, flat ? { ...b, color: a.color } : b);
         }
-        gl.uniform1i(this.uniform.lineAntialias, 0);
+        gl.uniform1i(activeUniform.lineAntialias, 0);
       } else {
         const pixels = [],
           separate = s.get(194);
@@ -2980,7 +3108,7 @@ export class ParticlesGL {
       } else if (s.get(8) === 2) {
         if (s.get(176)) {
           gl.disable(gl.CULL_FACE);
-          gl.uniform1i(this.uniform.lineAntialias, 1);
+          gl.uniform1i(activeUniform.lineAntialias, 1);
           for (const [ia, ib] of faces.flatMap(([a, b, c]) => [
             [a, b],
             [b, c],
@@ -2988,7 +3116,7 @@ export class ParticlesGL {
           ])) {
             antialiasedLine(particle.vertices[ia], particle.vertices[ib]);
           }
-          gl.uniform1i(this.uniform.lineAntialias, 0);
+          gl.uniform1i(activeUniform.lineAntialias, 0);
         } else
           for (const indices of faces)
             submit(
@@ -3276,6 +3404,11 @@ export class ParticlesGL {
     for (const depth of [...(this.nativeDepth ?? [])]) this.destroyDepthStencil(depth);
     if (this.depthProgram) gl.deleteProgram(this.depthProgram.program);
     if (this.blendProgram) gl.deleteProgram(this.blendProgram.program);
+    const shadow = nativeGLShadowStates.get(this);
+    if (shadow?.uberProgram) {
+      gl.deleteProgram(shadow.uberProgram.program);
+      shadow.uberProgram = null;
+    }
     for (const texture of this.ownedTextures ?? []) gl.deleteTexture(texture);
     if (this.framebuffer) gl.deleteFramebuffer(this.framebuffer);
     if (this.depthStencil) gl.deleteRenderbuffer(this.depthStencil);

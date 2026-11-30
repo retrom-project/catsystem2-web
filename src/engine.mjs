@@ -758,12 +758,14 @@ export class CatSystem2 {
   async render() {
     if (this.disposed) return;
     if (this.world) {
-      if (this.world.movies.renderGate) this.renderer.begin();
+      const targetContext = this.renderer.directContext ?? this.renderer.ctx;
+      if (this.world.movies.renderGate) this.renderer.begin(targetContext);
       else
         await this.stageRenderer.render(
           this.world.graphics.stage,
           this.audio.voiceInfo(),
           this.world.particles.drawItems(),
+          { targetContext },
         );
       this.renderer.present();
       this.world.completeHostFrame();

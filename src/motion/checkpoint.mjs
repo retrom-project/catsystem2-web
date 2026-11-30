@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
-import { NATIVE_ABIS, nativeABI } from '../native/abi/index.mjs';
+import { nativeABI } from '../native/abi/index.mjs';
 // This guest-visible checkpoint rebuilds
 // scripts from registers/extra data; emulator checkpoints also retain VM heaps.
 import { encodeCP932 } from '../kcs/strings.mjs';
 
-const layouts = Object.freeze(
-  Object.fromEntries(
-    Object.entries(NATIVE_ABIS).map(([profile, abi]) => [profile, abi.layouts?.motionCheckpoint]),
-  ),
-);
 const layoutFor = (profile) => {
-  let layout = Object.hasOwn(layouts, profile) ? layouts[profile] : null;
-  if (!layout && typeof profile === 'string') {
+  let layout = null;
+  if (typeof profile === 'string') {
     try {
       layout = nativeABI(profile).layouts?.motionCheckpoint ?? null;
     } catch {

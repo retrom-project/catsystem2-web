@@ -30,11 +30,17 @@ const categories = [
 const modifier = (value) => ({ A: 16, C: 8, S: 4 })[value[1]] ?? 0;
 const accelerator = (value) => [value.charCodeAt(0) || 0, modifier(value)];
 
-export const NATIVE_TEXT_CONFIGURATION_LAYOUTS = Object.freeze(
-  Object.fromEntries(
-    Object.entries(NATIVE_ABIS).map(([profile, abi]) => [profile, abi.text.configurationLayout]),
-  ),
-);
+const textConfigurationLayoutsContainer = {};
+for (const profile of Object.keys(NATIVE_ABIS)) {
+  Object.defineProperty(textConfigurationLayoutsContainer, profile, {
+    enumerable: true,
+    configurable: false,
+    get() {
+      return NATIVE_ABIS[profile].text.configurationLayout;
+    },
+  });
+}
+export const NATIVE_TEXT_CONFIGURATION_LAYOUTS = Object.freeze(textConfigurationLayoutsContainer);
 
 // Prefer an exact mode with the current format, aspect and rate, then the first
 // larger mode in enumeration order, then the desktop mode. Without a display

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { NATIVE_ABIS, nativeABI, deriveRuntimeNativeABI } from './abi/index.mjs';
+import { nativeABI, nativeABIByVersion, deriveRuntimeNativeABI } from './abi/index.mjs';
 import { Binary } from '../binary.mjs';
 import { binaryIdentity } from '../identity.mjs';
 
@@ -487,10 +487,7 @@ export async function selectNativeProfile(game, explicit) {
     }
     const build = reviewedBuildRecord(sha256),
       profile = build?.profile ?? null,
-      abi = profile && nativeABI(profile),
-      versionABI = Object.values(NATIVE_ABIS).find(
-        (candidate) => candidate.engineVersion === version,
-      );
+      abi = profile && nativeABI(profile);
     if (profile) {
       observed.push({ name, version, sha256, reason: 'reviewed build' });
       if (version !== abi.engineVersion || (requested && requested !== profile))
@@ -507,6 +504,7 @@ export async function selectNativeProfile(game, explicit) {
       });
       continue;
     }
+    const versionABI = nativeABIByVersion(version);
     const verified = versionABI ? verifyNativeExecutableStructure(bytes, versionABI) : null;
     if (verified && verified.mainCount <= versionABI.tables.main.count) {
       observed.push({ name, version, sha256, reason: 'verified version structure fallback' });
