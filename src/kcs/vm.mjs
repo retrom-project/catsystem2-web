@@ -372,7 +372,7 @@ export class KCSMachine {
   push(value) {
     const local = this.memoryStorage,
       sp = this.sp;
-    if (local) {
+    if (local && sp >= 0) {
       if (sp + 4 > local.length) throw new Error(`KCS stack overflow at ${this.pc}`);
       const word = value >>> 0;
       local[sp] = word;
@@ -496,10 +496,10 @@ export class KCSMachine {
       throw new Error(`KCS instruction address ${instructionPC}`);
     const bytes = this.script.body.bytes,
       op = bytes[instructionPC];
-    if (op >= operandCounts.length || op === 63 || op === 64)
+    if (op === undefined || op >= operandCounts.length || op === 63 || op === 64)
       throw new Error(`KCS unknown opcode ${op} at ${instructionPC}`);
     const size = 1 + operandCounts[op] * 5;
-    if (instructionPC + size > codeSize)
+    if (instructionPC + size > codeSize || instructionPC + size > bytes.length)
       throw new Error(`KCS instruction exceeds code at ${instructionPC}`);
     if (op === 59) {
       this.halted = true;

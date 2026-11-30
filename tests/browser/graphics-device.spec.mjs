@@ -902,3 +902,58 @@ test('full-size native presentation keeps the primary RGBA and existing 2D canva
     error: 0,
   });
 });
+
+test('ParticlesGL checks lazy shader compilation methods for ownership and preserves shadow state across presentTarget', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const { ParticlesGL, nativeTextureConsumer } = await import('/src/render/particles-gl.mjs');
+    const gpu = new ParticlesGL(32, 32);
+    try {
+      const ownedBefore = nativeTextureConsumer(gpu),
+        origCreateProgram = WebGL2RenderingContext.prototype.createProgram;
+      WebGL2RenderingContext.prototype.createProgram = function (...args) {
+        return origCreateProgram.apply(this, args);
+      };
+      let ownedTampered;
+      try {
+        ownedTampered = nativeTextureConsumer(gpu);
+      } finally {
+        WebGL2RenderingContext.prototype.createProgram = origCreateProgram;
+      }
+      gpu.beginFrame(0xff000000);
+      gpu.gl.enable(gpu.gl.SCISSOR_TEST);
+      gpu.presentTarget(gpu.primaryTarget);
+      const afterPresentTargetDraw =
+          gpu.gl.getParameter(gpu.gl.DRAW_FRAMEBUFFER_BINDING) === gpu.primaryTarget.framebuffer,
+        afterPresentTargetScissor = gpu.gl.isEnabled(gpu.gl.SCISSOR_TEST),
+        target = new OffscreenCanvas(32, 32).getContext('2d', { alpha: false });
+      gpu.presentPrimaryTo(target, { trustShadowState: true });
+      const afterBlitDraw =
+          gpu.gl.getParameter(gpu.gl.DRAW_FRAMEBUFFER_BINDING) === gpu.primaryTarget.framebuffer,
+        afterBlitScissor = gpu.gl.isEnabled(gpu.gl.SCISSOR_TEST);
+      gpu.endNativeFrame();
+      return {
+        ownedBefore,
+        ownedTampered,
+        afterPresentTargetDraw,
+        afterPresentTargetScissor,
+        afterBlitDraw,
+        afterBlitScissor,
+        error: gpu.gl.getError(),
+      };
+    } finally {
+      gpu.close();
+    }
+  });
+  expect(result).toEqual({
+    ownedBefore: true,
+    ownedTampered: false,
+    afterPresentTargetDraw: true,
+    afterPresentTargetScissor: true,
+    afterBlitDraw: true,
+    afterBlitScissor: true,
+    error: 0,
+  });
+});

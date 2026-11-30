@@ -214,3 +214,19 @@ test('unverified E-mote versions warn once with identity and use the same JS doc
   );
   assert.deepEqual(first.texture('tex').rgba, second.texture('tex').rgba);
 });
+
+test('multi-source E-mote documents retain psb bytes until all expected textures load and then release them', async () => {
+  const r = root();
+  r.source.other = {
+    texture: { width: 2, height: 2, type: 'RGBA8', pixel: { resource: 1 } },
+  };
+  const bytes = encodeAuthoredPSB(r, [pixels, pixels]),
+    texture = { width: 2, height: 2, rgba: rgba.slice() },
+    doc = await EmoteDocument.open(bytes, {
+      preparedAtlas: { name: 'tex', resource: 0, storedWidth: 2, storedHeight: 2, texture },
+    });
+  assert.equal(doc.texture('tex'), texture);
+  assert.ok(doc.psb.b?.bytes instanceof Uint8Array);
+  assert.deepEqual(doc.texture('other').rgba, rgba);
+  assert.equal(doc.psb.b, null);
+});

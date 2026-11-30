@@ -62,6 +62,7 @@ export class EngineHost {
     return new CanvasTextGlyphs({
       family: (name) => this.engine.renderer.fonts.get(name.toLowerCase()),
       fallbackFamilies: () => this.engine.textGlyphFallbackFamilies?.() ?? [],
+      ensureFamily: (name) => this.engine.renderer.ensureFontLoaded?.(name),
     });
   }
   constructor(engine) {

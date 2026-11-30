@@ -187,10 +187,15 @@ export async function readFontNamesFromFile(file, baseOffset, fileSize) {
       tables,
     );
   }
+  const uniqueByOffset = new Map();
+  for (const slice of needed) {
+    const prev = uniqueByOffset.get(slice.offset) ?? 0;
+    if (slice.size > prev) uniqueByOffset.set(slice.offset, slice.size);
+  }
   const chunks = await Promise.all(
-    needed.map(async (slice) => [
-      slice.offset,
-      await file.read(baseOffset + slice.offset, slice.size),
+    [...uniqueByOffset].map(async ([offset, size]) => [
+      offset,
+      await file.read(baseOffset + offset, size),
     ]),
   );
   const byOffset = new Map(chunks);

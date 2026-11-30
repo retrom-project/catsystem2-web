@@ -159,15 +159,16 @@ export class AudioMixer {
     data = pcm.pcm,
     frames = data.length / (pcm.channels * (pcm.bitsPerSample >>> 3)),
   ) {
-    const buffer = this.context.createBuffer(pcm.channels, frames, pcm.sampleRate),
-      view = new DataView(data.buffer, data.byteOffset, data.byteLength),
+    const bytes = data instanceof Uint8Array ? data : data.subarray(0),
+      buffer = this.context.createBuffer(pcm.channels, frames, pcm.sampleRate),
+      view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
       stride = pcm.channels * (pcm.bitsPerSample >>> 3);
     for (let channel = 0; channel < pcm.channels; channel++) {
       const plane = buffer.getChannelData(channel);
-      for (let frame = 0; frame < data.length / stride; frame++)
+      for (let frame = 0; frame < bytes.length / stride; frame++)
         plane[frame] =
           pcm.bitsPerSample === 8
-            ? (data[frame * stride + channel] - 128) / 128
+            ? (bytes[frame * stride + channel] - 128) / 128
             : view.getInt16(frame * stride + channel * 2, true) / 32768;
     }
     return buffer;

@@ -738,6 +738,9 @@ export class GameFiles {
     for (const [k, v] of this.exeBytesCache) if (v === bytes) this.exeBytesCache.delete(k);
     return bytes;
   }
+  clearExeCache() {
+    this.exeBytesCache?.clear();
+  }
   async readMany(names) {
     const results = new Map(),
       groups = new Map(),

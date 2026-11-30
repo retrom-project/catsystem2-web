@@ -144,8 +144,10 @@ function nativeReadEnd(source, end) {
 }
 
 class AudioBufferPCMView {
+  #audioBuffer;
+
   constructor(buffer) {
-    this.buffer = buffer;
+    this.#audioBuffer = buffer;
     this.channels = buffer.numberOfChannels;
     this.frames = buffer.length;
     this.length = this.frames * this.channels * 2;
@@ -163,7 +165,7 @@ class AudioBufferPCMView {
       firstFrame = Math.floor(s / stride),
       lastFrame = Math.floor((e - 1) / stride);
     if (channels === 1) {
-      const plane = this.buffer.getChannelData(0);
+      const plane = this.#audioBuffer.getChannelData(0);
       for (let f = firstFrame; f <= lastFrame; f++) {
         const sample = pcm16(plane[f]),
           base = f * 2 - s;
@@ -176,8 +178,8 @@ class AudioBufferPCMView {
         }
       }
     } else if (channels === 2) {
-      const left = this.buffer.getChannelData(0),
-        right = this.buffer.getChannelData(1);
+      const left = this.#audioBuffer.getChannelData(0),
+        right = this.#audioBuffer.getChannelData(1);
       for (let f = firstFrame; f <= lastFrame; f++) {
         const l = pcm16(left[f]),
           r = pcm16(right[f]),
@@ -195,7 +197,9 @@ class AudioBufferPCMView {
         }
       }
     } else {
-      const planes = Array.from({ length: channels }, (_, c) => this.buffer.getChannelData(c));
+      const planes = Array.from({ length: channels }, (_, c) =>
+        this.#audioBuffer.getChannelData(c),
+      );
       for (let f = firstFrame; f <= lastFrame; f++)
         for (let c = 0; c < channels; c++) {
           const sample = pcm16(planes[c][f]),

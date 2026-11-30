@@ -458,6 +458,7 @@ export class CatSystem2 {
     this.themeName = null;
     this.sceneHidden = false;
     this.renderer.clearBase();
+    await this.renderer.ensureAllFontsLoaded?.();
     this.titleFES = this.fes();
     await this.titleFES.start(this.flowName);
     this.mode = 'title';
@@ -466,6 +467,7 @@ export class CatSystem2 {
   }
   async ensureLegacyEmote() {
     if (this.emote) return this.emote;
+    await this.renderer.ensureAllFontsLoaded?.();
     this.profiles ??= await EmoteProfiles.load(this.game);
     this.emote = new EmoteRuntime(
       this.game,
@@ -758,16 +760,22 @@ export class CatSystem2 {
   async render() {
     if (this.disposed) return;
     if (this.world) {
-      const targetContext = this.renderer.directContext ?? this.renderer.ctx;
-      if (this.world.movies.renderGate) this.renderer.begin(targetContext);
-      else
-        await this.stageRenderer.render(
-          this.world.graphics.stage,
-          this.audio.voiceInfo(),
-          this.world.particles.drawItems(),
-          { targetContext },
-        );
-      this.renderer.present();
+      const directContext = this.renderer.directContext ?? null,
+        targetContext = directContext ?? this.renderer.ctx;
+      if (directContext) this.renderer.setDirect?.(true);
+      try {
+        if (this.world.movies.renderGate) this.renderer.begin(targetContext);
+        else
+          await this.stageRenderer.render(
+            this.world.graphics.stage,
+            this.audio.voiceInfo(),
+            this.world.particles.drawItems(),
+            { targetContext },
+          );
+        this.renderer.present();
+      } finally {
+        if (directContext) this.renderer.setDirect?.(false);
+      }
       this.world.completeHostFrame();
       this.onState(this.status());
       return;

@@ -18,8 +18,10 @@ export class CanvasRenderer {
     this._direct = false;
   }
   get directContext() {
-    this._direct = true;
     return this.context;
+  }
+  setDirect(enabled) {
+    this._direct = Boolean(enabled) && Boolean(this.context);
   }
   get base() {
     return (this._base ??= new OffscreenCanvas(this.canvas.width, this.canvas.height));
@@ -305,6 +307,10 @@ export class CanvasRenderer {
       throw error;
     });
     await entry.promise;
+  }
+  async ensureAllFontsLoaded() {
+    if (!this.pendingFonts.size || typeof FontFace === 'undefined') return;
+    await Promise.all([...this.pendingFonts.keys()].map((family) => this.ensureFontLoaded(family)));
   }
   fontAvailable(name) {
     return this.loadedFaces.has(name.toLowerCase());

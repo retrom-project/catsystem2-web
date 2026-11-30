@@ -159,13 +159,15 @@ export class NativeTextFonts {
       return;
     }
     const key = font.face || 'default.ttf';
-    if (this.fonts.has(key)) return;
-    let bytes = null;
-    if (this.world) {
-      const path = nativeCategoryFilename(this.world.game, key, 'font');
-      if (path !== null) bytes = await readNativeResource(this.world, path);
+    if (!this.fonts.has(key)) {
+      let bytes = null;
+      if (this.world) {
+        const path = nativeCategoryFilename(this.world.game, key, 'font');
+        if (path !== null) bytes = await readNativeResource(this.world, path);
+      }
+      this.open(key, bytes);
     }
-    this.open(key, bytes);
+    if (!this.fonts.get(key)?.face) await this.source.ensureFont?.(font.face);
   }
   open(key, bytes) {
     const m = this.module,

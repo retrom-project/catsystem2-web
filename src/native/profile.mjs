@@ -457,6 +457,14 @@ function executableDepth(game, name) {
 }
 
 export async function selectNativeProfile(game, explicit) {
+  try {
+    return await selectNativeProfileInner(game, explicit);
+  } finally {
+    if (typeof game?.clearExeCache === 'function') game.clearExeCache();
+  }
+}
+
+async function selectNativeProfileInner(game, explicit) {
   const requested = explicit ? nativeABI(explicit).profile : null,
     names = typeof game.names === 'function' ? game.names('exe') : [];
   // Explicit executable-free authoring is a separate low-level boundary.

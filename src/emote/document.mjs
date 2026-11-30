@@ -214,8 +214,6 @@ export class EmoteDocument {
       this.textures.set(key, texture);
       if (
         this.ownedPSB &&
-        this.psb?.b &&
-        !Object.isFrozen(this.psb) &&
         this.expectedTextures.size > 0 &&
         this.textures.size >= this.expectedTextures.size
       ) {
@@ -225,7 +223,7 @@ export class EmoteDocument {
             allLoaded = false;
             break;
           }
-        if (allLoaded) this.psb.b = null;
+        if (allLoaded && this.psb?.b && !Object.isFrozen(this.psb)) this.psb.b = null;
       }
     }
     return this.textures.get(key);
