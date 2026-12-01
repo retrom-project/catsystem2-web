@@ -715,32 +715,49 @@ function averageBitmapCells(source, width, height, nextWidth, nextHeight) {
   return pixels;
 }
 
+const BLEND_RECIPROCAL = Uint32Array.from({ length: 256 }, (_, i) =>
+  i ? Math.floor(65536 / i) : 0,
+);
+const defaultTypedSet = ordinaryTypedProperties.get('set')?.value;
+
+function writeBlendPixel(destination, at, r, g, b, a) {
+  if (destination.set === defaultTypedSet) {
+    destination[at] = r;
+    destination[at + 1] = g;
+    destination[at + 2] = b;
+    destination[at + 3] = a;
+  } else destination.set([r, g, b, a], at);
+}
+
 export function blendBitmapPixel(destination, at, source, src, opacity = 255) {
   const alpha = (((source[src + 3] + 1) * (opacity & 65535)) >>> 8) & 255,
     oldAlpha = destination[at + 3];
   if (alpha === 0) {
-    if (destination.subarray(at, at + 4).every((v) => !v))
-      destination.set([source[src], source[src + 1], source[src + 2], alpha], at);
-  } else if (alpha === 255 || oldAlpha === 0)
-    destination.set([source[src], source[src + 1], source[src + 2], alpha], at);
-  else if (oldAlpha === 255) {
-    for (let c = 0; c < 3; c++)
-      destination[at + c] += Math.imul(source[src + c] - destination[at + c], alpha) >> 8;
+    if (!destination[at] && !destination[at + 1] && !destination[at + 2] && !oldAlpha)
+      writeBlendPixel(destination, at, source[src], source[src + 1], source[src + 2], 0);
+  } else if (alpha === 255 || oldAlpha === 0) {
+    writeBlendPixel(destination, at, source[src], source[src + 1], source[src + 2], alpha);
+  } else if (oldAlpha === 255) {
+    destination[at] += Math.imul(source[src] - destination[at], alpha) >> 8;
+    destination[at + 1] += Math.imul(source[src + 1] - destination[at + 1], alpha) >> 8;
+    destination[at + 2] += Math.imul(source[src + 2] - destination[at + 2], alpha) >> 8;
   } else {
     const overlap = Math.imul(alpha, oldAlpha) >> 8,
-      srcOnly = Math.imul(256 - oldAlpha, alpha) >> 8;
-    const destOnly = Math.imul(256 - alpha, oldAlpha) >> 8,
+      srcOnly = Math.imul(256 - oldAlpha, alpha) >> 8,
+      destOnly = Math.imul(256 - alpha, oldAlpha) >> 8,
       total = (overlap + srcOnly + destOnly) | 1,
-      reciprocal = Math.floor(65536 / total);
-    for (let c = 0; c < 3; c++)
-      destination[at + c] =
-        (Math.imul(
-          source[src + c] * (overlap + srcOnly) + destination[at + c] * destOnly,
-          reciprocal,
-        ) >>>
-          16) &
-        255;
-    destination[at + 3] = total & 255;
+      reciprocal = BLEND_RECIPROCAL[total],
+      srcWeight = overlap + srcOnly;
+    writeBlendPixel(
+      destination,
+      at,
+      (Math.imul(source[src] * srcWeight + destination[at] * destOnly, reciprocal) >>> 16) & 255,
+      (Math.imul(source[src + 1] * srcWeight + destination[at + 1] * destOnly, reciprocal) >>> 16) &
+        255,
+      (Math.imul(source[src + 2] * srcWeight + destination[at + 2] * destOnly, reciprocal) >>> 16) &
+        255,
+      total & 255,
+    );
   }
 }
 

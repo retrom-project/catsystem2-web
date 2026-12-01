@@ -358,6 +358,46 @@ test('a forced Draw reuses published texture rows through an ordinary partial ou
   assert.deepEqual(rgba(2, 48), [16, 32, 48, 255]);
 });
 
+test('a forced Draw tracks >2 MiB owned layers by revision and re-uploads only the changed band', async () => {
+  const world = fixture(),
+    { graphics } = world,
+    texture = world.configuration.fields.texture;
+  texture.size.set([1024, 512]);
+  texture.grid.set([1, 2]);
+  texture.bppY.set([0, 2]);
+  texture.areas[0].set([0, 0, 1, 2]);
+  texture.bpp = 32;
+  // 1024 x 1024 x 4 = 4 MiB (> MAX_FORCE_SOURCE_BYTES of 2 MiB).
+  const id = await surface(world, 1024, 1024),
+    task = graphics.drawTasks.get(id),
+    bitmap = graphics.surface(id).bitmap,
+    bg = graphics.images.create(1024, 1024),
+    sprite = graphics.images.create(4, 4),
+    force = () => task.message([99, 292, 0, 0]);
+  await graphics.images.get(bg).fill(0, 0, 1024, 1024, 0xff102030);
+  await graphics.images.get(sprite).fill(0, 0, 4, 4, 0xffaabbcc);
+  await draw(world, id, 1, bg, { position: [0, 0] });
+  await draw(world, id, 2, sprite, { position: [10, 20] });
+  await force();
+  const backing = bitmap.retainedBacking();
+  assert(backing);
+  task.state.renderer.dirtyRects = [];
+  const { texturePages: pages } = graphics,
+    revisions = () => [0, 1].map((index) => pages.frame(index).revision);
+  const initial = revisions();
+  // Move small sprite inside top page (y=20..40) while 4 MiB owned background stays unchanged.
+  await draw(world, id, 2, sprite, { position: [10, 36] });
+  await force();
+  assert.strictEqual(bitmap.retainedBacking(), backing);
+  assert.deepEqual(revisions(), [initial[0] + 1, initial[1]]);
+  // Mutating the owned >2 MiB background via fill() bumps its revision and recomposites all rows.
+  await graphics.images.get(bg).fill(0, 0, 1024, 1024, 0xff405060);
+  await force();
+  assert.deepEqual(revisions(), [initial[0] + 2, initial[1] + 1]);
+  const bottomPixel = pages.frame(1).rgba.subarray(0, 4);
+  assert.deepEqual([...bottomPixel], [64, 80, 96, 255]);
+});
+
 test('a cleared pending Draw preserves borrowed rows, touching transparent borders and clipped pixels', async (t) => {
   const world = fixture(),
     id = await surface(world, 10, 6),

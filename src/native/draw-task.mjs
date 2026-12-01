@@ -5,6 +5,7 @@ import { mapABIMessage } from './abi/messages.mjs';
 import { nativeABI, nativeABIBehavior } from './abi/index.mjs';
 import { bitsFloat, floatBits, nativeReply } from '../kcs.mjs';
 import { affineBitmap, prepareBitmapAffine } from './image-affine.mjs';
+import { nativeBitmapState } from './image.mjs';
 import { NativeGraphicsPacket } from './graphics-task.mjs';
 import { nativeEngineWord } from './engine-message.mjs';
 import { nativeRectangleUnion } from './windows-rectangles.mjs';
@@ -453,7 +454,8 @@ export class NativeDrawTask {
     if (!item.image) return [0, 0, 0, 0];
     if (item.mode) {
       const renderer = this.state.renderer,
-        image = this.graphics.images.get(item.image);
+        image = this.graphics.images.get(item.image),
+        state = nativeBitmapState(image);
       return prepareBitmapAffine({
         width: renderer.width,
         height: renderer.height,
@@ -461,21 +463,22 @@ export class NativeDrawTask {
         sourceHeight: item.rasterGeometry?.height ?? image.height,
         position: item.position,
         base: [
-          Math.fround(item.base[0] - (item.rasterGeometry?.offsetX ?? image.state.offsetX)),
-          Math.fround(item.base[1] - (item.rasterGeometry?.offsetY ?? image.state.offsetY)),
+          Math.fround(item.base[0] - (item.rasterGeometry?.offsetX ?? state.offsetX)),
+          Math.fround(item.base[1] - (item.rasterGeometry?.offsetY ?? state.offsetY)),
         ],
         rotation: item.rotation,
         scale: item.scale,
       }).area;
     }
     const image = this.graphics.images.get(item.image),
+      state = nativeBitmapState(image),
       x =
-        (((item.rasterGeometry?.offsetX ?? image.state.offsetX) | 0) +
+        (((item.rasterGeometry?.offsetX ?? state.offsetX) | 0) +
           truncateFloat32(item.position[0]) -
           truncateFloat32(item.base[0])) |
         0,
       y =
-        (((item.rasterGeometry?.offsetY ?? image.state.offsetY) | 0) +
+        (((item.rasterGeometry?.offsetY ?? state.offsetY) | 0) +
           truncateFloat32(item.position[1]) -
           truncateFloat32(item.base[1])) |
         0;
