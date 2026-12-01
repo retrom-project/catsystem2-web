@@ -1,6 +1,10 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
+
+const rootPath = (relative) => fileURLToPath(new URL(relative, import.meta.url));
+
 export default defineConfig({
-  testDir: './tests/browser',
+  testDir: rootPath('./tests/browser'),
   testMatch: [
     'public.spec.mjs',
     'native-task-dump.spec.mjs',
@@ -10,7 +14,7 @@ export default defineConfig({
   ],
   fullyParallel: false,
   workers: 1,
-  outputDir: '.local/playwright',
+  outputDir: rootPath('./.local/playwright'),
   reporter: 'list',
   use: {
     baseURL: 'http://127.0.0.1:4110',

@@ -12,7 +12,8 @@ JavaScript 实现组成；图像与界面由 `StageRenderer` 承接，音视频�
 - 运行时代码不含原 EXE 内部地址，不调用 `engine.call`、`patch` 或执行 EXE 代码区间；
   `callFromHost` 也不得用于执行 EXE 代码。地址和原执行能力只用于 oracle、离线工具与测试。
 - 版本差异是 ABI 数据，包括 native ID 到语义的映射、参数签名及声音 bank 数；
-  业务代码不按 profile 名分支。未登记版本必须报错，不猜用相近版本。
+  业务代码不按 profile 名分支。当前提供 14 个显式登记 ABI，并对未登记的 `2.5.x` / `2.6.x`
+  标准 PE 支持基于静态锚点的动态 ABI 推导；无法匹配或校验失败的版本必须显式报错，不盲猜近似版本。
 - E-mote/PPI 的产品执行使用 JS；原 DLL 仅作显式差分 oracle。禁止游戏专用特判、
   白名单和专用全局变量。
 - checkpoint 和内部接口仍在开发中，直接修改现有契约，不增加 V2、兼容读取或迁移；
@@ -59,8 +60,8 @@ saved-record/GameFiles lookup 查询 cs2_debug_key.dat 长度。只有实际 64 
 缺失、长度不符或普通读取失败返回 false；配置中的 authorMode 由结果更新，不能作为绕过
 输入。有效凭据只跳过 V_CODE 比较；KEY/V_CODE/V_CODE2 的真实资源错误仍传播，其原
 私有 Settings 槽在当前 prepared/decrypted JS VFS 中没有 consumer，因此不新增影子字段。
-细节与原不安全输入的诊断见 [启动资源契约](native-startup-resources.md)。加密 KIF 的
-`__key__.dat` 仍由输入边界独立拒绝。浏览器菜单/accelerator 与已恢复 D8 服务使用普通 Window/Host/配置 owner；
+细节与原不安全输入的诊断见 [启动资源契约](native/native-startup-resources.md)。含 `__key__.dat` 的加密 KIF
+在可读取有效 `V_CODE2` 密钥时按需解密；既无有效密钥又未提供已解密目录时，在输入边界显式拒绝。浏览器菜单/accelerator 与已恢复 D8 服务使用普通 Window/Host/配置 owner；
 有限已恢复域与最终整章、影片和性能验收保持分开。
 显式研究 oracle 路径要求实际原对象/进程 owner。普通 Window/Host 的广播、输入、
 配置、文件/版本资源与调试 sink 沿当前普通对象域分派，不按初始化或 loading 状态兜底
@@ -89,7 +90,7 @@ DIFIMAGE 的 `refex` 与 Draw 分别持有 JS render-source 引用，外部 imag
 移除对应 Draw 条目，拥有者 teardown 同样回收这些引用。
 Effekseer 的独立 typed GPU 后端接受显式几何、相机及共享设备状态，复用 StageRenderer 的
 当前 target/depth 和纹理。其普通 shader 像素与材质恢复有固定 profile 的独立验证，
-详见 [GPU 后端边界](effekseer-gpu.md)；其实际 task/World、共享 CRT、资源与关闭契约有独立覆盖。
+详见 [GPU 后端边界](subsystems/effekseer-gpu.md)；其实际 task/World、共享 CRT、资源与关闭契约有独立覆盖。
 默认工厂的 EFKPLANE 使用实际 typed task/World/GPU 与生命周期；其已验有限域
 不代表独立 ScenePlayer 的任意外部 header 或未恢复语义均已覆盖。
 旧 FES 原处理器 facade 与 draw/text/LOG/screen/owner/HG 输入投影只保留在未发布的
@@ -122,7 +123,7 @@ FES sound 的 452-byte 字段缓冲和 36-byte 表记录由 JavaScript 独有，
 WebGL2、文件、时钟等服务；原 DLL adapter 不进入发行。媒体实际解码和播放由浏览器负责。
 这些平台接口各自有范围和测试，不表示实现了整个 Windows 桌面环境。
 
-## 嵌入
+## 嵌入接口
 
 ```js
 import { GameFiles } from './src/files.mjs';
@@ -143,12 +144,20 @@ await player.dispose();
 ```
 
 宿主负责串行化输入、step、render、snapshot、restore 和 dispose，避免异步资源操作交错。
-逻辑帧率来自游戏配置。当前实现仍需性能验收，不能把每次 step 理解成固定的墙钟耗时。
-真实键盘、鼠标、触摸和手柄经输入绑定进入原任务；释放时还应移除宿主事件和调度器。
+逻辑帧率来自游戏配置。真实键盘、鼠标、触摸和手柄经输入绑定进入原任务；释放时还应移除宿主事件和调度器。
 
-HTTP manifest 的 `files` 为 `{path, size, url}` 数组，可另提供 `identity` 和 `media`。
-Range 必须准确返回 206、Content-Range 和字节数。内容指纹按排序路径、字节数及
-4 MiB 分块摘要计算；宿主提供的 identity 必须绑定其实际提供的不可变文件集合。
+### 文件挂载与内容身份
+
+- HTTP manifest 的 `files` 为 `{ path, size, url }` 数组，可另提供 `identity` 和 `media`。Range 必须准确返回 `206`、`Content-Range` 与精确字节数。
+- 宿主可用 `src/files.mjs` 的 `RangeFile(size, readAt, modifiedMs?)` 挂载只读文件。`readAt(offset, count, signal?)` 返回正好 `count` 字节的独占 `Uint8Array` 并转交所有权。
+- `GameFiles(files, { identity })` 可接收宿主已校验的内容身份（采用 `src/identity.mjs` 的排序路径、字节数与 4 MiB 分块 SHA-256 目录树算法）。宿主需在挂载期间保持源内容不变，再调用 `await game.open()` 解析 `.int` / `.int.FWP` / `update*.int` 归档。
+
+### 离线模块预备、转码影片与存储隔离
+
+- **离线模块预备**：嵌入宿主在开始离线游玩前，可调用 `await prepareBrowserModules({ signal })` 预加载原生文字/压缩 WASM 模块与后备字体；若需后台解码器可传 `{ signal, prepareSceneWorkers: true }` 并将返回值传入 `CatSystem2({ sceneWorkers })`，也可传 `prepareSceneWorkers: false` 按需主线程解码。引擎退出时释放解码器。
+- **转码影片回调**：宿主若提供 `convertedMovie`，回调接收实际影片的归档区间或流，校验源与输出摘要后返回 `{ blob, release }`（`video/mp4` 或 `video/webm`）。引擎负责对象 URL 生命周期并归还租约；回调返回空值时回退原影片路径。
+- **账户与存储隔离**：为 `CatSystem2` 传入 `storageNamespace` 可按账户与运行用途隔离已提交的存档、原生文件与配置；省略时按游戏内容身份存储。checkpoint 的源内容仍始终按游戏内容身份校验。
+- **Checkpoint 编解码**：需要自定义传输封装的宿主可使用 `src/checkpoint.mjs` 的 `encodeCheckpointGraph` / `decodeCheckpointGraph` 交换未压缩状态图；普通独立入口的便携导出默认采用带文件签名的 gzip。
 
 ## 保存与恢复
 
@@ -162,20 +171,15 @@ checkpoint 所用的适配器，在新的 World 中重建服务与对象后再�
 Steam 账号状态、系统剪贴板等外部服务不会由游戏 checkpoint 回滚。
 
 便携导出使用 `src/checkpoint.mjs` 的二进制容器及压缩，保留类型化数组、Map/Set、引用和循环。
-当前结构化状态预算为 256 MiB；IndexedDB 事务成功之后才更新内存索引。
-这是开发中的契约：同一 PFB 的中间格式直接修改，不承诺读取早期开发快照。
-所有任务/媒体/转场的完整恢复仍须按 [完成标准](completion.md) 验收。
+当前结构化状态预算为 256 MiB；IndexedDB 事务成功之后才更新内存索引，并在配额受限时执行受控空间回收。
 
-## 后续 runtime 接入
+## 宿主集成与仓库边界
 
-引擎仓库拥有源码、测试和 standalone 产物。当前不修改 runtime Provider、Target、adapter
-或生产 lock。独立实现验收之后，再完成入口探测、内容加载、输入生命周期、checkpoint、
-缓存、发行及 Retrom 产品中的真实验收。
+本仓库（`catsystem2-web`）独立拥有核心源码、测试、边界检查与 standalone 发行产物（`catsystem2-web.tar.gz`、`catsystem2-web-LICENSE.txt`），不包含 `retrom-runtime` 适配器或 Retrom 产品代码。`retrom-runtime` 通过不可变 Release 资产消费本核心并负责 Content I/O 分块策略（256 KiB `archiveFetchPolicy`）、`GAME_SAVE` 同步与宿主生命周期桥接；当前版本状态与取舍见 [当前现状与设计取舍](status-and-design.md)。
 
 普通 API 不会为物理对象指针请求隐式创建原进程。Root 类型查询保留的 caller 指针、
 Script 174 的 C++ 解释器指针和 Script 175 的 CST reader/history 指针都要求已经明确存在
 original owner；它们不等同 Script 163/D0 的真实 VM 数据借用地址。Script 23B 继续通过
 唯一 NativeBufferMemory 读取拥有或借用的字节；外部未拥有地址只能由明确原 owner 读取。
-没有 SceneData 的 175仍写实际空指针，未加载解释器的 174仍保留原未写回行为。
-这些边界是尚未实现的普通物理布局域，不代表对应 C++布局已正常化；不会伪造 0、句柄、
-第二 heap或通过普通 loading/restoring状态打开原后端。显式原 oracle 保留原物理分支。
+没有 SceneData 的 175 仍写实际空指针，未加载解释器的 174 仍保留原未写回行为。
+这些边界属于未开放的原生 C++ 物理布局域，不会伪造 0、句柄、第二 heap 或通过普通 loading/restoring 状态打开原后端；显式原 oracle 保留原物理分支。

@@ -4,8 +4,9 @@ This repository maintains the original browser core on `main`. It has no
 upstream baseline tag. Releases use immutable annotated `vX.Y.Z` tags or
 numbered `vX.Y.Z-rc.N` candidates, with no leading zeroes. RC tags may identify
 a reviewed feature commit; stable tags must already belong to `main`. Never
-move a tag or overwrite Release assets. The first planned candidate is
-`v0.1.0-rc.1`; this plan does not mean the tag or Release exists.
+move a tag or overwrite Release assets. Stable releases (`v0.1.0`, `v0.2.0`,
+etc.) follow this workflow and are consumed by `retrom-runtime` via pinned
+asset digests.
 
 `retrom-fork.json` owns the repository, default branch, standalone adapter ABI
 and required two assets. `package.json` remains `0.0.0-dev`; tags identify
@@ -56,6 +57,6 @@ normal pin command and revalidates formal product inputs. A PFB watcher or
 local override is a development candidate, not a formal Provider release.
 Push, PR, merge, tag and Release actions require the session's explicit scope.
 
-The [handoff](handoff/catsystem2-web-pfb/README.md) describes finite validated
-content and remaining SDK/host/performance limits. Releasing this core does not
-claim every SDK shape, every game or the unfinished performance target.
+See [current status and design trade-offs](status-and-design.md) for the active
+compatibility scope and maintenance boundaries; the historical pre-`v0.1.0`
+handoff snapshot is preserved under [docs/archive/handoff-20261128/](archive/handoff-20261128/README.md).

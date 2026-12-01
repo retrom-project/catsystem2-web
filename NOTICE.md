@@ -14,7 +14,7 @@ is included by the 9.0 evaluation. The supplied repository's actual LICENSE
 contains a Japanese three-clause BSD-style grant and bundled-library notices;
 its README's MIT label does not replace those terms. A code translation must
 retain the original applicable grant and attribution. The assessed scope and
-source digests are recorded in `docs/b-phase9-motionplayer.md`.
+source digests are recorded in `docs/archive/b-phase9-motionplayer.md`.
 
 The phase-9 JS controller, graph, spring, timeline, wind, layer and mesh modules translate
 parts of that motionplayer implementation, with CatSystem2-specific behavior

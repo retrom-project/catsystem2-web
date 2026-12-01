@@ -150,7 +150,7 @@ const particleStateEvidence = {
 const auxiliaryLoggerEvidence = {
   ids: [0],
   value:
-    'Own complete Generic and both Particle zero wrappers reach the owning formatter and actual CRT logger through the original GCALL dispatcher. The Particle tables share one exact receiver, and no receiver field is read or written. Seven cases per table retain CP932 bytes, two-stage percent handling, mapped zero-width and ignored-tail arguments, 499-byte termination, control2 without a result store, full guest/owner and original writable-data effects. Existing five-build formatter and Main1/Main14 evidence is reused. OS debug-window transport is captured only. See tests/fixtures/native-legacy-aux-logger-golden.json and docs/kcs-vm.md.',
+    'Own complete Generic and both Particle zero wrappers reach the owning formatter and actual CRT logger through the original GCALL dispatcher. The Particle tables share one exact receiver, and no receiver field is read or written. Seven cases per table retain CP932 bytes, two-stage percent handling, mapped zero-width and ignored-tail arguments, 499-byte termination, control2 without a result store, full guest/owner and original writable-data effects. Existing five-build formatter and Main1/Main14 evidence is reused. OS debug-window transport is captured only. See tests/fixtures/native-legacy-aux-logger-golden.json and docs/subsystems/kcs-vm.md.',
 };
 
 export default {

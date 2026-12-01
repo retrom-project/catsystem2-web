@@ -1,7 +1,6 @@
 # 问题定位
 
-先固定输入再复现。SDK 4.01 的引擎 2.6.1.74 与游戏引擎 2.6.1.76 是两个独立 ABI；
-来源和摘要见 `references.json`。游戏 EXE、E-mote DLL、PPI、归档和解包记录保留在私有
+先固定输入再复现。原生差分基准以 `references.json` 中的官方 SDK 4.01（`2.6.1.74`）与参考游戏引擎（`2.6.1.76`）为主，其余 12 个已登记版本及动态推导 ABI 同样需固定各自输入版本与指纹。游戏 EXE、E-mote DLL、PPI、归档和解包记录保留在私有
 fixture，不在定位过程中替换，也不把私有资源和原始反编译内容提交到源码仓库。
 
 ## 捕获运行事实
@@ -18,7 +17,7 @@ fixture，不在定位过程中替换，也不把私有资源和原始反编译�
 为通过旧开发快照而添加第二套读取路径，会掩盖当前状态同步问题。
 
 截图、IDA 数据库、原始数值日志及差分报告放在忽略的 `.local/` 中。
-读取视觉截图前遵循 workspace 的 screenshot-jpeg skill；像素差分保留无损原件。
+像素差分保留无损原图，人工视觉检查时可按需压缩预览图。
 
 ## 分层核对
 
@@ -85,8 +84,8 @@ oracle 侧通过原表取得处理器，初始计算类用例要求执行期间�
 quiet/signaling 分类。浮点写回范围以外的字节精确比较，重叠或越界的容差范围会失败。
 插件修改 FPCW 后的跨调用影响继续保留在原有 oracle 证据中。
 
-[native 契约](native-compatibility.md)、[FES/CST](fes-cst-compatibility.md)、
-[PPI/PTCL](ppi-compatibility.md) 和 [完成标准](completion.md) 分别记录各层验收边界。
+[native 契约](native/native-compatibility.md)、[FES/CST](subsystems/fes-cst-compatibility.md)、
+[PPI/PTCL](subsystems/ppi-compatibility.md) 和 [完成标准](completion.md) 分别记录各层验收边界。
 标题、主线、资源遍历、声明覆盖率和一次截图均不能代替通用模拟器验收。
 
 ## Acceptance clock and wall budgets

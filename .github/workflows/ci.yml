@@ -32,8 +32,8 @@ jobs:
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
-      - run: npx playwright test --config playwright.ppi.config.mjs
-      - run: npx playwright test --config playwright.emote.config.mjs
+      - run: npx playwright test --config config/playwright/ppi.config.mjs
+      - run: npx playwright test --config config/playwright/emote.config.mjs
       - run: npm run build
       - name: Retain fixed libraries for the release job
         if: startsWith(github.ref, 'refs/tags/')

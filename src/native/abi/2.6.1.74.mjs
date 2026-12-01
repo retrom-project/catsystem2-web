@@ -27,10 +27,10 @@ const contentDatabaseSlots = [
 ];
 
 const scalarEvidence =
-  'Own fixed 2.6.1.74 unmodified physical IA32 scalar wrappers/callees: 222 Main samples plus 233 Generic vectors and exact own-body/callee bridges to the 19 common scalar entries. Current real KCS verifies raw NaN/domain/signed-zero/endpoints, complete caller and owner state, fixed mapped argv prefixes, ignored tail words, actual unmapped diagnostics and independent cold interpreter continuation. Original initialization seed and platform boundaries remain explicit. This is finite-case functional evidence, not completion of all numeric shapes or other auxiliary entries. See tests/fixtures/modern-interpreter-scalar-golden.json and docs/native-scalar-math.md.';
+  'Own fixed 2.6.1.74 unmodified physical IA32 scalar wrappers/callees: 222 Main samples plus 233 Generic vectors and exact own-body/callee bridges to the 19 common scalar entries. Current real KCS verifies raw NaN/domain/signed-zero/endpoints, complete caller and owner state, fixed mapped argv prefixes, ignored tail words, actual unmapped diagnostics and independent cold interpreter continuation. Original initialization seed and platform boundaries remain explicit. This is finite-case functional evidence, not completion of all numeric shapes or other auxiliary entries. See tests/fixtures/modern-interpreter-scalar-golden.json and docs/native/native-scalar-math.md.';
 
 const geometryEvidence =
-  'Own fixed 2.6.1.74 initialized physical IA32 geometry: 110 complete-region vectors plus101 actual-KCS argv frame/alias/angle vectors, with 13 own complete-body/callee Main bridges and separately measured Main662. The existing92 Main corpus and independent current-matrix cold inverse are physical too. Real current KCS compares raw data/shared/heap/current-matrix, native control/result, exact fixed argv prefixes/tail and fresh-owner/World cold state. The old scalar-copy capture and nine exact initialized-backend discrepancies remain separately archived. No geometry pointer/shape outside the measured defined contracts is inferred. See tests/fixtures/modern-interpreter-geometry-golden.json and docs/native-vector-matrix.md.';
+  'Own fixed 2.6.1.74 initialized physical IA32 geometry: 110 complete-region vectors plus101 actual-KCS argv frame/alias/angle vectors, with 13 own complete-body/callee Main bridges and separately measured Main662. The existing92 Main corpus and independent current-matrix cold inverse are physical too. Real current KCS compares raw data/shared/heap/current-matrix, native control/result, exact fixed argv prefixes/tail and fresh-owner/World cold state. The old scalar-copy capture and nine exact initialized-backend discrepancies remain separately archived. No geometry pointer/shape outside the measured defined contracts is inferred. See tests/fixtures/modern-interpreter-geometry-golden.json and docs/native/native-vector-matrix.md.';
 
 const stringPlaneOperations = [
   124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 138, 139, 456, 585, 599,
@@ -539,7 +539,7 @@ export default {
     mxcsr: 8064,
     precisionBits: 24,
     rounding: 'nearest',
-    evidence: 'ordinary Direct3D9 initialization; docs/ppi-compatibility.md',
+    evidence: 'ordinary Direct3D9 initialization; docs/subsystems/ppi-compatibility.md',
   },
   input: { planeSourceViaInput: true },
   fileIO: { rawModeAndBoundedBuffer: true, defaultReadOnly: true },
@@ -1606,284 +1606,284 @@ export default {
         {
           ids: [289, 290, 291, 292, 293],
           value:
-            'Own 2.6.1.74 fixed name-pair allocation, bytewise CP932 name comparison, word-pair match, output alias order and native release. See docs/native-name-tables.md.',
+            'Own 2.6.1.74 fixed name-pair allocation, bytewise CP932 name comparison, word-pair match, output alias order and native release. See docs/native/native-name-tables.md.',
         },
         {
           ids: [29, 30, 31, 32],
           value:
-            'Own 2.6.1.74 file wrappers, kcFileServer and the regular IFile mode, read, write and release receivers. See docs/native-standard-review.md.',
+            'Own 2.6.1.74 file wrappers, kcFileServer and the regular IFile mode, read, write and release receivers. See docs/native/native-standard-review.md.',
         },
         {
           ids: [1],
           value:
-            'Own 2.6.1.74 KCS debug formatter and original native debug-window transport, control 2 with no guest result. See docs/native-standard-review.md.',
+            'Own 2.6.1.74 KCS debug formatter and original native debug-window transport, control 2 with no guest result. See docs/native/native-standard-review.md.',
         },
         {
           ids: [96, 97, 98],
           value:
-            'reviewed-SDK-2.6.1.74-own-Plane-raw70-72; 48-byte-states-and-BasePlane-Input-bounds; low-halfword-texture-pose-selection-and-independent-blocked-bit; see docs/native-plane-sdk.md',
+            'reviewed-SDK-2.6.1.74-own-Plane-raw70-72; 48-byte-states-and-BasePlane-Input-bounds; low-halfword-texture-pose-selection-and-independent-blocked-bit; see docs/native/native-plane-sdk.md',
         },
         {
           ids: [80, 83, 86, 87, 94, 99, 102, 103, 109, 110],
           value:
-            'reviewed-SDK-2.6.1.74-own-Plane-BasePlane-and-Input-owner-packets-and-state; see docs/native-plane-sdk.md',
+            'reviewed-SDK-2.6.1.74-own-Plane-BasePlane-and-Input-owner-packets-and-state; see docs/native/native-plane-sdk.md',
         },
         {
           ids: [261],
           value:
-            'reviewed-SDK-2.6.1.74-main261-own-full-wrapper-51CAF0; one-DWORD-native-target-no-zero-skip-raw280-canonical285-w0-flags0; L-alias-self-argument-slot-Draw5E4DE0-renderer-bitmap-borrowed-u32-VM-result-written-control1; missing-response-unrepresentable-self-pointer-explicitly-unsupported; see docs/native-draw-commands.md',
+            'reviewed-SDK-2.6.1.74-main261-own-full-wrapper-51CAF0; one-DWORD-native-target-no-zero-skip-raw280-canonical285-w0-flags0; L-alias-self-argument-slot-Draw5E4DE0-renderer-bitmap-borrowed-u32-VM-result-written-control1; missing-response-unrepresentable-self-pointer-explicitly-unsupported; see docs/native/native-draw-commands.md',
         },
         {
           ids: [340],
           value:
-            'reviewed-SDK-2.6.1.74-main340-own-full-wrapper-51C9E0; one-DWORD-native-target-no-zero-skip-raw285-canonical290-w0-l0-flags0-local-Q-initialized0-control2-VM-result-unwritten; Draw-dirty-before-renderer-check-and-existing-ordinary-compositor; see docs/native-draw-commands.md',
+            'reviewed-SDK-2.6.1.74-main340-own-full-wrapper-51C9E0; one-DWORD-native-target-no-zero-skip-raw285-canonical290-w0-l0-flags0-local-Q-initialized0-control2-VM-result-unwritten; Draw-dirty-before-renderer-check-and-existing-ordinary-compositor; see docs/native/native-draw-commands.md',
         },
         {
           ids: [93],
           value:
-            'reviewed-SDK-2.6.1.74-main93-own-full-wrapper-513B50; five-DWORD-native-target-f32-XYZ-raw-selector-target0-early-skip; raw53-canonical55-flags1-control2-VM-result-unwritten; existing-selected-model-rotation-and-child-owners; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main93-own-full-wrapper-513B50; five-DWORD-native-target-f32-XYZ-raw-selector-target0-early-skip; raw53-canonical55-flags1-control2-VM-result-unwritten; existing-selected-model-rotation-and-child-owners; see docs/native/native-abi-data.md',
         },
         {
           ids: [339],
           value:
-            'reviewed-SDK-2.6.1.74-main339-own-full-wrapper-51CEE0; six-DWORD-native-target-raw-key-signed-XYWH-16B-RECT-wrapped-add-no-zero-skip-raw284-canonical289-flags0-control2-VM-result-unwritten; Draw-original-EqualRect-before-empty-full-range-reset; see docs/native-draw-commands.md',
+            'reviewed-SDK-2.6.1.74-main339-own-full-wrapper-51CEE0; six-DWORD-native-target-raw-key-signed-XYWH-16B-RECT-wrapped-add-no-zero-skip-raw284-canonical289-flags0-control2-VM-result-unwritten; Draw-original-EqualRect-before-empty-full-range-reset; see docs/native/native-draw-commands.md',
         },
         {
           ids: [455],
           value:
-            'reviewed-SDK-2.6.1.74-main455-own-full-wrapper-51CE90; two-DWORD-native-target-and-bitmap-no-zero-skip-raw291-canonical296-w0-lraw-flags0-local-out-initialized0-control2-VM-result-unwritten; existing-Draw-private-deep-copy-zero-hide-and-owner-release; see docs/native-draw-commands.md',
+            'reviewed-SDK-2.6.1.74-main455-own-full-wrapper-51CE90; two-DWORD-native-target-and-bitmap-no-zero-skip-raw291-canonical296-w0-lraw-flags0-local-out-initialized0-control2-VM-result-unwritten; existing-Draw-private-deep-copy-zero-hide-and-owner-release; see docs/native/native-draw-commands.md',
         },
         {
           ids: [341],
           value:
-            'reviewed-SDK-2.6.1.74-main341-own-full-wrapper-51C940; one-DWORD-native-target-no-zero-skip-raw286-canonical291-w0-l0-flags0-local-out-initialized0-control2-VM-result-unwritten; existing-Draw-clear-retained-entries-and-bitmap-base-reinsertion; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main341-own-full-wrapper-51C940; one-DWORD-native-target-no-zero-skip-raw286-canonical291-w0-l0-flags0-local-out-initialized0-control2-VM-result-unwritten; existing-Draw-clear-retained-entries-and-bitmap-base-reinsertion; see docs/native/native-abi-data.md',
         },
         {
           ids: [208],
           value:
-            'docs/native-task-dump.md: SDK52A1A0 to Top4BABA0 raw34, Script4C50C0 88B and real VM8A6490/8A6540 contiguous region; control1 explicitly writes zero.',
+            'docs/native/native-task-dump.md: SDK52A1A0 to Top4BABA0 raw34, Script4C50C0 88B and real VM8A6490/8A6540 contiguous region; control1 explicitly writes zero.',
         },
         {
           ids: [101],
           value:
-            'reviewed-SDK-2.6.1.74-main101-full-wrapper-513C10-own-scale64-canonical66-flags0; five-DWORD-native-target-raw-f32-XYZ-raw-selector-target0-skip-control2-VM-result-unwritten; four-word-XYZ-3F800000-packet; Base-forces-geometry-selector0-existing-scale-MOT-owner; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main101-full-wrapper-513C10-own-scale64-canonical66-flags0; five-DWORD-native-target-raw-f32-XYZ-raw-selector-target0-skip-control2-VM-result-unwritten; four-word-XYZ-3F800000-packet; Base-forces-geometry-selector0-existing-scale-MOT-owner; see docs/native/native-abi-data.md',
         },
         {
           ids: [84],
           value:
-            'reviewed-SDK-2.6.1.74-main84-full-wrapper-513AD0-own-position49-canonical51-flags1; five-DWORD-native-target-raw-f32-XYZ-raw-selector-target0-skip-control2-VM-result-unwritten; existing-ordinary-position-MOT-and-child-owner; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main84-full-wrapper-513AD0-own-position49-canonical51-flags1; five-DWORD-native-target-raw-f32-XYZ-raw-selector-target0-skip-control2-VM-result-unwritten; existing-ordinary-position-MOT-and-child-owner; see docs/native/native-abi-data.md',
         },
         {
           ids: [85],
           value:
-            'reviewed-SDK-2.6.1.74-main85-full-wrapper-5137D0-own-query59-set47-canonical61-49-both-flags1; four-DWORD-native-target-raw-f32-XY-raw-selector-target0-skip-control2-VM-result-unwritten; preserve-initialized-query-Z-and-existing-MOT-owner; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main85-full-wrapper-5137D0-own-query59-set47-canonical61-49-both-flags1; four-DWORD-native-target-raw-f32-XY-raw-selector-target0-skip-control2-VM-result-unwritten; preserve-initialized-query-Z-and-existing-MOT-owner; see docs/native/native-abi-data.md',
         },
         {
           ids: [78],
           value:
-            'reviewed-SDK-2.6.1.74-main78-full-wrapper-512B00-own-SimplePlane39-canonical41-4BCD18-54C9C0; native-target-plus-two-raw-f32-dimensions-target0-skip-control2-VM-result-unwritten; initialized-eight-word-packet-ordinary-mode1-factory-retained-fields; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main78-full-wrapper-512B00-own-SimplePlane39-canonical41-4BCD18-54C9C0; native-target-plus-two-raw-f32-dimensions-target0-skip-control2-VM-result-unwritten; initialized-eight-word-packet-ordinary-mode1-factory-retained-fields; see docs/native/native-abi-data.md',
         },
         {
           ids: [342],
           value:
-            'reviewed-SDK-2.6.1.74-main342-full-wrapper-51CCF0-own-Draw287-canonical292-4CEDBD-and-5E4EC0-force-output; one-DWORD-native-target-no-zero-skip-w0-l0-flags0-control2-VM-result-unwritten; unconditional-dirty-and-renderer-present-pending-clear; see docs/native-draw-commands.md',
+            'reviewed-SDK-2.6.1.74-main342-full-wrapper-51CCF0-own-Draw287-canonical292-4CEDBD-and-5E4EC0-force-output; one-DWORD-native-target-no-zero-skip-w0-l0-flags0-control2-VM-result-unwritten; unconditional-dirty-and-renderer-present-pending-clear; see docs/native/native-draw-commands.md',
         },
         {
           ids: [108],
           value:
-            'reviewed-SDK-2.6.1.74-main108-full-wrapper-515670-own-Base92-canonical94-4BB829-full-DWORD-return-word78-and-poll-clear; two-DWORD-task-value-no-zero-skip-flags0-control2-VM-result-unwritten; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main108-full-wrapper-515670-own-Base92-canonical94-4BB829-full-DWORD-return-word78-and-poll-clear; two-DWORD-task-value-no-zero-skip-flags0-control2-VM-result-unwritten; see docs/native/native-abi-data.md',
         },
         {
           ids: [100],
           value:
-            'reviewed-SDK-2.6.1.74-main100-full-wrapper-5139C0-own-SimplePlane57-color-manager-54E2A0-554760; three-DWORD-task-ARGB-override-target0-skip-before-other-reads-flags0-control2-VM-result-unwritten; own-source55AB00-derived55A630-retain-override-DWORD-and-ARGB-with-zero-nonzero-dirty-policy; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main100-full-wrapper-5139C0-own-SimplePlane57-color-manager-54E2A0-554760; three-DWORD-task-ARGB-override-target0-skip-before-other-reads-flags0-control2-VM-result-unwritten; own-source55AB00-derived55A630-retain-override-DWORD-and-ARGB-with-zero-nonzero-dirty-policy; see docs/native/native-abi-data.md',
         },
         {
           ids: [849],
           value:
-            'reviewed-SDK-2.6.1.74-main849-full-wrapper-515700-own-BasePlane97-SimplePlane97-to-Input151; two-DWORD-task-drag-enabled-flags0-control2-VM-result-unwritten; own-first-owner-DWORD-region40-drag-mask2-consumer-without-dirty-write; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main849-full-wrapper-515700-own-BasePlane97-SimplePlane97-to-Input151; two-DWORD-task-drag-enabled-flags0-control2-VM-result-unwritten; own-first-owner-DWORD-region40-drag-mask2-consumer-without-dirty-write; see docs/native/native-abi-data.md',
         },
         {
           ids: [848],
           value:
-            'reviewed-SDK-2.6.1.74-main848-full-wrapper-5156D0-own-BasePlane96-SimplePlane96-to-Input133; two-DWORD-task-hover-enabled-flags0-control2-VM-result-unwritten; own-first-owner-DWORD-region2C-and-hover-enter7-leave8-consumer; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main848-full-wrapper-5156D0-own-BasePlane96-SimplePlane96-to-Input133; two-DWORD-task-hover-enabled-flags0-control2-VM-result-unwritten; own-first-owner-DWORD-region2C-and-hover-enter7-leave8-consumer; see docs/native/native-abi-data.md',
         },
         {
           ids: [106],
           value:
-            'reviewed-SDK-2.6.1.74-main106-full-wrapper-515640-own-BasePlane91-SimplePlane91-input-active; two-DWORD-task-active-flags0-control2-VM-result-unwritten; own-Input130-all-owner-DWORD-active-and-nonzero-other-owner-clear; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main106-full-wrapper-515640-own-BasePlane91-SimplePlane91-input-active; two-DWORD-task-active-flags0-control2-VM-result-unwritten; own-Input130-all-owner-DWORD-active-and-nonzero-other-owner-clear; see docs/native/native-abi-data.md',
         },
         {
           ids: [105],
           value:
-            'reviewed-SDK-2.6.1.74-main105-full-wrapper-5156A0-own-BasePlane90-SimplePlane90-input-enable; two-DWORD-task-enabled-flags0-control2-VM-result-unwritten; own-Input132-DWORD-enabled-and-130-owner-active-clear; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main105-full-wrapper-5156A0-own-BasePlane90-SimplePlane90-input-enable; two-DWORD-task-enabled-flags0-control2-VM-result-unwritten; own-Input132-DWORD-enabled-and-130-owner-active-clear; see docs/native/native-abi-data.md',
         },
         {
           ids: [104],
           value:
-            'reviewed-SDK-2.6.1.74-main104-full-wrapper-515770-own-BasePlane87-SimplePlane87-input-binding; seven-DWORD-RECT-priority-retainedword-flags0-control2-VM-result-unwritten; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main104-full-wrapper-515770-own-BasePlane87-SimplePlane87-input-binding; seven-DWORD-RECT-priority-retainedword-flags0-control2-VM-result-unwritten; see docs/native/native-abi-data.md',
         },
         {
           ids: [92],
           value:
-            'reviewed-SDK-2.6.1.74-main92-full-wrapper-513C80-own-plane45-canonical47-flags1; native-task-ID-visible-DWORD-control2-VM-result-unwritten; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main92-full-wrapper-513C80-own-plane45-canonical47-flags1; native-task-ID-visible-DWORD-control2-VM-result-unwritten; see docs/native/native-abi-data.md',
         },
         {
           ids: [88],
           value:
-            'reviewed-SDK-2.6.1.74-main88-full-wrapper-5139F0-own-plane-query59-write47-flags1; native-task-ID-f32-z-control2-VM-result-unwritten; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main88-full-wrapper-5139F0-own-plane-query59-write47-flags1; native-task-ID-f32-z-control2-VM-result-unwritten; see docs/native/native-abi-data.md',
         },
         {
           ids: [79],
           value:
-            'reviewed-SDK-2.6.1.74-main79-full-wrapper-512A70-and-own-plane-4BCC70-mode1-factory-54B710; native-task-ID-f32-width-height-ARGB-control2-VM-result-unwritten; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main79-full-wrapper-512A70-and-own-plane-4BCC70-mode1-factory-54B710; native-task-ID-f32-width-height-ARGB-control2-VM-result-unwritten; see docs/native/native-abi-data.md',
         },
         {
           ids: [400],
           value:
-            'reviewed-SDK-2.6.1.74-main400-loop-table-wrapper; see docs/native-engine-messages.md',
+            'reviewed-SDK-2.6.1.74-main400-loop-table-wrapper; see docs/native/native-engine-messages.md',
         },
         {
           ids: [393],
           value:
-            'reviewed-SDK-2.6.1.74-main393-full-wrapper-51B4A0-and-own-consumer-442080-8F2A20; raw-DWORD-settings-menu-command77-control2-VM-result-unwritten; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main393-full-wrapper-51B4A0-and-own-consumer-442080-8F2A20; raw-DWORD-settings-menu-command77-control2-VM-result-unwritten; see docs/native/native-abi-data.md',
         },
         {
           ids: [450],
           value:
-            'reviewed-SDK-2.6.1.74-main450-full-wrapper-raw330-canonical335-control1-local-result-to-VM; bounded original formatter corroboration; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main450-full-wrapper-raw330-canonical335-control1-local-result-to-VM; bounded original formatter corroboration; see docs/native/native-abi-data.md',
         },
         {
           ids: [452],
           value:
-            'reviewed-SDK-2.6.1.74-main452-full-wrapper-raw23-control1-VM-result-written; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main452-full-wrapper-raw23-control1-VM-result-written; see docs/native/native-abi-data.md',
         },
         {
           ids: [454],
           value:
-            'reviewed-SDK-2.6.1.74-main454-full-wrapper-owned-CString-copy-control2-VM-result-unwritten; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main454-full-wrapper-owned-CString-copy-control2-VM-result-unwritten; see docs/native/native-abi-data.md',
         },
         {
           ids: [448],
           value:
-            'reviewed-SDK-2.6.1.74-main448-full-wrapper-raw328-canonical333-control2; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main448-full-wrapper-raw328-canonical333-control2; see docs/native/native-abi-data.md',
         },
         {
           ids: [453],
           value:
-            'reviewed-SDK-2.6.1.74-main453-full-wrapper-caller-exit-code-control2; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main453-full-wrapper-caller-exit-code-control2; see docs/native/native-abi-data.md',
         },
         {
           ids: [449],
           value:
-            'reviewed-SDK-2.6.1.74-main449-full-wrapper-raw329-canonical334-control2; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main449-full-wrapper-raw329-canonical334-control2; see docs/native/native-abi-data.md',
         },
         {
           ids: [451],
           value:
-            'reviewed-SDK-2.6.1.74-main451-full-wrapper-raw331-canonical336-control2; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main451-full-wrapper-raw331-canonical336-control2; see docs/native/native-abi-data.md',
         },
         {
           ids: [256],
           value:
-            'reviewed-SDK-2.6.1.74-main256-3words-control2-raw274-canonical279-VM-unwritten; normal-registered-draw-task; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main256-3words-control2-raw274-canonical279-VM-unwritten; normal-registered-draw-task; see docs/native/native-abi-data.md',
         },
         {
           ids: [257],
           value:
-            'reviewed-SDK-2.6.1.74-main257-13words-control2-raw275-canonical280-owned60Bzero-getter-u32alpha-clamp255-VM-unwritten; normal-registered-draw-task; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main257-13words-control2-raw275-canonical280-owned60Bzero-getter-u32alpha-clamp255-VM-unwritten; normal-registered-draw-task; see docs/native/native-abi-data.md',
         },
         {
           ids: [259, 264, 462, 463, 862],
           value:
-            'Own 2.6.1.74 Draw wrappers and kind 15 receiver. Raw 277 inserts or replaces the bitmap reference with unsigned alpha clamp. Raw 283 counts retained entries and writes the native result scratch, but control 2 leaves the VM stack void. Raw 293 initializes and queries the layer using the sender key, and 294 replaces it. Raw 305 redraws the supplied signed rectangle without adding x or y. See docs/native-draw-commands.md.',
+            'Own 2.6.1.74 Draw wrappers and kind 15 receiver. Raw 277 inserts or replaces the bitmap reference with unsigned alpha clamp. Raw 283 counts retained entries and writes the native result scratch, but control 2 leaves the VM stack void. Raw 293 initializes and queries the layer using the sender key, and 294 replaces it. Raw 305 redraws the supplied signed rectangle without adding x or y. See docs/native/native-draw-commands.md.',
         },
         {
           ids: [258],
           value:
-            'reviewed-SDK-2.6.1.74-main258-2words-control2-raw276-canonical281-VM-unwritten; normal-registered-draw-task; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main258-2words-control2-raw276-canonical281-VM-unwritten; normal-registered-draw-task; see docs/native/native-abi-data.md',
         },
         {
           ids: [260],
           value:
-            'reviewed-SDK-2.6.1.74-main260-3words-control2-raw278-canonical283-VM-unwritten; normal-registered-draw-task; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main260-3words-control2-raw278-canonical283-VM-unwritten; normal-registered-draw-task; see docs/native/native-abi-data.md',
         },
         {
           ids: [263],
           value:
-            'reviewed-SDK-2.6.1.74-main263-3words-control2-raw282-canonical287-VM-unwritten; normal-registered-draw-task; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main263-3words-control2-raw282-canonical287-VM-unwritten; normal-registered-draw-task; see docs/native/native-abi-data.md',
         },
         {
           ids: [657],
           value:
-            'reviewed-SDK-2.6.1.74-main657-2words-control1-raw302-canonical307-local-clear-copy-VM-word; normal-registered-draw-task; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main657-2words-control1-raw302-canonical307-local-clear-copy-VM-word; normal-registered-draw-task; see docs/native/native-abi-data.md',
         },
         {
           ids: [262],
           value:
-            'reviewed-SDK-2.6.1.74-main262-full-wrapper-raw281-canonical286-control2; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main262-full-wrapper-raw281-canonical286-control2; see docs/native/native-abi-data.md',
         },
         {
           ids: [534],
           value:
-            'reviewed-SDK-2.6.1.74-main534-full-wrapper-raw299-canonical304-control2; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main534-full-wrapper-raw299-canonical304-control2; see docs/native/native-abi-data.md',
         },
         {
           ids: [66],
-          value: 'reviewed-SDK-2.6.1.74-task-create; docs/native-engine-messages.md',
+          value: 'reviewed-SDK-2.6.1.74-task-create; docs/native/native-engine-messages.md',
         },
         {
           ids: [67],
           value:
-            'reviewed-SDK-2.6.1.74-main67-full-wrapper; own Script binding, exact lookup, pending/frame and parent cleanup; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main67-full-wrapper; own Script binding, exact lookup, pending/frame and parent cleanup; see docs/native/native-abi-data.md',
         },
         {
           ids: [68],
-          value: 'reviewed-SDK-2.6.1.74-task-current; docs/native-engine-messages.md',
+          value: 'reviewed-SDK-2.6.1.74-task-current; docs/native/native-engine-messages.md',
         },
         {
           ids: [69],
           value:
-            'reviewed-SDK-2.6.1.74-main69-full-wrapper-raw170-canonical172-clear-copy-VM-word-and-caller-bank-restore; normal-registered-sender-receiver; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main69-full-wrapper-raw170-canonical172-clear-copy-VM-word-and-caller-bank-restore; normal-registered-sender-receiver; see docs/native/native-abi-data.md',
         },
         {
           ids: [70],
           value:
-            'reviewed-SDK-2.6.1.74-main70-wrapper-529070-raw171-canonical173-deferred-four-word-Script-packet-4C5794-4C5DD0-result-word-control1; see docs/native-script-tasks.md',
+            'reviewed-SDK-2.6.1.74-main70-wrapper-529070-raw171-canonical173-deferred-four-word-Script-packet-4C5794-4C5DD0-result-word-control1; see docs/native/native-script-tasks.md',
         },
         {
           ids: [71],
           value:
-            'reviewed-SDK-2.6.1.74-main71-address-conversion-buffer-registration-control4; accepted-shared-VM-message-protocol; see docs/native-abi-data.md',
+            'reviewed-SDK-2.6.1.74-main71-address-conversion-buffer-registration-control4; accepted-shared-VM-message-protocol; see docs/native/native-abi-data.md',
         },
         {
           ids: [72, 73],
           value:
-            'reviewed-SDK-2.6.1.74-main72-73-own-wrappers-5290F0-529210-raw172-canonical174-VM-byte-copy-control2-result-unwritten; see docs/native-script-tasks.md',
+            'reviewed-SDK-2.6.1.74-main72-73-own-wrappers-5290F0-529210-raw172-canonical174-VM-byte-copy-control2-result-unwritten; see docs/native/native-script-tasks.md',
         },
         {
           ids: [447],
-          value: 'reviewed-SDK-2.6.1.74-main447-full-wrapper; see docs/native-fes-task.md',
+          value: 'reviewed-SDK-2.6.1.74-main447-full-wrapper; see docs/native/native-fes-task.md',
         },
         {
           ids: [9],
           value:
-            'reviewed-SDK-2.6.1.74-Main9-own-window-post-confirmation-and-filtered-close-sequence; see docs/native-standard-review.md',
+            'reviewed-SDK-2.6.1.74-Main9-own-window-post-confirmation-and-filtered-close-sequence; see docs/native/native-standard-review.md',
         },
         {
           ids: [10],
           value:
-            'reviewed-SDK-2.6.1.74-Main10-CP932-format-raw-CRLF-and-CF_TEXT; see docs/native-standard-review.md',
+            'reviewed-SDK-2.6.1.74-Main10-CP932-format-raw-CRLF-and-CF_TEXT; see docs/native/native-standard-review.md',
         },
         {
           ids: [11, 27, 28],
           value:
-            'reviewed-SDK-2.6.1.74-own-local-clock-and-VM-allocator-list-control-and-GCALL-results; see docs/native-standard-review.md',
+            'reviewed-SDK-2.6.1.74-own-local-clock-and-VM-allocator-list-control-and-GCALL-results; see docs/native/native-standard-review.md',
         },
         {
           ids: [140, 142, 549],
           value:
-            'reviewed-SDK-2.6.1.74-original-aliases-ignore-operands-return-control-1-with-unwritten-result; see docs/native-standard-review.md',
+            'reviewed-SDK-2.6.1.74-original-aliases-ignore-operands-return-control-1-with-unwritten-result; see docs/native/native-standard-review.md',
         },
         {
           ids: [
@@ -1919,7 +1919,7 @@ export default {
         {
           ids: [6, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 48, 49, 65],
           value:
-            'reviewed-SDK-2.6.1.74-table-wrapper-body-and-authored-GCALL; see docs/native-standard-review.md',
+            'reviewed-SDK-2.6.1.74-table-wrapper-body-and-authored-GCALL; see docs/native/native-standard-review.md',
         },
         {
           ids: [13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 46],
@@ -1933,7 +1933,7 @@ export default {
             458, 459, 608, 609, 610, 978, 979, 980, 981, 982, 990, 993,
           ],
           value:
-            'reviewed-SDK-2.6.1.74-main-table-wrapper-body-and-normal-JS-dispatch; docs/native-domain4-review.md',
+            'reviewed-SDK-2.6.1.74-main-table-wrapper-body-and-normal-JS-dispatch; docs/native/native-domain4-review.md',
         },
         {
           ids: [196, 197, 198, 199, 200, 201, 202, 203],
@@ -1985,7 +1985,7 @@ export default {
           ids: [241, 251, 611, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 695, 884],
           value: {
             decision: 'js-owned-inputs',
-            evidence: 'docs/native-domain5-review.md',
+            evidence: 'docs/native/native-domain5-review.md',
             phase: 5,
           },
         },
@@ -2007,14 +2007,14 @@ export default {
         {
           ids: [0],
           value:
-            'Own unchanged physical IA32 formatter and actual CRT logger retain CP932 bytes through both stages, mapped first argv word and ignored tails, exact 499-byte terminated logs and control2 without a result store. Current real KCS compares complete VM/owner state and cold continuation against each own-PE input; native 500-byte unterminated output and unprovided logger variadic conversions remain diagnosed. See tests/fixtures/native-logger-golden.json and docs/kcs-vm.md.',
+            'Own unchanged physical IA32 formatter and actual CRT logger retain CP932 bytes through both stages, mapped first argv word and ignored tails, exact 499-byte terminated logs and control2 without a result store. Current real KCS compares complete VM/owner state and cold continuation against each own-PE input; native 500-byte unterminated output and unprovided logger variadic conversions remain diagnosed. See tests/fixtures/native-logger-golden.json and docs/subsystems/kcs-vm.md.',
         },
         { ids: NATIVE_INTERPRETER_GEOMETRY_IDS.generic, value: geometryEvidence },
         { ids: NATIVE_INTERPRETER_SCALAR_IDS['generic'], value: scalarEvidence },
         {
           ids: [38, 39, 40],
           value:
-            'Own actual Motion memory constructor binds its1192-byte shared record at receiver+8 and registers this same receiver on its live VM. Generic38 writes only receiver+9c zero and returns control4 without storing a result; actual KCS stops before later writes, preserves earlier writes, and accepts ignored argv tails. Normal return retains the active word. Actual destructor releases the VM/actor allocations. Generic39/40 read no argv words and retain the independently proved integer/real MT19937 streams and complete state; current real KCS tail and cold cases reuse the own random goldens. See tests/fixtures/modern-motion-control-golden.json and docs/native-motion-checkpoints.md.',
+            'Own actual Motion memory constructor binds its1192-byte shared record at receiver+8 and registers this same receiver on its live VM. Generic38 writes only receiver+9c zero and returns control4 without storing a result; actual KCS stops before later writes, preserves earlier writes, and accepts ignored argv tails. Normal return retains the active word. Actual destructor releases the VM/actor allocations. Generic39/40 read no argv words and retain the independently proved integer/real MT19937 streams and complete state; current real KCS tail and cold cases reuse the own random goldens. See tests/fixtures/modern-motion-control-golden.json and docs/native/native-motion-checkpoints.md.',
         },
       ],
     },
@@ -2040,7 +2040,7 @@ export default {
         {
           ids: [0],
           value:
-            'Own unchanged physical IA32 formatter and actual CRT logger retain CP932 bytes through both stages, mapped first argv word and ignored tails, exact 499-byte terminated logs and control2 without a result store. Current real KCS compares complete VM/owner state and cold continuation against each own-PE input; native 500-byte unterminated output and unprovided logger variadic conversions remain diagnosed. See tests/fixtures/native-logger-golden.json and docs/kcs-vm.md. The two own Particle tables select the same exact receiver, which reads no owner field and uses the same formatter/logger bodies as Generic0; eight actual Particle entry calls verify the bridge with full writable .data snapshots.',
+            'Own unchanged physical IA32 formatter and actual CRT logger retain CP932 bytes through both stages, mapped first argv word and ignored tails, exact 499-byte terminated logs and control2 without a result store. Current real KCS compares complete VM/owner state and cold continuation against each own-PE input; native 500-byte unterminated output and unprovided logger variadic conversions remain diagnosed. See tests/fixtures/native-logger-golden.json and docs/subsystems/kcs-vm.md. The two own Particle tables select the same exact receiver, which reads no owner field and uses the same formatter/logger bodies as Generic0; eight actual Particle entry calls verify the bridge with full writable .data snapshots.',
         },
         { ids: NATIVE_INTERPRETER_SCALAR_IDS['particle-v1'], value: scalarEvidence },
         {
@@ -2086,7 +2086,7 @@ export default {
         {
           ids: [0],
           value:
-            'Own unchanged physical IA32 formatter and actual CRT logger retain CP932 bytes through both stages, mapped first argv word and ignored tails, exact 499-byte terminated logs and control2 without a result store. Current real KCS compares complete VM/owner state and cold continuation against each own-PE input; native 500-byte unterminated output and unprovided logger variadic conversions remain diagnosed. See tests/fixtures/native-logger-golden.json and docs/kcs-vm.md. The two own Particle tables select the same exact receiver, which reads no owner field and uses the same formatter/logger bodies as Generic0; eight actual Particle entry calls verify the bridge with full writable .data snapshots.',
+            'Own unchanged physical IA32 formatter and actual CRT logger retain CP932 bytes through both stages, mapped first argv word and ignored tails, exact 499-byte terminated logs and control2 without a result store. Current real KCS compares complete VM/owner state and cold continuation against each own-PE input; native 500-byte unterminated output and unprovided logger variadic conversions remain diagnosed. See tests/fixtures/native-logger-golden.json and docs/subsystems/kcs-vm.md. The two own Particle tables select the same exact receiver, which reads no owner field and uses the same formatter/logger bodies as Generic0; eight actual Particle entry calls verify the bridge with full writable .data snapshots.',
         },
         { ids: NATIVE_INTERPRETER_SCALAR_IDS['particle-v2'], value: scalarEvidence },
         {

@@ -74,7 +74,7 @@ export function document() {
       '| --- | --- | --- | --- | --- |',
     );
     for (const row of registry.contracts.filter((r) => r.domain === domain)) {
-      const evidence = row.evidence.map((file) => `[${file}](../${file})`).join(', ') || '—';
+      const evidence = row.evidence.map((file) => `[${file}](../../${file})`).join(', ') || '—';
       const signatures = (row.signatures || []).map((s) => `\`${escape(s)}\``).join('<br>') || '—';
       lines.push(
         `| [${escape(row.names.join(', '))}](${row.source}) | ${signatures} | ${row.status} | ${evidence} | ${escape(row.note)} |`,
@@ -220,7 +220,7 @@ async function probeCST(directory) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   await validateRegistry();
-  const output = path.join(root, 'docs/fes-cst-compatibility.md');
+  const output = path.join(root, 'docs/subsystems/fes-cst-compatibility.md');
   const generated = await format(document(), {
     ...(await resolveConfig(output)),
     filepath: output,
