@@ -7,8 +7,8 @@ export default {
   outputDir: fileURLToPath(new URL('../../.local/playwright-capture', import.meta.url)),
   use: { ...base.use, baseURL: 'http://127.0.0.1:4117' },
   webServer: {
+    ...base.webServer,
     command: 'node scripts/serve.mjs --port 4117',
     url: 'http://127.0.0.1:4117',
-    reuseExistingServer: false,
   },
 };

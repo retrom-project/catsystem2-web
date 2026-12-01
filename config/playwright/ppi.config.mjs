@@ -13,8 +13,8 @@ export default {
   outputDir: fileURLToPath(new URL('../../.local/playwright-ppi', import.meta.url)),
   use: { ...base.use, baseURL: 'http://127.0.0.1:4113' },
   webServer: {
+    ...base.webServer,
     command: 'node scripts/serve.mjs --port 4113',
     url: 'http://127.0.0.1:4113',
-    reuseExistingServer: false,
   },
 };

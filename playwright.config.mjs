@@ -31,6 +31,7 @@ export default defineConfig({
   },
   webServer: {
     command: 'node scripts/serve.mjs --port 4110',
+    cwd: rootPath('.'),
     url: 'http://127.0.0.1:4110',
     reuseExistingServer: false,
   },

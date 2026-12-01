@@ -14,8 +14,8 @@ export default {
     },
   },
   webServer: {
+    ...base.webServer,
     command: 'node scripts/serve.mjs --port 4114',
     url: 'http://127.0.0.1:4114',
-    reuseExistingServer: false,
   },
 };

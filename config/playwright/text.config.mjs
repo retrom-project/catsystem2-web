@@ -14,8 +14,8 @@ export default {
   outputDir: fileURLToPath(new URL('../../.local/playwright-text', import.meta.url)),
   use: { ...base.use, baseURL: 'http://127.0.0.1:4115' },
   webServer: {
+    ...base.webServer,
     command: 'node scripts/serve.mjs --port 4115',
     url: 'http://127.0.0.1:4115',
-    reuseExistingServer: false,
   },
 };
