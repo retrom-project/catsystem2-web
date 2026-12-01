@@ -7,8 +7,10 @@ import { nativeFileTime, nativeSystemTime } from './file-time.mjs';
 import { nativeImageMetadata } from './image-buffer-info.mjs';
 import { bitmapBlur, bitmapTransfer } from './bitmap-pixels.mjs';
 import { copyFESBitmapRectangle } from './fes-bitmap.mjs';
+import { nativeABI } from './abi/index.mjs';
+import { decodeNarrowUnit, narrowPairPolicy, narrowPunctuation } from './data-text.mjs';
 import { rasterTextGlyph } from './text-raster.mjs';
-import { nativeTextUnits } from './text-scanner.mjs';
+import { nativeTextUnits, plainNativeText } from './text-scanner.mjs';
 import { floatBits } from '../kcs.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
 
@@ -379,14 +381,15 @@ export class FESPanelImages extends FESDifImages {
   async textPart(instance, object, part, destination, position) {
     if (!part.text?.length) return;
     const runtime = await this.world.text.runtime(),
+      utf8 = Boolean(nativeABI(this.world.profile).capabilities.utf8Text),
+      narrowEncoding = this.world.narrowEncoding,
       row = new Int32Array(22),
       glyphBitmap = await this.glyphBitmap(instance, object, part.fontSize),
       parser = {
         glyphs: runtime.glyphs,
+        narrowEncoding,
         character: (record) =>
-          new TextDecoder('shift_jis').decode(
-            Uint8Array.from(record[1] > 255 ? [record[1] >>> 8, record[1] & 255] : [record[1]]),
-          ),
+          record[21] ? String.fromCharCode(record[1]) : decodeNarrowUnit(record[1], narrowEncoding),
         font: () => ({
           face: part.font || this.world.configuration.fields.font.name,
           height: -part.fontSize,
@@ -401,13 +404,18 @@ export class FESPanelImages extends FESDifImages {
     row[7] = part.fontSize;
     row[13] = part.styles[0];
     row[14] = part.styles[1];
-    const fonts = await this.fontResources(instance, object, part);
+    row[21] = Number(utf8);
+    const fonts = await this.fontResources(instance, object, part),
+      spaceCode = utf8 ? 0x3000 : narrowPunctuation(narrowEncoding).space,
+      units = utf8
+        ? nativeTextUnits(plainNativeText(part.text, true), true)
+        : nativeTextUnits(part.text, false, narrowPairPolicy(narrowEncoding));
     let x = position[0],
       y = position[1],
       line = 0,
       used = 0;
     try {
-      for (const code of nativeTextUnits(part.text)) {
+      for (const code of units) {
         if (used > ((Math.imul(part.fontSize, part.columns) - Math.trunc(part.fontSize / 2)) | 0)) {
           if (++line >= part.maxLines) break;
           x = position[0];
@@ -419,7 +427,7 @@ export class FESPanelImages extends FESDifImages {
         const specification = fonts.map.get(code),
           handle = fonts.shared || specification?.bitmap,
           image = specification && handle ? this.world.graphics.images.get(handle) : null;
-        if (specification && (!image || image.state.bpp !== 4)) row[1] = 0x8140;
+        if (specification && (!image || image.state.bpp !== 4)) row[1] = spaceCode;
         const frame =
             specification && image?.state.bpp === 4
               ? { width: image.width, height: image.height, rgba: await image.pixels() }

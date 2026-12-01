@@ -625,3 +625,102 @@ for (const profile of profiles) {
     }
   });
 }
+
+test('SAVEPANEL SSTR decodes UTF-8 comments, Unicode userfonts, and strips ruby on utf8Text profiles', async () => {
+  const seen = [],
+    recordedGlyphs = {
+      ...glyphs,
+      glyph: (_font, text) => {
+        seen.push(text);
+        return glyphs.glyph();
+      },
+    },
+    file = new NativeGlobalFile();
+  // UTF-8 comment containing Chinese, CatSystem2 ruby syntax, Unicode fullwidth space, and ① (U+2460).
+  const commentBytes = new TextEncoder().encode('御咲[御咲/みさき]　①');
+  file.write(0x200, Uint8Array.from([...commentBytes, 0]));
+  const raw = await file.file(),
+    storage = {
+      read: async (name) => (name === 'save0001.dat' ? raw : null),
+      write: async () => true,
+      stat: async () => ({ modifiedMs: Date.UTC(2025, 3, 18, 11, 23, 45) }),
+    },
+    world = await imageWorld(
+      'amakano2-engine-2.6.1.90',
+      { 'authored.hg3': atlas(), 'uicon.hg3': atlas() },
+      true,
+      { storage, glyphs: recordedGlyphs },
+    );
+  try {
+    const { api } = await setupImages(world),
+      object = imageObject(api, 12, 'utf8save', {
+        renderID: 3,
+        pri: 20,
+        disp: true,
+        displayValue: 1,
+      });
+    setFESPanelFile(object, 'authored');
+    setFESSavePanelType(object, readType(['SSTR', '0', '0x200', '4', '16', '0xffffff', '0', '0']));
+    setFESPanelUserFont(
+      object,
+      0,
+      readFESPanelUserFont(['0', 'uicon', '0x2460', '1'], evaluate).specification,
+    );
+    await api.images.setSave(api.instance, object, 1, 0x400, 0);
+    setFESPanelDisplayID(object, 0);
+    await api.images.update(api.instance, object);
+    // '御','咲','御','咲' rendered via glyph backend (ruby stripped); U+3000 space skipped; U+2460 matched userfont image!
+    assert.deepEqual(seen, ['御', '咲', '御', '咲']);
+  } finally {
+    await world.close();
+  }
+});
+
+test('SAVEPANEL SSTR respects narrowEncoding (GBK vs CP932) on narrow profiles', async () => {
+  for (const [narrowEncoding, bytes, expected] of [
+    ['gbk', Uint8Array.of(0xd6, 0xd0, 0xce, 0xc4, 0), ['中', '文']],
+    ['cp932', Uint8Array.from([...encodeCP932('桜花'), 0]), ['桜', '花']],
+  ]) {
+    const seen = [],
+      recordedGlyphs = {
+        ...glyphs,
+        glyph: (_font, text) => {
+          seen.push(text);
+          return glyphs.glyph();
+        },
+      },
+      file = new NativeGlobalFile();
+    file.write(0x200, bytes);
+    const raw = await file.file(),
+      storage = {
+        read: async (name) => (name === 'save0002.dat' ? raw : null),
+        write: async () => true,
+        stat: async () => ({ modifiedMs: Date.UTC(2025, 3, 18, 11, 23, 45) }),
+      },
+      world = await imageWorld('sdk-4.01-engine-2.6.1.74', { 'authored.hg3': atlas() }, true, {
+        storage,
+        glyphs: recordedGlyphs,
+      });
+    world.narrowEncoding = narrowEncoding;
+    try {
+      const { api } = await setupImages(world),
+        object = imageObject(api, 12, 'narrowsave', {
+          renderID: 4,
+          pri: 20,
+          disp: true,
+          displayValue: 1,
+        });
+      setFESPanelFile(object, 'authored');
+      setFESSavePanelType(
+        object,
+        readType(['SSTR', '0', '0x200', '4', '16', '0xffffff', '0', '0']),
+      );
+      await api.images.setSave(api.instance, object, 2, 0x400, 0);
+      setFESPanelDisplayID(object, 0);
+      await api.images.update(api.instance, object);
+      assert.deepEqual(seen, expected, narrowEncoding);
+    } finally {
+      await world.close();
+    }
+  }
+});
