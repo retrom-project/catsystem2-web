@@ -8,7 +8,7 @@ import {
   nativeTextGraphicsPublication,
   captureTextPublicationSink,
 } from './graphics.mjs';
-import { NativeBitmap } from './image.mjs';
+import { NativeBitmap, nativeBitmapState } from './image.mjs';
 import { NativeTextRuntime, NativeTextWriter, nativeTextPublicationWriter } from './text.mjs';
 import { nvTextConfig, textConfig, unpackTextConfiguration } from './text-config.mjs';
 import { CanvasTextGlyphs } from '../render/native-text.mjs';
@@ -273,7 +273,7 @@ export class NativeTextTask {
       source: null,
       attributes: [],
     });
-    if (ownsPixels) bitmap.state.rgba = frame.rgba;
+    if (ownsPixels) nativeBitmapState(bitmap).rgba = frame.rgba;
     if (textPublication)
       await this.graphics.output(bitmap, offset, region, { textPublication, revisionSteps });
     else await this.graphics.output(bitmap, offset, region);

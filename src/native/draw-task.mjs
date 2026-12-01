@@ -5,7 +5,7 @@ import { mapABIMessage } from './abi/messages.mjs';
 import { nativeABI, nativeABIBehavior } from './abi/index.mjs';
 import { bitsFloat, floatBits, nativeReply } from '../kcs.mjs';
 import { affineBitmap, prepareBitmapAffine } from './image-affine.mjs';
-import { nativeBitmapState } from './image.mjs';
+import { nativeBitmapPixels, nativeBitmapState } from './image.mjs';
 import { NativeGraphicsPacket } from './graphics-task.mjs';
 import { nativeEngineWord } from './engine-message.mjs';
 import { nativeRectangleUnion } from './windows-rectangles.mjs';
@@ -569,23 +569,25 @@ export class NativeDrawTask {
     if (!item.image || !item.visible || !item.alpha) return;
     if (item.mode) {
       const input = this.graphics.images.get(item.image),
-        output = this.graphics.images.get(this.state.renderer.bitmap);
-      if (input.state.bpp !== 4 || output.state.bpp !== 4)
+        inputState = nativeBitmapState(input),
+        output = this.graphics.images.get(this.state.renderer.bitmap),
+        outputState = nativeBitmapState(output);
+      if (inputState.bpp !== 4 || outputState.bpp !== 4)
         throw new Error(
-          `Drawing task ${this.record.id} affine bitmap formats ${input.state.bpp}→${output.state.bpp} require their native format conversion`,
+          `Drawing task ${this.record.id} affine bitmap formats ${inputState.bpp}→${outputState.bpp} require their native format conversion`,
         );
       affineBitmap(
-        await output.pixels(),
+        await nativeBitmapPixels(output),
         output.width,
         output.height,
-        await input.pixels(),
+        await nativeBitmapPixels(input),
         input.width,
         input.height,
         {
           position: item.position,
           base: [
-            Math.fround(item.base[0] - input.state.offsetX),
-            Math.fround(item.base[1] - input.state.offsetY),
+            Math.fround(item.base[0] - inputState.offsetX),
+            Math.fround(item.base[1] - inputState.offsetY),
           ],
           rotation: item.rotation,
           scale: item.scale,
@@ -598,13 +600,13 @@ export class NativeDrawTask {
           ],
         },
       );
-      output.state.source = null;
+      outputState.source = null;
       output.changed();
       return;
     }
     const image = this.graphics.images.get(item.image),
       bounds = this.bounds(item),
-      source = image.state.clip;
+      source = nativeBitmapState(image).clip;
     const area = [
       Math.max(bounds[0] + source[0], item.clip[0], region[0], 0),
       Math.max(bounds[1] + source[1], item.clip[1], region[1], 0),
@@ -612,7 +614,7 @@ export class NativeDrawTask {
       Math.min(bounds[1] + source[3], item.clip[3], region[3], this.state.renderer.height),
     ];
     if (area[0] >= area[2] || area[1] >= area[3]) return;
-    const pixels = await image.pixels(),
+    const pixels = await nativeBitmapPixels(image),
       opaque =
         item.alpha === 255 && pixels.every((value, index) => index % 4 !== 3 || value === 255);
     await this.graphics.images.get(this.state.renderer.bitmap).blit(image, {

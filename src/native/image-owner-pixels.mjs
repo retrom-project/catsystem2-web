@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { nativeReply } from '../kcs/vm.mjs';
 import { bitmapColor, bitmapTransform, bitmapBlur, bitmapTransfer } from './bitmap-pixels.mjs';
+import { nativeBitmapState } from './image.mjs';
 import { NativeGraphicsPacket } from './graphics-task.mjs';
 import { nativeABI } from './abi/index.mjs';
 const value = (v) => nativeReply(1, v),
@@ -122,7 +123,7 @@ export async function imageOwnerPixels(owners, id, a, machine, task) {
   }
   if (id === 0x2d8) {
     if (bitmap) {
-      bitmap.state.mask = a(1);
+      nativeBitmapState(bitmap).mask = a(1);
       await bitmap.changed();
     }
     return done();
@@ -159,8 +160,9 @@ export async function imageOwnerPixels(owners, id, a, machine, task) {
           await owners.expand(bitmap, a(1) | 0, a(2) | 0);
           record.info[0] = bitmap.width;
           record.info[1] = bitmap.height;
-          record.info[4] = bitmap.state.offsetX;
-          record.info[5] = bitmap.state.offsetY;
+          const expandedState = nativeBitmapState(bitmap);
+          record.info[4] = expandedState.offsetX;
+          record.info[5] = expandedState.offsetY;
         }
         await bitmapBlur(images.get(layer.bitmap), a(1), a(2), { updateBase: !directKernel });
       } else

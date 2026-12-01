@@ -24,6 +24,7 @@ import { createNativeFESTask } from './fes-task.mjs';
 import { createNativeScriptTask, installNativeScripts } from './script-task.mjs';
 import { installNativeSDKJavaScriptTasks } from './sdk-javascript-task.mjs';
 import { installNativeGraphics } from './graphics.mjs';
+import { nativeBitmapState } from './image.mjs';
 import { NativeInput, nativeInput, NATIVE_INPUT_IDS } from './input.mjs';
 import { NativeInputBindings } from './input-bindings.mjs';
 import { createNativeInputBrowserServices } from './input-browser.mjs';
@@ -483,14 +484,14 @@ export class NativeWorld {
     this.runtime.services.importImageFrame = (frame, owner) => {
       const images = this.graphics.images,
         handle = images.create(frame.width, frame.height, owner),
-        bitmap = images.get(handle);
+        state = nativeBitmapState(images.get(handle));
       for (const name of ['canvasWidth', 'canvasHeight', 'offsetX', 'offsetY', 'baseX', 'baseY'])
-        bitmap.state[name] = frame[name] ?? 0;
-      if (frame.alphaHint !== undefined) bitmap.state.alphaHint = frame.alphaHint;
-      if (frame.blendType !== undefined) bitmap.state.blendType = frame.blendType;
-      if (frame.imageMode !== undefined) bitmap.state.imageMode = frame.imageMode;
-      bitmap.state.attributes = (frame.attributes ?? []).map((attr) => structuredClone(attr));
-      bitmap.state.rgba = new Uint8ClampedArray(frame.rgba);
+        state[name] = frame[name] ?? 0;
+      if (frame.alphaHint !== undefined) state.alphaHint = frame.alphaHint;
+      if (frame.blendType !== undefined) state.blendType = frame.blendType;
+      if (frame.imageMode !== undefined) state.imageMode = frame.imageMode;
+      state.attributes = (frame.attributes ?? []).map((attr) => structuredClone(attr));
+      state.rgba = new Uint8ClampedArray(frame.rgba);
       return handle;
     };
     this.runtime.services.view = this.graphics.view;

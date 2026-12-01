@@ -71,6 +71,12 @@ export function nativeBitmapState(bitmap) {
 export function nativeBitmapStorageOwned(bitmap) {
   if (!ownedBitmaps.has(bitmap) || Object.getPrototypeOf(bitmap) !== NativeBitmap.prototype)
     return false;
+  if (
+    bitmap.dataHandle &&
+    bitmap.registry?.nativeMemory?.refs?.data?.has(bitmap.dataHandle) &&
+    !bitmap.registry.nativeMemory.isOwned?.(bitmap.dataHandle)
+  )
+    return false;
   const state = nativeBitmapState(bitmap);
   if (!ownedBitmapStates.has(state) || borrowedBitmapStates.has(state)) return false;
   const view = Object.getOwnPropertyDescriptor(state, 'rgba')?.value;
@@ -1055,7 +1061,7 @@ export class NativeImages {
       this.assets.set(key, asset);
       while (this.assets.size > 32) this.assets.delete(this.assets.keys().next().value);
       bitmap = new NativeBitmap(this, metadata, { owner });
-      if (ownsPixels) bitmap.state.rgba = state.rgba;
+      if (ownsPixels) nativeBitmapState(bitmap).rgba = state.rgba;
     }
     this.world.imageLoaded?.({ file, frameID: id, owner, native: 'image' });
     return this.add(bitmap);
@@ -1103,8 +1109,8 @@ export class NativeImages {
       else if (next) {
         const destination = this.get(handle),
           source = this.get(next),
-          x = source.state.offsetX - destination.state.offsetX,
-          y = source.state.offsetY - destination.state.offsetY;
+          x = nativeBitmapState(source).offsetX - nativeBitmapState(destination).offsetX,
+          y = nativeBitmapState(source).offsetY - nativeBitmapState(destination).offsetY;
         try {
           if (physical) {
             const dx = Math.max(0, x),
