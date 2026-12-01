@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
-import { NATIVE_ABIS } from '../native/abi/index.mjs';
+import { nativeABI } from '../native/abi/index.mjs';
 // This guest-visible checkpoint rebuilds
 // scripts from registers/extra data; emulator checkpoints also retain VM heaps.
-import { MOTION_ABI } from './abi.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
 
-const layouts = Object.freeze(
-  Object.fromEntries(
-    Object.entries(NATIVE_ABIS).map(([profile, abi]) => [profile, abi.layouts?.motionCheckpoint]),
-  ),
-);
 const layoutFor = (profile) => {
-  const layout = layouts[profile];
+  let layout = null;
+  if (typeof profile === 'string') {
+    try {
+      layout = nativeABI(profile).layouts?.motionCheckpoint ?? null;
+    } catch {
+      layout = null;
+    }
+  }
   if (!layout) throw new Error(`Native MOT checkpoint profile is unavailable: ${profile}`);
   return layout;
 };
@@ -21,8 +22,8 @@ export function encodeMotionRecords(manager, frame, storage = null) {
   const layout = layoutFor(manager.profile);
   const records = [...manager.records.values()].sort((a, b) => a.handle - b.handle);
   const extras = records.map(({ instance }) => {
-    const pointer = instance.view.getUint32(MOTION_ABI.extraData, true);
-    const size = instance.view.getUint32(MOTION_ABI.extraSize, true);
+    const pointer = instance.view.getUint32(instance.layout.extraData, true);
+    const size = instance.view.getUint32(instance.layout.extraSize, true);
     return pointer ? instance.machine.bytes(pointer, size).slice() : new Uint8Array();
   });
   const length = 8 + extras.reduce((size, extra) => size + layout.size + extra.length, 0),
@@ -53,7 +54,7 @@ export function encodeMotionRecords(manager, frame, storage = null) {
     bytes.set(encoded, at + 4);
     view.setUint32(at + layout.group, record.group, true);
     bytes.set(
-      instance.shared.subarray(MOTION_ABI.registers, MOTION_ABI.registers + 1024),
+      instance.shared.subarray(instance.layout.registers, instance.layout.registers + 1024),
       at + layout.registers,
     );
     view.setUint32(at + layout.size - 12, extra.length, true);

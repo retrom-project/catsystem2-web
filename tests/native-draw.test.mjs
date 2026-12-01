@@ -8,7 +8,8 @@ import { installNativeGraphics } from '../src/native/graphics.mjs';
 import { installNativeScreenEffects } from '../src/native/screen-effect.mjs';
 import { nativeDraw } from '../src/native/draw-task.mjs';
 import { NativeGraphicsPacket } from '../src/native/graphics-task.mjs';
-import { NativeBitmap } from '../src/native/image.mjs';
+import { NativeBitmap, nativeBitmapStorageOwned } from '../src/native/image.mjs';
+import { NativeImageOwners } from '../src/native/image-owner.mjs';
 import { flipBitmapRows } from '../src/native/raster-kernel.mjs';
 import { floatBits } from '../src/kcs.mjs';
 import { serializeCheckpoint, deserializeCheckpoint } from '../src/checkpoint.mjs';
@@ -356,6 +357,184 @@ test('a forced Draw reuses published texture rows through an ordinary partial ou
   );
   assert.deepEqual(rgba(2, 44), [0, 0, 0, 0]);
   assert.deepEqual(rgba(2, 48), [16, 32, 48, 255]);
+});
+
+test('a forced Draw tracks >2 MiB owned layers by revision and re-uploads only the changed band', async () => {
+  const world = fixture(),
+    { graphics } = world,
+    texture = world.configuration.fields.texture;
+  texture.size.set([1024, 512]);
+  texture.grid.set([1, 2]);
+  texture.bppY.set([0, 2]);
+  texture.areas[0].set([0, 0, 1, 2]);
+  texture.bpp = 32;
+  // 1024 x 1024 x 4 = 4 MiB (> MAX_FORCE_SOURCE_BYTES of 2 MiB).
+  const id = await surface(world, 1024, 1024),
+    task = graphics.drawTasks.get(id),
+    bitmap = graphics.surface(id).bitmap,
+    bg = graphics.images.create(1024, 1024),
+    sprite = graphics.images.create(4, 4),
+    force = () => task.message([99, 292, 0, 0]);
+  await graphics.images.get(bg).fill(0, 0, 1024, 1024, 0xff102030);
+  await graphics.images.get(sprite).fill(0, 0, 4, 4, 0xffaabbcc);
+  await draw(world, id, 1, bg, { position: [0, 0] });
+  await draw(world, id, 2, sprite, { position: [10, 20] });
+  await force();
+  const backing = bitmap.retainedBacking();
+  assert(backing);
+  task.state.renderer.dirtyRects = [];
+  const { texturePages: pages } = graphics,
+    revisions = () => [0, 1].map((index) => pages.frame(index).revision);
+  const initial = revisions();
+  // Move small sprite inside top page (y=20..40) while 4 MiB owned background stays unchanged.
+  await draw(world, id, 2, sprite, { position: [10, 36] });
+  await force();
+  assert.strictEqual(bitmap.retainedBacking(), backing);
+  assert.deepEqual(revisions(), [initial[0] + 1, initial[1]]);
+  // Mutating the owned >2 MiB background via fill() bumps its revision and recomposites all rows.
+  await graphics.images.get(bg).fill(0, 0, 1024, 1024, 0xff405060);
+  await force();
+  assert.deepEqual(revisions(), [initial[0] + 2, initial[1] + 1]);
+  const bottomPixel = pages.frame(1).rgba.subarray(0, 4);
+  assert.deepEqual([...bottomPixel], [64, 80, 96, 255]);
+});
+
+test('importImageFrame, NativeImageOwners.rebuild, and borrowed/zero-handle boundaries preserve >2 MiB ownership safety', async () => {
+  const world = await dataWorld('amakano2-engine-2.6.1.90');
+  try {
+    const { graphics } = world,
+      texture = world.configuration.fields.texture;
+    texture.size.set([1024, 512]);
+    texture.grid.set([1, 2]);
+    texture.bppY.set([0, 2]);
+    texture.areas[0].set([0, 0, 1, 2]);
+    texture.bpp = 32;
+    graphics.texturePages = null;
+    graphics.view.active = true;
+    const rawBg = new Uint8ClampedArray(1024 * 1024 * 4);
+    for (let i = 0; i < rawBg.length; i += 4) {
+      rawBg[i] = 16;
+      rawBg[i + 1] = 32;
+      rawBg[i + 2] = 48;
+      rawBg[i + 3] = 255;
+    }
+    // Real game paths: importImageFrame + NativeImageOwners.rebuild must keep ownership intact.
+    const bg = world.runtime.services.importImageFrame({ width: 1024, height: 1024, rgba: rawBg });
+    assert.equal(nativeBitmapStorageOwned(graphics.images.get(bg)), true);
+    const owners = new NativeImageOwners(world);
+    await owners.rebuild({ bitmap: 0, layers: [{ bitmap: bg }], info: new Int32Array(20) });
+    assert.equal(nativeBitmapStorageOwned(graphics.images.get(bg)), true);
+
+    const id = await world.objects.create({ kind: 15, parent: world.main.id }),
+      target = world.nativeTaskID(id),
+      sender = world.main;
+    await nativeDraw(0x100, [target, 1024, 1024], null, sender, world);
+    await nativeDraw(0x104, [target, 0, 0], null, sender, world);
+    const task = graphics.drawTasks.get(id),
+      sprite = graphics.images.create(4, 4),
+      place = (layer, image, position) =>
+        nativeDraw(
+          0x101,
+          [
+            target,
+            layer,
+            image,
+            floatBits(position[0]),
+            floatBits(position[1]),
+            floatBits(0),
+            floatBits(0),
+            floatBits(0),
+            floatBits(1),
+            floatBits(1),
+            255,
+            1,
+            0,
+          ],
+          null,
+          sender,
+          world,
+        ),
+      force = () => {
+        task.state.dirty = true;
+        return task.render([0, 0, 1024, 1024], true);
+      };
+    await graphics.images.get(sprite).fill(0, 0, 4, 4, 0xffaabbcc);
+    await place(1, bg, [0, 0]);
+    await place(2, sprite, [10, 20]);
+    await force();
+    task.state.renderer.dirtyRects = [];
+    const { texturePages: pages } = graphics,
+      revisions = () => [0, 1].map((index) => pages.frame(index).revision);
+    const initial = revisions();
+    await place(2, sprite, [10, 36]);
+    await force();
+    assert.deepEqual(revisions(), [initial[0] + 1, initial[1]]);
+
+    // Public borrowing disables revision-only reuse so silent in-place pixel mutations are never missed.
+    const borrowedPixels = await graphics.images.get(bg).pixels();
+    assert.equal(nativeBitmapStorageOwned(graphics.images.get(bg)), false);
+    for (let i = 0; i < borrowedPixels.length; i += 4) {
+      borrowedPixels[i] = 90;
+      borrowedPixels[i + 1] = 80;
+      borrowedPixels[i + 2] = 70;
+      borrowedPixels[i + 3] = 255;
+    }
+    await force();
+    assert.deepEqual(revisions(), [initial[0] + 2, initial[1] + 1]);
+    assert.deepEqual([...pages.frame(1).rgba.subarray(0, 4)], [90, 80, 70, 255]);
+
+    // Swapping two distinct dataHandle=0 owned bitmaps at revision 0 must recomposite.
+    const a = new NativeBitmap(graphics.images, {
+        width: 1024,
+        height: 1024,
+        canvasWidth: 1024,
+        canvasHeight: 1024,
+        offsetX: 0,
+        offsetY: 0,
+        baseX: 0,
+        baseY: 0,
+        bpp: 4,
+        clip: [0, 0, 1024, 1024],
+        attributes: [],
+        source: null,
+        rgba: new Uint8ClampedArray(1024 * 1024 * 4).fill(20),
+      }),
+      b = new NativeBitmap(graphics.images, {
+        width: 1024,
+        height: 1024,
+        canvasWidth: 1024,
+        canvasHeight: 1024,
+        offsetX: 0,
+        offsetY: 0,
+        baseX: 0,
+        baseY: 0,
+        bpp: 4,
+        clip: [0, 0, 1024, 1024],
+        attributes: [],
+        source: null,
+        rgba: new Uint8ClampedArray(1024 * 1024 * 4).fill(200),
+      });
+    assert.equal(a.dataHandle, 0);
+    assert.equal(b.dataHandle, 0);
+    assert.equal(nativeBitmapStorageOwned(a), true);
+    assert.equal(nativeBitmapStorageOwned(b), true);
+    const ha = graphics.images.handles.add('bitmap', a),
+      hb = graphics.images.handles.add('bitmap', b),
+      bgItem = task.state.renderer.items.find((entry) => entry.layer === 1),
+      savedImage = bgItem.image;
+    bgItem.image = ha;
+    await force();
+    const afterA = revisions();
+    bgItem.image = hb;
+    await force();
+    assert.deepEqual(revisions(), [afterA[0] + 1, afterA[1] + 1]);
+    assert.deepEqual([...pages.frame(1).rgba.subarray(0, 4)], [200, 200, 200, 200]);
+    bgItem.image = savedImage;
+    graphics.images.handles.release(ha, 'bitmap');
+    graphics.images.handles.release(hb, 'bitmap');
+  } finally {
+    await world.close({ flushFiles: false });
+  }
 });
 
 test('a cleared pending Draw preserves borrowed rows, touching transparent borders and clipped pixels', async (t) => {

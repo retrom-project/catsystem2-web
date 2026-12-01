@@ -36,12 +36,12 @@ function selectModel(declarations, profiles, documents) {
   return selected;
 }
 
-async function expandInWorker(world, packed, length, signal) {
+async function expandInWorker(world, packed, length, signal, psbKey = null) {
   const worker = acquireSceneWorker(world, 'model');
   if (!worker) return null;
   try {
     const bytes = new Uint8Array(packed);
-    const data = await worker.send({ bytes, length }, [bytes.buffer], signal);
+    const data = await worker.send({ bytes, length, psbKey }, [bytes.buffer], signal);
     return data?.expanded instanceof Uint8Array && data.expanded.length === length ? data : null;
   } finally {
     worker.release();
@@ -187,6 +187,7 @@ export class M2ScenePreparation {
       container.range(16, container.u32(4)),
       length,
       job.abort.signal,
+      this.owner.psbKey ?? null,
     );
     if (result && this.#current(job) && !documents.has(model))
       job.prepared = { packed, ...result, scene: job.scene };

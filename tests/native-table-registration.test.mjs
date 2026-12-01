@@ -3,6 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NATIVE_SEMANTICS } from '../src/native/abi/semantics.mjs';
 import { resolveNativeTables } from '../src/native/abi/tables.mjs';
+import { nativeABI } from '../src/native/abi/index.mjs';
+import { NativeRuntime } from '../src/native/runtime.mjs';
+import { nativeReply } from '../src/kcs/vm.mjs';
 
 // Authored complete registrations exercise the pure resolver without installing
 // an engine or borrowing the old per-engine expanded tables.
@@ -150,4 +153,54 @@ test('resolution owns input differences and keeps mirrors independent of signatu
   assert.throws(() => {
     NATIVE_SEMANTICS.main[6].name = 'changed';
   }, TypeError);
+});
+
+test('canonicalAliases bind shifted main slots and allow registering canonical handlers beyond table length', () => {
+  const abi = nativeABI('harukaze-engine-2.6.1.68');
+  assert.equal(abi.tables.main.count, 972);
+  assert.equal(abi.tables.main.entries[948].canonicalID, 949);
+  assert.equal(abi.tables.main.entries[948].name, 'sound.filename.mute');
+  assert.equal(abi.tables.main.entries[954].canonicalID, 956);
+  assert.equal(abi.tables.main.entries[954].name, 'sound.type.mute');
+  assert.equal(abi.tables.main.entries[960].canonicalID, 963);
+  assert.equal(abi.tables.main.entries[960].name, 'sound.key.mute');
+  assert.equal(abi.tables.main.entries[961].canonicalID, 965);
+  assert.equal(abi.tables.main.entries[961].name, 'emote.message547');
+  assert.equal(abi.tables.main.entries[963].status, 'reserved');
+  assert.equal(abi.tables.main.entries[964].status, 'reserved');
+  assert.equal(abi.tables.main.entries[965].status, 'reserved');
+  assert.equal(abi.tables.main.entries[966].canonicalID, 977);
+  assert.equal(abi.tables.main.entries[966].name, 'displayLog.appendPath');
+  assert.equal(abi.tables.main.entries[969].canonicalID, 980);
+  assert.equal(abi.tables.main.entries[969].name, 'scene.messageCount');
+
+  const runtime = new NativeRuntime({ profile: 'harukaze-engine-2.6.1.68' });
+  const received = [];
+  // Canonical 977 >= count (972), yet aliased from raw slot 966.
+  assert.equal(
+    runtime.register('main', 977, (args) => {
+      received.push(args);
+      return nativeReply(2);
+    }),
+    true,
+  );
+  // Unaliased canonical slot >= count is still skipped.
+  assert.equal(
+    runtime.register('main', 1000, () => nativeReply(2)),
+    false,
+  );
+  const reply = runtime.dispatchNative(
+    'main',
+    966,
+    [1, 2, 3, 4, 5, 6, 7, 8],
+    { pc: 0, debug: null },
+    { id: 1, name: 'test', context: {} },
+    null,
+  );
+  assert.equal(reply.control, 2);
+  assert.deepEqual(received, [[1, 2, 3, 4, 5, 6, 7, 8]]);
+
+  const abi80 = nativeABI('island-engine-2.6.1.80');
+  assert.equal(abi80.tables.main.entries[1062].status, 'declared');
+  assert.equal(abi80.tables.main.entries[1062].name, 'sound.setCharacterRule');
 });

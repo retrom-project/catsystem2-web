@@ -182,9 +182,11 @@ export class NativeWindow {
     if (world.root === undefined || !world.objects.objects.has(world.root)) return 0;
 
     const { taskType } = options ?? {},
+      eventShift = (nativeABI(world.profile).messages.cursorVisibility ?? 22) - 22,
+      rawEvent = event >= 18 && event <= 22 ? event + eventShift : event,
       data = new Uint8Array(24),
       view = new DataView(data.buffer);
-    [0, 0, event, w, l].forEach((word, i) => view.setUint32(i * 4, word >>> 0, true));
+    [0, 0, rawEvent, w, l].forEach((word, i) => view.setUint32(i * 4, word >>> 0, true));
     const context = {
       payload: {
         load: (at) => view.getUint32(at, true),

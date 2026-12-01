@@ -3,6 +3,7 @@ import { nativeABI } from './abi/index.mjs';
 import { NativeTextParser } from './text-parser.mjs';
 import { nativeCategoryFilename, readNativeResource } from './resource-file.mjs';
 import { CanvasTextGlyphs } from '../render/native-text.mjs';
+import { decodeNarrowUnit, normalizeNarrowEncoding } from './data-text.mjs';
 const pending = new Map(),
   verifiedAdvance = new WeakMap(),
   rasterOwners = new WeakMap(),
@@ -44,7 +45,12 @@ export function nativeTextFontPublication(owner, parser, config) {
     if (!(bytes instanceof Uint8Array) || bytes.length !== parser.config.length) return false;
     const font = Reflect.apply(
         parserFont,
-        { profile: parser.profile, utf8: parser.utf8, config: bytes },
+        {
+          profile: parser.profile,
+          utf8: parser.utf8,
+          narrowEncoding: parser.narrowEncoding,
+          config: bytes,
+        },
         [new Int32Array(22)],
       ),
       record = owner.fonts.get(font.face || 'default.ttf');
@@ -81,9 +87,9 @@ export function nativeGlyphRasterCache(owner, glyph) {
 }
 export function loadNativeFreeType(version) {
   const filename = version === '2.4.8' ? 'native_freetype_248.mjs' : 'native_freetype.mjs';
-  if (!pending.has(version))
+  if (!pending.has(filename))
     pending.set(
-      version,
+      filename,
       (async () => {
         let module;
         try {
@@ -113,15 +119,20 @@ export function loadNativeFreeType(version) {
         });
         return backend;
       })().catch((error) => {
-        pending.delete(version);
+        pending.delete(filename);
         throw error;
       }),
     );
-  return pending.get(version);
+  return pending.get(filename);
 }
 export class NativeTextFonts {
-  constructor(source, world, profile) {
-    Object.assign(this, { source, world, profile });
+  constructor(source, world, profile, narrowEncoding = world?.narrowEncoding ?? 'cp932') {
+    Object.assign(this, {
+      source,
+      world,
+      profile,
+      narrowEncoding: normalizeNarrowEncoding(narrowEncoding),
+    });
     this.fonts = new Map();
     this.glyphs = new Map();
     this.advances = new WeakMap();
@@ -135,18 +146,28 @@ export class NativeTextFonts {
   }
   async prepareConfiguration(profile, mode, config) {
     await this.ready();
-    const parser = new NativeTextParser({ profile, mode, glyphs: this });
+    const parser = new NativeTextParser({
+      profile,
+      mode,
+      narrowEncoding: this.narrowEncoding,
+      glyphs: this,
+    });
     parser.config = config;
     const font = parser.font(new Int32Array(22));
-    if (!font.backend) return;
-    const key = font.face || 'default.ttf';
-    if (this.fonts.has(key)) return;
-    let bytes = null;
-    if (this.world) {
-      const path = nativeCategoryFilename(this.world.game, key, 'font');
-      if (path !== null) bytes = await readNativeResource(this.world, path);
+    if (!font.backend) {
+      await this.source.ensureFont?.(font.face);
+      return;
     }
-    this.open(key, bytes);
+    const key = font.face || 'default.ttf';
+    if (!this.fonts.has(key)) {
+      let bytes = null;
+      if (this.world) {
+        const path = nativeCategoryFilename(this.world.game, key, 'font');
+        if (path !== null) bytes = await readNativeResource(this.world, path);
+      }
+      this.open(key, bytes);
+    }
+    if (!this.fonts.get(key)?.face) await this.source.ensureFont?.(font.face);
   }
   open(key, bytes) {
     const m = this.module,
@@ -155,7 +176,7 @@ export class NativeTextFonts {
         this.ownedFonts.add(record);
       };
     if (!bytes) {
-      publish({ bytes: null, face: 0, input: 0 });
+      publish({ bytes: null, face: 0, input: 0, length: 0 });
       return;
     }
     const input = m._malloc(bytes.length);
@@ -163,8 +184,8 @@ export class NativeTextFonts {
     const face = m._cs2_font_open(input, bytes.length, 0);
     if (!face) {
       m._free(input);
-      publish({ bytes: bytes.slice(), face: 0, input: 0 });
-    } else publish({ bytes: bytes.slice(), face, input });
+      publish({ bytes: bytes.slice(), face: 0, input: 0, length: 0 });
+    } else publish({ bytes: null, face, input, length: bytes.length });
   }
   measure(font, text) {
     return this.source.measure(font, text);
@@ -174,11 +195,7 @@ export class NativeTextFonts {
   }
   code(code) {
     if (nativeABI(this.profile).text.freeTypeCharacterEncoding !== 'cp932') return code & 65535;
-    return (
-      new TextDecoder('shift_jis')
-        .decode(Uint8Array.from(code > 255 ? [code >>> 8, code & 255] : [code]))
-        .charCodeAt(0) || 0
-    );
+    return decodeNarrowUnit(code, this.narrowEncoding).charCodeAt(0) || 0;
   }
   advance(font, code) {
     const f = this.fonts.get(font.face || 'default.ttf');
@@ -259,7 +276,10 @@ export class NativeTextFonts {
     return glyph;
   }
   snapshot() {
-    return [...this.fonts].map(([key, f]) => [key, f.bytes]);
+    return [...this.fonts].map(([key, f]) => [
+      key,
+      f.face ? this.module.HEAPU8.slice(f.input, f.input + f.length) : f.bytes,
+    ]);
   }
   restore(state) {
     this.close();

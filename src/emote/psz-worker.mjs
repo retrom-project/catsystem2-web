@@ -5,8 +5,8 @@ import { EmoteDocument } from './document.mjs';
 
 const BUDGET = 64 * 1024 * 1024;
 
-function buildAtlas(expanded) {
-  const document = new EmoteDocument(new PSB(expanded, { allowUnverifiedVersion: true }));
+function buildAtlas(expanded, psbKey = null) {
+  const document = new EmoteDocument(new PSB(expanded, { allowUnverifiedVersion: true, psbKey }));
   if (document.sources.size !== 1) return null;
   const [name, source] = document.sources.entries().next().value;
   const data = source.texture;
@@ -37,11 +37,11 @@ self.onmessage = async ({ data }) => {
     return;
   }
   try {
-    const { bytes, length } = data;
+    const { bytes, length, psbKey = null } = data;
     const expanded = await inflate(bytes, length, 64 * 1024 * 1024);
     let atlas = null;
     try {
-      atlas = buildAtlas(expanded);
+      atlas = buildAtlas(expanded, psbKey);
     } catch {
       // A texture error belongs to the real texture request. The PSZ is ready.
     }

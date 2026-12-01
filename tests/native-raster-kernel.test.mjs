@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { NativeEngineProcess } from '../oracle/engine-process.mjs';
 import { NativeRasterKernels } from '../oracle/raster-kernel-projection.mjs';
 import { floatBits } from '../src/kcs.mjs';
+import { blendBitmapPixel } from '../src/native/image.mjs';
+import { blendPackedRow } from '../src/native/raster-kernel.mjs';
 
 for (const [profile, variable, normal, mask, copy, btype] of [
   [
@@ -314,3 +316,38 @@ for (const [profile, variable, normal, mask, copy, btype] of [
       }
     },
   );
+
+test('inline 32-bit blendPackedRow matches blendBitmapPixel bit-for-bit across all alpha and opacity edge cases', () => {
+  const alphas = [0, 1, 2, 17, 127, 128, 200, 254, 255],
+    channels = [0, 1, 64, 127, 128, 192, 254, 255],
+    opacities = [0, 1, 127, 128, 200, 254, 255],
+    pairs = [];
+  for (const sa of alphas)
+    for (const da of alphas)
+      for (let i = 0; i < channels.length; i++) {
+        const sr = channels[i],
+          sg = channels[(i + 3) % channels.length],
+          sb = channels[(i + 5) % channels.length],
+          dr = da === 0 && i === 0 ? 0 : channels[(i + 2) % channels.length],
+          dg = da === 0 && i === 0 ? 0 : channels[(i + 4) % channels.length],
+          db = da === 0 && i === 0 ? 0 : channels[(i + 6) % channels.length];
+        pairs.push([sr, sg, sb, sa, dr, dg, db, da]);
+      }
+  const count = pairs.length,
+    input = new Uint8ClampedArray(count * 4),
+    baseDest = new Uint8ClampedArray(count * 4);
+  for (let i = 0; i < count; i++) {
+    const p = pairs[i];
+    input.set([p[0], p[1], p[2], p[3]], i * 4);
+    baseDest.set([p[4], p[5], p[6], p[7]], i * 4);
+  }
+  const inputWords = new Uint32Array(input.buffer);
+  for (const opacity of opacities) {
+    const expected = baseDest.slice(),
+      actual = baseDest.slice(),
+      actualWords = new Uint32Array(actual.buffer);
+    for (let i = 0; i < count; i++) blendBitmapPixel(expected, i * 4, input, i * 4, opacity);
+    blendPackedRow(actual, 0, input, 0, count, actualWords, inputWords, opacity);
+    assert.deepEqual(actual, expected, `opacity ${opacity}`);
+  }
+});

@@ -391,3 +391,53 @@ test('only a storage allocation RangeError after valid parameters becomes an all
   const pointer = memory.allocate(8);
   assert.equal(pointer, 0x30000000);
 });
+
+test('NativeDataBuffers caches decoded HG3 images per pointer and invalidates on clear, release and restore', async () => {
+  const { NativeDataBuffers: RuntimeDataBuffers } = await import('../src/native/data-buffer.mjs');
+  const { hg3 } = await import('./helpers.mjs');
+  const buffers = new RuntimeDataBuffers(),
+    imgA = hg3(
+      2,
+      2,
+      Uint8Array.from([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 1, 2, 3, 255]),
+    ),
+    imgB = hg3(2, 2, Uint8Array.from([9, 8, 7, 255, 6, 5, 4, 255, 3, 2, 1, 255, 10, 20, 30, 255])),
+    pointer = buffers.createPointer(imgA);
+  const first = await buffers.decodeImage(pointer, 0),
+    second = await buffers.decodeImage(pointer, 0);
+  assert.strictEqual(second.image, first.image);
+  assert.strictEqual(second.frame, first.frame);
+  const snap = buffers.snapshot();
+  buffers.clearPointer(pointer);
+  assert.equal(await buffers.decodeImage(pointer, 0), null);
+  const addr = buffers.allocatePointer(pointer, imgB.length);
+  buffers.process.write(addr, imgB);
+  const replaced = await buffers.decodeImage(pointer, 0);
+  assert.notStrictEqual(replaced.image, first.image);
+  assert.equal(replaced.frame.rgba[0], 9);
+  buffers.restore(snap);
+  const restored = await buffers.decodeImage(pointer, 0);
+  assert.notStrictEqual(restored.image, replaced.image);
+  assert.equal(restored.frame.rgba[0], 255);
+  buffers.releasePointer(pointer);
+
+  // Borrowed VM regions must not serve stale cached images if backing bytes mutate in place.
+  const backing = new Uint8Array(Math.max(imgA.length, imgB.length));
+  backing.set(imgA);
+  const borrowedMemory = new NativeBufferMemory({ resolveReference: () => backing }),
+    borrowedAddress = borrowedMemory.borrow({
+      kind: 'vm',
+      taskID: 1,
+      memoryID: 1,
+      length: backing.length,
+    }),
+    borrowedBuffers = new RuntimeDataBuffers({ memory: borrowedMemory }),
+    borrowedPointer = borrowedBuffers.wrapPointer(borrowedAddress, backing.length, {
+      borrowed: true,
+    });
+  assert.equal((await borrowedBuffers.decodeImage(borrowedPointer, 0)).frame.rgba[0], 255);
+  backing.fill(0);
+  backing.set(imgB);
+  assert.equal((await borrowedBuffers.decodeImage(borrowedPointer, 0)).frame.rgba[0], 9);
+  borrowedBuffers.releasePointer(borrowedPointer);
+});

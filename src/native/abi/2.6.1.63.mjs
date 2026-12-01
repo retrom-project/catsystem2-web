@@ -740,6 +740,8 @@ export default {
           { min: 191, max: 191, offset: 6 },
           { min: 195, max: 195, offset: 6 },
           { min: 19, max: 19, offset: 0 },
+          { min: 20, max: 20, offset: 0 },
+          { min: 21, max: 21, offset: 0 },
           {
             min: 1,
             max: 1,
@@ -838,6 +840,11 @@ export default {
           {
             min: 38,
             max: 38,
+            offset: 0,
+          },
+          {
+            min: 158,
+            max: 158,
             offset: 0,
           },
           ...soundReceivers.map((raw) => ({ min: raw, max: raw, offset: 6 })),
@@ -969,7 +976,7 @@ export default {
       prepare: false,
     },
     windowCloseConfirmation: { caption: '退出', template: '%s 确定要退出吗？' },
-    soundBaseOnly: [22],
+    soundBaseOnly: [20, 21, 22, 158],
     scriptForward: [9, 10, 22],
     scriptBaseOnly: [30, 31],
     screenEvent: null,
@@ -994,6 +1001,9 @@ export default {
     mxcsr: null,
   },
   fes: {
+    frameDecodeResources: true,
+    registerObjectHandlesInBank: true,
+    discardLiteralAssignmentWrites: true,
     motionUpdateAfterDecode: true,
     nativeQueueYieldStopsNotification: true,
     emptyExecReturnsZero: true,

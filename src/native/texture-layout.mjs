@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Texture page layout and retained pixel storage.
 import { encodeSparseBytes, decodeSparseBytes } from './sparse-bytes.mjs';
-import { copyBitmapRow } from './raster-kernel.mjs';
+import { ownedPixelsSource, copyOwnedBitmapRow } from './raster-kernel.mjs';
 import { nativeBitmapFrame, borrowNativePixels } from './image.mjs';
 import { nativeStageSurface, registerNativeSurfaceRead } from '../render/surfaces.mjs';
 import {
@@ -92,29 +92,34 @@ export function nativeTexturePageSummary(pages) {
 }
 
 export function nativeTexturePagesOwned(pages, owner) {
-  return (
-    !texturePublicLoans.has(pages) &&
-    textureOwners.get(pages) === owner &&
-    Object.getPrototypeOf(pages) === NativeTexturePages.prototype &&
-    texturePageMethods.every(([key, descriptor]) => {
-      const current = Object.getOwnPropertyDescriptor(NativeTexturePages.prototype, key);
-      return (
-        !Object.hasOwn(pages, key) &&
-        current?.value === descriptor.value &&
-        current?.get === descriptor.get &&
-        current?.set === descriptor.set
-      );
-    }) &&
-    Object.getOwnPropertyDescriptor(pages, 'beforeMutation')?.value ===
-      textureReadBarriers.get(pages) &&
-    Object.getPrototypeOf(texturePageMaps.get(pages)) === Map.prototype &&
-    textureMapMethods.every(
-      ([key, descriptor]) =>
-        !Object.hasOwn(texturePageMaps.get(pages), key) &&
-        Object.getOwnPropertyDescriptor(Map.prototype, key)?.value === descriptor.value &&
-        Object.getOwnPropertyDescriptor(Map.prototype, key)?.get === descriptor.get,
+  if (
+    texturePublicLoans.has(pages) ||
+    textureOwners.get(pages) !== owner ||
+    Object.getPrototypeOf(pages) !== NativeTexturePages.prototype ||
+    Object.getOwnPropertyDescriptor(pages, 'beforeMutation')?.value !==
+      textureReadBarriers.get(pages)
+  )
+    return false;
+  for (let i = 0; i < texturePageMethods.length; i++) {
+    const [key, descriptor] = texturePageMethods[i];
+    if (Object.hasOwn(pages, key)) return false;
+    const current = Object.getOwnPropertyDescriptor(NativeTexturePages.prototype, key);
+    if (
+      current?.value !== descriptor.value ||
+      current?.get !== descriptor.get ||
+      current?.set !== descriptor.set
     )
-  );
+      return false;
+  }
+  const pageMap = texturePageMaps.get(pages);
+  if (Object.getPrototypeOf(pageMap) !== Map.prototype) return false;
+  for (let i = 0; i < textureMapMethods.length; i++) {
+    const [key, descriptor] = textureMapMethods[i];
+    if (Object.hasOwn(pageMap, key)) return false;
+    const current = Object.getOwnPropertyDescriptor(Map.prototype, key);
+    if (current?.value !== descriptor.value || current?.get !== descriptor.get) return false;
+  }
+  return true;
 }
 // One synchronous acquisition of locally computed page indices. Settle before
 // inspecting an unknown input/provider, and never retain qualification afterward.
@@ -230,19 +235,22 @@ export function nativeTexturePage(layout, index) {
   };
 }
 
+const TEXTURE_DITHER_MATRIX = new Uint8Array([
+  5, 13, 12, 4, 6, 14, 11, 3, 7, 15, 10, 2, 8, 16, 9, 1,
+]);
+const NIBBLE_EXPAND_LUT = Uint8Array.from({ length: 256 }, (_, value) => (value >>> 4) * 17);
+
 export function convertNativeTexturePixels(rgba, bpp) {
   if (bpp === 32) return rgba;
   if (bpp !== 16) throw new Error(`Unsupported native texture depth ${bpp}`);
   // Pack the high nibbles from B, G, R and A into A4R4G4B4.
   // Sampling that normalized texture expands each 4-bit channel to n/15.
-  for (let i = 0; i < rgba.length; i++) rgba[i] = (rgba[i] >>> 4) * 17;
+  for (let i = 0; i < rgba.length; i++) rgba[i] = NIBBLE_EXPAND_LUT[rgba[i]];
   return rgba;
 }
 
 export function textureDitherThreshold(x, y) {
-  return [5, 13, 12, 4, 6, 14, 11, 3, 7, 15, 10, 2, 8, 16, 9, 1][
-    ((((x & 2) * 2) | (x & 1) | (y & 2)) * 2) | (y & 1)
-  ];
+  return TEXTURE_DITHER_MATRIX[((((x & 2) * 2) | (x & 1) | (y & 2)) * 2) | (y & 1)];
 }
 export class NativeTexturePages {
   #pageIdentities = new WeakMap();
@@ -454,11 +462,13 @@ export class NativeTexturePages {
         }),
       full = current && region.every((value, i) => value === current.rectangle[i]),
       changed = ownsFootprint && full && retained.changed;
+    const layout = textureStorage(this, 'layout');
     uploadTextureFrame(
       {
         pages: textureStorage(this, 'pages'),
         dirtyFlags: textureStorage(this, 'dirtyFlags'),
         stage: this.stage,
+        layout: texturePublicLoans.has(this) ? null : layout,
       },
       input,
       region,
@@ -576,9 +586,127 @@ const textureMapMethods = Reflect.ownKeys(Map.prototype)
   .filter((key) => key !== 'constructor')
   .map((key) => [key, Object.getOwnPropertyDescriptor(Map.prototype, key)]);
 
+function uploadSingleTexturePage(
+  index,
+  page,
+  dirtyFlags,
+  stage,
+  input,
+  inputWidth,
+  inputHeight,
+  inputRgba,
+  ownedSource,
+  sx,
+  sy,
+  right,
+  bottom,
+  changed,
+  revisionSteps,
+  dither,
+  owned,
+) {
+  const { frame } = page,
+    frameWidth = frame.width,
+    frameHeight = frame.height,
+    pageX = page.x,
+    pageY = page.y,
+    fullLeft = Math.max(0, sx, pageX),
+    fullTop = Math.max(0, sy, pageY),
+    fullRight = Math.min(inputWidth, right, pageX + frameWidth),
+    fullBottom = Math.min(inputHeight, bottom, pageY + frameHeight);
+  if (fullLeft >= fullRight || fullTop >= fullBottom) return;
+  // The original force call marks the full texture footprint dirty even
+  // when the existing page bytes need no further write.
+  if (dirtyFlags) dirtyFlags[index] = 1;
+  const left = changed ? Math.max(fullLeft, changed[0]) : fullLeft,
+    top = changed ? Math.max(fullTop, changed[1]) : fullTop,
+    endX = changed ? Math.min(fullRight, changed[2]) : fullRight,
+    endY = changed ? Math.min(fullBottom, changed[3]) : fullBottom;
+  if (left >= endX || top >= endY) return;
+  const frameRgba = frame.rgba,
+    bytes = (endX - left) * 4,
+    bpp = page.bpp;
+  if (bpp === 32) {
+    if (owned) {
+      const srcBuffer = ownedSource.buffer,
+        srcBase = ownedSource.byteOffset;
+      for (let y = top; y < endY; y++) {
+        const start = (y * inputWidth + left) * 4,
+          at = ((y - pageY) * frameWidth + left - pageX) * 4;
+        copyOwnedBitmapRow(frameRgba, at, srcBuffer, srcBase + start, bytes);
+      }
+    } else {
+      for (let y = top; y < endY; y++) {
+        const start = (y * inputWidth + left) * 4,
+          at = ((y - pageY) * frameWidth + left - pageX) * 4;
+        frameRgba.set(inputRgba.subarray(start, start + bytes), at);
+      }
+    }
+  } else if (bpp === 16) {
+    if (!dither) {
+      for (let y = top; y < endY; y++) {
+        const start = (y * inputWidth + left) * 4,
+          at = ((y - pageY) * frameWidth + left - pageX) * 4;
+        if (owned) {
+          for (let i = 0; i < bytes; i++)
+            frameRgba[at + i] = NIBBLE_EXPAND_LUT[inputRgba[start + i]];
+        } else {
+          const row = inputRgba.subarray(start, start + bytes);
+          for (let i = 0; i < row.length; i++) frameRgba[at + i] = NIBBLE_EXPAND_LUT[row[i]];
+        }
+      }
+    } else {
+      for (let y = top; y < endY; y++) {
+        const start = (y * inputWidth + left) * 4,
+          at = ((y - pageY) * frameWidth + left - pageX) * 4,
+          phaseY = y - top,
+          rowMask = ((phaseY & 2) << 1) | (phaseY & 1),
+          t0 = TEXTURE_DITHER_MATRIX[rowMask],
+          t1 = TEXTURE_DITHER_MATRIX[rowMask | 2],
+          t2 = TEXTURE_DITHER_MATRIX[rowMask | 8],
+          t3 = TEXTURE_DITHER_MATRIX[rowMask | 10];
+        if (owned) {
+          for (let p = 0, i = 0; i < bytes; p++, i += 4) {
+            const m = p & 3,
+              threshold = m === 0 ? t0 : m === 1 ? t1 : m === 2 ? t2 : t3,
+              s = start + i,
+              d = at + i,
+              r = inputRgba[s],
+              g = inputRgba[s + 1],
+              b = inputRgba[s + 2];
+            frameRgba[d] = ((r >>> 4) + (r < 240 && (r & 15) >= threshold ? 1 : 0)) * 17;
+            frameRgba[d + 1] = ((g >>> 4) + (g < 240 && (g & 15) >= threshold ? 1 : 0)) * 17;
+            frameRgba[d + 2] = ((b >>> 4) + (b < 240 && (b & 15) >= threshold ? 1 : 0)) * 17;
+            frameRgba[d + 3] = NIBBLE_EXPAND_LUT[inputRgba[s + 3]];
+          }
+        } else {
+          const row = inputRgba.subarray(start, start + bytes),
+            len = row.length;
+          for (let p = 0, i = 0; i < len; p++, i += 4) {
+            const m = p & 3,
+              threshold = m === 0 ? t0 : m === 1 ? t1 : m === 2 ? t2 : t3,
+              d = at + i,
+              r = row[i],
+              g = row[i + 1],
+              b = row[i + 2];
+            frameRgba[d] = ((r >>> 4) + (r < 240 && (r & 15) >= threshold ? 1 : 0)) * 17;
+            frameRgba[d + 1] = ((g >>> 4) + (g < 240 && (g & 15) >= threshold ? 1 : 0)) * 17;
+            frameRgba[d + 2] = ((b >>> 4) + (b < 240 && (b & 15) >= threshold ? 1 : 0)) * 17;
+            frameRgba[d + 3] = NIBBLE_EXPAND_LUT[row[i + 3]];
+          }
+        }
+      }
+    }
+  } else throw new Error(`Unsupported native texture depth ${bpp}`);
+  frame.revision += revisionSteps;
+  if (page.surface)
+    (owned ? page.surfaceObject : nativeStageSurface(stage.surfaces, page.surface)).revision =
+      frame.revision;
+}
+
 // Shared synchronous page write; owned sinks contain only captured data records.
 export function uploadTextureFrame(
-  { pages, dirtyFlags, stage },
+  { pages, dirtyFlags, stage, layout = null },
   input,
   region,
   changed,
@@ -586,46 +714,74 @@ export function uploadTextureFrame(
   dither,
   owned = false,
 ) {
-  const [sx, sy, right, bottom] = region;
-  for (const [index, page] of pages) {
-    const { frame } = page,
-      fullLeft = Math.max(0, sx, page.x),
-      fullTop = Math.max(0, sy, page.y),
-      fullRight = Math.min(input.width, right, page.x + frame.width),
-      fullBottom = Math.min(input.height, bottom, page.y + frame.height);
-    if (fullLeft >= fullRight || fullTop >= fullBottom) continue;
-    // The original force call marks the full texture footprint dirty even
-    // when the existing page bytes need no further write.
-    if (dirtyFlags) dirtyFlags[index] = 1;
-    const left = changed ? Math.max(fullLeft, changed[0]) : fullLeft,
-      top = changed ? Math.max(fullTop, changed[1]) : fullTop,
-      endX = changed ? Math.min(fullRight, changed[2]) : fullRight,
-      endY = changed ? Math.min(fullBottom, changed[3]) : fullBottom;
-    if (left >= endX || top >= endY) continue;
-    for (let y = top; y < endY; y++) {
-      const start = (y * input.width + left) * 4,
-        bytes = (endX - left) * 4,
-        row = owned ? null : input.rgba.subarray(start, start + bytes),
-        at = ((y - page.y) * frame.width + left - page.x) * 4;
-      if (page.bpp === 32) {
-        if (owned) copyBitmapRow(frame.rgba, at, input.rgba, start, bytes, true);
-        else frame.rgba.set(row, at);
-      } else if (page.bpp === 16)
-        for (let i = 0; i < (owned ? bytes : row.length); i++) {
-          const x = i >>> 2,
-            phaseY = y - top,
-            threshold = textureDitherThreshold(x, phaseY),
-            value = owned ? input.rgba[start + i] : row[i],
-            increment = dither && i % 4 !== 3 && (value & 15) >= threshold;
-          frame.rgba[at + i] = Math.min(15, (value >>> 4) + Number(increment)) * 17;
-        }
-      else throw new Error(`Unsupported native texture depth ${page.bpp}`);
+  const [sx, sy, right, bottom] = region,
+    inputWidth = input.width,
+    inputHeight = input.height,
+    inputRgba = input.rgba,
+    ownedSource = owned ? ownedPixelsSource(inputRgba) : null;
+  const clipLeft = Math.max(0, sx),
+    clipTop = Math.max(0, sy),
+    clipRight = Math.min(inputWidth, right),
+    clipBottom = Math.min(inputHeight, bottom);
+  if (clipLeft >= clipRight || clipTop >= clipBottom) return;
+  if (layout && pages instanceof Map) {
+    const pageW = layout.size[0],
+      pageH = layout.size[1],
+      columns = layout.grid[0],
+      rows = layout.grid[1],
+      colStart = Math.max(0, Math.floor(clipLeft / pageW)),
+      colEnd = Math.min(columns - 1, Math.floor((clipRight - 1) / pageW)),
+      rowStart = Math.max(0, Math.floor(clipTop / pageH)),
+      rowEnd = Math.min(rows - 1, Math.floor((clipBottom - 1) / pageH));
+    for (let row = rowStart; row <= rowEnd; row++) {
+      const rowOffset = row * columns;
+      for (let col = colStart; col <= colEnd; col++) {
+        const index = col + rowOffset,
+          page = Reflect.apply(originalMapGet, pages, [index]);
+        if (page)
+          uploadSingleTexturePage(
+            index,
+            page,
+            dirtyFlags,
+            stage,
+            input,
+            inputWidth,
+            inputHeight,
+            inputRgba,
+            ownedSource,
+            sx,
+            sy,
+            right,
+            bottom,
+            changed,
+            revisionSteps,
+            dither,
+            owned,
+          );
+      }
     }
-    for (let step = 0; step < revisionSteps; step++) frame.revision++;
-    if (page.surface)
-      (owned ? page.surfaceObject : nativeStageSurface(stage.surfaces, page.surface)).revision =
-        frame.revision;
+    return;
   }
+  for (const [index, page] of pages)
+    uploadSingleTexturePage(
+      index,
+      page,
+      dirtyFlags,
+      stage,
+      input,
+      inputWidth,
+      inputHeight,
+      inputRgba,
+      ownedSource,
+      sx,
+      sy,
+      right,
+      bottom,
+      changed,
+      revisionSteps,
+      dither,
+      owned,
+    );
 }
 
 const textureStoragePorts = new Map(

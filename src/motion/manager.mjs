@@ -76,7 +76,12 @@ export class MotionManager {
       onDebug: this.onDebug,
     });
     if (this.recordStartsUninitialized)
-      instance.machine.setKnowledge(instance.shared, 0, 148, new Uint8Array(148));
+      instance.machine.setKnowledge(
+        instance.shared,
+        0,
+        instance.layout.active,
+        new Uint8Array(instance.layout.active),
+      );
     this.records.set(handle, { handle, group, startTick: startTick >>> 0, instance });
     return handle;
   }

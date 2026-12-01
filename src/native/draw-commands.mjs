@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { nativeReply } from '../kcs/vm.mjs';
+import { floatBits, nativeReply } from '../kcs/vm.mjs';
 import { nativeDataArgument, nativeDataFormat } from './data-text.mjs';
 import { NativeGraphicsPacket } from './graphics-task.mjs';
 import { nativeABI } from './abi/index.mjs';
@@ -28,10 +28,20 @@ export class NativeDrawCommands {
     if ([0x2c3, 0x2c4, 0x26e, 0x26f].includes(id)) {
       const fields = new Array(15).fill(0);
       fields[id === 0x26e || id === 0x26f ? 1 : 2] = a(2);
-      for (let i = 3; i < 10; i++) fields[i + 1] = a(i);
-      fields[11] = Math.min(255, a(10) >>> 0);
-      fields[12] = a(11);
-      fields[13] = a(12);
+      if (nativeABI(this.world.profile).graphics.drawCompactPacket) {
+        fields[4] = floatBits(a(3) | 0);
+        fields[5] = floatBits(a(4) | 0);
+        fields[9] = floatBits(1);
+        fields[10] = floatBits(1);
+        fields[11] = Math.min(255, a(5) >>> 0);
+        fields[12] = a(6);
+        fields[13] = a(7);
+      } else {
+        for (let i = 3; i < 10; i++) fields[i + 1] = a(i);
+        fields[11] = Math.min(255, a(10) >>> 0);
+        fields[12] = a(11);
+        fields[13] = a(12);
+      }
       await send(id === 0x2c4 || id === 0x26f ? 282 : 280, 0, {
         payload: new NativeGraphicsPacket(fields),
       });

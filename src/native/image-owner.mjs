@@ -4,6 +4,7 @@ import { nativeReply, NATIVE_RESULT_SENTINEL } from '../kcs/vm.mjs';
 import { loadImageOwner } from './image-owner-load.mjs';
 import { imageOwnerPixels } from './image-owner-pixels.mjs';
 import { bitmapExpand } from './bitmap-pixels.mjs';
+import { NativeBitmap, nativeBitmapState } from './image.mjs';
 import { nativeDataArgument, nativeDataMapped } from './data-text.mjs';
 import { nativeABI } from './abi/index.mjs';
 const rows = [
@@ -141,7 +142,7 @@ export class NativeImageOwners {
         }
         return id === 0x2cd ? value(0) : done();
       }
-      const state = images.get(record.bitmap).state;
+      const state = nativeBitmapState(images.get(record.bitmap));
       const words = query.get(id).map((key) => state[key] ?? 0);
       if (id === 0x2ca) {
         words[0] ||= state.width;
@@ -154,9 +155,10 @@ export class NativeImageOwners {
       if (!first) return value(1);
       const record = this.get(first);
       if (!record.bitmap) return value(0);
-      const bitmap = images.get(record.bitmap);
+      const bitmap = images.get(record.bitmap),
+        state = nativeBitmapState(bitmap);
       setters.get(id).forEach((key, index) => {
-        bitmap.state[key] = argument(index + 1) | 0;
+        state[key] = argument(index + 1) | 0;
       });
       await bitmap.changed();
       return value(1);
@@ -178,7 +180,7 @@ export class NativeImageOwners {
         const record = this.get(first);
         if (record.bitmap) {
           const bitmap = images.get(record.bitmap);
-          bitmap.state.alphaHint = Number(argument(1) !== 0) + 1;
+          nativeBitmapState(bitmap).alphaHint = Number(argument(1) !== 0) + 1;
           await bitmap.changed();
         }
       }
@@ -196,7 +198,7 @@ export class NativeImageOwners {
           (f) => f.key === layer.animation.selected && f.bitmap,
         );
         if (frame) {
-          const state = images.get(frame.bitmap).state;
+          const state = nativeBitmapState(images.get(frame.bitmap));
           layer.animation.bounds.baseX = state.baseX;
           layer.animation.bounds.baseY = state.baseY;
         }
@@ -205,7 +207,9 @@ export class NativeImageOwners {
       layer.bitmap ? images.get(layer.bitmap) : layer.animation,
     );
     if (!sources.length) return;
-    const states = sources.map((s) => s.state ?? s.bounds),
+    const states = sources.map((s) =>
+        s instanceof NativeBitmap ? nativeBitmapState(s) : s.bounds,
+      ),
       left = Math.min(...states.map((s) => s.offsetX)),
       bottom = Math.min(...states.map((s) => s.offsetY)),
       right = Math.max(...states.map((s) => s.offsetX + s.width)),
@@ -225,15 +229,16 @@ export class NativeImageOwners {
       record.bitmap = record.layers[0].bitmap;
     else {
       record.bitmap = images.create(metadata.width, metadata.height);
-      const output = images.get(record.bitmap);
-      Object.assign(output.state, metadata);
+      const output = images.get(record.bitmap),
+        outputState = nativeBitmapState(output);
+      Object.assign(outputState, metadata);
       for (const layer of record.layers) {
         const input =
           layer.bitmap ||
           layer.animation?.frames.find((f) => f.key === layer.animation.selected)?.bitmap;
         if (!input) continue;
         const image = images.get(input),
-          s = image.state;
+          s = nativeBitmapState(image);
         const f = Math.fround;
         const position = layer.bitmap
           ? [f((s.baseX - left) >>> 0), f((s.baseY - bottom) >>> 0)]
@@ -257,12 +262,12 @@ export class NativeImageOwners {
             copy: s.bpp === 3,
           });
         if (!layer.bitmap) continue;
-        const attrs = new Map(output.state.attributes.map((v) => [v.id, v]));
+        const attrs = new Map(outputState.attributes.map((v) => [v.id, v]));
         for (const attr of s.attributes ?? []) attrs.set(attr.id, structuredClone(attr));
-        output.state.attributes = [...attrs.values()].sort((a, b) => a.id - b.id);
+        outputState.attributes = [...attrs.values()].sort((a, b) => a.id - b.id);
       }
     }
-    const state = images.get(record.bitmap).state;
+    const state = nativeBitmapState(images.get(record.bitmap));
     record.info = [
       metadata.width,
       metadata.height,

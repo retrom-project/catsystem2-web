@@ -567,3 +567,18 @@ test('2.6.1.67 SCROLL2 FES emits the native packet and owns the raw Input and Dr
     );
   }
 });
+
+test('FES control POS2 metadata expands %LANG% placeholders through instance.player.expand', async () => {
+  const world = await driverWorld('nekopara-vol3-engine-2.6.1.76');
+  try {
+    const h = await setup(world),
+      object = await defineControl(h.api, 15);
+    h.api.instance.player = { expand: (name) => name.replace(/%LANG%/g, '') };
+    object.positionReference = { name: 'area%LANG%', index: 8 };
+    object.positionPending = true;
+    const rect = await h.api.controls.metadata(h.api.instance, object, object.positionReference);
+    assert.ok(rect[2] > 0 && rect[3] > 0);
+  } finally {
+    await world.close();
+  }
+});

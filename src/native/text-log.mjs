@@ -11,7 +11,7 @@ import { NativeSceneData } from './scene-data.mjs';
 import { nativeCategoryFilename, readNativeResource } from './resource-file.mjs';
 import { evaluateNativeExpression } from './expression.mjs';
 export const NATIVE_DISPLAY_LOG_IDS = Object.freeze([
-  0x2b8, 0x2b9, 0x2ba, 0x2bb, 0x2bc, 0x311, 0x352, 0x353, 0x36c, 0x3d1, 0x40a,
+  0x2b8, 0x2b9, 0x2ba, 0x2bb, 0x2bc, 0x311, 0x352, 0x353, 0x36c, 0x3d1, 0x40a, 0x439, 0x43a,
 ]);
 const concat = (...parts) => Uint8Array.from(parts.flatMap((p) => [...p]));
 const empty = () => new Uint8Array();
@@ -147,7 +147,9 @@ export function encodeDisplayLog(model, blockWords = 7) {
   word(sections[0], model.scenes.length);
   model.scenes.forEach((b) => str(sections[0], b));
   word(sections[1], model.blocks.length);
-  model.blocks.forEach((b) => b.slice(0, blockWords).forEach((n) => word(sections[1], n)));
+  model.blocks.forEach((b) => {
+    for (let j = 0; j < blockWords; j++) word(sections[1], b[j] ?? 0xffffffff);
+  });
   word(sections[2], model.rows.length);
   model.rows.forEach((r) => {
     word(sections[2], r.tag);
@@ -183,11 +185,14 @@ export function decodeDisplayLog(bytes, blockWords = 7) {
       count = b.u32(offset);
     let at = offset + 4;
     if (side === 1) {
-      const stride = blockWords * 4;
+      const stride = blockWords * 4,
+        storedWords = Math.max(7, blockWords);
       b.range(at, count * stride);
       for (let i = 0; i < count; i++, at += stride)
         model.blocks.push(
-          Array.from({ length: 7 }, (_, j) => (j < blockWords ? b.u32(at + j * 4) : 0xffffffff)),
+          Array.from({ length: storedWords }, (_, j) =>
+            j < blockWords ? b.u32(at + j * 4) : 0xffffffff,
+          ),
         );
       continue;
     }
@@ -257,7 +262,7 @@ export class NativeDisplayLogs {
     }
     model.revision++;
   }
-  append(model, scene, cstBlock, name, text, voice, paragraph, path = -1) {
+  append(model, scene, cstBlock, name, text, voice, paragraph, path = -1, extra = -1) {
     scene = cstring(scene);
     let sceneIndex = -1;
     for (let i = model.scenes.length - 1; i >= 0; i--)
@@ -275,7 +280,7 @@ export class NativeDisplayLogs {
     if (paragraph && model.rows.length)
       model.rows.push({ tag: 0xffffffff, first: empty(), second: empty() });
     const tag = (model.blockBase + model.blocks.length) >>> 0,
-      b = [0, sceneIndex, cstBlock >>> 0, 0, 0, 0xffffffff, path >>> 0];
+      b = [0, sceneIndex, cstBlock >>> 0, 0, 0, 0xffffffff, path >>> 0, extra >>> 0];
     name = cleanDisplayLog(name, model.config.escape);
     text = cleanDisplayLog(text, model.config.escape);
     let speaker = empty(),
@@ -440,10 +445,7 @@ export class NativeDisplayLogs {
     model.revision++;
   }
   async apply(id, args, machine, task) {
-    if (
-      !NATIVE_DISPLAY_LOG_IDS.includes(id) ||
-      id >= nativeABI(this.world.profile).tables.main.count
-    )
+    if (!NATIVE_DISPLAY_LOG_IDS.includes(id) || !hasMainSlot(nativeABI(this.world.profile), id))
       return undefined;
     const a = (i) => nativeDataArgument(args, machine, i),
       done = () => nativeReply(2),
@@ -480,7 +482,7 @@ export class NativeDisplayLogs {
     }
     const formatted = (i) =>
       nativeDataFormat(args, machine, this.world.runtime.services, i) ?? empty();
-    if (id === 0x2ba || id === 0x3d1) {
+    if (id === 0x2ba || id === 0x3d1 || id === 0x43a) {
       this.append(
         model,
         formatted(1),
@@ -489,9 +491,15 @@ export class NativeDisplayLogs {
         formatted(4),
         a(5),
         a(6),
-        id === 0x3d1 ? a(7) : -1,
+        id === 0x3d1 || id === 0x43a ? a(7) : -1,
+        id === 0x43a ? a(8) : -1,
       );
       return done();
+    }
+    if (id === 0x439) {
+      const row = model.rows[a(1) >>> 0],
+        block = row && model.blocks[(row.tag - model.blockBase) >>> 0];
+      return value(block ? (block[7] ?? 0xffffffff) | 0 : -1);
     }
     if (id === 0x2bc) {
       const row = model.rows[a(2) >>> 0],
@@ -525,10 +533,18 @@ export class NativeDisplayLogs {
   restore() {}
   close() {}
 }
+function hasMainSlot(abi, id) {
+  return (
+    id < abi.tables.main.count ||
+    abi.tables.main.entries.some((entry) => entry.canonicalID === id && entry.status !== 'unknown')
+  );
+}
 export function installNativeDisplayLogs(world) {
-  const logs = (world.displayLogs = new NativeDisplayLogs(world));
+  const logs = (world.displayLogs = new NativeDisplayLogs(world)),
+    abi = nativeABI(world.profile);
+  if (abi.messages.legacyTailSlots) return;
   for (const id of NATIVE_DISPLAY_LOG_IDS)
-    if (id < nativeABI(world.profile).tables.main.count)
+    if (hasMainSlot(abi, id))
       world.runtime.register('main', id, (args, machine, task) =>
         logs.apply(id, args, machine, task),
       );

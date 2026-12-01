@@ -66,6 +66,184 @@ export function nativeDataPair(bytes, at, policy = 'standard') {
     ((second >= 0x40 && second <= 0x7e) || (second >= 0x80 && second <= 0xfc))
   );
 }
+
+const NARROW_DECODER_LABELS = Object.freeze({
+  cp932: 'shift_jis',
+  gbk: 'gbk',
+  big5: 'big5',
+});
+const NARROW_PUNCTUATION = Object.freeze({
+  cp932: Object.freeze({ space: 0x8140, period: 0x8142, quoteOpen: 0x8175 }),
+  gbk: Object.freeze({ space: 0xa1a1, period: 0xa1a3, quoteOpen: 0xa1b8 }),
+  big5: Object.freeze({ space: 0xa140, period: 0xa143, quoteOpen: 0xa175 }),
+});
+const narrowDecoders = new Map();
+const narrowEncoders = new Map();
+
+export function normalizeNarrowEncoding(encoding = 'cp932') {
+  const key = encoding == null ? 'cp932' : String(encoding).toLowerCase();
+  if (!Object.hasOwn(NARROW_DECODER_LABELS, key))
+    throw new Error(`Unsupported narrow text encoding: ${encoding}`);
+  return key;
+}
+
+export function decodeNarrowBytes(bytes, encoding = 'cp932') {
+  const key = normalizeNarrowEncoding(encoding);
+  let decoder = narrowDecoders.get(key);
+  if (!decoder) {
+    decoder = new TextDecoder(NARROW_DECODER_LABELS[key]);
+    narrowDecoders.set(key, decoder);
+  }
+  return decoder.decode(bytes);
+}
+
+function narrowEncoderTable(encoding) {
+  let table = narrowEncoders.get(encoding);
+  if (table) return table;
+  table = new Map();
+  const decoder = new TextDecoder(NARROW_DECODER_LABELS[encoding]);
+  const pair = new Uint8Array(2);
+  for (let hi = 0x81; hi <= 0xfe; hi++) {
+    pair[0] = hi;
+    for (let lo = 0x40; lo <= 0xfe; lo++) {
+      if (lo === 0x7f) continue;
+      pair[1] = lo;
+      const ch = decoder.decode(pair);
+      if (ch.length === 1 && ch !== '\ufffd' && !table.has(ch)) table.set(ch, [hi, lo]);
+    }
+  }
+  narrowEncoders.set(encoding, table);
+  return table;
+}
+
+export function encodeNarrowBytes(text, encoding = 'cp932') {
+  const key = normalizeNarrowEncoding(encoding);
+  if (key === 'cp932') return encodeCP932(text);
+  const table = narrowEncoderTable(key),
+    out = [];
+  for (const ch of String(text ?? '')) {
+    const code = ch.charCodeAt(0);
+    if (ch.length === 1 && code < 0x80) out.push(code);
+    else {
+      const pair = table.get(ch);
+      if (pair) out.push(pair[0], pair[1]);
+      else out.push(0x3f);
+    }
+  }
+  return Uint8Array.from(out);
+}
+
+export function decodeNarrowUnit(code, encoding = 'cp932') {
+  return decodeNarrowBytes(
+    Uint8Array.from(code > 255 ? [(code >>> 8) & 255, code & 255] : [code & 255]),
+    encoding,
+  );
+}
+
+export function narrowPairPolicy(encoding = 'cp932', abiPolicy = 'standard') {
+  const key = normalizeNarrowEncoding(encoding);
+  return key === 'cp932' ? abiPolicy : 'wide';
+}
+
+export function narrowPunctuation(encoding = 'cp932') {
+  return NARROW_PUNCTUATION[normalizeNarrowEncoding(encoding)];
+}
+
+export function detectNarrowEncodingFromBytes(bytes) {
+  if (!(bytes instanceof Uint8Array) || !bytes.length) return 'cp932';
+  let gbkHanzi = 0,
+    gbkTotalPairs = 0,
+    gbkBadHigh = 0;
+  for (let i = 0; i < bytes.length; ) {
+    const a = bytes[i];
+    if (a < 0x80) {
+      i++;
+      continue;
+    }
+    const b = bytes[i + 1];
+    if (a >= 0x81 && a <= 0xfe && b >= 0x40 && b <= 0xfe && b !== 0x7f) {
+      gbkTotalPairs++;
+      if (a >= 0xb0 && a <= 0xf7 && b >= 0xa1 && b <= 0xfe) gbkHanzi++;
+      i += 2;
+    } else {
+      gbkBadHigh++;
+      i++;
+    }
+  }
+  if (gbkHanzi < 20 || gbkBadHigh * 8 > gbkTotalPairs) return 'cp932';
+  let sjisKana = 0,
+    sjisHalfwidth = 0;
+  for (let i = 0; i < bytes.length; ) {
+    const a = bytes[i];
+    if (a < 0x80) {
+      i++;
+      continue;
+    }
+    if (a >= 0xa1 && a <= 0xdf) {
+      sjisHalfwidth++;
+      i++;
+      continue;
+    }
+    if (nativeDataPair(bytes, i, 'standard')) {
+      const code = (a << 8) | bytes[i + 1];
+      if ((code >= 0x829f && code <= 0x82f1) || (code >= 0x8340 && code <= 0x8396)) sjisKana++;
+      i += 2;
+    } else i++;
+  }
+  if (gbkHanzi >= sjisKana * 4 && sjisHalfwidth >= 20) return 'gbk';
+  return 'cp932';
+}
+export function detectShortNarrowEncoding(bytes) {
+  if (!(bytes instanceof Uint8Array) || !bytes.length) return 'cp932';
+  let gbkHanzi = 0,
+    gbkTotal = 0,
+    gbkBad = 0;
+  for (let i = 0; i < bytes.length; ) {
+    const a = bytes[i];
+    if (a < 0x80) {
+      i++;
+      continue;
+    }
+    const b = bytes[i + 1];
+    if (a >= 0x81 && a <= 0xfe && b >= 0x40 && b <= 0xfe && b !== 0x7f) {
+      gbkTotal++;
+      if (a >= 0xb0 && a <= 0xf7 && b >= 0xa1 && b <= 0xfe) gbkHanzi++;
+      i += 2;
+    } else {
+      gbkBad++;
+      i++;
+    }
+  }
+  if (gbkHanzi < 2 || gbkBad > 0 || gbkTotal < 2) return 'cp932';
+  let sjisKana = 0,
+    sjisSuspect = 0;
+  for (let i = 0; i < bytes.length; ) {
+    const a = bytes[i];
+    if (a < 0x80) {
+      i++;
+      continue;
+    }
+    if (a >= 0xa1 && a <= 0xdf) {
+      sjisSuspect++;
+      i++;
+      continue;
+    }
+    if (a >= 0xf0 && a <= 0xfe) {
+      sjisSuspect++;
+      i += nativeDataPair(bytes, i, 'standard') ? 2 : 1;
+      continue;
+    }
+    if (nativeDataPair(bytes, i, 'standard')) {
+      const code = (a << 8) | bytes[i + 1];
+      if ((code >= 0x829f && code <= 0x82f1) || (code >= 0x8340 && code <= 0x8396)) sjisKana++;
+      i += 2;
+    } else {
+      sjisSuspect++;
+      i++;
+    }
+  }
+  return sjisKana === 0 && sjisSuspect >= 2 ? 'gbk' : 'cp932';
+}
 export function nativeDataCString(machine, address, capacity = 0x10000000) {
   const bytes = [];
   for (let at = 0; at < capacity; at++) {

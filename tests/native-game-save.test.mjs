@@ -466,3 +466,173 @@ test('native game save selection is complete, bounded and canceled before it cha
     environment.restore();
   }
 });
+
+test('NativeSaveSlots.write ignores coarse browser storage.estimate exhaustion and reclaims on real QuotaExceededError', async () => {
+  await loadNativeZlib();
+  const environment = startupEnvironment();
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  let reclaimCalls = 0;
+  const storage = new NativeFileStorage(
+    { lookup: () => null, read: async () => null },
+    'account:game',
+    undefined,
+    {
+      reclaimStorage: async ({ targetBytes }) => {
+        assert(targetBytes >= 32 * 1024 * 1024);
+        reclaimCalls++;
+      },
+    },
+  );
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        storage: {
+          estimate: async () => ({ quota: 100_000_000, usage: 100_000_000 }),
+        },
+      },
+    });
+    await storage.open();
+    await storage.prepareGameSave(null);
+    const space = await storage.diskSpace();
+    assert.equal(space.availableBytes, 0);
+    assert.equal(space.estimated, true);
+
+    const slots = new NativeSaveSlots({ storage });
+    // Even with estimate reporting 0 free bytes, writing succeeds when the store itself accepts the write.
+    assert.equal(await slots.write('save0000.dat', nativeSave(11)), true);
+    assert.equal(await slots.write('save0001.dat', nativeSave(22)), true);
+    assert.equal(await slots.write('save0002.dat', nativeSave(33)), true);
+    assert.equal((await slots.load('save0002.dat')).read(1024)[0], 33);
+
+    // When IndexedDB genuinely throws QuotaExceededError, storage invokes reclaimStorage and retries once.
+    const originalPut = storage.store.put.bind(storage.store);
+    let failNext = true;
+    storage.store.put = async (...args) => {
+      if (failNext) {
+        failNext = false;
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      }
+      return originalPut(...args);
+    };
+    assert.equal(await slots.write('save0003.dat', nativeSave(44)), true);
+    assert.equal(reclaimCalls, 1);
+    assert.equal((await slots.load('save0003.dat')).read(1024)[0], 44);
+
+    // If QuotaExceededError persists even after reclaim, datasave returns false cleanly without crashing.
+    storage.store.put = async () => {
+      throw new DOMException('Quota still exceeded', 'QuotaExceededError');
+    };
+    assert.equal(await slots.write('save0004.dat', nativeSave(55)), false);
+    assert.equal(reclaimCalls, 2);
+    assert.equal(await slots.load('save0004.dat'), null);
+
+    // If reclaimStorage itself rejects (e.g. ContentIOError / timeout), datasave still degrades cleanly to false.
+    const failingReclaim = new NativeFileStorage(
+      { lookup: () => null, read: async () => null },
+      'account:reclaim-fail',
+      undefined,
+      {
+        reclaimStorage: async () => {
+          throw new Error('CONTENT_IO_CACHE_UNAVAILABLE');
+        },
+      },
+    );
+    try {
+      await failingReclaim.open();
+      await failingReclaim.prepareGameSave(null);
+      failingReclaim.store.put = async () => {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      };
+      const failingSlots = new NativeSaveSlots({ storage: failingReclaim });
+      assert.equal(await failingSlots.write('save0000.dat', nativeSave(66)), false);
+    } finally {
+      failingReclaim.close();
+    }
+
+    // Platform store writes and slot moves also reclaim + retry once on QuotaExceededError.
+    storage.store.put = originalPut;
+    const originalPlatformPut = storage.platformStore.put.bind(storage.platformStore);
+    let failPlatform = true;
+    storage.platformStore.put = async (...args) => {
+      if (failPlatform) {
+        failPlatform = false;
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      }
+      return originalPlatformPut(...args);
+    };
+    assert.equal(await storage.writePlatform('steam', Uint8Array.of(1, 2, 3)), true);
+    assert.equal(reclaimCalls, 3);
+    assert.deepEqual(await storage.readPlatform('steam'), Uint8Array.of(1, 2, 3));
+
+    const originalMove = storage.store.move.bind(storage.store);
+    let failMove = true;
+    storage.store.move = async (...args) => {
+      if (failMove) {
+        failMove = false;
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      }
+      return originalMove(...args);
+    };
+    assert.equal(await storage.move('save0003.dat', 'save0005.dat'), true);
+    assert.equal(reclaimCalls, 4);
+    assert.equal((await slots.load('save0005.dat')).read(1024)[0], 44);
+
+    // diskSpace() also degrades safely when navigator.storage.estimate() rejects.
+    globalThis.navigator.storage.estimate = async () => {
+      throw new DOMException('Denied', 'SecurityError');
+    };
+    assert.equal(await storage.diskSpace(), null);
+  } finally {
+    storage.close();
+    if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
+    else delete globalThis.navigator;
+    environment.restore();
+  }
+});
+
+test('gameSaveStatus tracks slotRevision separately from savegen.dat-only updates', async () => {
+  await loadNativeZlib();
+  const environment = startupEnvironment(),
+    storage = new NativeFileStorage({ lookup: () => null }, 'account:game');
+  try {
+    await storage.open();
+    // Seed pre-existing local IndexedDB progress before prepareGameSave(null)
+    await storage.write('save0000.dat', await nativeSave(10).file());
+    await storage.write('savegen.dat', await nativeSave(1).file());
+    await storage.prepareGameSave(null);
+
+    assert.deepEqual(storage.gameSaveStatus(), {
+      progress: true,
+      revision: '0',
+      slotRevision: '0',
+    });
+
+    // Updating only savegen.dat bumps revision, NOT slotRevision
+    await storage.write('savegen.dat', await nativeSave(2).file());
+    assert.deepEqual(storage.gameSaveStatus(), {
+      progress: true,
+      revision: '1',
+      slotRevision: '0',
+    });
+
+    // Writing a player slot bumps BOTH revision and slotRevision
+    await storage.write('save0001.dat', await nativeSave(20).file());
+    assert.deepEqual(storage.gameSaveStatus(), {
+      progress: true,
+      revision: '2',
+      slotRevision: '1',
+    });
+
+    // Another savegen.dat-only write leaves slotRevision unchanged
+    await storage.write('savegen.dat', await nativeSave(3).file());
+    assert.deepEqual(storage.gameSaveStatus(), {
+      progress: true,
+      revision: '3',
+      slotRevision: '1',
+    });
+  } finally {
+    storage.close();
+    environment.restore();
+  }
+});

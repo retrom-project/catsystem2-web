@@ -36663,6 +36663,699 @@ export const NATIVE_SEMANTICS = freeze({
         review: 'declared',
       },
     },
+    1055: {
+      name: 'emodef.load',
+      family: 'emote',
+      signature: {
+        argumentWords: 0,
+        controlCodes: [2],
+        parameters: [],
+        result: { description: 'void', kind: 'void' },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1056: {
+      name: 'emodef.resolve',
+      family: 'emote',
+      signature: {
+        argumentWords: 8,
+        controlCodes: [2],
+        parameters: Array.from({ length: 8 }, (_, index) => ({
+          description: `u32 arg${index}`,
+          name: `arg${index}`,
+          type: { bits: 32, kind: 'integer', signed: false },
+        })),
+        result: { description: 'void', kind: 'void' },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1057: {
+      name: 'emodef.count',
+      family: 'emote',
+      signature: {
+        argumentWords: 0,
+        controlCodes: [1],
+        parameters: [],
+        result: { bits: 32, description: 'u32', kind: 'integer', signed: false },
+        resultWritten: true,
+        review: 'declared',
+      },
+    },
+    1058: {
+      name: 'emodef.getKey',
+      family: 'emote',
+      signature: {
+        argumentWords: 2,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'u32 index',
+            name: 'index',
+            type: { bits: 32, kind: 'integer', signed: false },
+          },
+          {
+            description: 'VMptr destination',
+            name: 'destination',
+            type: {
+              addressSpace: 'vm',
+              direction: 'out',
+              kind: 'pointer',
+              target: { kind: 'unknown' },
+            },
+          },
+        ],
+        result: { description: 'void', kind: 'void' },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1059: {
+      name: 'emodef.getName',
+      family: 'emote',
+      signature: {
+        argumentWords: 2,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'u32 index',
+            name: 'index',
+            type: { bits: 32, kind: 'integer', signed: false },
+          },
+          {
+            description: 'VMptr destination',
+            name: 'destination',
+            type: {
+              addressSpace: 'vm',
+              direction: 'out',
+              kind: 'pointer',
+              target: { kind: 'unknown' },
+            },
+          },
+        ],
+        result: { description: 'void', kind: 'void' },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1060: {
+      name: 'emodef.getDefault',
+      family: 'emote',
+      signature: {
+        argumentWords: 1,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'VMptr destination',
+            name: 'destination',
+            type: {
+              addressSpace: 'vm',
+              direction: 'out',
+              kind: 'pointer',
+              target: { kind: 'unknown' },
+            },
+          },
+        ],
+        result: { description: 'void', kind: 'void' },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1061: {
+      name: 'emodef.getMetric',
+      family: 'emote',
+      signature: {
+        argumentWords: 5,
+        controlCodes: [2],
+        parameters: Array.from({ length: 5 }, (_, index) => ({
+          description: `u32 arg${index}`,
+          name: `arg${index}`,
+          type: { bits: 32, kind: 'integer', signed: false },
+        })),
+        result: { description: 'void', kind: 'void' },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1062: {
+      name: 'sound.setCharacterRule',
+      family: 'sound',
+      signature: {
+        argumentWords: 2,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'u32 mode (0 or 1)',
+            name: 'mode',
+            type: { bits: 32, kind: 'integer', signed: false },
+          },
+          {
+            description: 'const char* name',
+            name: 'name',
+            type: {
+              addressSpace: 'vm',
+              direction: 'in',
+              kind: 'pointer',
+              target: { kind: 'unknown' },
+            },
+          },
+        ],
+        result: { description: 'void', kind: 'void' },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1063: {
+      name: 'utf8.fromCP932',
+      family: 'utf8',
+      signature: {
+        argumentWords: 2,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'VMptr UTF8Destination',
+            name: 'UTF8Destination',
+            type: {
+              addressSpace: 'vm',
+              direction: 'out',
+              kind: 'pointer',
+              target: {
+                kind: 'unknown',
+              },
+            },
+          },
+          {
+            description: 'VMptr CP932Source',
+            name: 'CP932Source',
+            type: {
+              addressSpace: 'vm',
+              direction: 'in',
+              kind: 'pointer',
+              target: {
+                kind: 'unknown',
+              },
+            },
+          },
+        ],
+        result: {
+          description: 'void',
+          kind: 'void',
+        },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1064: {
+      name: 'scene.localizedExtraText',
+      family: 'scene',
+      signature: {
+        argumentWords: 4,
+        controlCodes: [1],
+        parameters: [
+          {
+            description: 'handle scene',
+            name: 'scene',
+            type: {
+              handleKind: 'unknown',
+              kind: 'handle',
+              ownership: 'unknown',
+            },
+          },
+          {
+            description: 'char* destination',
+            name: 'destination',
+            type: {
+              addressSpace: 'vm',
+              direction: 'out',
+              kind: 'pointer',
+              target: {
+                bits: 8,
+                encoding: 'unknown',
+                kind: 'character',
+              },
+            },
+          },
+          {
+            description: 'i32 index',
+            name: 'index',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: true,
+            },
+          },
+          {
+            description: 'const char* language',
+            name: 'language',
+            type: {
+              addressSpace: 'vm',
+              direction: 'in',
+              kind: 'pointer',
+              target: {
+                bits: 8,
+                encoding: 'unknown',
+                kind: 'character',
+              },
+            },
+          },
+        ],
+        result: {
+          bits: 32,
+          description: 'u32',
+          kind: 'integer',
+          signed: false,
+        },
+        resultWritten: true,
+        review: 'declared',
+      },
+    },
+    1065: {
+      name: 'camera.reset',
+      family: 'graphics',
+      signature: {
+        argumentWords: 1,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'int taskID',
+            name: 'taskID',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: true,
+            },
+          },
+        ],
+        result: {
+          description: 'void',
+          kind: 'void',
+        },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1066: {
+      name: 'plane.attachCamera',
+      family: 'graphics',
+      signature: {
+        argumentWords: 2,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'int taskID',
+            name: 'taskID',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: true,
+            },
+          },
+          {
+            description: 'int cameraTaskID',
+            name: 'cameraTaskID',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: true,
+            },
+          },
+        ],
+        result: {
+          description: 'void',
+          kind: 'void',
+        },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1067: {
+      name: 'plane.detachCamera',
+      family: 'graphics',
+      signature: {
+        argumentWords: 1,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'int taskID',
+            name: 'taskID',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: true,
+            },
+          },
+        ],
+        result: {
+          description: 'void',
+          kind: 'void',
+        },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1068: {
+      name: 'particle.attachCamera',
+      family: 'graphics',
+      signature: {
+        argumentWords: 2,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'int taskID',
+            name: 'taskID',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: true,
+            },
+          },
+          {
+            description: 'int cameraTaskID',
+            name: 'cameraTaskID',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: true,
+            },
+          },
+        ],
+        result: {
+          description: 'void',
+          kind: 'void',
+        },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1069: {
+      name: 'particle.detachCamera',
+      family: 'graphics',
+      signature: {
+        argumentWords: 1,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'int taskID',
+            name: 'taskID',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: true,
+            },
+          },
+        ],
+        result: {
+          description: 'void',
+          kind: 'void',
+        },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1070: {
+      name: 'sound.loadBankStream',
+      family: 'sound',
+      signature: {
+        argumentWords: 4,
+        controlCodes: [1],
+        parameters: Array.from({ length: 4 }, (_, index) => ({
+          description: `u32 arg${index}`,
+          name: `arg${index}`,
+          type: { bits: 32, kind: 'integer', signed: false },
+        })),
+        result: { description: 'u32 result', kind: 'integer', bits: 32, signed: false },
+        resultWritten: true,
+        review: 'declared',
+      },
+    },
+    1071: {
+      name: 'sound.loadGroupStream',
+      family: 'sound',
+      signature: {
+        argumentWords: 5,
+        controlCodes: [1],
+        parameters: Array.from({ length: 5 }, (_, index) => ({
+          description: `u32 arg${index}`,
+          name: `arg${index}`,
+          type: { bits: 32, kind: 'integer', signed: false },
+        })),
+        result: { description: 'u32 bank', kind: 'integer', bits: 32, signed: false },
+        resultWritten: true,
+        review: 'declared',
+      },
+    },
+    1072: {
+      name: 'sound.loadBankStreamWithOption',
+      family: 'sound',
+      signature: {
+        argumentWords: 5,
+        controlCodes: [1],
+        parameters: Array.from({ length: 5 }, (_, index) => ({
+          description: `u32 arg${index}`,
+          name: `arg${index}`,
+          type: { bits: 32, kind: 'integer', signed: false },
+        })),
+        result: { description: 'u32 result', kind: 'integer', bits: 32, signed: false },
+        resultWritten: true,
+        review: 'declared',
+      },
+    },
+    1073: {
+      name: 'sound.loadGroupStreamWithOption',
+      family: 'sound',
+      signature: {
+        argumentWords: 6,
+        controlCodes: [1],
+        parameters: Array.from({ length: 6 }, (_, index) => ({
+          description: `u32 arg${index}`,
+          name: `arg${index}`,
+          type: { bits: 32, kind: 'integer', signed: false },
+        })),
+        result: { description: 'u32 bank', kind: 'integer', bits: 32, signed: false },
+        resultWritten: true,
+        review: 'declared',
+      },
+    },
+    1074: {
+      name: 'script.setFlag64',
+      family: 'script',
+      signature: {
+        argumentWords: 0,
+        controlCodes: [2],
+        parameters: [],
+        result: { description: 'void', kind: 'void' },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
+    1079: {
+      name: 'language.getSelection',
+      family: 'configuration',
+      signature: {
+        argumentWords: 1,
+        controlCodes: [1],
+        parameters: [
+          {
+            description: 'u32 group',
+            name: 'group',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: false,
+            },
+          },
+        ],
+        result: {
+          bits: 32,
+          description: 'u32',
+          kind: 'integer',
+          signed: false,
+        },
+        resultWritten: true,
+        review: 'declared',
+      },
+    },
+    1080: {
+      name: 'emote.message555',
+      family: 'emote',
+      signature: {
+        argumentWords: 2,
+        controlCodes: [1],
+        parameters: [
+          {
+            description: 'task target',
+            name: 'target',
+            type: {
+              kind: 'object-id',
+              objectKind: 'task',
+            },
+          },
+          {
+            description: 'format* name',
+            name: 'name',
+            type: {
+              addressSpace: 'unknown',
+              direction: 'unknown',
+              kind: 'pointer',
+              target: {
+                encoding: 'unknown',
+                kind: 'format-string',
+              },
+            },
+          },
+        ],
+        result: {
+          bits: 32,
+          description: 'word',
+          kind: 'bits',
+        },
+        resultWritten: true,
+        review: 'declared',
+      },
+    },
+    1081: {
+      name: 'displayLog.extra',
+      family: 'displayLog',
+      signature: {
+        argumentWords: 2,
+        controlCodes: [1, 2],
+        parameters: [
+          {
+            description: 'handle log',
+            name: 'log',
+            type: {
+              handleKind: 'unknown',
+              kind: 'handle',
+              ownership: 'unknown',
+            },
+          },
+          {
+            description: 'u32 row',
+            name: 'row',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: false,
+            },
+          },
+        ],
+        result: {
+          bits: 32,
+          description: 'i32',
+          kind: 'integer',
+          signed: true,
+        },
+        resultWritten: true,
+        review: 'declared',
+      },
+    },
+    1082: {
+      name: 'displayLog.appendExtra',
+      family: 'displayLog',
+      signature: {
+        argumentWords: 9,
+        controlCodes: [2],
+        parameters: [
+          {
+            description: 'handle log',
+            name: 'log',
+            type: {
+              handleKind: 'unknown',
+              kind: 'handle',
+              ownership: 'unknown',
+            },
+          },
+          {
+            description: 'format* scene',
+            name: 'scene',
+            type: {
+              addressSpace: 'unknown',
+              direction: 'unknown',
+              kind: 'pointer',
+              target: {
+                encoding: 'unknown',
+                kind: 'format-string',
+              },
+            },
+          },
+          {
+            description: 'u32 block',
+            name: 'block',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: false,
+            },
+          },
+          {
+            description: 'format* name',
+            name: 'name',
+            type: {
+              addressSpace: 'unknown',
+              direction: 'unknown',
+              kind: 'pointer',
+              target: {
+                encoding: 'unknown',
+                kind: 'format-string',
+              },
+            },
+          },
+          {
+            description: 'format* text',
+            name: 'text',
+            type: {
+              addressSpace: 'unknown',
+              direction: 'unknown',
+              kind: 'pointer',
+              target: {
+                encoding: 'unknown',
+                kind: 'format-string',
+              },
+            },
+          },
+          {
+            description: 'word voice',
+            name: 'voice',
+            type: {
+              bits: 32,
+              kind: 'bits',
+            },
+          },
+          {
+            description: 'word paragraph',
+            name: 'paragraph',
+            type: {
+              bits: 32,
+              kind: 'bits',
+            },
+          },
+          {
+            description: 'u32 pathIndex',
+            name: 'pathIndex',
+            type: {
+              bits: 32,
+              kind: 'integer',
+              signed: false,
+            },
+          },
+          {
+            description: 'word extra',
+            name: 'extra',
+            type: {
+              bits: 32,
+              kind: 'bits',
+            },
+          },
+        ],
+        result: {
+          description: 'void',
+          kind: 'void',
+        },
+        resultWritten: false,
+        review: 'declared',
+      },
+    },
   },
   generic: {
     0: {

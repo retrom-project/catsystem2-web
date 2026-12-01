@@ -202,7 +202,7 @@ export function createNativeFESTask(world, record) {
         : /\.fes$/i.test(name)
           ? name
           : `${name}.fes`;
-      if (resolved === null || !world.game.has(resolved)) {
+      if (resolved === null || (!world.game.resolveCategory && !world.game.has(resolved))) {
         record.exitCode = -2;
         return false;
       }

@@ -61,6 +61,8 @@ export class EngineHost {
   nativeTextGlyphs() {
     return new CanvasTextGlyphs({
       family: (name) => this.engine.renderer.fonts.get(name.toLowerCase()),
+      fallbackFamilies: () => this.engine.textGlyphFallbackFamilies?.() ?? [],
+      ensureFamily: (name) => this.engine.renderer.ensureFontLoaded?.(name),
     });
   }
   constructor(engine) {
@@ -422,8 +424,20 @@ export class EngineHost {
     if (slot < 0) throw new Error('No quick save yet');
     return e.restore(e.saves.get(slot).data);
   }
-  inputText(defaultText) {
-    return globalThis.prompt?.('Comment', defaultText) ?? null;
+  inputText(defaultText, options = {}) {
+    if (this.engine?.canvas?.ownerDocument)
+      return this.nativeWindowAction(
+        {
+          type: 'fes-input-text',
+          caption: options.caption || 'Input',
+          defaultText: String(defaultText ?? ''),
+          maxLength: options.maxLength ?? 128,
+          allowCancel: options.allowCancel ?? true,
+          owner: options.owner ?? null,
+        },
+        this.engine.world,
+      );
+    return globalThis.prompt?.(options.caption || 'Comment', defaultText) ?? null;
   }
   async systemAction(code) {
     const e = this.engine;

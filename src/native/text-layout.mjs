@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Integer placement of the engine's 88-byte text records.
+import { narrowPunctuation } from './data-text.mjs';
 export const textVisible = (r) => r[1] > 9 && r[1] !== 65535;
 export function textControl(code = 0) {
   const r = new Int32Array(22);
@@ -89,7 +90,7 @@ function pixelOffsets(rows) {
     base = (base + width) >>> 0;
   }
 }
-function kinsoku(rows, start, end, budget, spacing, profiles) {
+function kinsoku(rows, start, end, budget, spacing, profiles, punctuation) {
   const initialBudget = budget,
     forbidden = profiles[0],
     repeated = profiles[2];
@@ -105,12 +106,12 @@ function kinsoku(rows, start, end, budget, spacing, profiles) {
       return { end };
     }
     if (!forbidden.has(code) && textVisible(r)) break;
-    if (previous === 0x8142 && code !== 0x8142) {
+    if (previous === punctuation.period && code !== punctuation.period) {
       while (next < rows.length && (rows[next][1] === 0 || rows[next][1] === 65535)) end = next++;
       runRepeat = false;
       break;
     }
-    const space = previous !== 0x8142 && code === 0x8140;
+    const space = previous !== punctuation.period && code === punctuation.space;
     if (r[6] >= budget && !space) {
       const saved = end;
       let count = 0;
@@ -184,7 +185,12 @@ function kinsoku(rows, start, end, budget, spacing, profiles) {
   }
   return { end };
 }
-export function layoutText(rows, c, { shift = [0, 0], profiles = [], cachedEnd = [0, 0] } = {}) {
+export function layoutText(
+  rows,
+  c,
+  { shift = [0, 0], profiles = [], cachedEnd = [0, 0], narrowEncoding = 'cp932' } = {},
+) {
+  const punctuation = narrowPunctuation(narrowEncoding);
   let index = 0,
     y = shift[1] + c(20),
     lastSize = 0,
@@ -263,7 +269,7 @@ export function layoutText(rows, c, { shift = [0, 0], profiles = [], cachedEnd =
             overflow = true;
             break;
           }
-          if (onFirstY || r[1] !== 0x8140) probeX += r[6] + c(23);
+          if (onFirstY || r[1] !== punctuation.space) probeX += r[6] + c(23);
           else r[6] = 0;
           onFirstY = true;
         }
@@ -271,7 +277,7 @@ export function layoutText(rows, c, { shift = [0, 0], profiles = [], cachedEnd =
       }
       if (c(29)) {
         while (end > begin && profiles[1]?.has(rows[end][1])) end--;
-        const adjusted = kinsoku(rows, begin, end, c(4) - probeX, c(23), profiles);
+        const adjusted = kinsoku(rows, begin, end, c(4) - probeX, c(23), profiles, punctuation);
         end = adjusted.end;
         index = end + 1;
       }

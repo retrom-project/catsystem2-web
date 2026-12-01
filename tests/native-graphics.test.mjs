@@ -12,6 +12,7 @@ import { kcsProgram } from './helpers.mjs';
 import { nativeABI } from '../src/native/abi/index.mjs';
 import { NativeGraphicsPacket } from '../src/native/graphics-task.mjs';
 import { serializeCheckpoint, deserializeCheckpoint } from '../src/checkpoint.mjs';
+import { projectNativeTriangle } from '../src/render/native-geometry.mjs';
 
 function world() {
   const objects = new NativeObjects(),
@@ -3763,6 +3764,122 @@ for (const profile of rectangleProfiles)
       assert.equal(fresh.objects.objects.has(ids[0]), true);
       assert.equal(scene.nativeEngine, undefined);
       assert.equal(fresh.nativeEngine, undefined);
+    } finally {
+      await fresh?.close();
+      await scene.close();
+    }
+  });
+
+for (const profile of ['amakano2-engine-2.6.1.90', 'witchgarden-engine-2.6.1.92'])
+  test(`${profile} camera task kind 65 and main 0x429..0x42d transform planes, particles and checkpoints`, async () => {
+    const files = { 'case.kcs': kcsProgram([[59]]) },
+      scene = await dataWorld(profile, files);
+    let fresh;
+    try {
+      const orphanCamID = await scene.objects.create({ kind: 65, parent: null, name: 'cam 79' });
+      assert.ok(scene.objects.objects.get(orphanCamID).implementation.cameraHandle >= 1);
+      await scene.objects.release(orphanCamID);
+      const camID = await scene.objects.create({ kind: 65, parent: scene.root, name: 'cam 79' }),
+        planeID = await scene.objects.create({ kind: 2, parent: scene.root, name: 'cam plane' }),
+        particleID = await scene.objects.create({
+          kind: 16,
+          parent: scene.root,
+          name: 'cam particle',
+        }),
+        camNative = scene.nativeTaskID(camID),
+        planeNative = scene.nativeTaskID(planeID),
+        particleNative = scene.nativeTaskID(particleID),
+        cam = scene.objects.objects.get(camID).implementation,
+        plane = scene.graphics.get(planeID),
+        particle = scene.particles.get(particleID);
+      assert.ok(cam.cameraHandle >= 1);
+      assert.deepEqual(
+        await scene.runtime.native(
+          'main',
+          0x42a,
+          [planeNative, camNative],
+          scene.main.machine,
+          scene.main,
+        ),
+        { control: 2 },
+      );
+      assert.equal(plane.state.cameraHandle, cam.cameraHandle);
+      assert.deepEqual(
+        await scene.runtime.native(
+          'main',
+          0x42c,
+          [particleNative, camNative],
+          scene.main.machine,
+          scene.main,
+        ),
+        { control: 2 },
+      );
+      assert.equal(particle.state.cameraHandle, cam.cameraHandle);
+
+      scene.main.machine.store(64, floatBits(20));
+      scene.main.machine.store(68, floatBits(-10));
+      await scene.sendNativeEngine(camNative, scene.main.id, 51, 0, 64);
+      scene.main.machine.store(80, floatBits(2));
+      scene.main.machine.store(84, floatBits(0.5));
+      await scene.sendNativeEngine(camNative, scene.main.id, 66, 0, 80);
+      const proj = scene.graphics.projection(plane.state.cameraHandle);
+      assert.deepEqual(proj.camera.pos, [20, -10]);
+      assert.deepEqual(proj.camera.scale, [2, 0.5]);
+
+      const [v] = projectNativeTriangle(
+        [{ x: proj.width * 0.5 + 10, y: proj.height * 0.5 + 20, z: 0 }],
+        { ...proj, enabled: false },
+      );
+      assert.equal(v.x, proj.width * 0.5 + 10 * 2 - 20);
+      assert.equal(v.y, proj.height * 0.5 + 20 * 0.5 - -10);
+
+      const dto = scene.snapshot(),
+        decoded = await deserializeCheckpoint(await serializeCheckpoint(dto));
+      fresh = await dataWorld(profile, files, { initialize: false });
+      await fresh.restore(decoded);
+      assert.equal(fresh.graphics.cameras.size, scene.graphics.cameras.size);
+      assert.equal(fresh.graphics.nextCameraHandle, scene.graphics.nextCameraHandle);
+      assert.deepEqual(fresh.graphics.projection(cam.cameraHandle).camera.pos, [20, -10]);
+      assert.deepEqual(fresh.graphics.projection(cam.cameraHandle).camera.scale, [2, 0.5]);
+
+      const { projectParticle } = await import('../src/ppi/geometry.mjs');
+      const particleVerts = projectParticle(
+        {
+          pos: [proj.width * 0.5 + 10, proj.height * 0.5 + 20, 0],
+          base: [0, 0, 0],
+          rot: [0, 0, 0],
+          scale: [1, 1, 1],
+          vertices: [{ x: 0, y: 0, z: 0, w: 1, color: 0xffffffff, u: 0, v: 0 }],
+        },
+        {
+          width: proj.width,
+          height: proj.height,
+          priority: 0,
+          camera: proj.camera,
+        },
+      );
+      assert.equal(particleVerts[0].x, proj.width * 0.5 + 10 * 2 - 20);
+      assert.equal(particleVerts[0].y, proj.height * 0.5 + 20 * 0.5 - -10);
+
+      assert.deepEqual(
+        await scene.runtime.native('main', 0x429, [camNative], scene.main.machine, scene.main),
+        { control: 2 },
+      );
+      assert.deepEqual(scene.graphics.projection(cam.cameraHandle).camera.pos, [0, 0]);
+      assert.deepEqual(scene.graphics.projection(cam.cameraHandle).camera.scale, [1, 1]);
+      assert.deepEqual(
+        await scene.runtime.native('main', 0x42b, [planeNative], scene.main.machine, scene.main),
+        { control: 2 },
+      );
+      assert.equal(plane.state.cameraHandle, 0);
+      assert.deepEqual(
+        await scene.runtime.native('main', 0x42d, [particleNative], scene.main.machine, scene.main),
+        { control: 2 },
+      );
+      assert.equal(particle.state.cameraHandle, 0);
+
+      await scene.objects.release(camID);
+      assert.equal(scene.graphics.camera(cam.cameraHandle), null);
     } finally {
       await fresh?.close();
       await scene.close();

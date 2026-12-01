@@ -431,6 +431,7 @@ export default {
   fes: {
     commonHeads: FES_COMMON_HEAD_REGISTRATIONS.game,
     sharedIntegerRandom: true,
+    discardLiteralAssignmentWrites: true,
     definitionMissIsDiagnostic: true,
     configurationMessage: {
       liveObjects: true,
@@ -556,6 +557,7 @@ export default {
     resizeRGB24: true,
     compositeWideBase: true,
     preserveRGB24: false,
+    positionedAreaWipeKinds: [26, 29, 30],
     renderSources: {
       stride: 136,
       bytes: 536,

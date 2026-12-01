@@ -182,3 +182,92 @@ for (const profile of profiles) {
     }
   });
 }
+
+for (const [profile, kind, hasLineCount] of [
+  ['utatemeguri-engine-2.5.3.19', 47, false],
+  ['grisaia-jp-engine-2.6.1.23', 48, false],
+  ['nekopara-vol3-engine-2.6.1.76', 48, true],
+]) {
+  test(`${profile} msg 47 show restarts dirty or unrendered text while keeping empty show idle`, async () => {
+    const world = await dataWorld(profile, {}, { glyphs });
+    world.game.width = world.game.height = 32;
+    try {
+      const taskID = await world.objects.create({ kind, parent: world.main.id }),
+        task = world.objects.objects.get(taskID).implementation,
+        packet = textPacket(profile, 'cp932', world.configuration),
+        view = new DataView(packet.buffer),
+        first = task.firstMessage;
+      view.setUint32(8, 32, true);
+      view.setUint32(12, 32, true);
+      view.setUint32(packet.length - 4, 1, true);
+      await world.sendEngine(taskID, world.main.id, first + 1, 0, 0, { payload: memory(packet) });
+      // Showing an empty configured task does not activate it (preserves 2.6.1.23 show contract).
+      await world.sendEngine(taskID, world.main.id, 47, 0, 1);
+      assert.equal(task.text.active, false);
+      // Clear -> append -> hide (l=0) leaves text pending without rasterizing.
+      await world.sendEngine(taskID, world.main.id, first + 4);
+      const source = Uint8Array.from([...encodeCP932('AB'), 0]);
+      await world.sendEngine(taskID, world.main.id, first + 3, 0, 0, { payload: memory(source) });
+      await world.sendEngine(taskID, world.main.id, 47, 0, 0);
+      const writer = await task.writer();
+      assert.equal(writer.parser.dirty, true);
+      assert.equal(
+        writer.frame().rgba.some((value, i) => i % 4 === 3 && value !== 0),
+        false,
+      );
+      // Show (l=1) with dirty pending source restarts and publishes visible pixels without op 6/8.
+      await world.sendEngine(taskID, world.main.id, 47, 0, 1);
+      assert.equal(writer.parser.dirty, false);
+      assert.equal(
+        writer.frame().rgba.some((value, i) => i % 4 === 3 && value !== 0),
+        true,
+      );
+      const vramPixels = await world.graphics.images.get(world.graphics.vramHandle).pixels();
+      assert.equal(
+        vramPixels.some((value, i) => i % 4 === 3 && value !== 0),
+        true,
+      );
+
+      // Clear -> append -> lineCount (op 14 on 2.6.1.63+ or direct parse) clears parser.dirty
+      // without rasterizing; msg 47 (l=1) must still restart and render the undrawn glyphs.
+      await world.sendEngine(taskID, world.main.id, 47, 0, 0);
+      await world.sendEngine(taskID, world.main.id, first + 4);
+      await world.sendEngine(taskID, world.main.id, first + 3, 0, 0, { payload: memory(source) });
+      const lines = hasLineCount
+        ? await world.sendEngine(taskID, world.main.id, first + 14)
+        : await writer.lineCount();
+      assert.equal(lines, 1);
+      assert.equal(writer.parser.dirty, false);
+      assert.equal(
+        writer.frame().rgba.some((value, i) => i % 4 === 3 && value !== 0),
+        false,
+      );
+      await world.sendEngine(taskID, world.main.id, 47, 0, 1);
+      assert.equal(
+        writer.frame().rgba.some((value, i) => i % 4 === 3 && value !== 0),
+        true,
+      );
+
+      // Multi-page: op 8 (pageLimit=0) while hidden followed by msg 47 (l=1) draws only page 0,
+      // and hiding/re-showing does not draw page 1 or reactivate the task.
+      await world.sendEngine(taskID, world.main.id, 47, 0, 0);
+      await world.sendEngine(taskID, world.main.id, first + 4);
+      const pageA = Uint8Array.from([...encodeCP932('A'), 0]),
+        pageB = Uint8Array.from([...encodeCP932('B'), 0]);
+      await world.sendEngine(taskID, world.main.id, first + 3, 0, 0, { payload: memory(pageA) });
+      await world.sendEngine(taskID, world.main.id, first + 7);
+      await world.sendEngine(taskID, world.main.id, first + 3, 0, 0, { payload: memory(pageB) });
+      await world.sendEngine(taskID, world.main.id, first + 8, 0, 0);
+      await world.sendEngine(taskID, world.main.id, 47, 0, 1);
+      assert.equal(await writer.remaining(0), 0);
+      assert.equal(await writer.remaining(-1), 1);
+      task.text.active = false;
+      await world.sendEngine(taskID, world.main.id, 47, 0, 0);
+      await world.sendEngine(taskID, world.main.id, 47, 0, 1);
+      assert.equal(task.text.active, false);
+      assert.equal(await writer.remaining(-1), 1);
+    } finally {
+      await world.close();
+    }
+  });
+}

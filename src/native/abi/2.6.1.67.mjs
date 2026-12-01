@@ -276,7 +276,7 @@ export default {
     ],
     resourceMessages: {
       first: {
-        nv: null,
+        nv: 450,
         cp932: 431,
         utf8: null,
       },
@@ -767,6 +767,8 @@ export default {
           { min: 198, max: 199, offset: 5 },
           { min: 196, max: 196, offset: 5 },
           { min: 19, max: 19, offset: 0 },
+          { min: 20, max: 20, offset: 0 },
+          { min: 21, max: 21, offset: 0 },
           {
             min: 1,
             max: 1,
@@ -1144,8 +1146,8 @@ export default {
       prepare: true,
     },
     windowCloseConfirmation: { caption: '終了', template: '%s を終了してよろしいですか？' },
-    // Close preparation communicates the original raw 154 notification.
-    soundBaseOnly: [22, 158],
+    // Window preparation, config/reset, return-to-title, and cursor events delegate to Base on Sound.
+    soundBaseOnly: [20, 21, 22, 158],
     // Own Script input paths map raw 61/62/428 to the canonical hover,
     // input-state and system-message packets. Raw 30/31 use Base only.
     scriptForward: [4, 9, 10, 18, 19, 20, 21, 22, 64, 65, 446],
@@ -1161,6 +1163,8 @@ export default {
     mxcsr: null,
   },
   fes: {
+    frameDecodeResources: true,
+    registerObjectHandlesInBank: true,
     sleepMessageUnhandled: false,
     motionUpdateAfterDecode: true,
     nativeQueueYieldStopsNotification: true,
@@ -1359,6 +1363,7 @@ export default {
     areaRasterX87: true,
     areaDefaultSpeed: 1,
     areaBlankWorkKinds: [26, 27],
+    positionedAreaWipeKinds: [26, 29, 30],
     bitmapResizeUsesLegacyCells: true,
     bitmapResizeRequiresCanvas: true,
     bitmapCompositeUsesLegacyRows: true,
@@ -5305,8 +5310,6 @@ export default {
     },
   },
   unreviewed: {
-    'text.resourceMessages.first.nv':
-      'Not admitted by the selected own first normal construction/three native wrappers; require own evidence at the actual consumer.',
     'text.resourceMessages.first.utf8':
       'Not admitted by the selected own first normal construction/three native wrappers; require own evidence at the actual consumer.',
     'sound.controlBytes':
@@ -5401,6 +5404,13 @@ export default {
       wide: false,
     },
     textCores: {
+      nv: {
+        size: 488,
+        configSize: 408,
+        packetSize: 456,
+        bitmapAt: 420,
+        dirtyAt: 424,
+      },
       cp932: {
         size: 72,
         configSize: 184,

@@ -2,6 +2,7 @@
 import { blendBitmapPixel, resampleBitmap } from './image.mjs';
 import { blendPackedRow, packedBitmapWords } from './raster-kernel.mjs';
 import { nativeGlyphRasterCache } from './font-backend.mjs';
+import { narrowPunctuation } from './data-text.mjs';
 
 const MAX_RASTER_BYTES = 4 * 1024 * 1024,
   MAX_RASTER_ENTRIES = 512,
@@ -83,8 +84,9 @@ export function rasterTextGlyph(
   } = {},
 ) {
   const font = parser.rasterFont?.(r) ?? parser.font(r),
-    ft = Boolean(font.backend);
-  if (!image && (r[1] === 32 || r[1] === 0x8140) && !ft) return empty();
+    ft = Boolean(font.backend),
+    spaceCode = r[21] ? 0x3000 : narrowPunctuation(parser.narrowEncoding).space;
+  if (!image && (r[1] === 32 || r[1] === spaceCode) && !ft) return empty();
   let glyph, metric;
   if (image) {
     const side = Math.max(0, r[7]);

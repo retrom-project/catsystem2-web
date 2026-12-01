@@ -24,6 +24,7 @@ import { createNativeFESTask } from './fes-task.mjs';
 import { createNativeScriptTask, installNativeScripts } from './script-task.mjs';
 import { installNativeSDKJavaScriptTasks } from './sdk-javascript-task.mjs';
 import { installNativeGraphics } from './graphics.mjs';
+import { nativeBitmapState } from './image.mjs';
 import { NativeInput, nativeInput, NATIVE_INPUT_IDS } from './input.mjs';
 import { NativeInputBindings } from './input-bindings.mjs';
 import { createNativeInputBrowserServices } from './input-browser.mjs';
@@ -99,6 +100,7 @@ import { NativeDispatchContext } from './dispatch-context.mjs';
 import { createEffekseerTask } from '../effekseer/task.mjs';
 import { binaryIdentity } from '../identity.mjs';
 import { nativeModuleMetadata } from './profile.mjs';
+import { normalizeNarrowEncoding } from './data-text.mjs';
 import { nativeCategoryFilename, readNativeResource } from './resource-file.mjs';
 import { EffekseerWorld, EFFEKSEER_FRAME_EXECUTOR } from '../effekseer/world.mjs';
 
@@ -136,12 +138,14 @@ export class NativeWorld {
     installM2 = installNativeM2,
     particleRegistry,
     frameSource = null,
+    narrowEncoding = 'cp932',
   }) {
     Object.assign(this, {
       game,
       images,
       host,
       profile,
+      narrowEncoding: normalizeNarrowEncoding(narrowEncoding),
       configuration,
       storage,
       audio,
@@ -371,6 +375,7 @@ export class NativeWorld {
       read: (name, category) =>
         this.game.readCategory ? this.game.readCategory(name, category) : this.game.read(name),
       services: {
+        narrowEncoding: this.narrowEncoding,
         nativeClipboard: host.nativeClipboard,
         nativeWindowHandle: () => this.window.handle,
         nativeDebugOutput: (bytes) => {
@@ -431,6 +436,10 @@ export class NativeWorld {
       this.runtime.register('main', id, (args, machine, task) =>
         nativeInput(id, args, machine, task, this),
       );
+    if (nativeABI(this.profile).messages.legacyTailSlots)
+      this.runtime.register('main', 703, (args, machine, task) =>
+        nativeInput(0x2bf, args, machine, task, this),
+      );
     for (const id of NATIVE_INPUT_CONTROL_IDS)
       this.runtime.register('main', id, (args, machine, task) =>
         nativeInputControl(id, args, machine, task, this),
@@ -445,11 +454,20 @@ export class NativeWorld {
       this.runtime.register('main', id, (args, machine, task) =>
         nativeFES(id, args, machine, task, this),
       );
+    const registeredSoundConfig = new Set();
     for (const entry of this.runtime.tables.get('main')) {
-      if ((entry.id >= 0x3aa && entry.id <= 0x3c4) || [0x3e3, 0x3e8, 0x3e9].includes(entry.id))
-        this.runtime.register('main', entry.id, (args, machine) =>
-          nativeSoundConfiguration(entry.id, args, machine, this.runtime.services),
+      if (entry.status === 'unknown' || entry.status === 'reserved') continue;
+      const canonicalID = entry.canonicalID ?? entry.id;
+      if (
+        !registeredSoundConfig.has(canonicalID) &&
+        ((canonicalID >= 0x3aa && canonicalID <= 0x3c4) ||
+          [0x3e3, 0x3e8, 0x3e9].includes(canonicalID))
+      ) {
+        registeredSoundConfig.add(canonicalID);
+        this.runtime.register('main', canonicalID, (args, machine) =>
+          nativeSoundConfiguration(canonicalID, args, machine, this.runtime.services),
         );
+      }
     }
     this.objects.register(0, (record) => this.base(record));
     this.objects.register(1, (record, _objects, options) =>
@@ -466,10 +484,14 @@ export class NativeWorld {
     this.runtime.services.importImageFrame = (frame, owner) => {
       const images = this.graphics.images,
         handle = images.create(frame.width, frame.height, owner),
-        bitmap = images.get(handle);
+        state = nativeBitmapState(images.get(handle));
       for (const name of ['canvasWidth', 'canvasHeight', 'offsetX', 'offsetY', 'baseX', 'baseY'])
-        bitmap.state[name] = frame[name] ?? 0;
-      bitmap.state.rgba = new Uint8ClampedArray(frame.rgba);
+        state[name] = frame[name] ?? 0;
+      if (frame.alphaHint !== undefined) state.alphaHint = frame.alphaHint;
+      if (frame.blendType !== undefined) state.blendType = frame.blendType;
+      if (frame.imageMode !== undefined) state.imageMode = frame.imageMode;
+      state.attributes = (frame.attributes ?? []).map((attr) => structuredClone(attr));
+      state.rgba = new Uint8ClampedArray(frame.rgba);
       return handle;
     };
     this.runtime.services.view = this.graphics.view;
@@ -519,6 +541,49 @@ export class NativeWorld {
         this.window.post(0x468);
         return nativeReply(2);
       });
+    const writeEmodefString = (machine, address, text) => {
+      if (!address) return;
+      try {
+        const bytes = new TextEncoder().encode(`${text}\0`);
+        machine.region(address >>> 0, bytes.length);
+        machine.write(address >>> 0, bytes);
+      } catch {
+        /* Unmapped destination pointer matches native null-checked copy. */
+      }
+    };
+    this.runtime.register('main', 0x41f, () => nativeReply(2));
+    this.runtime.register('main', 0x420, (args, machine) => {
+      writeEmodefString(machine, args[7] ?? 0, 'dummy');
+      return nativeReply(2);
+    });
+    this.runtime.register('main', 0x421, () => nativeReply(1, 0));
+    this.runtime.register('main', 0x422, (args, machine) => {
+      writeEmodefString(machine, args[1] ?? 0, '');
+      return nativeReply(2);
+    });
+    this.runtime.register('main', 0x423, (args, machine) => {
+      writeEmodefString(machine, args[1] ?? 0, '');
+      return nativeReply(2);
+    });
+    this.runtime.register('main', 0x424, (args, machine) => {
+      writeEmodefString(machine, args[0] ?? 0, '');
+      return nativeReply(2);
+    });
+    this.runtime.register('main', 0x425, () => nativeReply(2));
+    this.runtime.register('main', 0x426, () => nativeReply(2));
+    this.runtime.register('main', 0x432, (_args, _machine, task) => {
+      const record = this.objects.objects.get(task.id);
+      if (record) record.scriptStringDirty = 1;
+      return nativeReply(2);
+    });
+    this.runtime.register('main', 0x437, (args) => {
+      const group = (args[0] ?? 0) >>> 0,
+        language = this.configuration.language;
+      if (group === 0) return nativeReply(1, (language?.ui ?? 0) >>> 0);
+      if (group === 1) return nativeReply(1, (language?.main ?? 0) >>> 0);
+      if (group === 2) return nativeReply(1, (language?.sub ?? 0) >>> 0);
+      return nativeReply(1, 0);
+    });
     this.fesSound = new NativeFESSound(this, {
       onStart: (instance, object, frame) =>
         host.nativeFESSoundStarted?.(instance, object, frame, this),
@@ -781,6 +846,21 @@ export class NativeWorld {
           : null;
         return bank ? bank.expandBytes(bytes) : bytes.slice();
       },
+      narrowEncoding: world.narrowEncoding,
+      stringBankBytes(index) {
+        const bank = record.context?.stringBank
+          ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
+          : null;
+        return bank ? bank.getBytes(index) : null;
+      },
+      setStringBankBytes(index, bytes) {
+        const bank = record.context?.stringBank
+          ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
+          : null;
+        if (!bank) return false;
+        bank.setBytes(index, bytes);
+        return true;
+      },
       nativeSteamBroadcast() {
         return world.window.broadcast();
       },
@@ -790,8 +870,25 @@ export class NativeWorld {
       messageBox(message) {
         return world.window.action('fes-message-box', message);
       },
+      inputText(defaultText, options = {}) {
+        if (typeof world.host.nativeWindowAction === 'function')
+          return world.window.action('fes-input-text', {
+            caption: options.caption ?? '',
+            defaultText: String(defaultText ?? ''),
+            maxLength: options.maxLength ?? 128,
+            allowCancel: options.allowCancel ?? true,
+            owner: record.id,
+          });
+        return world.host.inputText?.(defaultText, options) ?? null;
+      },
       postWindowMessage(message) {
         world.window.post(message.message, message.wParam, message.lParam);
+      },
+      touchEnable(enabled) {
+        return world.input?.services?.touchHold?.(enabled ? 1 : 0);
+      },
+      touchKill() {
+        return world.input?.services?.killTouch?.();
       },
       soundConfigTokens(line) {
         return world.fesSoundConfiguration.tokens(line);

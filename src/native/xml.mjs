@@ -24,7 +24,7 @@ export function parseNativeXML(bytes, encoding) {
   )
     throw new Error('Native XML requires version 1.0 and its engine profile encoding declaration');
   const encodingName = declared === 'utf-8' ? 'UTF-8' : 'Shift_JIS',
-    decoder = new TextDecoder(declared, { fatal: true }),
+    decoder = new TextDecoder(declared, { fatal: declared === 'utf-8' }),
     // The original input owner stops at the first NUL before tokenization.
     nul = bytes.indexOf(0),
     source = bytes.subarray(0, nul < 0 ? bytes.length : nul),

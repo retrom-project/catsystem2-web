@@ -1411,7 +1411,8 @@ function packetView(memory, base) {
 
 export const NATIVE_SOUND_IDS = Object.freeze([
   0x9b, 0x9c, 0x9d, 0x9e, 0x9f, 0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0x11c, 0x15b,
-  0x15c, 0x15d, 0x239, 0x24b, 0x24c, 0x25a, 0x25b, 0x25c, 0x387, 0x3a7, 0x3a8,
+  0x15c, 0x15d, 0x239, 0x24b, 0x24c, 0x25a, 0x25b, 0x25c, 0x387, 0x3a7, 0x3a8, 0x42e, 0x42f, 0x430,
+  0x431,
 ]);
 const reply = (value) => nativeReply(1, value >>> 0),
   done = () => nativeReply(2);
@@ -1459,10 +1460,11 @@ export async function nativeSound(id, args, machine, task, world) {
     );
     return [0xa0, 0xa2, 0xa5, 0x239, 0x24b].includes(id) ? reply(result) : done();
   }
-  if ([0x9b, 0x3a7, 0x25c, 0x3a8].includes(id)) {
-    const allocated = id === 0x25c || id === 0x3a8,
+  if ([0x9b, 0x3a7, 0x25c, 0x3a8, 0x42e, 0x42f, 0x430, 0x431].includes(id)) {
+    const allocated = id === 0x25c || id === 0x3a8 || id === 0x42f || id === 0x431,
+      extended = id >= 0x42e,
       selector = argument(0),
-      type = argument(allocated ? 4 : 3);
+      type = extended ? 1 : argument(allocated ? 4 : 3);
     if (type !== 1 && type !== 2)
       throw new Error('Native sound load leaves its result uninitialized for this load type');
     const name = world.runtime.services.format(argument(2), machine),
@@ -1475,7 +1477,7 @@ export async function nativeSound(id, args, machine, task, world) {
     packet.store(allocated ? 4 : 0, selector);
     packet.writeString(file, 12);
     packet.store(272, Number(!(selector & 0xffff0000)));
-    if (id === 0x3a7 || id === 0x3a8)
+    if (id === 0x3a7 || id === 0x3a8 || id === 0x430 || id === 0x431)
       packet.store(276, Number((BigInt(argument(allocated ? 5 : 4) >>> 0) * 1000n) / 60n));
     return reply(await send(message, 0, 0, packet));
   }

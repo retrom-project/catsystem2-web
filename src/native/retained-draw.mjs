@@ -3,7 +3,12 @@
 import { nativeABI } from './abi/index.mjs';
 import { truncateFloat32 } from '../ppi/numeric.mjs';
 import { bitsFloat, floatBits } from '../kcs.mjs';
-import { NativeBitmap } from './image.mjs';
+import {
+  NativeBitmap,
+  nativeBitmapPixels,
+  nativeBitmapState,
+  nativeBitmapStorageOwned,
+} from './image.mjs';
 import { RetainedAnimation } from './retained-animation.mjs';
 import { rasterizeRetainedBitmap, flipBitmapRows } from './raster-kernel.mjs';
 
@@ -36,7 +41,7 @@ function readyRasterSources(graphics, bitmap, pixels, items) {
       source.commitCanvas !== NativeBitmap.prototype.commitCanvas
     )
       return null;
-    const state = source.state,
+    const state = nativeBitmapState(source),
       rgba = Object.getOwnPropertyDescriptor(state, 'rgba')?.value;
     if (
       !(rgba instanceof Uint8ClampedArray) ||
@@ -45,7 +50,7 @@ function readyRasterSources(graphics, bitmap, pixels, items) {
       (state.clip && !state.clip.every(Number.isInteger))
     )
       return null;
-    layers.push({ item, state, rgba });
+    layers.push({ item, source, state, rgba });
   }
   return layers;
 }
@@ -75,7 +80,7 @@ async function cacheRasterAlpha(bitmap, state, item, area) {
 function forceRasterSources(layers, height) {
   const sources = new Map();
   let bytes = 0;
-  for (const { item, state, rgba } of layers) {
+  for (const { item, source, state, rgba } of layers) {
     if (!item.visible || !item.alpha || !state.width || !state.height) continue;
     const { width, height: sourceHeight } = state,
       clip = state.clip ?? [0, 0, width, sourceHeight];
@@ -104,11 +109,19 @@ function forceRasterSources(layers, height) {
       top = Math.max(0, item.clip[1], y + clip[1]),
       bottom = Math.min(height, item.clip[3], y + clip[3]);
     if (top >= bottom) continue;
-    bytes += rgba.byteLength;
-    if (bytes > MAX_FORCE_SOURCE_BYTES) return null;
+    const owned = nativeBitmapStorageOwned(source);
+    if (!owned) {
+      bytes += rgba.byteLength;
+      if (bytes > MAX_FORCE_SOURCE_BYTES) return null;
+    }
     sources.set(item.key, {
       top,
       bottom,
+      owned,
+      dataHandle: owned ? source.dataHandle : 0,
+      revision: owned ? state.revision : 0,
+      stateRef: owned ? new WeakRef(state) : null,
+      rgbaRef: owned ? new WeakRef(rgba) : null,
       shape: [
         item.layer,
         item.alpha,
@@ -120,7 +133,7 @@ function forceRasterSources(layers, height) {
         ...item.clip,
         ...clip,
       ],
-      pixels: new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.byteLength / 4),
+      pixels: owned ? null : new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.byteLength / 4),
     });
   }
   return sources;
@@ -128,6 +141,20 @@ function forceRasterSources(layers, height) {
 
 function sameForceSource(before, after) {
   if (!after || before.shape.some((value, i) => value !== after.shape[i])) return false;
+  if (before.owned || after.owned) {
+    const beforeState = before.stateRef?.deref(),
+      beforeRgba = before.rgbaRef?.deref();
+    return Boolean(
+      before.owned &&
+        after.owned &&
+        before.dataHandle === after.dataHandle &&
+        before.revision === after.revision &&
+        beforeState &&
+        beforeState === after.stateRef?.deref() &&
+        beforeRgba &&
+        beforeRgba === after.rgbaRef?.deref(),
+    );
+  }
   const a = before.pixels,
     b = after.pixels;
   if (a.length !== b.length) return false;
@@ -147,7 +174,7 @@ function forceRasterBand(before, current, renderer) {
     const next = current.get(key);
     if (next && covered(source) && covered(next)) continue;
     if (sameForceSource(source, next)) {
-      next.snapshot = source.pixels;
+      if (!next.owned) next.snapshot = source.pixels;
       continue;
     }
     include(source.top, source.bottom);
@@ -177,6 +204,7 @@ function outputState(state, pixels) {
 
 export class NativeRetainedDraw {
   #lastForce = null;
+  #spareRows = null;
 
   constructor(world) {
     this.world = world;
@@ -205,7 +233,9 @@ export class NativeRetainedDraw {
         bounds: layer.animation?.bounds ?? null,
         program: layer.program,
       }),
-      state = layer.animation?.bounds ?? (layer.bitmap ? images.get(layer.bitmap).state : {});
+      state =
+        layer.animation?.bounds ??
+        (layer.bitmap ? nativeBitmapState(images.get(layer.bitmap)) : {});
     Object.assign(this.sources.get(handle), {
       ...(borrowedBitmaps ? { borrowedBitmaps: true } : {}),
       animatedLayer: Boolean(layer.animation),
@@ -256,7 +286,7 @@ export class NativeRetainedDraw {
         const child = this.sources.get(owner.layerSources[i]),
           state =
             layer.animation?.bounds ??
-            (layer.bitmap ? this.world.graphics.images.get(layer.bitmap).state : {});
+            (layer.bitmap ? nativeBitmapState(this.world.graphics.images.get(layer.bitmap)) : {});
         child.bitmap = layer.bitmap || 0;
         child.frames = (layer.animation?.frames ?? []).map((frame) => ({ ...frame }));
         child.bounds = layer.animation?.bounds ?? null;
@@ -509,13 +539,15 @@ export class NativeRetainedDraw {
         source.groupDirty = true;
       }
     const bitmap = this.sources.bitmap(handle),
-      bitmapRevision = bitmap ? this.world.graphics.images.get(bitmap).state.revision : -1;
+      bitmapRevision = bitmap
+        ? nativeBitmapState(this.world.graphics.images.get(bitmap)).revision
+        : -1;
     if (
       source.retainedOwner &&
       bitmap !== source.sourceBitmap &&
       source.frames.some((frame) => frame.bitmap === bitmap)
     ) {
-      const state = this.world.graphics.images.get(bitmap).state;
+      const state = nativeBitmapState(this.world.graphics.images.get(bitmap));
       source.rasterGeometry = {
         width: state.width,
         height: state.height,
@@ -588,9 +620,10 @@ export class NativeRetainedDraw {
     const children = this.children(source),
       outputHandle = source.retainedOwner ? model.value.bitmap : source.bitmap;
     if (!children.length || !outputHandle || !source.groupDirty) return;
-    const output = images.get(outputHandle);
+    const output = images.get(outputHandle),
+      outputState = nativeBitmapState(output);
     output.commitCanvas();
-    const pixels = flipBitmapRows(await output.pixels(), output.width, output.height);
+    const pixels = flipBitmapRows(await nativeBitmapPixels(output), output.width, output.height);
     pixels.fill(0);
     for (const child of this.children(source)) {
       const input = this.sources.get(child),
@@ -599,7 +632,7 @@ export class NativeRetainedDraw {
       await this.composite(input);
       const image = images.get(bitmap);
       image.commitCanvas();
-      const state = image.state,
+      const state = nativeBitmapState(image),
         attrs = this.attributes(input);
       attrs.position = attrs.position.map((value, i) =>
         Math.fround(
@@ -607,10 +640,10 @@ export class NativeRetainedDraw {
             (input.animatedLayer
               ? Math.fround(
                   Math.fround(input.base[i]) -
-                    Math.fround((i ? output.state.offsetY : output.state.offsetX) >>> 0),
+                    Math.fround((i ? outputState.offsetY : outputState.offsetX) >>> 0),
                 )
               : Math.fround(
-                  (input.base[i] - (i ? output.state.offsetY : output.state.offsetX)) >>> 0,
+                  (input.base[i] - (i ? outputState.offsetY : outputState.offsetX)) >>> 0,
                 )),
         ),
       );
@@ -619,22 +652,22 @@ export class NativeRetainedDraw {
         pixels,
         output.width,
         output.height,
-        await image.pixels(),
+        await nativeBitmapPixels(image),
         state,
         { ...attrs, clip: input.clip ?? [0, 0, output.width, output.height] },
         [0, 0, output.width, output.height],
         { preserveTransparentRGB: !nativeABI(this.world.profile).graphics.retainedScalarRows },
       );
     }
-    output.state.rgba = flipBitmapRows(pixels, output.width, output.height);
-    output.state.source = null;
+    outputState.rgba = flipBitmapRows(pixels, output.width, output.height);
+    outputState.source = null;
     await output.changed();
     source.groupDirty = false;
     source.sourceBitmap =
       source.frames.find((frame) => frame.key === source.selected)?.bitmap ||
       source.bitmap ||
       outputHandle;
-    source.bitmapRevision = images.get(source.sourceBitmap).state.revision;
+    source.bitmapRevision = nativeBitmapState(images.get(source.sourceBitmap)).revision;
   }
   async pull(draw, record) {
     const source = this.sources.get(record.source);
@@ -651,7 +684,7 @@ export class NativeRetainedDraw {
     }
     let rasterGeometry;
     if (source.rasterGeometry) {
-      const state = this.world.graphics.images.get(bitmap).state;
+      const state = nativeBitmapState(this.world.graphics.images.get(bitmap));
       if (Object.entries(source.rasterGeometry).some(([key, value]) => value !== state[key]))
         rasterGeometry = { ...source.rasterGeometry };
     }
@@ -680,8 +713,9 @@ export class NativeRetainedDraw {
       if (!item.image) continue;
       const bitmap = this.world.graphics.images.get(item.image);
       bitmap.commitCanvas();
-      if (item.imageRevision !== bitmap.state.revision) {
-        item.imageRevision = bitmap.state.revision;
+      const revision = nativeBitmapState(bitmap).revision;
+      if (item.imageRevision !== revision) {
+        item.imageRevision = revision;
       }
     }
     const renderer = draw.state.renderer,
@@ -769,13 +803,22 @@ export class NativeRetainedDraw {
         area[2] === renderer.width &&
         area.every(Number.isInteger) &&
         bitmapPixels instanceof Uint8ClampedArray &&
-        bitmapPixels.buffer instanceof ArrayBuffer,
-      rows = band
-        ? new Uint8ClampedArray((area[3] - area[1]) * rowBytes)
-        : reuse
-          ? bitmapPixels.slice(start, start + (area[3] - area[1]) * rowBytes)
-          : new Uint8ClampedArray(replaceRows ? bitmapPixels.length : bitmapPixels),
-      clearSources =
+        bitmapPixels.buffer instanceof ArrayBuffer;
+    let reusedSpare = false,
+      rows;
+    if (band) rows = new Uint8ClampedArray((area[3] - area[1]) * rowBytes);
+    else if (reuse) rows = bitmapPixels.slice(start, start + (area[3] - area[1]) * rowBytes);
+    else if (
+      replaceRows &&
+      this.#spareRows &&
+      this.#spareRows.length === bitmapPixels.length &&
+      this.#spareRows !== bitmapPixels
+    ) {
+      rows = this.#spareRows;
+      this.#spareRows = null;
+      reusedSpare = true;
+    } else rows = new Uint8ClampedArray(replaceRows ? bitmapPixels.length : bitmapPixels);
+    const clearSources =
         replaceRows && renderer.clearColor === 0 && draw.state.pending && items.length <= 32
           ? readyRasterSources(graphics, bitmap, bitmapPixels, items)
           : null,
@@ -803,6 +846,8 @@ export class NativeRetainedDraw {
         end = (renderer.height - area[1]) * rowBytes;
       rows.set(bitmapPixels.subarray(0, first));
       rows.set(bitmapPixels.subarray(end), end);
+      if (reusedSpare && !renderer.externalPaint && renderer.clearColor === 0)
+        rows.fill(0, first, end);
     }
     let publication = null,
       revision,
@@ -849,8 +894,8 @@ export class NativeRetainedDraw {
           for (const item of items) {
             const source = images.get(item.image);
             source.commitCanvas();
-            const pixels = await source.pixels(),
-              state = source.state,
+            const pixels = await nativeBitmapPixels(source),
+              state = nativeBitmapState(source),
               geometry = item.rasterGeometry;
             if (nativeABI(this.world.profile).graphics.retainedRasterCachesAlphaHint)
               await cacheRasterAlpha(source, state, item, area);
@@ -890,7 +935,7 @@ export class NativeRetainedDraw {
         }
         if (forceSources)
           for (const source of forceSources.values())
-            source.pixels = source.snapshot ?? source.pixels.slice();
+            if (!source.owned) source.pixels = source.snapshot ?? source.pixels.slice();
         if (reuse) {
           // The copied rows include the adjacent pixels that receive zero-alpha RGB.
           bitmapPixels.set(rows, start);
@@ -941,6 +986,20 @@ export class NativeRetainedDraw {
     } finally {
       if (publication) publication.publishing = false;
     }
+    const recyclePrevious = () => {
+      if (
+        !reuse &&
+        publication &&
+        previous &&
+        !previous.borrowed &&
+        !previous.publishing &&
+        previous.pixels !== rows &&
+        previous.pixels instanceof Uint8ClampedArray &&
+        previous.pixels.length === rows.length &&
+        this.#lastForce?.backing !== previous
+      )
+        this.#spareRows = previous.pixels;
+    };
     if (
       hasArea &&
       this.#lastForce === remembered &&
@@ -961,6 +1020,7 @@ export class NativeRetainedDraw {
             touched: [renderer.height, 0],
             texturePublication,
           };
+          recyclePrevious();
           return;
         }
         if (prior && reuse && !forceOutput) {
@@ -973,6 +1033,7 @@ export class NativeRetainedDraw {
       }
       this.#lastForce = null;
     }
+    recyclePrevious();
   }
   async remove(draw, key) {
     const id = this.key(draw, key),
@@ -994,10 +1055,12 @@ export class NativeRetainedDraw {
   }
   restore(state) {
     this.#lastForce = null;
+    this.#spareRows = null;
     this.items = new Map(structuredClone(state.items));
   }
   async close() {
     this.#lastForce = null;
+    this.#spareRows = null;
     for (const record of this.items.values()) await this.sources.release(record.source);
     this.items.clear();
   }

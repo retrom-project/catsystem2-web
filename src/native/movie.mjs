@@ -58,6 +58,7 @@ export class NativeMovies {
     });
     if (!handles.codecs.has('movie')) handles.registerType('movie', codec);
     this.sessions = new Map();
+    this.singletonHandles = new Map();
     this.renderGate = 0;
     this.clearBlack = false;
     this.activated = false;
@@ -161,12 +162,21 @@ export class NativeMovies {
     if (!record.prepared || record.running) return 0;
     // The original sets running before IGraphControl::Run. A failed Run does
     // not roll this word back; stop is required before another play attempt.
+    // When browser playback rejects play() (e.g. autoplay NotAllowedError),
+    // roll back running as well so scripts polling 0x10d do not stall forever.
     record.running = true;
     const session = this.sessions.get(handle) ?? (await this.ensureSession(handle, false));
     record.windowVisible =
       this.handles.records.get(handle)?.type === 'movie' && Boolean(record.mode);
     session.configure(record);
-    if (!(await session.play())) return 0;
+    if (!(await session.play())) {
+      if (this.sessions.get(handle) !== session) return 0;
+      record.windowVisible = false;
+      if (session.playBlocked) record.running = false;
+      session.configure(record);
+      return 0;
+    }
+    if (this.sessions.get(handle) !== session) return 0;
     record.repeat = repeat >>> 0;
     session.configure(record);
     return 1;
@@ -191,8 +201,14 @@ export class NativeMovies {
     if (record.repeat !== 0xffffffff) record.repeat = (record.repeat - 1) >>> 0;
     if (record.repeat) {
       await session.seek(0n);
+      if (this.sessions.get(handle) !== session) return;
       record.position = 0n;
-      await session.play();
+      const ok = await session.play();
+      if (this.sessions.get(handle) !== session) return;
+      if (!ok) {
+        record.windowVisible = false;
+        if (session.playBlocked) record.running = false;
+      }
     } else record.running = false;
     session.configure(record);
   }
@@ -240,12 +256,17 @@ export class NativeMovies {
   snapshot() {
     this.planeMovies()?.assertSettled();
     this.capture();
-    return { renderGate: this.renderGate, clearBlack: this.clearBlack };
+    return {
+      renderGate: this.renderGate,
+      clearBlack: this.clearBlack,
+      ...(this.singletonHandles.size ? { singletonHandles: [...this.singletonHandles] } : {}),
+    };
   }
   async restore(state) {
     if (this.sessions.size) throw new Error('Native movie restore requires a fresh service');
     this.renderGate = state.renderGate;
     this.clearBlack = state.clearBlack;
+    this.singletonHandles.clear();
     this.planeMovies()?.restore();
     try {
       for (const [handle, { type, value: record }] of this.handles.records) {
@@ -257,6 +278,11 @@ export class NativeMovies {
         this.callbacks(handle, adapter, record.filename);
         await adapter.seek(position(record.position));
         adapter.configure(record);
+      }
+      for (const [owner, handle] of state.singletonHandles ?? []) {
+        if (!this.sessions.has(handle))
+          throw new Error(`Cannot restore singleton movie handle ${handle}`);
+        this.singletonHandles.set(owner, handle);
       }
     } catch (error) {
       await this.close();
@@ -274,7 +300,15 @@ export class NativeMovies {
         session
           .play()
           .then((ok) => {
-            if (!ok) this.diagnostic({ type: 'movie-resume-failed', filename });
+            if (!ok) {
+              this.diagnostic({ type: 'movie-resume-failed', filename });
+              if (this.sessions.get(handle) === session) {
+                const current = this.get(handle);
+                current.windowVisible = false;
+                if (session.playBlocked) current.running = false;
+                session.configure(current);
+              }
+            }
           })
           .catch((error) =>
             this.diagnostic({ type: 'movie-resume-failed', message: error.message }),
@@ -284,6 +318,7 @@ export class NativeMovies {
   async close() {
     await this.planeMovies()?.close();
     await this.pending;
+    this.singletonHandles.clear();
     for (const handle of [...this.sessions.keys()]) await this.releaseSession(handle);
   }
 }
@@ -315,7 +350,61 @@ export async function nativeMovie(id, args, machine, task, movies, format) {
   return nativeReply(2);
 }
 
+export async function nativeSingletonMovie(id, args, machine, task, movies, format) {
+  const expected = new Map([
+    [0x109, 1],
+    [0x10a, 0],
+    [0x10b, 0],
+    [0x10c, 0],
+    [0x10d, 0],
+    [0x10e, 0],
+    [0x1a1, 1],
+    [0x2bd, 4],
+  ]);
+  if (!expected.has(id)) return undefined;
+  if (args.length !== expected.get(id))
+    throw new Error(
+      `Native singleton movie 0x${id.toString(16)} expects ${expected.get(id)} arguments`,
+    );
+  const result = (word) => nativeReply(1, word);
+  movies.singletonHandles ??= new Map();
+  let handle = movies.singletonHandles.get(task.id) ?? 0;
+  if (handle && !movies.sessions.has(handle)) {
+    movies.singletonHandles.delete(task.id);
+    handle = 0;
+  }
+  if (id === 0x109) {
+    if (movies.disabled()) return result(0);
+    if (handle) {
+      await movies.closeHandle(handle, task.id);
+      movies.singletonHandles.delete(task.id);
+    }
+    const opened = await movies.open(format(args[0], machine), task.id);
+    if (opened) movies.singletonHandles.set(task.id, opened);
+    return result(opened ? 1 : 0);
+  }
+  if (id === 0x10a) return result(handle ? await movies.play(handle, 1) : 0);
+  if (id === 0x10b) return result(handle ? await movies.stop(handle) : 0);
+  if (id === 0x10c) {
+    if (handle) {
+      movies.singletonHandles.delete(task.id);
+      return result(await movies.closeHandle(handle, task.id));
+    }
+    return result(0);
+  }
+  if (id === 0x10d)
+    return result(handle ? Number(movies.get(handle).prepared && movies.get(handle).running) : 0);
+  if (handle) {
+    if (id === 0x10e) await movies.redraw(handle);
+    else if (id === 0x1a1) movies.volume(handle, args[0]);
+    else if (id === 0x2bd) movies.rectangle(handle, args[0], args[1], args[2], args[3]);
+  }
+  return nativeReply(2);
+}
+
 export function installNativeMovies(world) {
+  const abi = nativeABI(world.profile),
+    singleton = Boolean(abi.movie?.singleton);
   world.movies = new NativeMovies({
     handles: world.runtime.handles,
     create: world.host.nativeMovie
@@ -324,8 +413,8 @@ export function installNativeMovies(world) {
     disabled: () => Boolean(world.configuration.fields.general.disableMovie),
     active: () =>
       world.host.nativeWindowActive ? world.host.nativeWindowActive(world) : world.input.foreground,
-    alwaysUseBgmVolume: nativeABI(world.profile).movie?.alwaysUseBgmVolume,
-    redrawRequiresRunning: nativeABI(world.profile).movie?.redrawRequiresRunning,
+    alwaysUseBgmVolume: abi.movie?.alwaysUseBgmVolume,
+    redrawRequiresRunning: abi.movie?.redrawRequiresRunning,
     audio: () => {
       const config = world.configuration,
         b = config.blocks[0],
@@ -360,6 +449,19 @@ export function installNativeMovies(world) {
     directShow: () => world.transitionalExe?.directShow?.(world),
     planeMovies: () => world.planeMovies,
   });
+  const format = (at, machine) => {
+    const name = world.runtime.services.format(at, machine);
+    return world.runtime.services.resourceFilename(name, 'movie') ?? '';
+  };
+  if (singleton) {
+    for (const id of [0x109, 0x10a, 0x10b, 0x10c, 0x10d, 0x10e, 0x1a1, 0x2bd])
+      world.runtime.register('main', id, (args, machine, task) =>
+        world.movies.exclusive(() =>
+          nativeSingletonMovie(id, args, machine, task, world.movies, format),
+        ),
+      );
+    return;
+  }
   for (const id of NATIVE_MOVIE_IDS)
     world.runtime.register('main', id, (args, machine, task) =>
       world.movies.exclusive(async () => {
@@ -375,10 +477,7 @@ export function installNativeMovies(world) {
           if (id === 0x3e4 && args[1])
             throw new Error('The renderless Plane movie has no video window');
         }
-        return nativeMovie(id, args, machine, task, world.movies, (at, machine) => {
-          const name = world.runtime.services.format(at, machine);
-          return world.runtime.services.resourceFilename(name, 'movie') ?? '';
-        });
+        return nativeMovie(id, args, machine, task, world.movies, format);
       }),
     );
 }

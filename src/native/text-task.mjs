@@ -8,14 +8,14 @@ import {
   nativeTextGraphicsPublication,
   captureTextPublicationSink,
 } from './graphics.mjs';
-import { NativeBitmap } from './image.mjs';
+import { NativeBitmap, nativeBitmapState } from './image.mjs';
 import { NativeTextRuntime, NativeTextWriter, nativeTextPublicationWriter } from './text.mjs';
 import { nvTextConfig, textConfig, unpackTextConfiguration } from './text-config.mjs';
 import { CanvasTextGlyphs } from '../render/native-text.mjs';
 import { MOTION_ABI, setMotionVector } from '../motion/abi.mjs';
 import { nativeReply } from '../kcs.mjs';
 import { nativeEngineWord, NATIVE_UNWRITTEN_WORD } from './engine-message.mjs';
-import { nativeDataMapped } from './data-text.mjs';
+import { nativeDataMapped, decodeNarrowBytes } from './data-text.mjs';
 import { installNativeLegacyText } from './text-legacy.mjs';
 import { installNativeDisplayLogs } from './text-log.mjs';
 const copyTextFrame = NativeTextWriter.prototype.frame;
@@ -148,7 +148,9 @@ export class NativeTextService {
   }
   create(record) {
     const task =
-      record.kind === 49 ? new NativeNVTextTask(this, record) : new NativeTextTask(this, record);
+      record.kind === 49 || record.kind === 64
+        ? new NativeNVTextTask(this, record)
+        : new NativeTextTask(this, record);
     this.world.graphics.tasks.set(record.id, task);
     return task;
   }
@@ -215,9 +217,10 @@ export class NativeTextTask {
     );
   }
   readString(memory, address) {
-    return new TextDecoder(this.mode === 'utf8' ? 'utf-8' : 'shift_jis').decode(
-      this.readBytes(memory, address),
-    );
+    const bytes = this.readBytes(memory, address);
+    return this.mode === 'utf8'
+      ? new TextDecoder('utf-8').decode(bytes)
+      : decodeNarrowBytes(bytes, this.world.narrowEncoding);
   }
   readBytes(memory, address) {
     const bytes = [];
@@ -270,7 +273,7 @@ export class NativeTextTask {
       source: null,
       attributes: [],
     });
-    if (ownsPixels) bitmap.state.rgba = frame.rgba;
+    if (ownsPixels) nativeBitmapState(bitmap).rgba = frame.rgba;
     if (textPublication)
       await this.graphics.output(bitmap, offset, region, { textPublication, revisionSteps });
     else await this.graphics.output(bitmap, offset, region);
@@ -330,7 +333,19 @@ export class NativeTextTask {
       nativeCP932 = this.mode === 'cp932' && resourceMessages.cp932UsesNativeMessages,
       reply = nativeCP932 ? NATIVE_UNWRITTEN_WORD : 0;
     if (operation < 0 || operation > resourceMessages.maxOperation) {
-      if (message === 47 && !this.text.output) return 0;
+      if (message === 47) {
+        if (!this.text.output) return 0;
+        const value = await this.plane.message(words, context);
+        if (l) {
+          const writer = await this.writer();
+          if (
+            writer?.parser?.source.length &&
+            (writer.parser.dirty || (await writer.remaining(this.text.pageLimit)) > 0)
+          )
+            await this.restart();
+        }
+        return value;
+      }
       return this.plane.message(words, context);
     }
     const runtime = await this.service.runtime(),
@@ -575,7 +590,7 @@ export class NativeNVTextTask extends NativeTextTask {
     this.text.done = true;
   }
   get mode() {
-    return 'nv';
+    return this.record.kind === 64 ? 'nv8' : 'nv';
   }
   get firstMessage() {
     return 489;
@@ -646,12 +661,13 @@ export class NativeNVTextTask extends NativeTextTask {
       return this.plane.message(words, context);
     }
     const runtime = await this.service.runtime(),
-      bindings = runtime.bindings('nv'),
+      mode = this.mode,
+      bindings = runtime.bindings(mode),
       memory = this.memory(sender, context);
     let writer = await this.writer();
     if (operation === 0) {
       if ((l || context.payload) && memory?.load(l) === bindings.packetSize) {
-        const bytes = await runtime.defaultPacket('nv');
+        const bytes = await runtime.defaultPacket(mode);
         if (memory.write) memory.write(l, bytes);
         else memory.bytes(l, bytes.length).set(bytes);
       }
@@ -662,7 +678,7 @@ export class NativeNVTextTask extends NativeTextTask {
       if (!memory) throw new Error('Native NV text configuration requires sender memory');
       if (!writer && operation === 2) return 0;
       if (!writer) {
-        writer = await runtime.create('nv');
+        writer = await runtime.create(mode);
         this.text.writer = writer.pointer;
       } else if (operation === 1) {
         await writer.clear();
@@ -679,7 +695,8 @@ export class NativeNVTextTask extends NativeTextTask {
         unpackTextConfiguration(
           bindings,
           this.text.config,
-          bindings.nativeConfig && nvTextConfig(this.world.profile, this.world.configuration),
+          bindings.nativeConfig &&
+            nvTextConfig(this.world.profile, this.world.configuration, { utf8: mode === 'nv8' }),
         ),
       );
       if (operation === 1) {
@@ -820,7 +837,9 @@ export function installNativeText(world, { glyphs } = {}) {
   installNativeDisplayLogs(world);
   const service = new NativeTextService(world, { glyphs });
   world.text = service;
-  for (const kind of [48, 49, 63]) world.objects.register(kind, (record) => service.create(record));
+  const kinds =
+    nativeABI(world.profile).text.cp932TaskKind === 47 ? [47, 48, 49, 63, 64] : [48, 49, 63, 64];
+  for (const kind of kinds) world.objects.register(kind, (record) => service.create(record));
   for (const id of NATIVE_TEXT_IDS)
     world.runtime.register('main', id, (args, machine, task) =>
       nativeText(id, args, machine, task, world),

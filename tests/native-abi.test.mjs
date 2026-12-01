@@ -12,7 +12,22 @@ import { nativeCatalog } from '../src/native/catalog.mjs';
 test('per-version ABI data covers every slot and preserves unresolved facts', () => {
   assert.deepEqual(
     Object.values(NATIVE_ABIS).map((abi) => abi.engineVersion),
-    ['2.6.1.74', '2.6.1.76', '2.6.1.63', '2.6.1.67', '2.6.1.23'],
+    [
+      '2.6.1.73',
+      '2.6.1.74',
+      '2.6.1.76',
+      '2.6.1.80',
+      '2.6.1.90',
+      '2.6.1.92',
+      '2.6.1.63',
+      '2.6.1.67',
+      '2.6.1.68',
+      '2.6.1.58',
+      '2.6.1.39',
+      '2.6.1.37',
+      '2.6.1.23',
+      '2.5.3.19',
+    ],
   );
   let slots = 0;
   for (const abi of Object.values(NATIVE_ABIS)) {
@@ -24,7 +39,52 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
       assert.ok(definition.entries.every((entry, id) => entry.id === id));
     }
   }
-  assert.equal(slots, 5509);
+  assert.equal(slots, 15381);
+  assert.equal(abiForEngineVersion('2.5.3.19').tables.main.count, 704);
+  assert.equal(abiForEngineVersion('2.6.1.73').tables.main.count, 1003);
+  assert.equal(abiForEngineVersion('2.6.1.80').tables.main.count, 1065);
+  assert.equal(abiForEngineVersion('2.6.1.92').tables.main.count, 1087);
+  const abi39 = abiForEngineVersion('2.6.1.39');
+  assert.equal(abi39.tables.main.count, 884);
+  assert.deepEqual(abi39.configuration.blockSizes, [4264, 56, 28, 12]);
+  assert.equal(abi39.configuration.systemVoiceRows, 48);
+  assert.equal(abi39.configuration.systemVoiceQueryWordIndex, -3277);
+  assert.equal(abi39.text.resourceMessages.first.cp932, 420);
+  assert.equal(abi39.text.resourceMessages.first.nv, 437);
+  const abi68 = abiForEngineVersion('2.6.1.68');
+  assert.equal(abi68.tables.main.count, 972);
+  assert.deepEqual(abi68.configuration.blockSizes, [5628, 60, 28, 12]);
+  assert.equal(abi68.text.resourceMessages.first.cp932, 432);
+  assert.equal(abi68.particle.taskMessageStart, 304);
+  assert.equal(abi68.sound.firstMessage, 175);
+  assert.equal(abi68.sound.lastMessage, 213);
+  const abi37 = abiForEngineVersion('2.6.1.37');
+  assert.equal(abi37.tables.main.count, 882);
+  assert.deepEqual(abi37.configuration.blockSizes, [2856, 56, 28, 12]);
+  assert.equal(abi37.text.configurationLayout.bytes, 4952);
+  assert.equal(abi37.text.configurationLayout.keyStride, 28);
+  assert.equal(abi37.text.resourceMessages.first.cp932, 418);
+  assert.equal(abi37.text.resourceMessages.first.nv, 435);
+  assert.equal(abi37.sound.loadMessageFormat, 'filename');
+  assert.equal(abi37.fes.definitionTypes.includes('M2PLANE'), false);
+  assert.equal(abi37.fes.commonHeads.shared.includes('_redirect'), false);
+  const abi58 = abiForEngineVersion('2.6.1.58');
+  assert.equal(abi58.tables.main.count, 935);
+  assert.deepEqual(abi58.configuration.blockSizes, [5628, 56, 28, 12]);
+  assert.equal(abi58.text.configurationLayout.bytes, 4952);
+  assert.equal(abi58.text.resourceMessages.first.cp932, 425);
+  assert.equal(abi58.text.resourceMessages.first.nv, 443);
+  assert.equal(abi58.sound.loadMessageFormat, 'filename');
+  assert.equal(abi58.fes.definitionTypes.includes('M2PLANE'), true);
+  assert.equal(abi58.fes.commonHeads.shared.includes('_redirect'), true);
+  const abi90 = abiForEngineVersion('2.6.1.90');
+  assert.equal(abi90.xmlEncoding, 'UTF-8');
+  assert.equal(abi90.tables.main.count, 1080);
+  assert.equal(abi90.tables.main.entries[1055].status, 'declared');
+  assert.equal(abi90.tables.main.entries[1064].status, 'declared');
+  assert.equal(abi90.tables.main.entries[1075].status, 'unknown');
+  assert.equal(abi90.tables.main.entries[1078].status, 'unknown');
+  assert.equal(abi90.tables.main.entries[1079].status, 'declared');
   assert.equal(
     ['2.6.1.74', '2.6.1.76']
       .flatMap((version) => Object.values(abiForEngineVersion(version).tables))

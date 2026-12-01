@@ -1020,3 +1020,48 @@ for (const profile of ['sdk-4.01-engine-2.6.1.74', 'nekopara-vol3-engine-2.6.1.7
     }
   });
 }
+
+test('scene.localizedExtraText (0x428) reads trailing CSTL entries at blockCount - 1 + index', async () => {
+  const runtime = new NativeRuntime({
+    profile: 'amakano2-engine-2.6.1.90',
+    shared: new Uint8Array(2048),
+    read: () => kcsProgram([[59]]),
+  });
+  const task = await runtime.spawn('extra-text.kcs');
+  const m = task.machine;
+  const handle = (await runtime.native('main', 0x143, [], m, task)).value;
+  const data = runtime.handles.get(handle, 'scene-data');
+  data.reader.blockCount = 2;
+  data.reader.translations = {
+    cn: [
+      { speaker: '', text: 'block0' },
+      { speaker: '', text: 'block1' },
+      { speaker: '', text: '选择A\x1f附加\x1f' },
+      { speaker: '', text: '选择B' },
+    ],
+  };
+  m.writeString('cn', 512);
+  m.writeString('jp', 544);
+
+  const r1 = await runtime.native('main', 0x428, [handle, 256, 1, 512], m, task);
+  const expected1 = new TextEncoder().encode('选择A附加');
+  assert.deepEqual(r1, { control: 1, value: expected1.length });
+  assert.deepEqual(m.bytes(256, expected1.length), expected1);
+  assert.equal(m.load(256 + expected1.length, 1), 0);
+
+  const r2 = await runtime.native('main', 0x428, [handle, 256, 2, 512], m, task);
+  const expected2 = new TextEncoder().encode('选择B');
+  assert.deepEqual(r2, { control: 1, value: expected2.length });
+  assert.deepEqual(m.bytes(256, expected2.length), expected2);
+
+  const rMissing = await runtime.native('main', 0x428, [handle, 256, 1, 544], m, task);
+  assert.deepEqual(rMissing, { control: 1, value: 0 });
+  assert.equal(m.load(256, 1), 0);
+
+  const rOob = await runtime.native('main', 0x428, [handle, 256, 9, 512], m, task);
+  assert.deepEqual(rOob, { control: 1, value: 0 });
+  assert.equal(m.load(256, 1), 0);
+
+  const rNull = await runtime.native('main', 0x428, [0, 256, 1, 512], m, task);
+  assert.deepEqual(rNull, { control: 1, value: 0 });
+});

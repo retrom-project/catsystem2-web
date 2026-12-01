@@ -8,10 +8,85 @@ export async function readPSB(bytes, options) {
 }
 const utf8 = new TextDecoder();
 
+function createPSBXorStream(key) {
+  let x = 123456789,
+    y = 362436069,
+    z = 521288629,
+    w = key >>> 0,
+    current = 0;
+  return (output, start, end) => {
+    for (let i = start; i < end; i++) {
+      if (current === 0) {
+        const t = (x ^ (x << 11)) >>> 0;
+        x = y;
+        y = z;
+        z = w;
+        w = (w ^ (w >>> 19) ^ t ^ (t >>> 8)) >>> 0;
+        current = w;
+      }
+      output[i] ^= current & 0xff;
+      current >>>= 8;
+    }
+  };
+}
+
+function psbHeaderAdler32(bytes, version) {
+  let s1 = 1,
+    s2 = 0;
+  const update = (start, end) => {
+    for (let i = start; i < end; i++) {
+      s1 = (s1 + bytes[i]) % 65521;
+      s2 = (s2 + s1) % 65521;
+    }
+  };
+  update(8, 40);
+  if (version >= 4) update(44, 56);
+  return ((s2 << 16) | s1) >>> 0;
+}
+
+export function decryptPSBBody(bytes, key) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 40 || key == null) return bytes;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(0, false) !== 0x50534200) return bytes;
+  const version = view.getUint16(4, true),
+    flags = view.getUint16(6, true);
+  if (version === 2) {
+    if (flags !== 0) return bytes;
+    const start = view.getUint32(12, true),
+      end = view.getUint32(24, true);
+    if (start < 40 || end <= start || end > bytes.length) return bytes;
+    const tag = bytes[start];
+    if (tag >= 13 && tag <= 20) return bytes;
+    const output = bytes.slice();
+    createPSBXorStream(key)(output, start, end);
+    return output;
+  }
+  if (version !== 3 && version !== 4) return bytes;
+  const headerSize = version >= 4 ? 56 : 44;
+  if (bytes.length < headerSize || (flags & 3) === 0) return bytes;
+  const output = bytes.slice(),
+    outView = new DataView(output.buffer, output.byteOffset, output.byteLength),
+    xorRange = createPSBXorStream(key);
+  if (flags & 1) {
+    xorRange(output, 8, 44);
+    if (version >= 4) xorRange(output, 44, 56);
+    if (psbHeaderAdler32(output, version) !== outView.getUint32(40, true)) return bytes;
+  }
+  if (flags & 2) {
+    const start = outView.getUint32(8, true),
+      end = outView.getUint32(version >= 4 ? 44 : 24, true);
+    if (start < headerSize || end < start || end > output.length) return bytes;
+    xorRange(output, start, end);
+  }
+  outView.setUint16(6, flags & ~3, true);
+  return output;
+}
+
 export class PSB {
   #rootStrings = null;
 
-  constructor(bytes, { allowUnverifiedVersion = false } = {}) {
+  constructor(bytes, { allowUnverifiedVersion = false, psbKey = null } = {}) {
+    if (psbKey != null) bytes = decryptPSBBody(bytes, psbKey);
     this.b = new Binary(bytes, 'PSB');
     if (!this.b.magic('PSB\0')) throw new Error('Expected PSB');
     this.version = this.b.u16(4);

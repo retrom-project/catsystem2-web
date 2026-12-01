@@ -2,7 +2,13 @@
 // The ABI supplies the text encoding and layout for the configuration fields.
 import { NATIVE_ABIS, nativeABI, nativeABIBehavior } from './abi/index.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
-import { findNativeXML } from './xml.mjs';
+import { findNativeXML, nativeXMLTextBytes } from './xml.mjs';
+import { NativeXMLNode } from './xml-node.mjs';
+import {
+  decodeNarrowBytes,
+  detectShortNarrowEncoding,
+  normalizeNarrowEncoding,
+} from './data-text.mjs';
 import { parseNativeInteger } from './standard.mjs';
 
 const f = Math.fround;
@@ -24,11 +30,17 @@ const categories = [
 const modifier = (value) => ({ A: 16, C: 8, S: 4 })[value[1]] ?? 0;
 const accelerator = (value) => [value.charCodeAt(0) || 0, modifier(value)];
 
-export const NATIVE_TEXT_CONFIGURATION_LAYOUTS = Object.freeze(
-  Object.fromEntries(
-    Object.entries(NATIVE_ABIS).map(([profile, abi]) => [profile, abi.text.configurationLayout]),
-  ),
-);
+const textConfigurationLayoutsContainer = {};
+for (const profile of Object.keys(NATIVE_ABIS)) {
+  Object.defineProperty(textConfigurationLayoutsContainer, profile, {
+    enumerable: true,
+    configurable: false,
+    get() {
+      return NATIVE_ABIS[profile].text.configurationLayout;
+    },
+  });
+}
+export const NATIVE_TEXT_CONFIGURATION_LAYOUTS = Object.freeze(textConfigurationLayoutsContainer);
 
 // Prefer an exact mode with the current format, aspect and rate, then the first
 // larger mode in enumeration order, then the desktop mode. Without a display
@@ -81,13 +93,20 @@ export function nativeFullscreenAvailable(width, height, display) {
 }
 
 export class NativeConfigurationFields {
-  constructor({ profile, uiLanguage, fontAvailability, displayModes } = {}) {
+  constructor({
+    profile,
+    uiLanguage,
+    fontAvailability,
+    displayModes,
+    narrowEncoding = 'cp932',
+  } = {}) {
     const abi = nativeABI(profile),
       layout = abi.text.configurationLayout;
     if (!layout) throw new Error(`Unrecovered text configuration profile ${profile}`);
     this.profile = profile;
     this.abi = abi;
     this.layout = layout;
+    this.narrowEncoding = normalizeNarrowEncoding(narrowEncoding);
     this.uiLanguage = uiLanguage === undefined ? undefined : uiLanguage & 65535;
     this.fontAvailability = fontAvailability;
     this.displayModes = displayModes;
@@ -318,7 +337,16 @@ export class NativeConfigurationFields {
   }
   applyStartup(root) {
     const s = this.screen;
-    this.application.title = text(root, 'APP/title', this.application.title);
+    const titleNode = node(root, 'APP/title');
+    if (titleNode instanceof NativeXMLNode && titleNode.encoding === 'Shift_JIS') {
+      const raw = nativeXMLTextBytes(titleNode),
+        encoding =
+          this.narrowEncoding !== 'cp932' ? this.narrowEncoding : detectShortNarrowEncoding(raw);
+      this.application.title =
+        encoding !== 'cp932' ? decodeNarrowBytes(raw, encoding) : titleNode.text;
+    } else {
+      this.application.title = text(root, 'APP/title', this.application.title);
+    }
     this.application.touch = integer(root, 'APP/touch', this.application.touch);
     for (const [field, path] of [
       ['size', 'size'],
@@ -449,6 +477,8 @@ export class NativeConfigurationFields {
     if (!lang) return;
     lang.default = integer(root, 'language/default', lang.default);
     lang.entries = [];
+    let exactLanguageMatch = -1,
+      primaryLanguageMatch = -1;
     for (let i = 0; ; i++) {
       const path = `language/L${two(i)}`,
         code = integer(root, `${path}/code`, 0) & 65535;
@@ -461,8 +491,16 @@ export class NativeConfigurationFields {
         accelsub: accelerator(text(root, `${path}/accelsub`)),
       };
       lang.entries.push(entry);
-      if (code === this.uiLanguage) lang.default = lang.ui = lang.main = i;
+      if (code === this.uiLanguage) exactLanguageMatch = i;
+      else if (
+        primaryLanguageMatch < 0 &&
+        this.uiLanguage &&
+        (code & 0x3ff) === (this.uiLanguage & 0x3ff)
+      )
+        primaryLanguageMatch = i;
     }
+    const matchedLanguage = exactLanguageMatch >= 0 ? exactLanguageMatch : primaryLanguageMatch;
+    if (matchedLanguage >= 0) lang.default = lang.ui = lang.main = matchedLanguage;
     lang.optionTable = text(root, 'language/OPTTABLE', lang.optionTable);
   }
   applyUserPreferences(root, flags = 3) {

@@ -33,6 +33,9 @@ function path(name) {
   return parts.join('/').toLowerCase();
 }
 
+const isQuotaError = (error) =>
+  Boolean(error && typeof error === 'object' && error.name === 'QuotaExceededError');
+
 // Native writes have their own per-game namespace in the browser's persistent
 // store. Mounted SDK/game inputs remain read-only.
 export class NativeFileStorage {
@@ -41,9 +44,11 @@ export class NativeFileStorage {
   #selectedSave = null;
   #preparingGameSave = false;
   #gameSaveWrites = 0;
+  #reclaimStorage = null;
 
-  constructor(game, namespace, database) {
+  constructor(game, namespace, database, { reclaimStorage = null } = {}) {
     this.game = game;
+    this.#reclaimStorage = typeof reclaimStorage === 'function' ? reclaimStorage : null;
     this.store = new SaveStore(`${namespace}:native-files`, database);
     this.platformStore = new SaveStore(`${namespace}:native-platform`, database);
   }
@@ -77,7 +82,11 @@ export class NativeFileStorage {
     return this.#gameSave !== null;
   }
   gameSaveStatus() {
-    const status = this.#gameSave?.status() ?? { progress: false, revision: '0' };
+    const status = this.#gameSave?.status() ?? {
+      progress: false,
+      revision: '0',
+      slotRevision: '0',
+    };
     if (this.#gameSaveWrites || this.#preparingGameSave) status.busy = true;
     return status;
   }
@@ -107,12 +116,36 @@ export class NativeFileStorage {
     const kind = gameSaveFileKind(name);
     return kind === 'slot' || kind === 'index';
   }
+  async #withQuotaReclaim(files, byteLength, action) {
+    try {
+      return await action();
+    } catch (error) {
+      if (
+        (files !== this.store && files !== this.platformStore) ||
+        !this.#reclaimStorage ||
+        !isQuotaError(error)
+      )
+        throw error;
+      const targetBytes = Math.max(32 * 1024 * 1024, (byteLength ?? 0) * 2);
+      try {
+        await this.#reclaimStorage({ targetBytes });
+      } catch {
+        throw error;
+      }
+      return await action();
+    }
+  }
+  async #putRecord(files, name, data, info, companion) {
+    return this.#withQuotaReclaim(files, data?.bytes?.length, () =>
+      files.put(name, data, info, companion),
+    );
+  }
   async #put(name, data, info, companion, ignoreAutomaticTime = false) {
     const files = this.#files(name);
-    if (!this.#tracks(name)) return files.put(name, data, info, companion);
+    if (!this.#tracks(name)) return this.#putRecord(files, name, data, info, companion);
     this.#gameSaveWrites++;
     try {
-      const record = await files.put(name, data, info, companion);
+      const record = await this.#putRecord(files, name, data, info, companion);
       const valid = await this.#gameSave.accepts(name, data.bytes);
       if (files.get(name) === record)
         this.#gameSave.committed([[name, valid ? record : null]], ignoreAutomaticTime);
@@ -141,7 +174,7 @@ export class NativeFileStorage {
   }
   async writePlatform(name, bytes) {
     if (!(bytes instanceof Uint8Array)) throw new TypeError('Native platform state requires bytes');
-    await this.platformStore.put(this.platformKey(name), { bytes: bytes.slice() }, {});
+    await this.#putRecord(this.platformStore, this.platformKey(name), { bytes: bytes.slice() }, {});
     return true;
   }
   has(name) {
@@ -300,9 +333,11 @@ export class NativeFileStorage {
     return this.withGameSaveWrite([a, b], async () => {
       if ((await this.read(b)) !== null) return false;
       const trackFrom = this.#tracks(a),
-        trackTo = this.#tracks(b);
-      if (!trackFrom && !trackTo) return files.move(a, b);
-      if (!(await files.move(a, b))) return false;
+        trackTo = this.#tracks(b),
+        moveBytes = files.get(a)?.data?.bytes?.length,
+        moved = () => this.#withQuotaReclaim(files, moveBytes, () => files.move(a, b));
+      if (!trackFrom && !trackTo) return moved();
+      if (!(await moved())) return false;
       const record = files.get(b),
         valid = trackTo && record && (await this.#gameSave.accepts(b, record.data.bytes));
       const changes = [];
@@ -314,11 +349,15 @@ export class NativeFileStorage {
   }
   async diskSpace() {
     if (typeof navigator === 'undefined' || !navigator.storage?.estimate) return null;
-    const { quota, usage } = await navigator.storage.estimate();
-    if (!Number.isFinite(quota) || !Number.isFinite(usage)) return null;
-    const totalBytes = Math.floor(quota),
-      freeBytes = Math.max(0, Math.floor(quota - usage));
-    return { availableBytes: freeBytes, totalBytes, freeBytes };
+    try {
+      const { quota, usage } = await navigator.storage.estimate();
+      if (!Number.isFinite(quota) || !Number.isFinite(usage)) return null;
+      const totalBytes = Math.floor(quota),
+        freeBytes = Math.max(0, Math.floor(quota - usage));
+      return { availableBytes: freeBytes, totalBytes, freeBytes, estimated: true };
+    } catch {
+      return null;
+    }
   }
   async list() {
     const entries = new Map();

@@ -17,6 +17,7 @@ export const NATIVE_M2_IDS = Object.freeze([
   1030,
   1047,
   1048,
+  1080,
 ]);
 const messages = new Map([
   [907, 526],
@@ -35,6 +36,7 @@ const strings = new Map([
   [917, 533],
   [929, 543],
   [1027, 551],
+  [1080, 555],
 ]);
 const dictionaryMessages = new Map([
   [913, 530],
@@ -74,9 +76,9 @@ export async function emoteNative(owner, id, args, machine, task) {
   if (strings.has(id)) {
     const packet = textPacket(format());
     await send(strings.get(id), [906, 917].includes(id) ? a(2) : 0, 64, packet);
-    // Main1027 initializes its output word to zero. Message551 starts the
-    // action without writing that output slot.
-    return id === 1027 ? value(0) : done();
+    // Main1027 and Main1080 initialize their output word to zero. Message551
+    // and Message555 start the action/timeline without writing that output slot.
+    return id === 1027 || id === 1080 ? value(0) : done();
   }
   if ([911, 912, 914, 915].includes(id)) {
     const named = id === 912 || id === 915,

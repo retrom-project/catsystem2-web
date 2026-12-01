@@ -9,7 +9,10 @@ import { MotionLibrary } from '../src/motion/library.mjs';
 import { ParticleRandom } from '../src/ppi/random.mjs';
 import { NATIVE_UNWRITTEN_WORD } from '../src/native/engine-message.mjs';
 import { nativeFES } from '../src/native/fes.mjs';
-import { memoryGame, u32, kcsProgram } from './helpers.mjs';
+import { decodeNarrowBytes, encodeNarrowBytes } from '../src/native/data-text.mjs';
+import { memoryGame, u32, kcsProgram, kif, hg3 } from './helpers.mjs';
+import { GameFiles } from '../src/files.mjs';
+import { deriveRuntimeNativeABI, clearDynamicABIs, nativeABI } from '../src/native/abi/index.mjs';
 
 function mainScript() {
   const code = Uint8Array.from([
@@ -420,4 +423,605 @@ for (const profile of ['nekopara-vol3-engine-2.6.1.76', 'sdk-4.01-engine-2.6.1.7
       await world.close();
     }
   });
+
+  test(`${profile} FES getexvar and setexvar share the task dictionary with KCS 0x372/0x373`, async () => {
+    const world = fixture(profile, {
+      'exvar.fes': new TextEncoder().encode(
+        [
+          '#START',
+          'getexvar from_kcs 0',
+          'getexvar missing_key 1',
+          'setexvar from_fes 100+23',
+          'setexvar zero_default',
+          'setexvar neg_val -42',
+          'getexvar from_fes 2',
+          'getexvar zero_default 3',
+          'getexvar neg_val 4',
+          'getexvar from_fes 99',
+          'setexvar',
+          'getexvar only_one_arg',
+          'exit 0',
+          '',
+        ].join('\n'),
+      ),
+    });
+    await world.initialize('main.kcs');
+    const id = await world.objects.create({ kind: 34, parent: world.main.id }),
+      implementation = world.objects.objects.get(id).implementation,
+      bank = world.runtime.variableBank(world.main);
+    try {
+      bank.set(1, 999);
+      await implementation.load('exvar.fes', world.main);
+      world.main.machine.writeString('from_kcs', 64);
+      await nativeFES(
+        0x372,
+        [world.nativeTaskID(id), 64, 777],
+        world.main.machine,
+        world.main,
+        world,
+      );
+      await implementation.tick();
+      assert.equal(bank.get(0) | 0, 777);
+      assert.equal(bank.get(1) | 0, 0);
+      assert.equal(bank.get(2) | 0, 123);
+      assert.equal(bank.get(3) | 0, 0);
+      assert.equal(bank.get(4) | 0, -42);
+      world.main.machine.writeString('from_fes', 128);
+      const reply = await nativeFES(
+        0x373,
+        [world.nativeTaskID(id), 128],
+        world.main.machine,
+        world.main,
+        world,
+      );
+      assert.equal(reply.value | 0, 123);
+    } finally {
+      await world.close();
+    }
+  });
+
+  test(`${profile} FES input_text reads title/default from string bank, writes result var and awaits window action`, async () => {
+    const actions = [];
+    const world = fixture(profile, {
+      'input.fes': new TextEncoder().encode(
+        [
+          '#START',
+          'strvar 11 EnterName',
+          'strvar 10 DefaultHero',
+          'input_text 0 11 10 12 1',
+          'wait',
+          'if ($0==1)',
+          'input_text 1 11 10 12 1',
+          'wait',
+          'endif',
+          'exit 0',
+          '',
+        ].join('\n'),
+      ),
+    });
+    let callCount = 0;
+    world.host.nativeWindowAction = async (action) => {
+      actions.push(action);
+      callCount++;
+      return callCount === 1 ? 'ChosenHero' : null;
+    };
+    await world.initialize('main.kcs');
+    const id = await world.objects.create({ kind: 34, parent: world.main.id }),
+      implementation = world.objects.objects.get(id).implementation,
+      bank = world.runtime.variableBank(world.main),
+      strings = world.runtime.stringBank(world.main);
+    try {
+      await implementation.load('input.fes', world.main);
+      for (let i = 0; i < 6 && implementation.player.root.finished === null; i++)
+        await implementation.tick();
+      assert.equal(actions.length, 2);
+      assert.equal(actions[0].type, 'fes-input-text');
+      assert.equal(actions[0].caption, 'EnterName');
+      assert.equal(actions[0].defaultText, 'DefaultHero');
+      assert.equal(actions[0].maxLength, 12);
+      assert.equal(actions[0].allowCancel, true);
+      assert.equal(actions[1].defaultText, 'ChosenHero');
+      assert.equal(bank.get(0) | 0, 1);
+      assert.equal(bank.get(1) | 0, 0);
+      assert.equal(strings.get(10), 'ChosenHero');
+    } finally {
+      await world.close();
+    }
+  });
 }
+
+test('harukaze 2.6.1.68 native FES supports isdebug, touch_enable/touch_kill, malformed #OBJECT trailing operators, and canonical 0x8f bindSharedData', async () => {
+  const profile = 'harukaze-engine-2.6.1.68';
+  const world = fixture(
+    profile,
+    {
+      'quirks.fes': new TextEncoder().encode(
+        [
+          '#OBJECT',
+          'RECT 0 1948,970^',
+          '#START',
+          '$0=99',
+          'isdebug 0',
+          'touch_enable 1',
+          'touch_kill',
+          'exit 0',
+          '',
+        ].join('\n'),
+      ),
+    },
+    BrowserWorld,
+  );
+  await world.initialize('main.kcs');
+  const id = await world.objects.create({ kind: 34, parent: world.main.id }),
+    implementation = world.objects.objects.get(id).implementation,
+    bank = world.runtime.variableBank(world.main);
+  try {
+    await implementation.load('quirks.fes', world.main);
+    await implementation.tick();
+    assert.equal(bank.get(0) | 0, 0);
+    assert.equal(implementation.player.root.finished, 0);
+    // main 0x8f (bindSharedData) must send canonical 171 rather than hitting 2.6.1.68 taskQueries raw 171->175.
+    const child = await world.objects.create({ kind: 12, parent: world.main.id });
+    world.main.machine.writeString('main.kcs', 64);
+    const shared = await world.runtime.native(
+      'main',
+      0x8f,
+      [world.nativeTaskID(child), 64, 1],
+      world.main.machine,
+      world.main,
+      world.runtime.scheduler,
+    );
+    assert.equal(shared.control, 4);
+  } finally {
+    await world.close();
+  }
+});
+
+test('GBK FES strvar, input_text, and messagebox preserve GBK string-bank bytes without Shift_JIS mojibake', async () => {
+  const profile = 'amakano-engine-2.6.1.73';
+  const captionGbk = encodeNarrowBytes('输入姓氏', 'gbk');
+  const defaultGbk = encodeNarrowBytes('须贺川', 'gbk');
+  const fesBytes = (() => {
+    const parts = [
+      new TextEncoder().encode('#START\nstrvar 11 '),
+      captionGbk,
+      new TextEncoder().encode('\nstrvar 10 '),
+      defaultGbk,
+      new TextEncoder().encode('\ninput_text 0 11 10 8 1\nwait\nmessagebox 1 0 '),
+      captionGbk,
+      new TextEncoder().encode(' $str10 '),
+      encodeNarrowBytes('作为名字吗？', 'gbk'),
+      new TextEncoder().encode('\nexit 0\n'),
+    ];
+    const total = parts.reduce((sum, p) => sum + p.length, 0);
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const part of parts) {
+      out.set(part, at);
+      at += part.length;
+    }
+    return out;
+  })();
+  const actions = [];
+  const game = memoryGame({ 'main.kcs': mainScript(), 'gbk.fes': fesBytes });
+  const world = new BrowserWorld({
+    game,
+    images: {},
+    host: {
+      nativeWindowAction: async (action) => {
+        actions.push(action);
+        return action.type === 'fes-input-text' ? '田中' : 1;
+      },
+    },
+    profile,
+    narrowEncoding: 'gbk',
+    random: new ParticleRandom(),
+    configuration: new NativeConfiguration({ profile, narrowEncoding: 'gbk' }),
+    storage: {
+      read: (name) => game.read(name),
+      write: async () => {},
+      exists: async () => false,
+      delete: async () => false,
+    },
+    motionLibrary: new MotionLibrary(),
+  });
+  await world.initialize('main.kcs');
+  const id = await world.objects.create({ kind: 34, parent: world.main.id }),
+    implementation = world.objects.objects.get(id).implementation,
+    strings = world.runtime.stringBank(world.main);
+  try {
+    await implementation.load('gbk.fes', world.main);
+    for (let i = 0; i < 6 && implementation.player.root.finished === null; i++)
+      await implementation.tick();
+    assert.equal(actions.length, 2);
+    assert.equal(actions[0].type, 'fes-input-text');
+    assert.equal(actions[0].caption, '输入姓氏');
+    assert.equal(actions[0].defaultText, '须贺川');
+    assert.equal(actions[1].type, 'fes-message-box');
+    assert.equal(actions[1].caption, '输入姓氏');
+    assert.equal(actions[1].message, '田中 作为名字吗？');
+    assert.equal(decodeNarrowBytes(strings.getBytes(10), 'gbk'), '田中');
+  } finally {
+    await world.close();
+  }
+});
+
+test('modern 2.6.1.90/92 natives (0x41f..0x426, 0x42e..0x432, 0x437) and send_message unwritten word mapping', async () => {
+  const profile = 'amakano2-engine-2.6.1.90';
+  const world = fixture(profile);
+  await world.initialize('main.kcs');
+  const main = world.main,
+    call = (id, args = []) =>
+      world.runtime.native('main', id, args, main.machine, main, world.runtime.scheduler);
+  try {
+    // 0x45 send_message maps NATIVE_UNWRITTEN_WORD to 0.
+    const idleTask = await world.objects.create({ kind: 1, parent: main.id });
+    const sent = await call(0x45, [world.nativeTaskID(idleTask), 9999, 0, 0]);
+    assert.equal(sent.control, 1);
+    assert.equal(sent.value, 0);
+
+    // 0x41f..0x426 emodef + sound.setCharacterRule stubs
+    assert.equal((await call(0x41f, [0])).control, 2);
+    assert.equal((await call(0x421, [0])).value, 0);
+    assert.equal((await call(0x425, [])).control, 2);
+    assert.equal((await call(0x426, [0, 0])).control, 2);
+
+    // 0x432 script.setFlag64 sets scriptStringDirty = 1 on calling script task.
+    const record = world.objects.objects.get(main.id);
+    record.scriptStringDirty = 0;
+    assert.equal((await call(0x432, [])).control, 2);
+    assert.equal(record.scriptStringDirty, 1);
+
+    // 0x437 language.getSelection returns ui (0), main (1), sub (2) or 0.
+    assert.equal((await call(0x437, [0])).control, 1);
+    assert.equal((await call(0x437, [1])).control, 1);
+    assert.equal((await call(0x437, [2])).control, 1);
+    assert.equal((await call(0x437, [9])).value, 0);
+
+    // 0x42e..0x431 streaming sound load variants are registered and callable.
+    main.machine.writeString('missing.ogg', 128);
+    assert.equal((await call(0x42e, [0, 128, 0, 0, 0])).control, 1);
+    assert.equal((await call(0x431, [0, 128, 0, 0, 0, 0])).control, 1);
+  } finally {
+    await world.close();
+  }
+});
+
+test('NativeFESTask.loadSource loads FES files added only in update*.int overlays', async () => {
+  const profile = 'amakano2-engine-2.6.1.90';
+  const mem = (bytes) => ({
+    size: bytes.length,
+    read: async (offset = 0, length = bytes.length - offset) =>
+      bytes.subarray(offset, offset + length),
+  });
+  const startup = new TextEncoder().encode(
+    '<?xml version="1.0" encoding="UTF-8"?><document><INT>' +
+      '<int00><name>kcs</name><int>kcs.int</int><ext>kcs</ext><dir>kcs</dir></int00>' +
+      '<int01><name>fes</name><int>fes.int</int><ext>fes</ext><dir>fes</dir></int01>' +
+      '</INT></document>',
+  );
+  const game = new GameFiles(
+    new Map([
+      ['startup.xml', mem(startup)],
+      ['kcs.int', mem(kif([['main.kcs', mainScript()]]))],
+      ['fes.int', mem(kif([['base.fes', new TextEncoder().encode('#START\nexit 0\n')]]))],
+      ['update00.int', mem(kif([['patchonly.fes', new TextEncoder().encode('#START\nexit 7\n')]]))],
+    ]),
+  );
+  await game.open();
+  const world = new BrowserWorld({
+    game,
+    images: {},
+    host: {},
+    profile,
+    random: new ParticleRandom(),
+    configuration: new NativeConfiguration({ profile }),
+    storage: {
+      read: (name) => game.read(name),
+      write: async () => {},
+      exists: async () => false,
+      delete: async () => false,
+    },
+    motionLibrary: new MotionLibrary(),
+  });
+  await world.initialize('main.kcs');
+  const id = await world.objects.create({ kind: 34, parent: world.main.id }),
+    implementation = world.objects.objects.get(id).implementation;
+  try {
+    assert.equal(await implementation.load('patchonly', world.main), true);
+    await implementation.tick();
+    assert.equal(world.objects.objects.get(id).exitCode, 7);
+  } finally {
+    await world.close();
+  }
+});
+
+test('2.6.1.63 and 2.6.1.67 FES decode resolves button HG3 origins before btn lock 1', async () => {
+  const buttonHg3 = (ox, oy, width, height) => {
+    const rgba = new Uint8Array(width * height * 4).fill(255),
+      bytes = hg3(width, height, rgba),
+      view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    // stdinfo payload starts at byte 36: w, h, bpp, ox, oy, cw, ch, alphaHint, bx, by
+    view.setInt32(36 + 12, ox, true);
+    view.setInt32(36 + 16, oy, true);
+    view.setInt32(36 + 20, 1280, true);
+    view.setInt32(36 + 24, 212, true);
+    view.setInt32(36 + 32, ox, true);
+    view.setInt32(36 + 36, oy, true);
+    return bytes;
+  };
+  const fesSource = [
+    '#DEFINE',
+    'PLANE pl',
+    'BUTTON btn',
+    '#OBJECT SIZE VRAM DISP PRI',
+    'pl 1280,212 0,0 1 1000',
+    '#OBJECT FILE ID.0 DISP PL PARENT ENABLE PRI',
+    'btn toolbar.hg3 0 1 pl pl 1 100',
+    '#START',
+    'pl pos 0 508',
+    'decode',
+    'next LOCK',
+    '#LOCK',
+    'btn lock 1',
+    'next WAIT',
+    '#WAIT',
+  ].join('\r\n');
+  for (const profile of ['rebellions-jp-engine-2.6.1.63', 'bokutomo-engine-2.6.1.67']) {
+    const game = memoryGame({
+      'main.kcs': kcsProgram([[59]]),
+      'toolbar.hg3': buttonHg3(724, 187, 55, 21),
+      'toolbar.fes': new TextEncoder().encode(fesSource),
+    });
+    const world = new BrowserWorld({
+      game,
+      images: {},
+      host: {},
+      profile,
+      random: new ParticleRandom(),
+      configuration: new NativeConfiguration({ profile }),
+      storage: {
+        read: (name) => game.read(name),
+        write: async () => {},
+        exists: async () => false,
+        delete: async () => false,
+      },
+      motionLibrary: new MotionLibrary(),
+    });
+    await world.initialize('main.kcs');
+    const id = await world.objects.create({ kind: 34, parent: world.main.id }),
+      implementation = world.objects.objects.get(id).implementation;
+    try {
+      assert.equal(await implementation.load('toolbar', world.main), true);
+      await implementation.tick();
+      await implementation.tick();
+      const button = implementation.player.root.byKey.get('btn');
+      assert.ok(button, `${profile} button exists`);
+      assert.equal(button.buttonLock, 1, `${profile} button locked`);
+      assert.deepEqual(button.lockedPosition, [724, 187], `${profile} lockedPosition`);
+      const region = world.input.get(button.nativeInputTaskID);
+      assert.ok(region, `${profile} input region registered`);
+      assert.deepEqual(
+        [...region.bounds],
+        [724, 508 + 187, 724 + 55, 508 + 187 + 21],
+        `${profile} input region bounds`,
+      );
+    } finally {
+      await world.close();
+    }
+  }
+});
+
+test('native FES variable dereference resolves unknown identifier index to 0 like original CCalc', async () => {
+  const fesSource = [
+    '#START',
+    '$g_MISSING_MACRO = 7',
+    '$5 = $g_MISSING_MACRO + 2',
+    '\\g_MISSING_LOCAL = 11',
+    '$6 = \\g_MISSING_LOCAL',
+    '\\130 = 131 = -1',
+    'next WAIT',
+    '#WAIT',
+    'wait 1',
+  ].join('\r\n');
+  const game = memoryGame({
+    'main.kcs': mainScript(),
+    'test.fes': new TextEncoder().encode(fesSource),
+  });
+  const world = new BrowserWorld({
+    game,
+    images: {},
+    host: {},
+    profile: 'witchgarden-engine-2.6.1.92',
+    configuration: new NativeConfiguration({ profile: 'witchgarden-engine-2.6.1.92' }),
+    motionLibrary: new MotionLibrary(),
+    random: new ParticleRandom(),
+    storage: { read: (name) => game.read(name), write: async () => {} },
+  });
+  try {
+    await world.initialize('main.kcs');
+    const id = await world.objects.create({ kind: 34, parent: world.main.id, name: 'test' });
+    const fes = world.objects.objects.get(id).implementation;
+    assert.equal(await fes.load('test', world.main), true);
+    await fes.tick();
+    assert.equal(fes.player.root.global(0), 7);
+    assert.equal(fes.player.root.global(5), 9);
+    assert.equal(fes.player.root.local(0), 11);
+    assert.equal(fes.player.root.global(6), 11);
+  } finally {
+    await world.close();
+  }
+});
+
+test('displayLog 1081/1082 append and read extra word with 8-word persistence on 2.6.1.92 and derived 1087-slot 2.6.1.90', async () => {
+  const derived = deriveRuntimeNativeABI({
+    engineVersion: '2.6.1.90',
+    executableSha256: 'a'.repeat(64),
+    anchors: {
+      mainCount: 1087,
+      blockSizes: [5628, 72, 32, 12],
+      systemVoiceRows: 48,
+      systemVoiceQueryWordIndex: -7565,
+      features: { string8: true, freeType: true, m2Plane: true, redirectHeads: true },
+      soundFirst: 182,
+      drawEnable: 292,
+      particleTaskMessageStart: 320,
+      controlFirst: 383,
+      scriptNotifications: { 570: 448, 571: 451, 572: 450 },
+      textCp932First: 455,
+      screenMosaicFirst: 516,
+      hasUtf8FromCP932At1063: true,
+    },
+  });
+  assert.ok(derived);
+  assert.equal(derived.tables.main.count, 1087);
+  assert.equal(derived.displayLog.blockRecordWords, 8);
+  try {
+    for (const profile of ['witchgarden-engine-2.6.1.92', derived.profile]) {
+      assert.equal(nativeABI(profile).displayLog.blockRecordWords, 8);
+      const game = memoryGame({ 'main.kcs': mainScript() });
+      const world = new BrowserWorld({
+        game,
+        images: {},
+        host: {},
+        profile,
+        configuration: new NativeConfiguration({ profile }),
+        motionLibrary: new MotionLibrary(),
+        random: new ParticleRandom(),
+        storage: { read: (name) => game.read(name), write: async () => {} },
+      });
+      try {
+        await world.initialize('main.kcs');
+        const task = world.main;
+        const machine = task.machine;
+        const writeCString = (addr, text) => {
+          const bytes = new TextEncoder().encode(text);
+          machine.bytes(addr, bytes.length + 1).set([...bytes, 0]);
+        };
+        writeCString(64, 'scene01');
+        writeCString(96, 'Alice');
+        writeCString(128, 'Hello world');
+        const created = await world.runtime.native('main', 696, [], machine, task);
+        assert.equal(created.control, 1);
+        const logHandle = created.value;
+        assert.deepEqual(
+          await world.runtime.native(
+            'main',
+            1082,
+            [logHandle, 64, 3, 96, 128, 1, 0, 12, 42],
+            machine,
+            task,
+          ),
+          { control: 2 },
+        );
+        assert.deepEqual(await world.runtime.native('main', 1081, [logHandle, 0], machine, task), {
+          control: 1,
+          value: 42,
+        });
+        assert.deepEqual(await world.runtime.native('main', 1081, [logHandle, 99], machine, task), {
+          control: 1,
+          value: 0xffffffff,
+        });
+        assert.deepEqual(await world.runtime.native('main', 1081, [0, 0], machine, task), {
+          control: 2,
+        });
+        // Round-trip through 8-word persistence (0x352 save / 0x353 load)
+        const fileHandle = world.runtime.handles.add(
+          'global-file',
+          new (await import('../src/native/persistence.mjs')).NativeGlobalFile(),
+        );
+        assert.deepEqual(
+          await world.runtime.native('main', 0x352, [fileHandle, 1, logHandle], machine, task),
+          { control: 1, value: 1 },
+        );
+        await world.runtime.native('main', 0x36c, [logHandle], machine, task);
+        assert.deepEqual(await world.runtime.native('main', 1081, [logHandle, 0], machine, task), {
+          control: 1,
+          value: 0xffffffff,
+        });
+        assert.deepEqual(
+          await world.runtime.native('main', 0x353, [fileHandle, 1, logHandle], machine, task),
+          { control: 1, value: 1 },
+        );
+        assert.deepEqual(await world.runtime.native('main', 1081, [logHandle, 0], machine, task), {
+          control: 1,
+          value: 42,
+        });
+      } finally {
+        await world.close();
+      }
+    }
+  } finally {
+    clearDynamicABIs();
+  }
+});
+
+test('2.6.1.23/63/67 FES retains object handles in its variable bank after delete so _CLICK_L_ == deleted stays false', async () => {
+  const source = new TextEncoder().encode(
+    [
+      '#DEFINE',
+      'BUTTON livebtn',
+      'BUTTON gonebtn',
+      '#OBJECT SIZE DISP ENABLE',
+      'livebtn 16,16 1 1',
+      'gonebtn 16,16 1 1',
+      '#START',
+      'gonebtn delete',
+      '$1 = 1',
+      'next WAIT',
+      '#WAIT',
+      'if (_CLICK_L_ == gonebtn)',
+      '$1 = 99',
+      'endif',
+      '$2 = gonebtn',
+      '$3 = _CLICK_L_',
+      '',
+    ].join('\n'),
+  );
+  for (const profile of [
+    'grisaia-jp-engine-2.6.1.23',
+    'rebellions-jp-engine-2.6.1.63',
+    'bokutomo-engine-2.6.1.67',
+  ]) {
+    const game = memoryGame({
+      'main.kcs': kcsProgram([[59]]),
+      'screen.fes': source,
+    });
+    const world = new BrowserWorld({
+      game,
+      images: {},
+      host: {},
+      profile,
+      random: new ParticleRandom(),
+      configuration: new NativeConfiguration({ profile }),
+      storage: {
+        read: (name) => game.read(name),
+        write: async () => {},
+        exists: async () => false,
+        delete: async () => false,
+      },
+      motionLibrary: new MotionLibrary(),
+    });
+    await world.initialize('main.kcs');
+    try {
+      world.runtime.variableBank(world.main, true).initialize(64);
+      const id = await world.objects.create({ kind: 34, parent: world.main.id, name: 'screen' }),
+        task = world.objects.objects.get(id).implementation;
+      assert.equal(await task.load('screen', world.main), true);
+      for (let step = 0; step < 6; step++) await task.tick();
+      assert.equal(
+        task.player.root.global(1),
+        1,
+        `${profile}: deleted button must not match idle _CLICK_L_ (0)`,
+      );
+      assert.ok(
+        task.player.root.global(2) >= 0x1001,
+        `${profile}: deleted button retains its non-zero handle`,
+      );
+      assert.equal(task.player.root.global(3), 0, `${profile}: idle _CLICK_L_ remains 0`);
+      assert.equal(task.player.root.collection.lookup('gonebtn', 0), null);
+    } finally {
+      await world.close();
+    }
+  }
+});

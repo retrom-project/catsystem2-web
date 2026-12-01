@@ -3,7 +3,7 @@ import { originalOwner, originalFeature, originalView } from './original-adapter
 import { nativeABI } from './abi/index.mjs';
 import { NativeGraphicsDevice } from './graphics-device.mjs';
 import { nativeStageSurface } from '../render/surfaces.mjs';
-import { nativeEngineWord } from './engine-message.mjs';
+import { nativeEngineWord, NATIVE_UNWRITTEN_WORD } from './engine-message.mjs';
 // Native task graphics own graph state; construction alone does not load a
 // graph. Message handlers update loaded graphs through the renderer setters.
 import { Stage } from '../stage.mjs';
@@ -24,7 +24,7 @@ import {
   nativePixelsWereBorrowed,
 } from './image.mjs';
 import { NativeHandles } from './handles.mjs';
-import { copyBitmapRow } from './raster-kernel.mjs';
+import { ownedPixelsSource, copyOwnedBitmapRow } from './raster-kernel.mjs';
 import { identity } from '../motion/matrix.mjs';
 import {
   nativeGraphGeometry,
@@ -40,6 +40,7 @@ import {
   snapshotD3DContext,
   restoreD3DContext,
   nativeTextureReadOwned,
+  withNativeTextureConsumerScope,
 } from '../render/particles-gl.mjs';
 import {
   initializeFESGraphics,
@@ -124,12 +125,15 @@ export class NativeGraphics {
     this.screenMatrix = identity();
     this.screenShift = [0, 0];
     this.cameraNear = 1000;
+    this.cameras = new Map();
+    this.nextCameraHandle = 1;
     const texture = world.configuration?.fields.texture,
       abi = world.profile ? nativeABI(world.profile) : null,
       // Only a selected M2 initialization service establishes driver sampler
       // defaults. Other startup paths use their own TEXTURE configuration.
       pluginDeviceDefaults =
         abi && abi.startup.applicationServices.includes('m2') ? abi.plugins.requiredRenderer : null;
+    this.cameraMessages = abi?.graphics?.cameraMessages ?? null;
     this.particleAttachmentReadsRegistrationWord = abi?.particle?.attachmentReadsRegistrationWord;
     this.d3dContext = createD3DContext({
       depthStencilEnabled: true,
@@ -414,13 +418,48 @@ export class NativeGraphics {
       ...[...this.tasks.values()].flatMap((task) => task.trail?.drawItems() ?? []),
     ];
   }
-  projection() {
+  createCamera() {
+    const handle = this.nextCameraHandle++ >>> 0;
+    this.cameras.set(handle, { pos: [0, 0], scale: [1, 1], matrix: identity() });
+    return handle;
+  }
+  destroyCamera(handle) {
+    if (handle) this.cameras.delete(handle >>> 0);
+  }
+  resetCamera(handle) {
+    const camera = handle ? this.cameras.get(handle >>> 0) : null;
+    if (!camera) return;
+    camera.pos = [0, 0];
+    camera.scale = [1, 1];
+    camera.matrix = identity();
+  }
+  setCameraPosition(handle, x, y) {
+    const camera = handle ? this.cameras.get(handle >>> 0) : null;
+    if (!camera) return;
+    camera.pos = [Math.fround(x), Math.fround(y)];
+  }
+  setCameraScale(handle, sx, sy) {
+    const camera = handle ? this.cameras.get(handle >>> 0) : null;
+    if (!camera) return;
+    camera.scale = [Math.fround(sx), Math.fround(sy)];
+  }
+  setCameraMatrix(handle, values) {
+    const camera = handle ? this.cameras.get(handle >>> 0) : null;
+    if (!camera) return;
+    camera.matrix = Float32Array.from(values);
+  }
+  camera(handle = 0) {
+    return handle ? (this.cameras.get(handle >>> 0) ?? null) : null;
+  }
+  projection(cameraHandle = 0) {
+    const camera = this.camera(cameraHandle);
     return {
       width: this.world.game.width,
       height: this.world.game.height,
       screenMatrix: this.screenMatrix,
       screenShift: this.screenShift,
       cameraNear: this.cameraNear,
+      ...(camera ? { camera } : {}),
     };
   }
   allocateRenderOrder() {
@@ -441,6 +480,11 @@ export class NativeGraphics {
       screenMatrix: this.screenMatrix,
       screenShift: this.screenShift,
       cameraNearWord: this.cameraNearWord,
+      cameras: [...this.cameras.entries()].map(([handle, camera]) => [
+        handle,
+        { pos: [...camera.pos], scale: [...camera.scale], matrix: Array.from(camera.matrix) },
+      ]),
+      nextCameraHandle: this.nextCameraHandle,
       texturePages: this.texturePages?.snapshot() ?? null,
       cursor: this.cursor.snapshot(),
       renderSequence: this.renderSequence,
@@ -462,6 +506,8 @@ export class NativeGraphics {
       screenEffects,
       screenCapture,
       planeModelCommands,
+      cameras,
+      nextCameraHandle,
       ...values
     } = structuredClone(state);
     if (texturePages) {
@@ -487,6 +533,17 @@ export class NativeGraphics {
     this.graphs.clear();
     if (planeModelCommands) this.world.planeModelCommands.restore(planeModelCommands);
     Object.assign(this, values);
+    this.cameras = new Map(
+      (cameras ?? []).map(([handle, camera]) => [
+        handle >>> 0,
+        {
+          pos: camera.pos.map((v) => Math.fround(v)),
+          scale: camera.scale.map((v) => Math.fround(v)),
+          matrix: Float32Array.from(camera.matrix),
+        },
+      ]),
+    );
+    this.nextCameraHandle = nextCameraHandle ?? 1;
     this.nativeRenderOrder = new Map(nativeRenderOrder);
     if (restoreContext) this.restoreD3DContext(d3dContext);
     this.view.restore(view);
@@ -745,14 +802,15 @@ export function captureTextPublicationSink(graphics, width, height, offset) {
         columns = Math.min(width, targetWidth - left),
         rows = Math.min(height, targetHeight - top);
       if (columns > 0 && rows > 0) {
+        const src = ownedPixelsSource(frame.rgba),
+          rowBytes = columns * 4;
         for (let row = 0; row < rows; row++)
-          copyBitmapRow(
+          copyOwnedBitmapRow(
             rgba,
             ((row + top) * targetWidth + left) * 4,
-            frame.rgba,
-            row * width * 4,
-            columns * 4,
-            true,
+            src.buffer,
+            src.byteOffset + row * width * 4,
+            rowBytes,
           );
         state.source = null;
         for (let step = 0; step < revisionSteps; step++) state.revision = (state.revision || 0) + 1;
@@ -828,6 +886,7 @@ export class NativeGraphicTask {
       modelFilename: '',
       imageIndex: -1,
       shown: true,
+      cameraHandle: 0,
       renderPaused: true,
       blocked: false,
       phase: 0,
@@ -1039,6 +1098,25 @@ export class NativeGraphicTask {
       (this.state.vramType !== 1 || !this.graphics.device.attachment || this.graph)
     )
       return 0;
+    const cameraMessages = this.graphics.cameraMessages;
+    if (cameraMessages && id === cameraMessages.attach) {
+      const handle = await this.world.sendNativeEngine(
+        l,
+        this.record.id,
+        cameraMessages.getHandle,
+        0,
+        0,
+      );
+      this.state.cameraHandle =
+        typeof handle === 'number' && handle !== NATIVE_UNWRITTEN_WORD ? handle >>> 0 : 0;
+      this.sync();
+      return 0;
+    }
+    if (cameraMessages && id === cameraMessages.detach) {
+      this.state.cameraHandle = 0;
+      this.sync();
+      return 0;
+    }
     if (this.record.kind === 6 && !BASE_PLANE_MESSAGES.has(id))
       return this.base.message(words, context);
     if (
@@ -2038,7 +2116,7 @@ export class NativeGraphicTask {
         : originalView(this.world, 'movieFrame', inputGraph.movie);
       if (!frame) return;
       gpu.drawGeometry(
-        nativeGraphGeometry(inputGraph, state, this.graphics.projection(), frame),
+        nativeGraphGeometry(inputGraph, state, this.graphics.projection(state.cameraHandle), frame),
         frame,
         {
           blendMode: state.blendMode,
@@ -2060,7 +2138,7 @@ export class NativeGraphicTask {
       const triangles = nativeTexturedGeometry(
         inputGraph,
         state,
-        this.graphics.projection(),
+        this.graphics.projection(state.cameraHandle),
         pages.layout,
         (graph, vertices, triangle) => this.graphics.effectVertices(graph, vertices, triangle),
       );
@@ -2113,15 +2191,17 @@ export class NativeGraphicTask {
                   ) && Object.getOwnPropertyDescriptor(vertex, 'diffuse') === undefined,
               ),
           );
-        const frames = nativeTexturePageFrames(
-          this.graphics.texturePages,
-          pageIndices,
-          gpu,
-          this.graphics,
-          { ...options, pureGeometry },
-        );
-        for (let i = 0; i < frames.length; i++) pageDraws[i].frame = frames[i];
-        gpu.drawTexturePages(draws, options);
+        withNativeTextureConsumerScope(gpu, () => {
+          const frames = nativeTexturePageFrames(
+            this.graphics.texturePages,
+            pageIndices,
+            gpu,
+            this.graphics,
+            { ...options, pureGeometry },
+          );
+          for (let i = 0; i < frames.length; i++) pageDraws[i].frame = frames[i];
+          gpu.drawTexturePages(draws, options);
+        });
       }
       return;
     }
@@ -2129,7 +2209,7 @@ export class NativeGraphicTask {
       nativeGraphGeometry(
         inputGraph,
         state,
-        this.graphics.projection(),
+        this.graphics.projection(state.cameraHandle),
         null,
         (vertices, triangle) => this.graphics.effectVertices(inputGraph, vertices, triangle),
       ),
@@ -2181,6 +2261,90 @@ export class NativeGraphicTask {
   }
 }
 
+export class NativeCameraTask {
+  constructor(graphics, record) {
+    this.graphics = graphics;
+    this.world = graphics.world;
+    this.record = record;
+    this.base = this.world.base(record);
+    this.cameraHandle = graphics.world.restoring ? 0 : graphics.createCamera();
+  }
+  machine(sender) {
+    const machine = this.world.objects.machine(sender);
+    if (!machine) throw new Error(`Camera task ${this.record.id} requires sender ${sender}'s VM`);
+    return machine;
+  }
+  async message(words, context = {}) {
+    const [sender, id, , l] = words,
+      cameraMessages = this.graphics.cameraMessages;
+    const load = (address) =>
+      context.payload
+        ? context.payload.load(address)
+        : this.machine(context.nativeSenderWorldID ?? sender).load(address);
+    const floats = (address, count) =>
+      Array.from({ length: count }, (_, i) => {
+        const word = load(address + i * 4);
+        if (word === undefined) throw new Error('Native camera float word is unwritten');
+        return bitsFloat(word);
+      });
+    if (id === 51) {
+      const [x, y] = floats(l, 2);
+      this.graphics.setCameraPosition(this.cameraHandle, x, y);
+      return 0;
+    }
+    if (id === 57) {
+      this.graphics.setCameraMatrix(this.cameraHandle, floats(l, 16));
+      return 0;
+    }
+    if (id === 66) {
+      const [sx, sy] = floats(l, 2);
+      this.graphics.setCameraScale(this.cameraHandle, sx, sy);
+      return 0;
+    }
+    if (cameraMessages && id === cameraMessages.getHandle) return this.cameraHandle >>> 0;
+    if (cameraMessages && id === cameraMessages.reset) {
+      this.graphics.resetCamera(this.cameraHandle);
+      return 0;
+    }
+    return this.base.message(words, context);
+  }
+  snapshot() {
+    return { cameraHandle: this.cameraHandle >>> 0 };
+  }
+  restore(data) {
+    const next = data?.cameraHandle >>> 0;
+    if (this.cameraHandle && this.cameraHandle !== next)
+      this.graphics.destroyCamera(this.cameraHandle);
+    this.cameraHandle = next;
+  }
+  close() {
+    if (this.nativeClosed) return;
+    this.graphics.destroyCamera(this.cameraHandle);
+    this.nativeClosed = true;
+  }
+}
+
+export const NATIVE_CAMERA_IDS = Object.freeze([0x429, 0x42a, 0x42b, 0x42c, 0x42d]);
+
+export function nativeCamera(id, args, _machine, task, world) {
+  if (!NATIVE_CAMERA_IDS.includes(id)) return undefined;
+  const count = id === 0x42a || id === 0x42c ? 2 : 1;
+  if (args.length !== count)
+    throw new Error(`KCS camera native 0x${id.toString(16)} expects ${count} arguments`);
+  const messages = world.graphics?.cameraMessages;
+  if (!messages) throw new Error(`KCS camera native 0x${id.toString(16)} is unavailable`);
+  const message =
+    id === 0x429
+      ? messages.reset
+      : id === 0x42a || id === 0x42c
+        ? messages.attach
+        : messages.detach;
+  const lParam = id === 0x42a || id === 0x42c ? args[1] : 0;
+  return Promise.resolve(world.sendNativeEngine(args[0], task.id, message, 0, lParam)).then(() =>
+    nativeReply(2),
+  );
+}
+
 export function installNativeGraphics(world) {
   installNativePlaneMovieCommands(world);
   installNativePlaneModelCommands(world);
@@ -2194,6 +2358,8 @@ export function installNativeGraphics(world) {
     graphics.drawTasks.set(record.id, task);
     return task;
   });
+  if (graphics.cameraMessages)
+    world.objects.register(65, (record) => new NativeCameraTask(graphics, record));
   for (const id of NATIVE_IMAGE_IDS)
     world.runtime.register('main', id, (args, machine, task) =>
       nativeImage(id, args, machine, task, world),
@@ -2206,6 +2372,18 @@ export function installNativeGraphics(world) {
     world.runtime.register('main', id, (args, machine, task) =>
       nativeGraphics(id, args, machine, task, world),
     );
+  for (const id of NATIVE_CAMERA_IDS)
+    world.runtime.register('main', id, (args, machine, task) =>
+      nativeCamera(id, args, machine, task, world),
+    );
+  if (nativeABI(world.profile).messages.legacyTailSlots) {
+    world.runtime.register('main', 699, (args, machine, task) =>
+      nativeGraphics(0x350, args, machine, task, world),
+    );
+    world.runtime.register('main', 702, (args, machine, task) =>
+      nativeGraphics(0x351, args, machine, task, world),
+    );
+  }
   for (const id of NATIVE_MESH_IDS)
     world.runtime.register('main', id, (args, machine, task) =>
       nativeMesh(id, args, machine, task, world),

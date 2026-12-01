@@ -10,14 +10,18 @@ import { NativeScriptReplacements } from './script-replacement.mjs';
 import { NATIVE_ABIS, nativeABI, nativeABIBehavior } from './abi/index.mjs';
 import { serializeNativePreferences } from './preferences.mjs';
 
-export const NATIVE_CONFIGURATION_LAYOUTS = Object.freeze(
-  Object.fromEntries(
-    Object.entries(NATIVE_ABIS).map(([profile, abi]) => [
-      profile,
-      { sizes: abi.configuration.blockSizes },
-    ]),
-  ),
-);
+const configurationLayoutsContainer = {};
+for (const profile of Object.keys(NATIVE_ABIS)) {
+  let cached = null;
+  Object.defineProperty(configurationLayoutsContainer, profile, {
+    enumerable: true,
+    configurable: false,
+    get() {
+      return (cached ??= { sizes: NATIVE_ABIS[profile].configuration.blockSizes });
+    },
+  });
+}
+export const NATIVE_CONFIGURATION_LAYOUTS = Object.freeze(configurationLayoutsContainer);
 
 const words = (bytes) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 const get = (bytes, index) => words(bytes).getUint32(index * 4, true);
@@ -98,8 +102,20 @@ export class NativeConfiguration {
     uiLanguage,
     fontAvailability,
     displayModes,
+    narrowEncoding = 'cp932',
   } = {}) {
-    const layout = NATIVE_CONFIGURATION_LAYOUTS[profile];
+    let layout = Object.hasOwn(NATIVE_CONFIGURATION_LAYOUTS, profile)
+      ? NATIVE_CONFIGURATION_LAYOUTS[profile]
+      : null;
+    if (!layout && typeof profile === 'string') {
+      try {
+        layout = Object.freeze({
+          sizes: Object.freeze([...nativeABI(profile).configuration.blockSizes]),
+        });
+      } catch {
+        layout = null;
+      }
+    }
     if (!layout) throw new Error(`Unrecovered native configuration profile ${profile}`);
     this.profile = profile;
     // These startup rules are immutable engine input, independent of mutable
@@ -127,6 +143,7 @@ export class NativeConfiguration {
       uiLanguage,
       fontAvailability,
       displayModes,
+      narrowEncoding,
     });
     for (const family of ['font', 'language', 'screen', 'keys']) this[family] = this.fields[family];
     const [voice, message, effect, window] = this.blocks,
@@ -239,11 +256,12 @@ export class NativeConfiguration {
       const word = layout.volumeWord + i;
       set(voice, word, integer(root, `VOICE/vol/${name}`, get(voice, word)));
     }
+    const compact52 = message.length === 52;
     for (const [index, path] of [
-      [9, 'GAME/log/limit'],
-      [10, 'GAME/read/enable'],
-      [11, 'GAME/read/color'],
-      [12, 'GAME/skipspeed'],
+      ...(!compact52 ? [[9, 'GAME/log/limit']] : []),
+      [compact52 ? 9 : 10, 'GAME/read/enable'],
+      [compact52 ? 10 : 11, 'GAME/read/color'],
+      [compact52 ? 11 : 12, 'GAME/skipspeed'],
       [14, 'GAME/string/wipe'],
       [15, 'GAME/ctrlmode'],
       [16, 'GAME/autoleft'],
@@ -262,8 +280,11 @@ export class NativeConfiguration {
 
   applyPreferences(root) {
     this.fields.applyAdvancedPreferences(root);
-    for (const [block, word, path] of preferenceFields) {
-      const bytes = this.blocks[block];
+    const compact52 = this.blocks[1].length === 52;
+    for (const [block, rawWord, path] of preferenceFields) {
+      if (compact52 && block === 1 && rawWord === 9) continue;
+      const word = compact52 && block === 1 && rawWord >= 10 ? rawWord - 1 : rawWord,
+        bytes = this.blocks[block];
       if (word * 4 < bytes.length) set(bytes, word, integer(root, path, get(bytes, word)));
     }
     const [voice] = this.blocks,

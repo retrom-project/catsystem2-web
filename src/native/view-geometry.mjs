@@ -108,4 +108,17 @@ export function installNativeViewGeometry(world) {
           abi.graphics?.cameraNearRequiresMode1,
         ),
       );
+  if (abi.messages.legacyTailSlots)
+    world.runtime.register('main', 700, (args, machine) =>
+      nativeViewGeometry(
+        'view.drawingRectangle',
+        args,
+        machine,
+        4,
+        world.graphics,
+        world.configuration.screen,
+        abi.graphics?.fullPositionCoordinatesUseX87,
+        abi.graphics?.cameraNearRequiresMode1,
+      ),
+    );
 }

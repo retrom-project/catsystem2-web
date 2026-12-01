@@ -9,6 +9,7 @@ import { NativeTextObjects } from './text-objects.mjs';
 import { rasterTextGlyph, compositeTextGlyph } from './text-raster.mjs';
 import { openImage } from '../formats/hg3.mjs';
 import { nativeTextUnits } from './text-scanner.mjs';
+import { narrowPunctuation, normalizeNarrowEncoding } from './data-text.mjs';
 import { packedBitmapWords } from './raster-kernel.mjs';
 import { nativePublicationPixels } from './image.mjs';
 const ownedWriters = new WeakSet(),
@@ -23,12 +24,16 @@ const join = (arrays) => {
   return out;
 };
 export class JSTextRuntime {
-  constructor(engine, { world, glyphs, rate } = {}) {
+  constructor(engine, { world, glyphs, rate, narrowEncoding } = {}) {
     Object.assign(this, { engine, world, profile: engine.profile });
+    this.narrowEncoding = normalizeNarrowEncoding(
+      narrowEncoding ?? world?.narrowEncoding ?? 'cp932',
+    );
     this.glyphs = new NativeTextFonts(
       glyphs ?? engine.textWindows?.glyphs ?? new CanvasTextGlyphs(),
       world,
       engine.profile,
+      this.narrowEncoding,
     );
     this.rate = rate ?? world?.configuration?.getField?.('scene.textFrame') ?? 0;
     this.writers = new Map();
@@ -56,14 +61,19 @@ export class JSTextRuntime {
     return fn();
   }
   bindings(mode) {
-    const b = nativeABI(this.profile).layouts.textCores[mode];
+    const cores = nativeABI(this.profile).layouts.textCores;
+    if (mode === 'nv8' && cores.utf8) {
+      const configSize = 24 + cores.utf8.configSize + 16 + cores.utf8.configSize;
+      return { configSize, packetSize: 4 + configSize + 12 };
+    }
+    const b = cores[mode];
     if (!b) throw new Error(`Unavailable text mode ${mode}`);
     return b;
   }
   async create(mode, config) {
     this.bindings(mode);
     await this.glyphs.ready?.();
-    const writer = new (mode === 'nv' ? JSNVTextWriter : JSTextWriter)(this, {
+    const writer = new (mode === 'nv' || mode === 'nv8' ? JSNVTextWriter : JSTextWriter)(this, {
       pointer: this.nextWriter++,
       mode,
     });
@@ -93,7 +103,10 @@ export class JSTextRuntime {
     if (windows) this.windows.restore(saved.windows);
     this.writers = new Map(
       saved.writers.map((s) => {
-        const w = new (s.mode === 'nv' ? JSNVTextWriter : JSTextWriter)(this, s);
+        const w = new (s.mode === 'nv' || s.mode === 'nv8' ? JSNVTextWriter : JSTextWriter)(
+          this,
+          s,
+        );
         w.restore(s);
         return [w.pointer, w];
       }),
@@ -107,9 +120,14 @@ export class JSTextRuntime {
     const { NativeFESTextLayout } = await import('./fes-text-layout.mjs');
     const layout = new NativeFESTextLayout({ profile: this.profile, type });
     layout.bytes.set(
-      textConfig(this.profile, type === 37 ? 'utf8' : 'cp932', this.world?.configuration, {
-        fes: true,
-      }),
+      textConfig(
+        this.profile,
+        type === 37 || type === 39 ? 'utf8' : 'cp932',
+        this.world?.configuration,
+        {
+          fes: true,
+        },
+      ),
       764,
     );
     return layout;
@@ -140,7 +158,8 @@ export class JSTextWriter {
   newParser(config) {
     return new NativeTextParser({
       profile: this.runtime.profile,
-      mode: this.mode === 'nv' ? 'cp932' : this.mode,
+      mode: this.mode === 'nv' ? 'cp932' : this.mode === 'nv8' ? 'utf8' : this.mode,
+      narrowEncoding: this.runtime.narrowEncoding,
       glyphs: this.runtime.glyphs,
       rate: this.runtime.rate,
       config,
@@ -244,12 +263,13 @@ export class JSTextWriter {
       image =
         typeof selector === 'number' ? this.decodedFonts?.find((f) => f.id === selector) : selector;
     if (selector !== undefined && (!image || image.bpp !== 4)) {
-      const space = record.slice();
+      const space = record.slice(),
+        narrowSpace = narrowPunctuation(this.runtime.narrowEncoding).space;
       space[1] =
         nativeABI(this.runtime.profile).text.freeTypeCharacterEncoding === 'cp932'
-          ? 0x8140
+          ? narrowSpace
           : 0x3000;
-      if (!parser.font(record).backend) space[1] = 0x8140;
+      if (!parser.font(record).backend) space[1] = narrowSpace;
       return rasterTextGlyph(parser, space);
     }
     return rasterTextGlyph(parser, record, {
@@ -598,8 +618,11 @@ export class JSNVTextWriter extends JSTextWriter {
   get configView() {
     return new DataView(this.config.buffer);
   }
+  get innerMode() {
+    return this.mode === 'nv8' ? 'utf8' : 'cp932';
+  }
   get parserSize() {
-    return nativeABI(this.runtime.profile).layouts.textCores.cp932.configSize;
+    return nativeABI(this.runtime.profile).layouts.textCores[this.innerMode].configSize;
   }
   get subEnabled() {
     const at = 24 + this.parserSize,
@@ -617,12 +640,12 @@ export class JSNVTextWriter extends JSTextWriter {
       throw new Error('NV configuration size differs');
     await this.runtime.glyphs.prepareConfiguration(
       this.runtime.profile,
-      'cp932',
+      this.innerMode,
       config.slice(24, 24 + this.parserSize),
     );
     await this.runtime.glyphs.prepareConfiguration(
       this.runtime.profile,
-      'cp932',
+      this.innerMode,
       config.slice(24 + this.parserSize + 16),
     );
     this.config = config.slice();
@@ -660,6 +683,8 @@ export class JSNVTextWriter extends JSTextWriter {
     this.nextReset = true;
   }
   async append(text) {
+    if (this.innerMode === 'utf8')
+      return this.appendEncoded(new TextEncoder().encode(String(text)));
     const { encodeCP932 } = await import('../kcs/strings.mjs');
     return this.appendEncoded(encodeCP932(String(text)));
   }
@@ -678,6 +703,8 @@ export class JSNVTextWriter extends JSTextWriter {
     return '';
   }
   async appendSecondary(text) {
+    if (this.innerMode === 'utf8')
+      return this.appendSecondaryEncoded(new TextEncoder().encode(String(text)));
     const { encodeCP932 } = await import('../kcs/strings.mjs');
     return this.appendSecondaryEncoded(encodeCP932(String(text)));
   }
@@ -730,10 +757,7 @@ export class JSNVTextWriter extends JSTextWriter {
       mainFont = main.font(record),
       context = {
         glyphs: parser.glyphs,
-        character: (r) =>
-          new TextDecoder('shift_jis').decode(
-            Uint8Array.from(r[1] > 255 ? [r[1] >> 8, r[1] & 255] : [r[1]]),
-          ),
+        character: (r) => parser.character(r),
         font: (r) => ({ ...parser.font(r), weight: mainFont.weight, fixed: mainFont.fixed }),
       },
       shape = this.shape(context, record),
@@ -861,6 +885,7 @@ export function nativeTextPublicationWriter(writer, config) {
     !ordinaryPublicationObject(writer.parser, 2) ||
     writer.runtime.writers.get(writer.pointer) !== writer ||
     writer.mode === 'nv' ||
+    writer.mode === 'nv8' ||
     !writer.pixels ||
     !nativePublicationPixels(writer.pixels.rgba) ||
     writer.pixels.rgba.length !== writer.pixels.width * writer.pixels.height * 4

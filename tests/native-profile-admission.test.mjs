@@ -51,10 +51,32 @@ for (const fixture of await engineFixtureSet()) {
     const changed = new Uint8Array(fixture.bytes.length + 1);
     changed.set(fixture.bytes);
     assert.equal(readEngineVersion(changed), readEngineVersion(fixture.bytes));
+    // A sibling unreviewed same-version EXE or corrupt helper does not block a unique reviewed build.
+    records['patch.exe'] = changed;
+    records['broken-helper.exe'] = Uint8Array.of(77, 90);
+    assert.equal((await selectNativeProfile(game)).executable.name, 'engine.exe');
+    delete records['patch.exe'];
+    delete records['broken-helper.exe'];
+    // A deeper backup copy yields to the unique shallowest reviewed build.
+    const layeredGame = {
+      names: () => ['engine.exe', 'engine_bak.exe'],
+      lookup: (name) => ({ path: name === 'engine.exe' ? 'engine.exe' : 'backup/engine_bak.exe' }),
+      require: async () => fixture.bytes,
+    };
+    assert.equal((await selectNativeProfile(layeredGame)).executable.name, 'engine.exe');
+    // A structurally intact unreviewed build of the same version is admitted via Tier 2 fallback,
+    // while a version-only or corrupted-table PE still fails closed.
     records['engine.exe'] = changed;
+    assert.equal((await selectNativeProfile(game)).profile, fixture.profile);
+    assert.equal((await selectNativeProfile(game, fixture.profile)).profile, fixture.profile);
+    assert.equal((await selectNativeCheckpointProfile(game, state)).profile, fixture.profile);
+    const broken = fixture.bytes.slice(0, 1024);
+    records['engine.exe'] = broken;
     for (const explicit of [undefined, fixture.profile])
-      await assert.rejects(selectNativeProfile(game, explicit), /SHA-256 .*unreviewed/);
-    await assert.rejects(selectNativeCheckpointProfile(game, state), /SHA-256 .*unreviewed/);
+      await assert.rejects(
+        selectNativeProfile(game, explicit),
+        /SHA-256 .*version unreadable|unreviewed/,
+      );
 
     // Resource verification consumes the exact selected byte copy. It neither
     // scans nor rereads another executable after the current content changes.

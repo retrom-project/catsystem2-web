@@ -6,6 +6,8 @@ import { createHash } from 'node:crypto';
 import { EmoteDocument } from '../src/emote/document.mjs';
 import { EmoteProfiles } from '../src/emote/profiles.mjs';
 import { M2Model } from '../src/emote/m2-model.mjs';
+import { M2Variables } from '../src/emote/m2-variables.mjs';
+import { NATIVE_M2_IDS, emoteNative } from '../src/native/emote-commands.mjs';
 import { emoteM2Cases } from './fixtures/emote-m2-sequences.mjs';
 
 const golden = JSON.parse(
@@ -116,4 +118,65 @@ test('fresh M2 models resume DIF, pending automatic writes, springs and shared R
       }
       assert.deepEqual(saved, frozen);
     }
+});
+
+test('M2Variables applies fade DIF curve immediately with zero duration and easing', () => {
+  const calls = [],
+    variables = new M2Variables({
+      setVariable(name, value, duration = 0, mode = 0) {
+        calls.push({ name, value, duration, mode });
+      },
+      controls: { transition: [] },
+    });
+  const definition = {
+    defaults: {},
+    patterns: {
+      0: {
+        a: { isDefault: true, assignments: { eye: 1 } },
+        b: { isDefault: false, assignments: { eye: 2 } },
+      },
+    },
+    chains: {
+      0: { curve: 'fade', frames: 12, pairs: {} },
+    },
+  };
+  variables.apply(definition, { 0: 'b' }, { animate: true });
+  assert.deepEqual(calls, [{ name: 'eye', value: 2, duration: 0, mode: 0 }]);
+  assert.equal(variables.activeTransitions.size, 0);
+});
+
+test('main native 1080 forwards timeline label via emote message 555 and returns 0', async () => {
+  assert.ok(NATIVE_M2_IDS.includes(1080));
+  const sent = [],
+    mem = new Uint8Array(256);
+  mem.set(new TextEncoder().encode('loop_01\0'), 32);
+  const machine = {
+      region: (at, len) => mem.subarray(at, at + len),
+    },
+    owner = {
+      world: {
+        runtime: {
+          services: {
+            formatBytes: (at) => {
+              let end = at;
+              while (mem[end]) end++;
+              return mem.subarray(at, end);
+            },
+          },
+        },
+        sendNativeEngine: async (target, sender, message, w, l, opts) => {
+          sent.push({
+            target,
+            sender,
+            message,
+            w,
+            text: opts.payload.string(l),
+          });
+          return 0;
+        },
+      },
+    };
+  const reply = await emoteNative(owner, 1080, [77, 32], machine, { id: 9 });
+  assert.deepEqual(reply, { control: 1, value: 0 });
+  assert.deepEqual(sent, [{ target: 77, sender: 9, message: 555, w: 0, text: 'loop_01' }]);
 });

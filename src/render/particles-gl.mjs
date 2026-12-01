@@ -35,12 +35,134 @@ const nativeTextureReaders = new WeakSet(),
   nativeTextureRecords = new WeakMap(),
   nativeD3DContexts = new WeakSet(),
   WebGLPort = globalThis.WebGL2RenderingContext,
+  nativeBlitFramebuffer = WebGLPort?.prototype?.blitFramebuffer ?? null,
+  NATIVE_WEBGL_KEYS = new Set([
+    'activeTexture',
+    'attachShader',
+    'bindBuffer',
+    'bindFramebuffer',
+    'bindRenderbuffer',
+    'bindTexture',
+    'bindVertexArray',
+    'blendColor',
+    'blendEquation',
+    'blendEquationSeparate',
+    'blendFunc',
+    'blendFuncSeparate',
+    'blitFramebuffer',
+    'bufferData',
+    'checkFramebufferStatus',
+    'clear',
+    'clearColor',
+    'clearDepth',
+    'clearStencil',
+    'colorMask',
+    'compileShader',
+    'copyTexImage2D',
+    'createBuffer',
+    'createFramebuffer',
+    'createProgram',
+    'createRenderbuffer',
+    'createShader',
+    'createTexture',
+    'createVertexArray',
+    'cullFace',
+    'deleteBuffer',
+    'deleteFramebuffer',
+    'deleteProgram',
+    'deleteRenderbuffer',
+    'deleteShader',
+    'deleteTexture',
+    'deleteVertexArray',
+    'depthFunc',
+    'depthMask',
+    'depthRange',
+    'disable',
+    'drawArrays',
+    'drawElements',
+    'enable',
+    'enableVertexAttribArray',
+    'framebufferRenderbuffer',
+    'framebufferTexture2D',
+    'frontFace',
+    'getError',
+    'getExtension',
+    'getParameter',
+    'getProgramInfoLog',
+    'getProgramParameter',
+    'getShaderInfoLog',
+    'getShaderParameter',
+    'getUniform',
+    'getUniformLocation',
+    'isBuffer',
+    'isContextLost',
+    'isEnabled',
+    'isFramebuffer',
+    'isProgram',
+    'isRenderbuffer',
+    'isTexture',
+    'isVertexArray',
+    'linkProgram',
+    'pixelStorei',
+    'polygonOffset',
+    'readBuffer',
+    'readPixels',
+    'renderbufferStorage',
+    'scissor',
+    'shaderSource',
+    'stencilFunc',
+    'stencilFuncSeparate',
+    'stencilMask',
+    'stencilOp',
+    'stencilOpSeparate',
+    'texImage2D',
+    'texParameterf',
+    'texParameteri',
+    'texSubImage2D',
+    'uniform1f',
+    'uniform1i',
+    'uniform1ui',
+    'uniform2f',
+    'uniform2fv',
+    'uniform2i',
+    'uniform3fv',
+    'uniform3i',
+    'uniform4f',
+    'uniform4fv',
+    'uniform4i',
+    'uniformMatrix4fv',
+    'useProgram',
+    'vertexAttribPointer',
+    'viewport',
+  ]),
   nativeWebGLShape = [];
 if (typeof WebGLPort === 'function')
   for (let prototype = WebGLPort.prototype; prototype && prototype !== Object.prototype; ) {
-    nativeWebGLShape.push([prototype, Object.getOwnPropertyDescriptors(prototype)]);
+    const descriptors = Object.getOwnPropertyDescriptors(prototype);
+    for (const key of NATIVE_WEBGL_KEYS) {
+      if (Object.hasOwn(descriptors, key)) {
+        const d = descriptors[key];
+        nativeWebGLShape.push([prototype, key, d.value, d.get, d.set]);
+      }
+    }
     prototype = Object.getPrototypeOf(prototype);
   }
+let registeredReadOwnersVersion = 0;
+let activeConsumerScope = null;
+export function withNativeTextureConsumerScope(gpu, fn) {
+  if (activeConsumerScope) return fn();
+  const scope = { gpu, consumer: undefined };
+  activeConsumerScope = scope;
+  try {
+    return fn();
+  } finally {
+    activeConsumerScope = null;
+  }
+}
+function invalidateConsumerScope(gpu) {
+  if (activeConsumerScope && (!gpu || activeConsumerScope.gpu === gpu))
+    activeConsumerScope.consumer = undefined;
+}
 function sameDescriptor(current, original) {
   return (
     current?.value === original.value &&
@@ -53,14 +175,15 @@ function nativeTextureRecord(value) {
   return value;
 }
 function dataTextureRecord(value) {
-  return (
-    nativeTextureRecords.has(value) &&
-    Object.getPrototypeOf(value) === Object.prototype &&
-    nativeTextureRecords.get(value).every((key) => Object.hasOwn(value, key)) &&
-    Reflect.ownKeys(Object.getOwnPropertyDescriptors(value)).every((key) =>
-      Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value'),
-    )
-  );
+  const expected = nativeTextureRecords.get(value);
+  if (!expected || Object.getPrototypeOf(value) !== Object.prototype) return false;
+  for (let i = 0; i < expected.length; i++) if (!Object.hasOwn(value, expected[i])) return false;
+  const keys = Reflect.ownKeys(value);
+  for (let i = 0; i < keys.length; i++) {
+    const desc = Object.getOwnPropertyDescriptor(value, keys[i]);
+    if (!desc || !Object.hasOwn(desc, 'value')) return false;
+  }
+  return true;
 }
 function nativeCollection(value, index) {
   const [prototype, methods] = collectionMethods[index];
@@ -69,42 +192,53 @@ function nativeCollection(value, index) {
   } catch {
     return false;
   }
-  return (
-    Object.getPrototypeOf(value) === prototype &&
-    methods.every(
-      ([key, descriptor]) =>
-        !Object.hasOwn(value, key) &&
-        sameDescriptor(Object.getOwnPropertyDescriptor(prototype, key), descriptor),
+  if (Object.getPrototypeOf(value) !== prototype) return false;
+  for (let i = 0; i < methods.length; i++) {
+    const [key, descriptor] = methods[i];
+    if (
+      Object.hasOwn(value, key) ||
+      !sameDescriptor(Object.getOwnPropertyDescriptor(prototype, key), descriptor)
     )
-  );
+      return false;
+  }
+  return true;
 }
 function nativeTextureDrawData(gpu, cache) {
+  for (let i = 0; i < textureArrayMethods.length; i++) {
+    const [key, descriptor] = textureArrayMethods[i];
+    if (!sameDescriptor(Object.getOwnPropertyDescriptor(Array.prototype, key), descriptor))
+      return false;
+  }
+  const gpuKeys = Reflect.ownKeys(gpu);
+  for (let i = 0; i < gpuKeys.length; i++) {
+    const desc = Object.getOwnPropertyDescriptor(gpu, gpuKeys[i]);
+    if (!desc || !Object.hasOwn(desc, 'value')) return false;
+  }
   if (
-    !textureArrayMethods.every(([key, descriptor]) =>
-      sameDescriptor(Object.getOwnPropertyDescriptor(Array.prototype, key), descriptor),
-    )
-  )
-    return false;
-  const fields = Object.getOwnPropertyDescriptors(gpu);
-  if (
-    !Reflect.ownKeys(fields).every((key) => Object.hasOwn(fields[key], 'value')) ||
-    fields.uniform?.value !== cache.uniform ||
+    Object.getOwnPropertyDescriptor(gpu, 'uniform')?.value !== cache.uniform ||
     !dataTextureRecord(cache.uniform)
   )
     return false;
-  for (const key of ['maxAnisotropy', 'textureBudget', 'textureBytes'])
-    if (typeof fields[key]?.value !== 'number') return false;
-  const anisotropy = fields.anisotropy?.value;
-  if (anisotropy !== cache.anisotropy) return false;
-  for (const [object, keys, prototype] of cache.extensionKeys)
+  if (
+    typeof Object.getOwnPropertyDescriptor(gpu, 'maxAnisotropy')?.value !== 'number' ||
+    typeof Object.getOwnPropertyDescriptor(gpu, 'textureBudget')?.value !== 'number' ||
+    typeof Object.getOwnPropertyDescriptor(gpu, 'textureBytes')?.value !== 'number'
+  )
+    return false;
+  if (Object.getOwnPropertyDescriptor(gpu, 'anisotropy')?.value !== cache.anisotropy) return false;
+  for (let i = 0; i < cache.extensionKeys.length; i++) {
+    const [object, keys, prototype] = cache.extensionKeys[i];
     if (
       Reflect.ownKeys(object).length !== keys.length ||
       Object.getPrototypeOf(object) !== prototype
     )
       return false;
-  for (const [object, key, descriptor] of cache.extensionFields)
+  }
+  for (let i = 0; i < cache.extensionFields.length; i++) {
+    const [object, key, descriptor] = cache.extensionFields[i];
     if (!sameDescriptor(Object.getOwnPropertyDescriptor(object, key), descriptor)) return false;
-  const vertices = fields.vertexData?.value;
+  }
+  const vertices = Object.getOwnPropertyDescriptor(gpu, 'vertexData')?.value;
   if (vertices) {
     try {
       Reflect.apply(nativeTextureArrayLength, vertices, []);
@@ -113,18 +247,27 @@ function nativeTextureDrawData(gpu, cache) {
     }
     if (
       Object.getPrototypeOf(vertices) !== Float32Array.prototype ||
-      ['length', 'set'].some(
-        (key) => Object.hasOwn(vertices, key) || Object.hasOwn(Float32Array.prototype, key),
-      ) ||
+      Object.hasOwn(vertices, 'length') ||
+      Object.hasOwn(vertices, 'set') ||
+      Object.hasOwn(Float32Array.prototype, 'length') ||
+      Object.hasOwn(Float32Array.prototype, 'set') ||
       Object.getPrototypeOf(Float32Array.prototype).set !== nativeTextureArraySet ||
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Float32Array.prototype), 'length')
         ?.get !== nativeTextureArrayLength
     )
       return false;
   }
-  for (const [key, value, kind] of cache.collections)
-    if (fields[key]?.value !== value || !nativeCollection(value, kind)) return false;
-  const target = fields.activeTarget?.value ?? fields.primaryTarget?.value;
+  for (let i = 0; i < cache.collections.length; i++) {
+    const [key, value, kind] = cache.collections[i];
+    if (
+      Object.getOwnPropertyDescriptor(gpu, key)?.value !== value ||
+      !nativeCollection(value, kind)
+    )
+      return false;
+  }
+  const target =
+    Object.getOwnPropertyDescriptor(gpu, 'activeTarget')?.value ??
+    Object.getOwnPropertyDescriptor(gpu, 'primaryTarget')?.value;
   if (target) {
     if (!dataTextureRecord(target)) return false;
     const depth = Object.getOwnPropertyDescriptor(target, 'depthStencil')?.value;
@@ -146,15 +289,15 @@ function nativeStateMap(value, nested = false) {
     return false;
   }
   const [prototype, methods] = mapMethods[0];
-  if (
-    Object.getPrototypeOf(value) !== prototype ||
-    !methods.every(
-      ([key, descriptor]) =>
-        !Object.hasOwn(value, key) &&
-        sameDescriptor(Object.getOwnPropertyDescriptor(prototype, key), descriptor),
+  if (Object.getPrototypeOf(value) !== prototype) return false;
+  for (let i = 0; i < methods.length; i++) {
+    const [key, descriptor] = methods[i];
+    if (
+      Object.hasOwn(value, key) ||
+      !sameDescriptor(Object.getOwnPropertyDescriptor(prototype, key), descriptor)
     )
-  )
-    return false;
+      return false;
+  }
   let valid = true;
   Reflect.apply(nativeTextureForEach, value, [
     (item, key) => {
@@ -166,15 +309,23 @@ function nativeStateMap(value, nested = false) {
 }
 export function nativeD3DContextReadOwned(context) {
   if (!nativeD3DContexts.has(context)) return false;
-  const fields = Object.getOwnPropertyDescriptors(context);
+  const keys = Reflect.ownKeys(context);
+  for (let i = 0; i < keys.length; i++) {
+    const desc = Object.getOwnPropertyDescriptor(context, keys[i]);
+    if (!desc || !Object.hasOwn(desc, 'value')) return false;
+  }
+  if (Object.getOwnPropertyDescriptor(context, 'scissor')?.value !== undefined) return false;
+  const states = Object.getOwnPropertyDescriptor(context, 'states')?.value,
+    samplers = Object.getOwnPropertyDescriptor(context, 'samplers')?.value,
+    samplerStages = Object.getOwnPropertyDescriptor(context, 'samplerStages')?.value,
+    stages = Object.getOwnPropertyDescriptor(context, 'stages')?.value;
   if (
-    !Reflect.ownKeys(fields).every((key) => Object.hasOwn(fields[key], 'value')) ||
-    fields.scissor?.value !== undefined
+    !nativeStateMap(states) ||
+    !nativeStateMap(samplers) ||
+    !nativeStateMap(samplerStages, true) ||
+    !nativeStateMap(stages, true)
   )
     return false;
-  for (const key of ['states', 'samplers']) if (!nativeStateMap(fields[key]?.value)) return false;
-  for (const key of ['samplerStages', 'stages'])
-    if (!nativeStateMap(fields[key]?.value, true)) return false;
   for (const key of [
     'lastDrawType',
     'lastBlend',
@@ -182,15 +333,16 @@ export function nativeD3DContextReadOwned(context) {
     'magFilter',
     'minFilter',
     'multisampleAntialias',
-  ])
-    if (!['number', 'boolean'].includes(typeof fields[key]?.value)) return false;
-  return (
-    Reflect.apply(nativeTextureMapGet, fields.samplerStages.value, [0]) === fields.samplers.value
-  );
+  ]) {
+    const t = typeof Object.getOwnPropertyDescriptor(context, key)?.value;
+    if (t !== 'number' && t !== 'boolean') return false;
+  }
+  return Reflect.apply(nativeTextureMapGet, samplerStages, [0]) === samplers;
 }
 // Internal page ownership, not a second texture cache or pixel allocation.
 export function registerNativeTextureRead(frame, settle, borrow, plainFrame = false) {
-  if (!nativeTextureReadOwners.has(frame))
+  if (!nativeTextureReadOwners.has(frame)) {
+    registeredReadOwnersVersion++;
     nativeTextureReadOwners.set(frame, {
       settle,
       borrow,
@@ -198,6 +350,7 @@ export function registerNativeTextureRead(frame, settle, borrow, plainFrame = fa
       borrowed: false,
       readers: new Set(),
     });
+  }
 }
 function plainTextureHeader(frame, owner) {
   return (
@@ -232,15 +385,16 @@ export function nativeTextureReadOwned(frame, checked = new Map()) {
   return true;
 }
 function ordinaryTextureCachePorts(gpu) {
-  return ['textures', 'textureRevisions'].every((key) => {
+  for (const key of ['textures', 'textureRevisions']) {
     const original = Reflect.apply(nativeTextureMapGet, textureCachePorts, [key]),
       current = Object.getOwnPropertyDescriptor(ParticlesGL.prototype, key);
-    return (
-      !Object.hasOwn(gpu, key) && current?.get === original.get && current?.set === original.set
-    );
-  });
+    if (Object.hasOwn(gpu, key) || current?.get !== original.get || current?.set !== original.set)
+      return false;
+  }
+  return true;
 }
 function borrowNativeTextureCache(gpu) {
+  invalidateConsumerScope(gpu);
   try {
     settleNativeTextureCache(gpu);
   } finally {
@@ -261,10 +415,15 @@ function textureCacheField(gpu, key) {
   borrowNativeTextureCache(gpu);
   return gpu[key];
 }
+function markTextureCacheSettleDirty(gpu) {
+  const store = nativeTextureCacheStorage.get(gpu);
+  if (store) store.settleDirty = true;
+}
 function setTextureCacheField(gpu, key, value) {
   borrowNativeTextureCache(gpu);
   const store = nativeTextureCacheStorage.get(gpu) ?? {};
   store[key] = value;
+  store.settleDirty = true;
   nativeTextureCacheStorage.set(gpu, store);
   if (key === 'textures') {
     try {
@@ -296,64 +455,83 @@ function nativeTextureReaderState(gpu) {
     !nativeTextureReaders.has(gpu) ||
     nativeTextureCacheLoans.has(gpu) ||
     Object.getOwnPropertyDescriptor(gpu, 'closed')?.value ||
-    Object.getPrototypeOf(gpu) !== ParticlesGL.prototype ||
-    !particleMethods.every(
-      ([key, descriptor]) =>
-        !Object.hasOwn(gpu, key) &&
-        sameDescriptor(Object.getOwnPropertyDescriptor(ParticlesGL.prototype, key), descriptor),
-    )
+    Object.getPrototypeOf(gpu) !== ParticlesGL.prototype
   )
     return null;
+  for (let i = 0; i < particleMethods.length; i++) {
+    const [key, descriptor] = particleMethods[i];
+    if (
+      Object.hasOwn(gpu, key) ||
+      !sameDescriptor(Object.getOwnPropertyDescriptor(ParticlesGL.prototype, key), descriptor)
+    )
+      return null;
+  }
   const gl = Object.getOwnPropertyDescriptor(gpu, 'gl')?.value;
   const cache = nativeTextureCaches.get(gpu);
-  return gl &&
-    gl === nativeTexturePorts.get(gpu) &&
-    cache &&
-    ordinaryTextureCachePorts(gpu) &&
-    nativeTextureCacheStorage.get(gpu)?.textures === cache.textures &&
-    nativeTextureCacheStorage.get(gpu)?.revisions === cache.revisions &&
-    Object.getPrototypeOf(cache.textures) === Map.prototype &&
-    Object.getPrototypeOf(cache.revisions) === WeakMap.prototype &&
-    mapMethods.every(([prototype, methods]) =>
-      methods.every(
-        ([key, descriptor]) =>
-          !Object.hasOwn(prototype === Map.prototype ? cache.textures : cache.revisions, key) &&
-          sameDescriptor(Object.getOwnPropertyDescriptor(prototype, key), descriptor),
-      ),
-    ) &&
-    cache
-    ? cache
-    : null;
+  if (
+    !gl ||
+    gl !== nativeTexturePorts.get(gpu) ||
+    !cache ||
+    !ordinaryTextureCachePorts(gpu) ||
+    nativeTextureCacheStorage.get(gpu)?.textures !== cache.textures ||
+    nativeTextureCacheStorage.get(gpu)?.revisions !== cache.revisions ||
+    Object.getPrototypeOf(cache.textures) !== Map.prototype ||
+    Object.getPrototypeOf(cache.revisions) !== WeakMap.prototype
+  )
+    return null;
+  for (let m = 0; m < mapMethods.length; m++) {
+    const [prototype, methods] = mapMethods[m];
+    const target = prototype === Map.prototype ? cache.textures : cache.revisions;
+    for (let i = 0; i < methods.length; i++) {
+      const [key, descriptor] = methods[i];
+      if (
+        Object.hasOwn(target, key) ||
+        !sameDescriptor(Object.getOwnPropertyDescriptor(prototype, key), descriptor)
+      )
+        return null;
+    }
+  }
+  return cache;
+}
+function checkNativeWebGLPort(gl) {
+  if (!nativeWebGLShape.length || Object.getPrototypeOf(gl) !== WebGLPort.prototype) return false;
+  const ownKeys = Reflect.ownKeys(gl);
+  for (let i = 0; i < ownKeys.length; i++) if (NATIVE_WEBGL_KEYS.has(ownKeys[i])) return false;
+  for (let i = 0; i < nativeWebGLShape.length; i++) {
+    const entry = nativeWebGLShape[i],
+      current = Object.getOwnPropertyDescriptor(entry[0], entry[1]);
+    if (current?.value !== entry[2] || current?.get !== entry[3] || current?.set !== entry[4])
+      return false;
+  }
+  return true;
 }
 export function nativeTextureConsumer(gpu) {
+  if (activeConsumerScope?.gpu === gpu && activeConsumerScope.consumer !== undefined)
+    return activeConsumerScope.consumer;
   const cache = nativeTextureReaderState(gpu);
   const device = nativeTextureDevices.get(gpu);
-  if (
-    !cache ||
-    !nativeTextureDrawData(gpu, cache) ||
-    !device ||
-    Object.getOwnPropertyDescriptor(gpu, 'graphicsDevice')?.value !== device.device ||
-    !nativeGraphicsDeviceReadOwned(device.device, device.source)
-  )
-    return false;
-  const gl = nativeTexturePorts.get(gpu);
-  return Boolean(
-    nativeWebGLShape.length &&
-      Object.getPrototypeOf(gl) === WebGLPort.prototype &&
-      nativeWebGLShape.every(([prototype, descriptors]) =>
-        Reflect.ownKeys(descriptors).every(
-          (key) =>
-            !Object.hasOwn(gl, key) &&
-            sameDescriptor(Object.getOwnPropertyDescriptor(prototype, key), descriptors[key]),
-        ),
-      ),
+  const result = Boolean(
+    cache &&
+      nativeTextureDrawData(gpu, cache) &&
+      device &&
+      Object.getOwnPropertyDescriptor(gpu, 'graphicsDevice')?.value === device.device &&
+      nativeGraphicsDeviceReadOwned(device.device, device.source) &&
+      checkNativeWebGLPort(nativeTexturePorts.get(gpu)),
   );
+  if (activeConsumerScope?.gpu === gpu) activeConsumerScope.consumer = result;
+  return result;
 }
 function settleNativeTextureRead(gpu, frame, alreadySettled = false) {
   const owner = nativeTextureReadOwners.get(frame);
-  if (!owner) return;
+  if (!owner) {
+    invalidateConsumerScope(gpu);
+    return;
+  }
   if (!alreadySettled) owner.settle();
-  if (owner.plainFrame && !plainTextureHeader(frame, owner)) owner.borrowed = true;
+  if (owner.plainFrame && !plainTextureHeader(frame, owner)) {
+    owner.borrowed = true;
+    invalidateConsumerScope(gpu);
+  }
   // This frame can never grant owned publication again. No qualification or
   // repeated borrowing can revoke that loan, and its read barrier still runs.
   if (owner.borrowed) return;
@@ -402,44 +580,126 @@ function nativeTextureMetadataCache(gpu) {
     nativeTextureCacheStorage.get(gpu)?.revisions !== cache.revisions
   )
     return null;
-  for (const [name, brand, prototype, ports] of textureMetadataPorts) {
-    const map = cache[name];
+  for (let i = 0; i < textureMetadataPorts.length; i++) {
+    const [name, brand, prototype, ports] = textureMetadataPorts[i],
+      map = cache[name];
     try {
       Reflect.apply(brand, map, [undefined]);
     } catch {
       return null;
     }
-    if (
-      Object.getPrototypeOf(map) !== prototype ||
-      ports.some(
-        ([key, value]) =>
-          Object.hasOwn(map, key) ||
-          Object.getOwnPropertyDescriptor(prototype, key)?.value !== value,
+    if (Object.getPrototypeOf(map) !== prototype) return null;
+    for (let j = 0; j < ports.length; j++) {
+      const [key, value] = ports[j];
+      if (
+        Object.hasOwn(map, key) ||
+        Object.getOwnPropertyDescriptor(prototype, key)?.value !== value
       )
-    )
-      return null;
+        return null;
+    }
   }
   return cache;
 }
 function settleNativeTextureCache(gpu) {
   const cache = nativeTextureCacheStorage.get(gpu);
-  if (cache?.textures) {
-    try {
-      Reflect.apply(nativeTextureMapHas, cache.textures, [undefined]);
-    } catch {
-      return;
-    } // An assigned foreign cache has already lost ownership.
-    // The public cache/iteration port may have been replaced. Settle the actual
-    // retained owners before invoking that port or any later backend callback.
-    Reflect.apply(nativeTextureForEach, cache.textures, [
-      (_texture, frame) => nativeTextureReadOwners.get(frame)?.settle(),
-    ]);
+  if (!cache?.textures) return;
+  try {
+    Reflect.apply(nativeTextureMapHas, cache.textures, [undefined]);
+  } catch {
+    return;
+  } // An assigned foreign cache has already lost ownership.
+  if (!nativeTextureCacheLoans.has(gpu)) {
+    if (cache.settleDirty || cache.settleVersion !== registeredReadOwnersVersion) {
+      const unique = [];
+      let seenSet = null;
+      Reflect.apply(nativeTextureForEach, cache.textures, [
+        (_texture, frame) => {
+          const settle = nativeTextureReadOwners.get(frame)?.settle;
+          if (!settle) return;
+          if (unique.length === 0) unique.push(settle);
+          else if (unique.length === 1) {
+            if (unique[0] !== settle) {
+              seenSet = new Set([unique[0], settle]);
+              unique.push(settle);
+            }
+          } else if (!seenSet.has(settle)) {
+            seenSet.add(settle);
+            unique.push(settle);
+          }
+        },
+      ]);
+      cache.settleFns = unique;
+      cache.settleDirty = false;
+      cache.settleVersion = registeredReadOwnersVersion;
+    }
+    const fns = cache.settleFns;
+    for (let i = 0; i < fns.length; i++) fns[i]();
     return;
   }
+  // The public cache/iteration port may have been replaced. Settle the actual
+  // retained owners before invoking that port or any later backend callback.
+  let firstSettle = null,
+    seenSettles = null;
+  Reflect.apply(nativeTextureForEach, cache.textures, [
+    (_texture, frame) => {
+      const settle = nativeTextureReadOwners.get(frame)?.settle;
+      if (!settle) return;
+      if (firstSettle === null) {
+        firstSettle = settle;
+        settle();
+      } else if (seenSettles === null) {
+        if (settle !== firstSettle) {
+          seenSettles = new Set([firstSettle, settle]);
+          settle();
+        }
+      } else if (!seenSettles.has(settle)) {
+        seenSettles.add(settle);
+        settle();
+      }
+    },
+  ]);
 }
 function forgetNativeTextureReader(gpu, frame) {
   nativeTextureReadOwners.get(frame)?.readers.delete(gpu);
 }
+const fast2dVertexSource = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 position;
+layout(location=1) in vec4 diffuse;
+layout(location=2) in vec2 texcoord;
+uniform vec2 resolution;
+uniform bool backgroundPass;
+out vec4 vertexColor;
+out vec2 uv;
+void main(){
+  float clipW=backgroundPass?1.0:1.0/position.w;
+  vec2 xy=position.xy+(backgroundPass?vec2(0.0):vec2(0.5));
+  gl_Position=vec4((xy/resolution*vec2(2.0,2.0)-vec2(1.0))*clipW,(position.z*2.0-1.0)*clipW,clipW);
+  vertexColor=diffuse;uv=texcoord;gl_PointSize=1.0;
+}`;
+const fast2dFragmentSource = `#version 300 es
+precision highp float;
+precision highp int;
+in vec4 vertexColor;
+in vec2 uv;
+uniform sampler2D image;
+uniform bool backgroundPass;
+uniform int directModulation;
+uniform bool alphaTest;
+uniform int alphaFunction;
+uniform float alphaReference;
+out vec4 color;
+void main(){
+  if(backgroundPass){color=texture(image,uv);return;}
+  color=texture(image,uv)*vertexColor;
+  if(directModulation==5)color.rgb*=2.0;
+  color=clamp(color,0.0,1.0);
+  if(alphaTest){
+    float a=floor(color.a*255.0+0.5);
+    bool pass=alphaFunction==8||(alphaFunction==2&&a<alphaReference)||(alphaFunction==3&&a==alphaReference)||(alphaFunction==4&&a<=alphaReference)||(alphaFunction==5&&a>alphaReference)||(alphaFunction==6&&a!=alphaReference)||(alphaFunction==7&&a>=alphaReference);
+    if(!pass)discard;
+  }
+}`;
 const vertexSource = `#version 300 es
 precision highp float;
 layout(location=0) in vec4 position;
@@ -490,6 +750,7 @@ uniform vec4 textureFactor;
 uniform vec4 textureConstant;
 uniform bool nativeAnisotropy;
 uniform float maxAnisotropy;
+uniform bool hardwareSample;
 uniform bool srgbWrite;
 uniform sampler2D destination;
 uniform bool blending;
@@ -541,6 +802,7 @@ vec4 mixImageTexels(ivec2 lo,ivec2 hi,vec2 weight){
   return mix(top,bottom,weight.y);
 }
 vec4 sampleImage(){
+  if(hardwareSample)return texture(image,uv);
   ivec2 size=textureSize(image,0);vec2 at=uv*vec2(size);
   if(all(equal(filters,ivec2(2)))&&!srgbTexture){
     // Equal linear filters use the same four texels at every scale.
@@ -922,6 +1184,41 @@ function inspectAlignedTexturePixels(pixels) {
   return bits;
 }
 
+const nativeGLShadowStates = new WeakMap();
+function glShadowState(gpu) {
+  let state = nativeGLShadowStates.get(gpu);
+  if (!state) {
+    state = {
+      glCheckDirty: false,
+      blitFramebufferProbed: false,
+      drawFbo: null,
+      readFbo: null,
+      scissorEnabled: false,
+      shadowStateValid: false,
+      textureSamplerMode: new WeakMap(),
+      uberProgram: null,
+    };
+    nativeGLShadowStates.set(gpu, state);
+  }
+  return state;
+}
+function bindShadowFramebuffer(gpu, target, fbo) {
+  const gl = gpu.gl,
+    shadow = glShadowState(gpu);
+  gl.bindFramebuffer(target, fbo);
+  if (target === gl.FRAMEBUFFER) {
+    shadow.drawFbo = fbo;
+    shadow.readFbo = fbo;
+  } else if (target === gl.DRAW_FRAMEBUFFER) shadow.drawFbo = fbo;
+  else if (target === gl.READ_FRAMEBUFFER) shadow.readFbo = fbo;
+}
+function setShadowScissor(gpu, enabled) {
+  const gl = gpu.gl;
+  if (enabled) gl.enable(gl.SCISSOR_TEST);
+  else gl.disable(gl.SCISSOR_TEST);
+  glShadowState(gpu).scissorEnabled = Boolean(enabled);
+}
+
 export class ParticlesGL {
   get textures() {
     borrowNativeTextureCache(this);
@@ -987,55 +1284,30 @@ export class ParticlesGL {
       }
       return s;
     };
-    this.program = gl.createProgram();
-    for (const [type, source] of [
-      [gl.VERTEX_SHADER, vertexSource],
-      [gl.FRAGMENT_SHADER, fragmentSource],
-    ]) {
-      const compiled = shader(type, source);
-      gl.attachShader(this.program, compiled);
-      gl.deleteShader(compiled);
-    }
-    gl.linkProgram(this.program);
-    if (!gl.getProgramParameter(this.program, gl.LINK_STATUS))
-      throw new Error(gl.getProgramInfoLog(this.program));
+    const compileProgram = (vSource, fSource) => {
+      const program = gl.createProgram();
+      for (const [type, source] of [
+        [gl.VERTEX_SHADER, vSource],
+        [gl.FRAGMENT_SHADER, fSource],
+      ]) {
+        const compiled = shader(type, source);
+        gl.attachShader(program, compiled);
+        gl.deleteShader(compiled);
+      }
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+        throw new Error(gl.getProgramInfoLog(program));
+      return program;
+    };
+    this.program = compileProgram(fast2dVertexSource, fast2dFragmentSource);
     gl.useProgram(this.program);
     this.uniform = nativeTextureRecord(
       Object.fromEntries(
         [
           'resolution',
           'backgroundPass',
-          'effekseerPass',
-          'effekseerTextured',
-          'effekseerCamera',
-          'effekseerProjection',
-          'effekseerViewportSize',
           'image',
-          'addressMode',
-          'filters',
-          'borderColor',
-          'srgbTexture',
-          'textureOperations',
           'directModulation',
-          'followingColorOperation',
-          'textureColorArgs',
-          'textureAlphaArgs',
-          'textureFactor',
-          'textureConstant',
-          'nativeAnisotropy',
-          'maxAnisotropy',
-          'srgbWrite',
-          'destination',
-          'blending',
-          'blendFactors',
-          'blendOperations',
-          'blendConstant',
-          'fogEnabled',
-          'fogMode',
-          'fogParameters',
-          'fogColor',
-          'lineAntialias',
-          'lineSegment',
           'alphaTest',
           'alphaFunction',
           'alphaReference',
@@ -1068,7 +1340,23 @@ export class ParticlesGL {
     }
     this.background = gl.createTexture();
     this.destination = gl.createTexture();
-    nativeTextureCacheStorage.set(this, { textures: new Map(), revisions: new WeakMap() });
+    nativeTextureCacheStorage.set(this, {
+      textures: new Map(),
+      revisions: new WeakMap(),
+      settleFns: [],
+      settleDirty: true,
+      settleVersion: -1,
+    });
+    nativeGLShadowStates.set(this, {
+      glCheckDirty: false,
+      blitFramebufferProbed: false,
+      drawFbo: null,
+      readFbo: null,
+      scissorEnabled: false,
+      shadowStateValid: false,
+      textureSamplerMode: new WeakMap(),
+      uberProgram: null,
+    });
     this.textureTransparency = new WeakMap();
     this.pendingTextureTransparency = new Map();
     this.textureBytes = 0;
@@ -1076,7 +1364,6 @@ export class ParticlesGL {
     this.textureBudget = 128 * 1024 * 1024;
     this.ownedTextures = new Set([this.background, this.destination]);
     gl.uniform1i(this.uniform.image, 0);
-    gl.uniform1i(this.uniform.destination, 1);
     gl.uniform2f(this.uniform.resolution, width, height);
     this.targetTexture = gl.createTexture();
     this.ownedTextures.add(this.targetTexture);
@@ -1170,6 +1457,7 @@ export class ParticlesGL {
   }
   restoreBindings(capture) {
     settleNativeTextureCache(this);
+    glShadowState(this).shadowStateValid = false;
     return restoreGLBindings(this, capture);
   }
   bindVertexLayout() {
@@ -1197,7 +1485,8 @@ export class ParticlesGL {
       ) &&
       [...this.nativeDepth].every((d) => gl.isTexture(d.texture)) &&
       (!this.depthProgram || gl.isProgram(this.depthProgram.program)) &&
-      (!this.blendProgram || gl.isProgram(this.blendProgram.program))
+      (!this.blendProgram || gl.isProgram(this.blendProgram.program)) &&
+      (!glShadowState(this).uberProgram || gl.isProgram(glShadowState(this).uberProgram.program))
     );
   }
   invalidateContents() {
@@ -1273,6 +1562,7 @@ export class ParticlesGL {
         nativeDepth: new Set(depths),
       });
       nativeTextureCacheStorage.set(this, nativeTextureCacheStorage.get(next));
+      nativeGLShadowStates.set(this, nativeGLShadowStates.get(next));
       rememberNativeTextureCache(this);
       if (this.gl.isVertexArray(previousVertexArray))
         this.gl.deleteVertexArray(previousVertexArray);
@@ -1522,7 +1812,7 @@ export class ParticlesGL {
       this.activeTarget = previous;
       this.drawing = drawing;
       const restoreGL = () => {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, previousTarget.framebuffer);
+        bindShadowFramebuffer(this, gl.FRAMEBUFFER, previousTarget.framebuffer);
         this.attachDepthStencil(previousTarget, previousDepth);
         if (bindings?.active) this.restoreBindings(bindings);
         else {
@@ -1539,7 +1829,7 @@ export class ParticlesGL {
         this.drawing = true;
         bindings = this.captureBindings(this.createBindingCapture());
       }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+      bindShadowFramebuffer(this, gl.FRAMEBUFFER, target.framebuffer);
       // A native DrawUP often repeats the same pair hundreds of times. Avoid
       // detaching its depth surface and synchronously revalidating the FBO
       // until that attachment actually changes.
@@ -1710,6 +2000,7 @@ export class ParticlesGL {
         gl.DITHER,
       ])
         gl.disable(capability);
+      glShadowState(this).scissorEnabled = false;
       gl.colorMask(true, true, true, true);
       gl.depthMask(false);
       gl.stencilMask(0);
@@ -1942,6 +2233,7 @@ export class ParticlesGL {
     const texture = textureCacheField(this, 'textures').get(frame);
     if (!texture) return;
     textureCacheField(this, 'textures').delete(frame);
+    markTextureCacheSettleDirty(this);
     forgetNativeTextureReader(this, frame);
     this.textureBytes -= this.textureSizes.get(texture) || 0;
     this.textureSizes.delete(texture);
@@ -2016,7 +2308,7 @@ export class ParticlesGL {
         reuse = zero && previousUpload?.width === width && previousUpload.height === height;
         upload = zero ? { transparent, width, height } : { transparent };
       }
-      if (!reuse)
+      if (!reuse) {
         gl.texImage2D(
           gl.TEXTURE_2D,
           0,
@@ -2028,18 +2320,26 @@ export class ParticlesGL {
           gl.UNSIGNED_BYTE,
           pixels,
         );
+        glShadowState(this).glCheckDirty = true;
+      }
       if (upload) this.pendingTextureTransparency.set(texture, upload);
-    } else
+    } else {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame.canvas || frame);
-    this.textureParameters();
-    textureCacheField(this, 'textures').set(frame, texture);
+      glShadowState(this).glCheckDirty = true;
+    }
+    this.textureParameters(texture);
+    const textures = textureCacheField(this, 'textures');
+    const isNewFrame = !textures.has(frame);
+    textures.set(frame, texture);
+    if (isNewFrame) markTextureCacheSettleDirty(this);
     textureCacheField(this, 'textureRevisions').set(frame, frame.revision);
     const size = frame.width * frame.height * 4;
     this.textureBytes += size - (this.textureSizes.get(texture) || 0);
     this.textureSizes.set(texture, size);
-    while (this.textureBytes > this.textureBudget && textureCacheField(this, 'textures').size > 1) {
-      const [key, old] = textureCacheField(this, 'textures').entries().next().value;
-      textureCacheField(this, 'textures').delete(key);
+    while (this.textureBytes > this.textureBudget && textures.size > 1) {
+      const [key, old] = textures.entries().next().value;
+      textures.delete(key);
+      markTextureCacheSettleDirty(this);
       forgetNativeTextureReader(this, key);
       this.textureBytes -= this.textureSizes.get(old);
       this.textureSizes.delete(old);
@@ -2049,22 +2349,27 @@ export class ParticlesGL {
     }
     return texture;
   }
-  #checkedError() {
+  #checkedError(force = false) {
+    const shadow = glShadowState(this),
+      pending = this.pendingTextureTransparency.size > 0;
+    if (!force && !pending && !shadow.glCheckDirty) return this.gl.NO_ERROR;
     const error = this.gl.getError();
+    shadow.glCheckDirty = false;
     // Publish upload results at the existing error check. An unchecked or failed upload
     // always uses the shader, including during the frame that changed the texture.
-    if (error === this.gl.NO_ERROR)
+    if (error === this.gl.NO_ERROR && pending)
       for (const [texture, upload] of this.pendingTextureTransparency)
         this.textureTransparency.set(texture, upload);
     this.pendingTextureTransparency.clear();
     return error;
   }
-  textureParameters() {
+  textureParameters(texture = null) {
     const gl = this.gl;
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (texture) glShadowState(this).textureSamplerMode.set(texture, 0);
   }
   upload(vertices) {
     const count = vertices.length * 10;
@@ -2098,7 +2403,8 @@ export class ParticlesGL {
     this.drawing = true;
     this.activeTarget = null;
     const gl = this.gl;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+    bindShadowFramebuffer(this, gl.FRAMEBUFFER, this.framebuffer);
+    glShadowState(this).shadowStateValid = true;
     gl.framebufferRenderbuffer(
       gl.FRAMEBUFFER,
       gl.DEPTH_STENCIL_ATTACHMENT,
@@ -2114,7 +2420,7 @@ export class ParticlesGL {
     gl.colorMask(true, true, true, true);
     gl.depthMask(true);
     gl.stencilMask(0xff);
-    gl.disable(gl.SCISSOR_TEST);
+    setShadowScissor(this, false);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.STENCIL_TEST);
     gl.disable(gl.BLEND);
@@ -2160,7 +2466,7 @@ export class ParticlesGL {
     this.requireDevice();
     if (!this.drawing) throw new Error('beginFrame must precede native clear');
     const gl = this.gl;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target.framebuffer);
+    bindShadowFramebuffer(this, gl.FRAMEBUFFER, this.target.framebuffer);
     gl.colorMask(true, true, true, true);
     gl.depthMask(true);
     gl.stencilMask(255);
@@ -2172,13 +2478,13 @@ export class ParticlesGL {
       (flags & 2 ? gl.DEPTH_BUFFER_BIT : 0) |
       (flags & 4 ? gl.STENCIL_BUFFER_BIT : 0);
     if (rectangles.length) {
-      gl.enable(gl.SCISSOR_TEST);
+      setShadowScissor(this, true);
       for (const [x1, y1, x2, y2] of rectangles) {
         gl.scissor(x1, y1, Math.max(0, x2 - x1), Math.max(0, y2 - y1));
         gl.clear(mask);
       }
     } else {
-      gl.disable(gl.SCISSOR_TEST);
+      setShadowScissor(this, false);
       gl.clear(mask);
     }
     const full =
@@ -2195,41 +2501,153 @@ export class ParticlesGL {
     }
   }
   drawTexturePages(draws, { blendMode, context }) {
-    if (draws.length) this.#drawGeometry(null, null, { blendMode, context, texturePages: draws });
+    if (draws.length)
+      withNativeTextureConsumerScope(this, () =>
+        this.#drawGeometry(null, null, { blendMode, context, texturePages: draws }),
+      );
   }
-  #bindGeometryTexture(frame, samplers, nativeAnisotropy, trackTransparency = false) {
+  #bindGeometryTexture(
+    frame,
+    samplers,
+    nativeAnisotropy,
+    trackTransparency = false,
+    hardwareSample = false,
+  ) {
     const gl = this.gl,
-      texture = this.texture(frame, trackTransparency);
+      texture = this.texture(frame, trackTransparency),
+      samplerModes = glShadowState(this).textureSamplerMode;
     gl.bindTexture(gl.TEXTURE_2D, texture);
-    if (this.anisotropy)
-      gl.texParameterf(
-        gl.TEXTURE_2D,
-        this.anisotropy.TEXTURE_MAX_ANISOTROPY_EXT,
-        nativeAnisotropy ? Math.min(this.maxAnisotropy, Math.max(1, samplers.get(10))) : 1,
-      );
     if (nativeAnisotropy) {
-      const addressing = [
-        gl.CLAMP_TO_EDGE,
-        gl.REPEAT,
-        gl.MIRRORED_REPEAT,
-        gl.CLAMP_TO_EDGE,
-        gl.CLAMP_TO_EDGE,
-        gl.CLAMP_TO_EDGE,
-      ];
-      gl.texParameteri(
-        gl.TEXTURE_2D,
-        gl.TEXTURE_MIN_FILTER,
-        samplers.get(6) === 1 ? gl.NEAREST : gl.LINEAR,
-      );
-      gl.texParameteri(
-        gl.TEXTURE_2D,
-        gl.TEXTURE_MAG_FILTER,
-        samplers.get(5) === 1 ? gl.NEAREST : gl.LINEAR,
-      );
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, addressing[samplers.get(1)]);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, addressing[samplers.get(2)]);
+      const aniso = Math.min(this.maxAnisotropy, Math.max(1, samplers.get(10))),
+        addrU = samplers.get(1),
+        addrV = samplers.get(2),
+        mag = samplers.get(5),
+        min = samplers.get(6),
+        modeKey =
+          0x10000 |
+          ((addrU & 7) << 0) |
+          ((addrV & 7) << 3) |
+          ((mag & 7) << 6) |
+          ((min & 7) << 9) |
+          ((aniso & 31) << 12);
+      if (samplerModes.get(texture) !== modeKey) {
+        if (this.anisotropy)
+          gl.texParameterf(gl.TEXTURE_2D, this.anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, aniso);
+        const addressing = [
+          gl.CLAMP_TO_EDGE,
+          gl.REPEAT,
+          gl.MIRRORED_REPEAT,
+          gl.CLAMP_TO_EDGE,
+          gl.CLAMP_TO_EDGE,
+          gl.CLAMP_TO_EDGE,
+        ];
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, min === 1 ? gl.NEAREST : gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, mag === 1 ? gl.NEAREST : gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, addressing[addrU]);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, addressing[addrV]);
+        samplerModes.set(texture, modeKey);
+      }
+    } else if (hardwareSample && (this.ownedTextures.has(texture) || frame?.nativeTarget)) {
+      const addrU = samplers.get(1),
+        addrV = samplers.get(2),
+        mag = samplers.get(5),
+        min = samplers.get(6),
+        modeKey =
+          0x20000 | ((addrU & 7) << 0) | ((addrV & 7) << 3) | ((mag & 7) << 6) | ((min & 7) << 9);
+      if (samplerModes.get(texture) !== modeKey) {
+        if (this.anisotropy)
+          gl.texParameterf(gl.TEXTURE_2D, this.anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, 1);
+        const glWrapU =
+            addrU === 1 ? gl.REPEAT : addrU === 2 ? gl.MIRRORED_REPEAT : gl.CLAMP_TO_EDGE,
+          glWrapV = addrV === 1 ? gl.REPEAT : addrV === 2 ? gl.MIRRORED_REPEAT : gl.CLAMP_TO_EDGE;
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, min === 1 ? gl.NEAREST : gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, mag === 1 ? gl.NEAREST : gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, glWrapU);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, glWrapV);
+        samplerModes.set(texture, modeKey);
+      }
+    } else if (this.anisotropy && (samplerModes.get(texture) ?? 0) & 0x10000) {
+      gl.texParameterf(gl.TEXTURE_2D, this.anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, 1);
+      samplerModes.set(texture, -1);
     }
     return texture;
+  }
+  #ensureUberProgram() {
+    const shadow = glShadowState(this);
+    if (shadow.uberProgram) return shadow.uberProgram;
+    const gl = this.gl,
+      shader = (type, source) => {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, source);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          const message = gl.getShaderInfoLog(s);
+          gl.deleteShader(s);
+          throw new Error(message);
+        }
+        return s;
+      },
+      program = gl.createProgram();
+    for (const [type, source] of [
+      [gl.VERTEX_SHADER, vertexSource],
+      [gl.FRAGMENT_SHADER, fragmentSource],
+    ]) {
+      const compiled = shader(type, source);
+      gl.attachShader(program, compiled);
+      gl.deleteShader(compiled);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      const message = gl.getProgramInfoLog(program);
+      gl.deleteProgram(program);
+      throw new Error(message);
+    }
+    const uniform = Object.fromEntries(
+      [
+        'resolution',
+        'backgroundPass',
+        'effekseerPass',
+        'effekseerTextured',
+        'effekseerCamera',
+        'effekseerProjection',
+        'effekseerViewportSize',
+        'image',
+        'addressMode',
+        'filters',
+        'borderColor',
+        'srgbTexture',
+        'textureOperations',
+        'directModulation',
+        'followingColorOperation',
+        'textureColorArgs',
+        'textureAlphaArgs',
+        'textureFactor',
+        'textureConstant',
+        'nativeAnisotropy',
+        'maxAnisotropy',
+        'hardwareSample',
+        'srgbWrite',
+        'destination',
+        'blending',
+        'blendFactors',
+        'blendOperations',
+        'blendConstant',
+        'fogEnabled',
+        'fogMode',
+        'fogParameters',
+        'fogColor',
+        'lineAntialias',
+        'lineSegment',
+        'alphaTest',
+        'alphaFunction',
+        'alphaReference',
+      ].map((n) => [n, gl.getUniformLocation(program, n)]),
+    );
+    gl.useProgram(program);
+    gl.uniform1i(uniform.image, 0);
+    gl.uniform1i(uniform.destination, 1);
+    shadow.uberProgram = { program, uniform };
+    return shadow.uberProgram;
   }
   drawGeometry(geometry, frame, options) {
     return this.#drawGeometry(geometry, frame, options);
@@ -2288,60 +2706,53 @@ export class ParticlesGL {
       (s.get(7) && ![1, 8].includes(s.get(23)) ? 2 : 0) | (s.get(52) ? 4 : 0),
     );
     if (s.get(27) || s.get(194)) this.requireTargetContent(this.target);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target.framebuffer);
-    gl.useProgram(this.program);
-    this.bindVertexLayout();
-    gl.uniform1i(this.uniform.backgroundPass, 0);
-    gl.uniform1i(this.uniform.effekseerPass, Number(Boolean(effekseer)));
-    if (effekseer) {
-      gl.uniform1i(this.uniform.effekseerTextured, Number(Boolean(frame)));
-      gl.uniformMatrix4fv(this.uniform.effekseerCamera, false, effekseer.camera);
-      gl.uniformMatrix4fv(this.uniform.effekseerProjection, false, effekseer.projection);
-      gl.uniform2f(
-        this.uniform.effekseerViewportSize,
-        effekseer.viewport[2],
-        effekseer.viewport[3],
-      );
-      if (!frame)
-        frame = this.effekseerWhite ??= {
-          width: 1,
-          height: 1,
-          rgba: new Uint8Array([255, 255, 255, 255]),
-        };
-    }
-    const anisotropic = t.get(5) === 3 || t.get(6) === 3;
-    const nativeAnisotropy = anisotropic && this.anisotropy && t.get(1) !== 4 && t.get(2) !== 4;
-    if (!texturePages) this.#bindGeometryTexture(frame, t, nativeAnisotropy);
-    let discardTransparentPages = false;
-    gl.uniform1i(this.uniform.nativeAnisotropy, Number(Boolean(nativeAnisotropy)));
-    gl.uniform1f(this.uniform.maxAnisotropy, Math.min(16, Math.max(1, t.get(10))));
-    gl.uniform2i(this.uniform.addressMode, t.get(1), t.get(2));
-    gl.uniform2i(this.uniform.filters, t.get(6), t.get(5));
-    gl.uniform4fv(this.uniform.borderColor, colorVector(t.get(4)));
-    gl.uniform1i(this.uniform.srgbTexture, Number(Boolean(t.get(11))));
+    bindShadowFramebuffer(this, gl.FRAMEBUFFER, this.target.framebuffer);
+    const addrU = t.get(1),
+      addrV = t.get(2),
+      magFilter = t.get(5),
+      minFilter = t.get(6),
+      srgbTexture = Boolean(t.get(11)),
+      anisotropic = magFilter === 3 || minFilter === 3,
+      nativeAnisotropy = anisotropic && this.anisotropy && addrU !== 4 && addrV !== 4,
+      hardwareSample =
+        !nativeAnisotropy &&
+        !srgbTexture &&
+        (minFilter === 1 || minFilter === 2) &&
+        (magFilter === 1 || magFilter === 2) &&
+        addrU >= 1 &&
+        addrU <= 3 &&
+        addrV >= 1 &&
+        addrV <= 3;
+    let discardTransparentPages = false,
+      directModulation = 0,
+      colorOperation = 4,
+      alphaOperation = 4,
+      colorArgs = null,
+      alphaArgs = null,
+      following = 0,
+      textureStage = null;
     // Programmable normal EFK PS replaces texture-stage operations. Keep the
     // inherited stages untouched; ordinary draws still validate/use them.
     if (!effekseer) {
-      const textureStage = state?.stages?.get(0),
-        colorOperation = textureStage?.get(1) ?? 4,
-        alphaOperation = textureStage?.get(4) ?? 4,
-        colorArgs = [
-          textureStage?.get(2) ?? 2,
-          textureStage?.get(3) ?? 0,
-          textureStage?.get(26) ?? 1,
-        ],
-        alphaArgs = [
-          textureStage?.get(5) ?? 2,
-          textureStage?.get(6) ?? 0,
-          textureStage?.get(27) ?? 1,
-        ];
+      textureStage = state?.stages?.get(0);
+      colorOperation = textureStage?.get(1) ?? 4;
+      alphaOperation = textureStage?.get(4) ?? 4;
+      colorArgs = [
+        textureStage?.get(2) ?? 2,
+        textureStage?.get(3) ?? 0,
+        textureStage?.get(26) ?? 1,
+      ];
+      alphaArgs = [
+        textureStage?.get(5) ?? 2,
+        textureStage?.get(6) ?? 0,
+        textureStage?.get(27) ?? 1,
+      ];
       for (const operation of [colorOperation, alphaOperation])
         if (operation < 1 || operation > 26 || [17, 22, 23].includes(operation))
           throw new Error(`D3D texture operation ${operation} requires dependent texture sampling`);
       for (const argument of [...colorArgs, ...alphaArgs])
         if (argument & ~63 || (argument & 15) > 6)
           throw new Error(`Invalid D3D texture-stage argument ${argument}`);
-      let following = 0;
       for (const [stage, states] of state?.stages || []) {
         if (!stage || states.get(1) === undefined || states.get(1) === 1) continue;
         if (
@@ -2363,7 +2774,7 @@ export class ParticlesGL {
       }
       const alphaFunction = s.get(25);
       // Wireframes can apply antialias coverage even without an explicit line viewport.
-      const directModulation =
+      directModulation =
         !lineViewport &&
         s.get(8) === 3 &&
         !s.get(194) &&
@@ -2382,46 +2793,104 @@ export class ParticlesGL {
         directModulation !== 0 &&
         s.get(15) &&
         (alphaFunction === 5 || (alphaFunction === 7 && (s.get(24) & 255) > 0)) &&
-        t.get(1) !== 4 &&
-        t.get(2) !== 4 &&
-        t.get(5) !== 3 &&
-        t.get(6) !== 3;
-      gl.uniform1i(this.uniform.directModulation, directModulation);
-      gl.uniform1i(this.uniform.followingColorOperation, following);
-      gl.uniform2i(this.uniform.textureOperations, colorOperation, alphaOperation);
-      gl.uniform3i(this.uniform.textureColorArgs, ...colorArgs);
-      gl.uniform3i(this.uniform.textureAlphaArgs, ...alphaArgs);
-      gl.uniform4fv(this.uniform.textureFactor, colorVector(s.get(60)));
-      gl.uniform4fv(this.uniform.textureConstant, colorVector(textureStage?.get(32) ?? 0xffffffff));
+        addrU !== 4 &&
+        addrV !== 4 &&
+        magFilter !== 3 &&
+        minFilter !== 3;
     }
-    gl.uniform1i(this.uniform.srgbWrite, Number(Boolean(s.get(194))));
-    gl.uniform1i(this.uniform.blending, Number(Boolean(s.get(27))));
-    gl.uniform4i(
-      this.uniform.blendFactors,
-      s.get(19),
-      s.get(20),
-      s.get(206) ? s.get(207) : s.get(19),
-      s.get(206) ? s.get(208) : s.get(20),
-    );
-    gl.uniform2i(this.uniform.blendOperations, s.get(171), s.get(206) ? s.get(209) : s.get(171));
-    gl.uniform4fv(this.uniform.blendConstant, colorVector(s.get(193)));
-    gl.uniform1i(this.uniform.fogEnabled, Number(Boolean(s.get(28))));
-    gl.uniform1i(this.uniform.fogMode, s.get(35));
-    gl.uniform4f(
-      this.uniform.fogParameters,
-      bitsFloat(s.get(36)),
-      bitsFloat(s.get(37)),
-      bitsFloat(s.get(38)),
-      0,
-    );
-    gl.uniform3fv(this.uniform.fogColor, colorVector(s.get(34)).slice(0, 3));
-    gl.uniform1i(this.uniform.lineAntialias, 0);
-    gl.uniform1i(this.uniform.alphaTest, Number(Boolean(s.get(15))));
-    gl.uniform1i(this.uniform.alphaFunction, s.get(25));
-    gl.uniform1f(
-      this.uniform.alphaReference,
-      effekseer ? Math.fround((s.get(24) & 255) / 255) : s.get(24) & 255,
-    );
+    const useFast2d =
+      !effekseer &&
+      hardwareSample &&
+      directModulation !== 0 &&
+      !s.get(194) &&
+      !s.get(28) &&
+      !s.get(176) &&
+      !glShadowState(this).uberProgram;
+    let activeUniform = this.uniform;
+    if (useFast2d) {
+      gl.useProgram(this.program);
+      this.bindVertexLayout();
+      gl.uniform2f(this.uniform.resolution, this.target.width, this.target.height);
+      gl.uniform1i(this.uniform.backgroundPass, 0);
+      gl.uniform1i(this.uniform.directModulation, directModulation);
+      gl.uniform1i(this.uniform.alphaTest, Number(Boolean(s.get(15))));
+      gl.uniform1i(this.uniform.alphaFunction, s.get(25));
+      gl.uniform1f(this.uniform.alphaReference, s.get(24) & 255);
+      if (!texturePages) this.#bindGeometryTexture(frame, t, false, false, true);
+    } else {
+      const uber = this.#ensureUberProgram();
+      activeUniform = uber.uniform;
+      gl.useProgram(uber.program);
+      this.bindVertexLayout();
+      gl.uniform2f(activeUniform.resolution, this.target.width, this.target.height);
+      gl.uniform1i(activeUniform.backgroundPass, 0);
+      gl.uniform1i(activeUniform.effekseerPass, Number(Boolean(effekseer)));
+      if (effekseer) {
+        gl.uniform1i(activeUniform.effekseerTextured, Number(Boolean(frame)));
+        gl.uniformMatrix4fv(activeUniform.effekseerCamera, false, effekseer.camera);
+        gl.uniformMatrix4fv(activeUniform.effekseerProjection, false, effekseer.projection);
+        gl.uniform2f(
+          activeUniform.effekseerViewportSize,
+          effekseer.viewport[2],
+          effekseer.viewport[3],
+        );
+        if (!frame)
+          frame = this.effekseerWhite ??= {
+            width: 1,
+            height: 1,
+            rgba: new Uint8Array([255, 255, 255, 255]),
+          };
+      }
+      if (!texturePages)
+        this.#bindGeometryTexture(frame, t, nativeAnisotropy, false, hardwareSample);
+      gl.uniform1i(activeUniform.nativeAnisotropy, Number(Boolean(nativeAnisotropy)));
+      gl.uniform1i(activeUniform.hardwareSample, Number(hardwareSample));
+      gl.uniform1f(activeUniform.maxAnisotropy, Math.min(16, Math.max(1, t.get(10))));
+      gl.uniform2i(activeUniform.addressMode, addrU, addrV);
+      gl.uniform2i(activeUniform.filters, minFilter, magFilter);
+      gl.uniform4fv(activeUniform.borderColor, colorVector(t.get(4)));
+      gl.uniform1i(activeUniform.srgbTexture, Number(srgbTexture));
+      if (!effekseer) {
+        gl.uniform1i(activeUniform.directModulation, directModulation);
+        gl.uniform1i(activeUniform.followingColorOperation, following);
+        gl.uniform2i(activeUniform.textureOperations, colorOperation, alphaOperation);
+        gl.uniform3i(activeUniform.textureColorArgs, ...colorArgs);
+        gl.uniform3i(activeUniform.textureAlphaArgs, ...alphaArgs);
+        gl.uniform4fv(activeUniform.textureFactor, colorVector(s.get(60)));
+        gl.uniform4fv(
+          activeUniform.textureConstant,
+          colorVector(textureStage?.get(32) ?? 0xffffffff),
+        );
+      }
+      gl.uniform1i(activeUniform.srgbWrite, Number(Boolean(s.get(194))));
+      gl.uniform1i(activeUniform.blending, Number(Boolean(s.get(27))));
+      gl.uniform4i(
+        activeUniform.blendFactors,
+        s.get(19),
+        s.get(20),
+        s.get(206) ? s.get(207) : s.get(19),
+        s.get(206) ? s.get(208) : s.get(20),
+      );
+      gl.uniform2i(activeUniform.blendOperations, s.get(171), s.get(206) ? s.get(209) : s.get(171));
+      gl.uniform4fv(activeUniform.blendConstant, colorVector(s.get(193)));
+      gl.uniform1i(activeUniform.fogEnabled, Number(Boolean(s.get(28))));
+      gl.uniform1i(activeUniform.fogMode, s.get(35));
+      gl.uniform4f(
+        activeUniform.fogParameters,
+        bitsFloat(s.get(36)),
+        bitsFloat(s.get(37)),
+        bitsFloat(s.get(38)),
+        0,
+      );
+      gl.uniform3fv(activeUniform.fogColor, colorVector(s.get(34)).slice(0, 3));
+      gl.uniform1i(activeUniform.lineAntialias, 0);
+      gl.uniform1i(activeUniform.alphaTest, Number(Boolean(s.get(15))));
+      gl.uniform1i(activeUniform.alphaFunction, s.get(25));
+      gl.uniform1f(
+        activeUniform.alphaReference,
+        effekseer ? Math.fround((s.get(24) & 255) / 255) : s.get(24) & 255,
+      );
+    }
     const capability = (key, enabled) => (enabled ? gl.enable(key) : gl.disable(key)),
       comparison = [
         null,
@@ -2495,7 +2964,7 @@ export class ParticlesGL {
       !opaqueTarget && Boolean(mask & 8),
     );
     capability(gl.STENCIL_TEST, s.get(52));
-    capability(gl.SCISSOR_TEST, s.get(174));
+    setShadowScissor(this, s.get(174));
     const rectangle = scissor || context?.scissor || [0, 0, this.target.width, this.target.height];
     gl.scissor(
       Math.floor(rectangle[0]),
@@ -2567,7 +3036,7 @@ export class ParticlesGL {
       if (!length) return;
       const dx = (b.x - a.x) / length,
         dy = (b.y - a.y) / length;
-      gl.uniform4f(this.uniform.lineSegment, a.x, a.y, b.x, b.y);
+      gl.uniform4f(activeUniform.lineSegment, a.x, a.y, b.x, b.y);
       submit(gl.TRIANGLE_STRIP, [
         { ...a, x: a.x - dx * 0.5 + dy, y: a.y - dy * 0.5 - dx },
         { ...b, x: b.x + dx * 0.5 + dy, y: b.y + dy * 0.5 - dx },
@@ -2588,15 +3057,15 @@ export class ParticlesGL {
         ];
       if (bounds[0] >= bounds[2] || bounds[1] >= bounds[3]) return;
       if (s.get(176)) {
-        gl.enable(gl.SCISSOR_TEST);
+        setShadowScissor(this, true);
         gl.scissor(bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1]);
-        gl.uniform1i(this.uniform.lineAntialias, 1);
+        gl.uniform1i(activeUniform.lineAntialias, 1);
         for (const { vertices } of geometry) {
           if (!valid(vertices)) continue;
           const [a, b] = vertices;
           antialiasedLine(a, flat ? { ...b, color: a.color } : b);
         }
-        gl.uniform1i(this.uniform.lineAntialias, 0);
+        gl.uniform1i(activeUniform.lineAntialias, 0);
       } else {
         const pixels = [],
           separate = s.get(194);
@@ -2631,7 +3100,13 @@ export class ParticlesGL {
       // Texture storage and per-texture sampler parameters still bind per page.
       if (texturePages)
         for (const page of texturePages) {
-          const texture = this.#bindGeometryTexture(page.frame, t, nativeAnisotropy, true);
+          const texture = this.#bindGeometryTexture(
+            page.frame,
+            t,
+            nativeAnisotropy,
+            true,
+            hardwareSample,
+          );
           if (
             !discardTransparentPages ||
             this.textureTransparency.get(texture)?.transparent !== true
@@ -2670,7 +3145,7 @@ export class ParticlesGL {
       } else if (s.get(8) === 2) {
         if (s.get(176)) {
           gl.disable(gl.CULL_FACE);
-          gl.uniform1i(this.uniform.lineAntialias, 1);
+          gl.uniform1i(activeUniform.lineAntialias, 1);
           for (const [ia, ib] of faces.flatMap(([a, b, c]) => [
             [a, b],
             [b, c],
@@ -2678,7 +3153,7 @@ export class ParticlesGL {
           ])) {
             antialiasedLine(particle.vertices[ia], particle.vertices[ib]);
           }
-          gl.uniform1i(this.uniform.lineAntialias, 0);
+          gl.uniform1i(activeUniform.lineAntialias, 0);
         } else
           for (const indices of faces)
             submit(
@@ -2810,9 +3285,9 @@ export class ParticlesGL {
   endNativeFrame() {
     if (!this.drawing) throw new Error('Particle graphics frame is not open');
     this.drawing = false;
-    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
+    bindShadowFramebuffer(this, this.gl.FRAMEBUFFER, null);
   }
-  presentPrimaryTo(context) {
+  presentPrimaryTo(context, { trustShadowState = false } = {}) {
     const gl = this.gl,
       target = this.primaryTarget,
       canvas = context.canvas,
@@ -2827,26 +3302,31 @@ export class ParticlesGL {
     )
       return false;
     this.requireTargetContent(target);
-    const draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING),
-      read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING),
-      scissor = gl.isEnabled(gl.SCISSOR_TEST);
+    const shadow = glShadowState(this),
+      useShadow = trustShadowState && shadow.shadowStateValid,
+      draw = useShadow ? shadow.drawFbo : gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING),
+      read = useShadow ? shadow.readFbo : gl.getParameter(gl.READ_FRAMEBUFFER_BINDING),
+      scissor = useShadow ? shadow.scissorEnabled : gl.isEnabled(gl.SCISSOR_TEST);
     try {
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.framebuffer);
-      if (scissor) gl.disable(gl.SCISSOR_TEST);
+      bindShadowFramebuffer(this, gl.DRAW_FRAMEBUFFER, null);
+      bindShadowFramebuffer(this, gl.READ_FRAMEBUFFER, target.framebuffer);
+      if (scissor) setShadowScissor(this, false);
       // Convert native top-down rows to the opaque canvas drawing buffer.
       gl.blitFramebuffer(0, 0, width, height, 0, height, width, 0, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      const error = this.#checkedError();
+      const nativeBlit = !nativeBlitFramebuffer || gl.blitFramebuffer === nativeBlitFramebuffer,
+        needsProbe = !shadow.blitFramebufferProbed || !nativeBlit,
+        error = this.#checkedError(needsProbe);
       if (error === gl.INVALID_OPERATION) return false;
       if (error !== gl.NO_ERROR)
         throw new Error(`Native presentation blit failed: 0x${error.toString(16)}`);
+      if (needsProbe && nativeBlit) shadow.blitFramebufferProbed = true;
       context.reset();
       context.drawImage(this.canvas, 0, 0);
       return true;
     } finally {
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
-      if (scissor) gl.enable(gl.SCISSOR_TEST);
+      bindShadowFramebuffer(this, gl.DRAW_FRAMEBUFFER, draw);
+      bindShadowFramebuffer(this, gl.READ_FRAMEBUFFER, read);
+      if (scissor) setShadowScissor(this, true);
     }
   }
   presentTarget(target = this.primaryTarget) {
@@ -2857,6 +3337,7 @@ export class ParticlesGL {
       height = this.canvas.height,
       draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING),
       read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING),
+      scissor = gl.isEnabled(gl.SCISSOR_TEST),
       viewport = gl.getParameter(gl.VIEWPORT),
       program = gl.getParameter(gl.CURRENT_PROGRAM),
       resolution = gl.getUniform(this.program, this.uniform.resolution),
@@ -2879,8 +3360,9 @@ export class ParticlesGL {
     } finally {
       if (this.canvas.width !== width) this.canvas.width = width;
       if (this.canvas.height !== height) this.canvas.height = height;
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
+      bindShadowFramebuffer(this, gl.DRAW_FRAMEBUFFER, draw);
+      bindShadowFramebuffer(this, gl.READ_FRAMEBUFFER, read);
+      setShadowScissor(this, scissor);
       gl.viewport(...viewport);
       gl.useProgram(this.program);
       gl.uniform2fv(this.uniform.resolution, resolution);
@@ -2896,7 +3378,7 @@ export class ParticlesGL {
     // Native render-target alpha remains in targetTexture. Presentation ignores
     // that alpha, like a D3D backbuffer, and reverses Y only at the final copy.
     // Keeping native Y in the draw FBO preserves D3D's top-left fill convention.
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    bindShadowFramebuffer(this, gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, w, h);
     gl.useProgram(this.program);
     this.bindVertexLayout();
@@ -2906,13 +3388,13 @@ export class ParticlesGL {
     gl.disable(gl.STENCIL_TEST);
     gl.disable(gl.CULL_FACE);
     gl.disable(gl.POLYGON_OFFSET_FILL);
-    gl.disable(gl.SCISSOR_TEST);
+    setShadowScissor(this, false);
     gl.disable(gl.DITHER);
     gl.colorMask(true, true, true, true);
     gl.uniform1i(this.uniform.backgroundPass, 1);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, target.texture);
-    this.textureParameters();
+    this.textureParameters(target.texture);
     this.upload(
       [
         [0, 0, 0, 1],
@@ -2961,6 +3443,11 @@ export class ParticlesGL {
     for (const depth of [...(this.nativeDepth ?? [])]) this.destroyDepthStencil(depth);
     if (this.depthProgram) gl.deleteProgram(this.depthProgram.program);
     if (this.blendProgram) gl.deleteProgram(this.blendProgram.program);
+    const shadow = nativeGLShadowStates.get(this);
+    if (shadow?.uberProgram) {
+      gl.deleteProgram(shadow.uberProgram.program);
+      shadow.uberProgram = null;
+    }
     for (const texture of this.ownedTextures ?? []) gl.deleteTexture(texture);
     if (this.framebuffer) gl.deleteFramebuffer(this.framebuffer);
     if (this.depthStencil) gl.deleteRenderbuffer(this.depthStencil);

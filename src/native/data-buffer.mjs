@@ -20,6 +20,8 @@ function length(value) {
 }
 
 export class NativeDataBuffers {
+  #decodedImages = new Map();
+
   constructor({ handles, read, diagnostic, memory = new NativeBufferMemory() } = {}) {
     this.process = memory;
     this.pointers = new Set();
@@ -105,6 +107,7 @@ export class NativeDataBuffers {
     return pointer;
   }
   clearPointer(pointer) {
+    this.#decodedImages.delete(pointer);
     const [address, , , , borrowed] = this.words(pointer);
     if (!borrowed && address) this.releaseData(address);
     for (const offset of [0, 4, 8, 16]) this.process.store(pointer + offset, 0);
@@ -126,6 +129,7 @@ export class NativeDataBuffers {
       references = (p.load(pointer + 12) - 1) | 0;
     p.store(pointer + 12, references);
     if (references > 0) return;
+    this.#decodedImages.delete(pointer);
     const address = p.load(pointer);
     if (!p.load(pointer + 16) && address) this.releaseData(address);
     for (const offset of [0, 4, 8]) p.store(pointer + offset, 0);
@@ -205,13 +209,28 @@ export class NativeDataBuffers {
   }
   async decodeImage(pointer, selector = 0) {
     this.require(pointer);
-    const bytes = this.data(pointer);
+    const [address, size, , , borrowed] = this.words(pointer);
+    if (!size) return null;
+    const cached = borrowed ? null : this.#decodedImages.get(pointer);
+    if (cached && cached.address === address && cached.size === size) {
+      this.#decodedImages.delete(pointer);
+      this.#decodedImages.set(pointer, cached);
+      const frame = cached.image.frame(cached.jpeg ? 0 : selector >>> 0);
+      if (!frame) return null;
+      return { image: cached.image, frame: await cached.image.decode(frame) };
+    }
+    const bytes = this.process.read(address, size);
     if (!bytes.length) return null;
     const format = new Binary(bytes, 'Native image data'),
       jpeg = bytes[0] === 255 && bytes[1] === 216;
     if (!format.magic('HG-2') && !format.magic('HG-3') && !jpeg) return null;
-    const image = await openImage(bytes),
-      frame = image.frame(jpeg ? 0 : selector >>> 0);
+    const image = await openImage(bytes);
+    if (!borrowed) {
+      this.#decodedImages.set(pointer, { address, size, image, jpeg });
+      if (this.#decodedImages.size > 64)
+        this.#decodedImages.delete(this.#decodedImages.keys().next().value);
+    }
+    const frame = image.frame(jpeg ? 0 : selector >>> 0);
     if (!frame) return null;
     return { image, frame: await image.decode(frame) };
   }
@@ -234,6 +253,7 @@ export class NativeDataBuffers {
     return { pointers: [...this.pointers], memory: this.process.snapshot() };
   }
   restore(state) {
+    this.#decodedImages.clear();
     this.process.restore(state.memory);
     this.pointers = new Set(state.pointers);
     for (const pointer of this.pointers) this.require(pointer);

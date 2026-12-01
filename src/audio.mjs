@@ -159,15 +159,16 @@ export class AudioMixer {
     data = pcm.pcm,
     frames = data.length / (pcm.channels * (pcm.bitsPerSample >>> 3)),
   ) {
-    const buffer = this.context.createBuffer(pcm.channels, frames, pcm.sampleRate),
-      view = new DataView(data.buffer, data.byteOffset, data.byteLength),
+    const bytes = data instanceof Uint8Array ? data : data.subarray(0),
+      buffer = this.context.createBuffer(pcm.channels, frames, pcm.sampleRate),
+      view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
       stride = pcm.channels * (pcm.bitsPerSample >>> 3);
     for (let channel = 0; channel < pcm.channels; channel++) {
       const plane = buffer.getChannelData(channel);
-      for (let frame = 0; frame < data.length / stride; frame++)
+      for (let frame = 0; frame < bytes.length / stride; frame++)
         plane[frame] =
           pcm.bitsPerSample === 8
-            ? (data[frame * stride + channel] - 128) / 128
+            ? (bytes[frame * stride + channel] - 128) / 128
             : view.getInt16(frame * stride + channel * 2, true) / 32768;
     }
     return buffer;
@@ -215,7 +216,7 @@ export class AudioMixer {
     if (buffer.length * buffer.numberOfChannels > maxSamples) return null;
     this.sourceRates.set(buffer, sourceSampleRate(bytes) || buffer.sampleRate);
     this.sourceMetadata.set(buffer, readAudioSource(bytes, buffer));
-    const pcm = sourcePCM(bytes, this.sourceMetadata.get(buffer), buffer);
+    const pcm = sourcePCM(bytes, this.sourceMetadata.get(buffer), buffer, { lazy: true });
     if (Number.isFinite(maxSamples)) {
       const windows = new NativePCMWindows(pcm);
       windows.fill(0, pcm.pcm.subarray(0, windows.halfSecondBytes * 8), { initial: true });
@@ -248,7 +249,10 @@ export class AudioMixer {
             this.warnings.add(`Missing audio ${name}`);
             return null;
           }
-          const buffer = await this.decodeBuffer(await this.game.require(file));
+          const bytes = this.game.requireCategory
+            ? await this.game.requireCategory(name, 'sound')
+            : await this.game.require(file);
+          const buffer = await this.decodeBuffer(bytes);
           return this.rememberBuffer(name, buffer);
         })().finally(() => this.pending.delete(name)),
       );

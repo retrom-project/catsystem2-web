@@ -250,7 +250,7 @@ for (const [version, profile, soundTypeMessage, otherType] of versions) {
             () => world.fesSoundConfiguration.tokens('volume "master"'),
             /Unreviewed.*allowQuotedFesNames/,
           );
-        assert.throws(() => abiForEngineVersion('2.6.1.90'), /Unregistered/);
+        assert.throws(() => abiForEngineVersion('2.6.1.99'), /Unregistered/);
         assert.equal(nativeABI(profile).tables.main.entries[385].signature.argumentWords, 4);
         assert.equal(nativeABI(profile).tables.main.entries[856].signature.argumentWords, 7);
         const beforeControl = world.objects.objects.size;
@@ -1414,13 +1414,21 @@ async function verifyCursorVisibility(t, profile, cursorMessage = 22) {
       ['Script', [sender, cursorMessage, 0, 1], 1, false, 0],
       ['FES', [sender, cursorMessage, 0, 1], NATIVE_UNWRITTEN_WORD, true, 0],
     ]);
-    const unreviewed = cursorMessage === 22 ? 21 : 22;
+    const unreviewed = cursorMessage === 22 ? 25 : 22;
     await assert.rejects(
       world.engineMessages.dispatch(sound.record.id, input.id, unreviewed),
       new RegExp(`Unreviewed ABI message .*/sound/canonical/${unreviewed}`),
     );
 
     world.sound.audio = audio;
+    if (cursorMessage === 22) {
+      for (const event of [20, 21]) {
+        assert.deepEqual(
+          await world.engineMessages.dispatch(sound.record.id, input.id, event, 0, 0),
+          { routed: true, handled: false, result: NATIVE_UNWRITTEN_WORD },
+        );
+      }
+    }
     assert.deepEqual(
       await world.engineMessages.dispatch(
         sound.record.id,

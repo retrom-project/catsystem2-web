@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { readFontNames } from '../formats/font.mjs';
+import { readFontNames, readFontNamesFromFile } from '../formats/font.mjs';
 export class CanvasRenderer {
   constructor(canvas, images) {
     this.canvas = canvas;
@@ -10,10 +10,54 @@ export class CanvasRenderer {
     this.loadedFaces = new Set();
     this.fontFaces = new Set();
     this.fontMetadata = [];
-    this.base = new OffscreenCanvas(canvas.width, canvas.height);
-    this.baseContext = this.base.getContext('2d');
-    this.buffer = new OffscreenCanvas(canvas.width, canvas.height);
-    this.ctx = this.buffer.getContext('2d');
+    this.pendingFonts = new Map();
+    this._base = null;
+    this._baseContext = null;
+    this._buffer = null;
+    this._ctx = null;
+    this._direct = false;
+  }
+  get directContext() {
+    return this.context;
+  }
+  setDirect(enabled) {
+    this._direct = Boolean(enabled) && Boolean(this.context);
+  }
+  get base() {
+    return (this._base ??= new OffscreenCanvas(this.canvas.width, this.canvas.height));
+  }
+  set base(value) {
+    this._base = value;
+  }
+  get baseContext() {
+    return (this._baseContext ??= this.base.getContext('2d'));
+  }
+  set baseContext(value) {
+    this._baseContext = value;
+  }
+  get buffer() {
+    return (this._buffer ??= new OffscreenCanvas(this.canvas.width, this.canvas.height));
+  }
+  set buffer(value) {
+    this._buffer = value;
+  }
+  get ctx() {
+    return (this._ctx ??= this.buffer.getContext('2d'));
+  }
+  set ctx(value) {
+    this._ctx = value;
+  }
+  resize(width, height) {
+    this.canvas.width = width;
+    this.canvas.height = height;
+    if (this._base) {
+      this._base.width = width;
+      this._base.height = height;
+    }
+    if (this._buffer) {
+      this._buffer.width = width;
+      this._buffer.height = height;
+    }
   }
   frameCanvas(frame) {
     if (!this.frames.has(frame)) {
@@ -35,14 +79,18 @@ export class CanvasRenderer {
   clearBase() {
     this.baseContext.clearRect(0, 0, this.base.width, this.base.height);
   }
-  begin() {
-    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.ctx.globalAlpha = 1;
-    this.ctx.globalCompositeOperation = 'source-over';
-    this.ctx.fillStyle = '#000';
-    this.ctx.fillRect(0, 0, this.buffer.width, this.buffer.height);
+  begin(context = this.ctx) {
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.globalAlpha = 1;
+    context.globalCompositeOperation = 'source-over';
+    context.fillStyle = '#000';
+    context.fillRect(0, 0, context.canvas.width, context.canvas.height);
   }
   present() {
+    if (this._direct) {
+      this._direct = false;
+      return;
+    }
     this.context.drawImage(this.buffer, 0, 0);
   }
   async image(name, id, x, y, alpha = 1, options = {}) {
@@ -209,14 +257,27 @@ export class CanvasRenderer {
     return this.thumbs.get(data);
   }
   async loadFonts(game) {
-    for (const name of [...game.names('ttf'), ...game.names('otf')]) {
-      const bytes = await game.require(name),
-        metadata = readFontNames(bytes),
-        family = `cat_${name.replace(/[^\w]/g, '_')}`,
-        font = new FontFace(family, bytes, { weight: String(metadata.weight) });
-      await font.load();
-      document.fonts.add(font);
-      this.fontFaces.add(font);
+    const names = [...game.names('ttf'), ...game.names('otf')];
+    if (!names.length) return;
+    const entries = await Promise.all(
+      names.map(async (name) => {
+        const hit = typeof game.lookup === 'function' ? game.lookup(name) : null;
+        const metadata =
+          hit?.file && typeof hit.file.read === 'function'
+            ? await readFontNamesFromFile(hit.file, hit.offset, hit.size)
+            : readFontNames(await game.require(name));
+        return { name, metadata };
+      }),
+    );
+    for (const { name, metadata } of entries) {
+      const family = `cat_${name.replace(/[^\w]/g, '_')}`;
+      this.pendingFonts.set(family, {
+        game,
+        name,
+        family,
+        weight: String(metadata.weight),
+        promise: null,
+      });
       this.fontMetadata.push(metadata);
       this.fonts.set(name.toLowerCase(), family);
       for (const face of metadata.names) {
@@ -225,6 +286,31 @@ export class CanvasRenderer {
       }
       if (!this.defaultFont || /gothic|goth|noto|sans/i.test(name)) this.defaultFont = family;
     }
+  }
+  async ensureFontLoaded(nameOrFamily) {
+    if (!nameOrFamily || typeof FontFace === 'undefined') return;
+    const family = this.pendingFonts.has(nameOrFamily)
+      ? nameOrFamily
+      : this.fonts.get(String(nameOrFamily).toLowerCase());
+    if (!family) return;
+    const entry = this.pendingFonts.get(family);
+    if (!entry) return;
+    entry.promise ??= (async () => {
+      const bytes = await entry.game.require(entry.name),
+        font = new FontFace(entry.family, bytes, { weight: entry.weight });
+      await font.load();
+      document.fonts.add(font);
+      this.fontFaces.add(font);
+      this.pendingFonts.delete(family);
+    })().catch((error) => {
+      entry.promise = null;
+      throw error;
+    });
+    await entry.promise;
+  }
+  async ensureAllFontsLoaded() {
+    if (!this.pendingFonts.size || typeof FontFace === 'undefined') return;
+    await Promise.all([...this.pendingFonts.keys()].map((family) => this.ensureFontLoaded(family)));
   }
   fontAvailable(name) {
     return this.loadedFaces.has(name.toLowerCase());
@@ -256,6 +342,7 @@ export class CanvasRenderer {
   async dispose() {
     for (const face of this.fontFaces) document.fonts.delete(face);
     this.fontFaces.clear();
+    this.pendingFonts.clear();
     this.fontMetadata.length = 0;
     this.fonts.clear();
     this.loadedFaces.clear();

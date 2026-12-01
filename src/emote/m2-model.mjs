@@ -28,6 +28,7 @@ export class M2Model {
     this.readyFrame = null;
     this.fadeFrames = profiles.fadeFrames;
     this.body = '';
+    this.customTimeline = null;
     this.setProgram(program, { animate: false });
     this.integerRandom = randomInteger ? null : new NativeMT19937();
     this.external = new M2Controllers(
@@ -67,6 +68,13 @@ export class M2Model {
   setBody(program, options) {
     this.body = program;
     this.setProgram(this.program, options);
+  }
+  playTimeline(label) {
+    if (this.customTimeline) this.animation.timelines.stop(this.customTimeline);
+    this.customTimeline = null;
+    if (!label || !this.document.timelines.has(label)) return;
+    this.animation.timelines.play(label, 1);
+    this.customTimeline = label;
   }
   update(frame) {
     frame >>>= 0;
@@ -197,6 +205,7 @@ export class M2Model {
       lastFrame: this.lastFrame,
       lastAnimationFrame: this.lastAnimationFrame,
       idle: this.idle,
+      customTimeline: this.customTimeline ?? null,
       animation: this.animation.snapshot(),
       variables: this.variables.snapshot(),
       bodyVariables: this.bodyVariables.snapshot(),
@@ -220,6 +229,7 @@ export class M2Model {
       'fadeFrames',
       'firstFrame',
       'idle',
+      'customTimeline',
       'positionInitialized',
     ])
       this[key] = structuredClone(state[key]);

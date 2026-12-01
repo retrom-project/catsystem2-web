@@ -154,6 +154,7 @@ export class NativeGameSaveProgress {
   #valid;
   #files;
   #revision = 0;
+  #slotRevision = 0;
 
   constructor(records) {
     this.#valid = records;
@@ -177,27 +178,38 @@ export class NativeGameSaveProgress {
     for (const [name, record] of changes)
       if (record) this.#valid.set(name, record);
       else this.#valid.delete(name);
-    const next = progressFiles(this.#valid);
+    const next = progressFiles(this.#valid),
+      changed = (record, prior) =>
+        record !== prior &&
+        (!prior ||
+          record.attributes !== prior.attributes ||
+          record.createdMs !== prior.createdMs ||
+          record.accessedMs !== prior.accessedMs ||
+          (!ignoreAutomaticTime && record.modifiedMs !== prior.modifiedMs) ||
+          !sameBytes(record.data.bytes, prior.data.bytes));
     if (
       next.size !== this.#files.size ||
-      [...next].some(([name, record]) => {
-        const prior = this.#files.get(name);
-        return (
-          record !== prior &&
-          (!prior ||
-            record.attributes !== prior.attributes ||
-            record.createdMs !== prior.createdMs ||
-            record.accessedMs !== prior.accessedMs ||
-            (!ignoreAutomaticTime && record.modifiedMs !== prior.modifiedMs) ||
-            !sameBytes(record.data.bytes, prior.data.bytes))
-        );
-      })
-    )
+      [...next].some(([name, record]) => changed(record, this.#files.get(name)))
+    ) {
       this.#revision++;
+      const slotChanged =
+        [...next].some(
+          ([name, record]) =>
+            gameSaveFileKind(name) === 'slot' && changed(record, this.#files.get(name)),
+        ) ||
+        [...this.#files.keys()].some(
+          (name) => gameSaveFileKind(name) === 'slot' && !next.has(name),
+        );
+      if (slotChanged) this.#slotRevision++;
+    }
     this.#files = next;
   }
   status() {
-    return { progress: this.#files.size > 0, revision: String(this.#revision) };
+    return {
+      progress: this.#files.size > 0,
+      revision: String(this.#revision),
+      slotRevision: String(this.#slotRevision),
+    };
   }
   export(signal) {
     signal?.throwIfAborted();

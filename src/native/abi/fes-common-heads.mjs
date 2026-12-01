@@ -274,11 +274,44 @@ const boundEntries = freeze(
     ]),
   ),
 );
+const engine19ExcludedHeads = new Set([
+  'baseimg_pri',
+  'decode',
+  'fontcom',
+  'force_redraw',
+  'fw_actcode',
+  'fw_activate',
+  'fw_auth',
+  'fw_destroy',
+  'fw_hash',
+  'fw_init',
+  'fw_limitpos',
+  'fw_status',
+  'fw_uniquecode',
+  'getweek',
+  'lockactive',
+  'rdraw',
+  'rwipe',
+  'savecopy',
+  'sendbtn',
+  'wbreak',
+  'xchgcursor',
+]);
 const reviewRegistrations = freeze([
+  {
+    shared: engine23CommonHeads.shared.filter((head) => !engine19ExcludedHeads.has(head)),
+    additions: engine23CommonHeads.additions,
+    reviews: [engine23WaitReview],
+  },
   {
     shared: engine23CommonHeads.shared,
     additions: engine23CommonHeads.additions,
     reviews: [engine23WaitReview],
+  },
+  {
+    shared: engine63.fes.commonHeads.shared.filter((head) => !head.startsWith('_redirect')),
+    additions: engine63.fes.commonHeads.additions,
+    reviews: [engine63WaitReview],
   },
   {
     shared: engine63.fes.commonHeads.shared,

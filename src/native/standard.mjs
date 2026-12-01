@@ -6,7 +6,7 @@ import { degreeToRadian, radianToDegree, x87AngleConversion } from '../ppi/numer
 import { nativeCalendar } from './calendar.mjs';
 import { nativeCommaFields, parseNativeResourceSelection } from './resource-selection.mjs';
 import { nativeABI } from './abi/index.mjs';
-import { nativeDataMapped, nativeDataPair } from './data-text.mjs';
+import { nativeDataMapped, nativeDataPair, narrowPairPolicy } from './data-text.mjs';
 import { nativeLogBytes } from '../kcs.mjs';
 
 const value = (n) => {
@@ -382,9 +382,10 @@ export function nativeStandard(id, args, m, services = {}) {
       requireArguments(2);
       const [bytes, start] = m.region(args[0], 1),
         limit = args[1] >>> 0,
-        pairs = services.profile
-          ? nativeABI(services.profile).text.characterLengthPairs
-          : undefined;
+        pairs = narrowPairPolicy(
+          services.narrowEncoding,
+          services.profile ? nativeABI(services.profile).text.characterLengthPairs : undefined,
+        );
       let at = start;
       for (let characters = 0; at < bytes.length && bytes[at]; characters++) {
         if (id === 0x18 && characters >= limit) break;
@@ -535,7 +536,11 @@ export function nativeStandard(id, args, m, services = {}) {
       const text = services.profile && nativeABI(services.profile).text;
       if (text?.doubleByteUnmappedSourceIsFalse && !nativeDataMapped(m, args[0])) return value(0);
       a = cstring(m, args[0]);
-      return value(Number(nativeDataPair(a, 0, text?.doubleBytePairs)));
+      return value(
+        Number(
+          nativeDataPair(a, 0, narrowPairPolicy(services.narrowEncoding, text?.doubleBytePairs)),
+        ),
+      );
     }
     case 0x29:
     case 0x2b: {
@@ -697,11 +702,14 @@ export function nativeStandard(id, args, m, services = {}) {
       requireArguments(1);
       a = id === 0x30 ? formatBytes(services, m, args[0]) : cstring(m, args[0]);
       if (a === undefined) return undefined;
-      const policy = services.profile
-        ? nativeABI(services.profile).text[
-            id === 0x2f ? 'characterLengthPairs' : 'formattedCharacterLengthPairs'
-          ]
-        : undefined;
+      const policy = narrowPairPolicy(
+        services.narrowEncoding,
+        services.profile
+          ? nativeABI(services.profile).text[
+              id === 0x2f ? 'characterLengthPairs' : 'formattedCharacterLengthPairs'
+            ]
+          : undefined,
+      );
       let count = 0;
       for (let at = 0; at < a.length; count++) at += nativeDataPair(a, at, policy) ? 2 : 1;
       return value(count);
@@ -710,9 +718,10 @@ export function nativeStandard(id, args, m, services = {}) {
       requireArguments(2);
       a = cstring(m, args[0]);
       b = cstring(m, args[1]);
-      const policy = services.profile
-        ? nativeABI(services.profile).text.characterLengthPairs
-        : undefined;
+      const policy = narrowPairPolicy(
+        services.narrowEncoding,
+        services.profile ? nativeABI(services.profile).text.characterLengthPairs : undefined,
+      );
       out = indexOfBytes(a, b, 0, policy ?? 'standard');
       return value(out < 0 ? a.length : out);
     }

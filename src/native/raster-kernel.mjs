@@ -13,6 +13,17 @@ const typedPixels = Object.getPrototypeOf(Uint8ClampedArray.prototype),
 
 // A previously owned publication retains its original intrinsic byte sink.
 // Ordinary bitmap providers keep their existing live method calls.
+export function ownedPixelsSource(input) {
+  return {
+    buffer: Reflect.apply(pixelBuffer, input, []),
+    byteOffset: Reflect.apply(pixelOffset, input, []),
+  };
+}
+
+export function copyOwnedBitmapRow(destination, at, sourceBuffer, sourceOffset, bytes) {
+  Reflect.apply(pixelSet, destination, [new OwnedPixels(sourceBuffer, sourceOffset, bytes), at]);
+}
+
 export function copyBitmapRow(destination, at, input, start, bytes, owned = false) {
   if (owned)
     Reflect.apply(pixelSet, destination, [
@@ -56,7 +67,12 @@ export function blendTypePixel(output, at, input, offset, opacity, mode, affine)
   const alpha = (((input[offset + 3] + 1) * (opacity & 65535)) >>> 8) & 255,
     destinationAlpha = output[at + 3];
   if (!alpha) {
-    if (!destinationAlpha) output.set([input[offset], input[offset + 1], input[offset + 2], 0], at);
+    if (!destinationAlpha) {
+      output[at] = input[offset];
+      output[at + 1] = input[offset + 1];
+      output[at + 2] = input[offset + 2];
+      output[at + 3] = 0;
+    }
     return;
   }
   let overlap = alpha * destinationAlpha,
@@ -103,7 +119,10 @@ function blendAffineBitmapPixel(output, at, input, offset, opacity) {
     destinationAlpha = output[at + 3];
   if (!alpha) return;
   if (alpha === 255 || !destinationAlpha) {
-    output.set([input[offset], input[offset + 1], input[offset + 2], alpha], at);
+    output[at] = input[offset];
+    output[at + 1] = input[offset + 1];
+    output[at + 2] = input[offset + 2];
+    output[at + 3] = alpha;
   } else if (destinationAlpha === 255) {
     for (let c = 0; c < 3; c++)
       output[at + c] += Math.imul(input[offset + c] - output[at + c], alpha) >> 8;
@@ -137,21 +156,110 @@ export function packedBitmapWords(bytes) {
     : null;
 }
 
+const BLEND_RECIPROCAL = Uint32Array.from({ length: 256 }, (_, i) =>
+  i ? Math.floor(65536 / i) : 0,
+);
+
 export function blendPackedRow(output, at, input, start, count, outputWords, inputWords, opacity) {
-  const dst = at / 4,
-    src = start / 4,
-    fullyOpaque = opacity === 255,
-    scale = opacity & 65535;
+  const dst = at >>> 2,
+    src = start >>> 2;
+  if (opacity === 255) {
+    for (let x = 0; x < count; x++) {
+      const source = inputWords[src + x],
+        target = outputWords[dst + x],
+        alpha = source >>> 24;
+      if (!target || alpha === 255) {
+        outputWords[dst + x] = source;
+        continue;
+      }
+      if (!alpha) continue;
+      const oldAlpha = target >>> 24;
+      if (!oldAlpha) {
+        outputWords[dst + x] = source;
+      } else if (oldAlpha === 255) {
+        const dr = target & 255,
+          dg = (target >>> 8) & 255,
+          db = (target >>> 16) & 255,
+          nr = (dr + (Math.imul((source & 255) - dr, alpha) >> 8)) & 255,
+          ng = (dg + (Math.imul(((source >>> 8) & 255) - dg, alpha) >> 8)) & 255,
+          nb = (db + (Math.imul(((source >>> 16) & 255) - db, alpha) >> 8)) & 255;
+        outputWords[dst + x] = (nr | (ng << 8) | (nb << 16) | 0xff000000) >>> 0;
+      } else {
+        const overlap = Math.imul(alpha, oldAlpha) >> 8,
+          srcOnly = Math.imul(256 - oldAlpha, alpha) >> 8,
+          destOnly = Math.imul(256 - alpha, oldAlpha) >> 8,
+          total = (overlap + srcOnly + destOnly) | 1,
+          reciprocal = BLEND_RECIPROCAL[total],
+          srcWeight = overlap + srcOnly,
+          nr =
+            (Math.imul((source & 255) * srcWeight + (target & 255) * destOnly, reciprocal) >>> 16) &
+            255,
+          ng =
+            (Math.imul(
+              ((source >>> 8) & 255) * srcWeight + ((target >>> 8) & 255) * destOnly,
+              reciprocal,
+            ) >>>
+              16) &
+            255,
+          nb =
+            (Math.imul(
+              ((source >>> 16) & 255) * srcWeight + ((target >>> 16) & 255) * destOnly,
+              reciprocal,
+            ) >>>
+              16) &
+            255;
+        outputWords[dst + x] = (nr | (ng << 8) | (nb << 16) | ((total & 255) << 24)) >>> 0;
+      }
+    }
+    return;
+  }
+  const scale = opacity & 65535;
   for (let x = 0; x < count; x++) {
     const source = inputWords[src + x],
       target = outputWords[dst + x],
-      color = fullyOpaque
-        ? source
-        : (source & 0x00ffffff) | (((((source >>> 24) + 1) * scale) >>> 8) << 24),
-      alpha = color >>> 24;
-    // A zero destination takes the source's RGB even when its alpha is zero.
-    if (!target || alpha === 255 || (alpha && !(target >>> 24))) outputWords[dst + x] = color;
-    else if (alpha) blendBitmapPixel(output, at + x * 4, input, start + x * 4, opacity);
+      alpha = ((((source >>> 24) + 1) * scale) >>> 8) & 255;
+    if (!target || alpha === 255) {
+      outputWords[dst + x] = ((source & 0x00ffffff) | (alpha << 24)) >>> 0;
+      continue;
+    }
+    if (!alpha) continue;
+    const oldAlpha = target >>> 24;
+    if (!oldAlpha) {
+      outputWords[dst + x] = ((source & 0x00ffffff) | (alpha << 24)) >>> 0;
+    } else if (oldAlpha === 255) {
+      const dr = target & 255,
+        dg = (target >>> 8) & 255,
+        db = (target >>> 16) & 255,
+        nr = (dr + (Math.imul((source & 255) - dr, alpha) >> 8)) & 255,
+        ng = (dg + (Math.imul(((source >>> 8) & 255) - dg, alpha) >> 8)) & 255,
+        nb = (db + (Math.imul(((source >>> 16) & 255) - db, alpha) >> 8)) & 255;
+      outputWords[dst + x] = (nr | (ng << 8) | (nb << 16) | 0xff000000) >>> 0;
+    } else {
+      const overlap = Math.imul(alpha, oldAlpha) >> 8,
+        srcOnly = Math.imul(256 - oldAlpha, alpha) >> 8,
+        destOnly = Math.imul(256 - alpha, oldAlpha) >> 8,
+        total = (overlap + srcOnly + destOnly) | 1,
+        reciprocal = BLEND_RECIPROCAL[total],
+        srcWeight = overlap + srcOnly,
+        nr =
+          (Math.imul((source & 255) * srcWeight + (target & 255) * destOnly, reciprocal) >>> 16) &
+          255,
+        ng =
+          (Math.imul(
+            ((source >>> 8) & 255) * srcWeight + ((target >>> 8) & 255) * destOnly,
+            reciprocal,
+          ) >>>
+            16) &
+          255,
+        nb =
+          (Math.imul(
+            ((source >>> 16) & 255) * srcWeight + ((target >>> 16) & 255) * destOnly,
+            reciprocal,
+          ) >>>
+            16) &
+          255;
+      outputWords[dst + x] = (nr | (ng << 8) | (nb << 16) | ((total & 255) << 24)) >>> 0;
+    }
   }
 }
 
@@ -173,12 +281,30 @@ export function rasterizeRetainedBitmap(
   } = {},
 ) {
   if (!item.visible || !item.alpha || !state.width || !state.height) return;
+  let hasAlpha = false;
+  if (state.bpp === 4) {
+    if (state.alphaHint === 2) hasAlpha = true;
+    else if (!state.alphaHint) {
+      const pixelWords = packedBitmapWords(pixels);
+      if (pixelWords) {
+        for (let i = 0; i < pixelWords.length; i++) {
+          if (pixelWords[i] >>> 24 !== 255) {
+            hasAlpha = true;
+            break;
+          }
+        }
+      } else {
+        for (let i = 3; i < pixels.length; i += 4) {
+          if (pixels[i] !== 255) {
+            hasAlpha = true;
+            break;
+          }
+        }
+      }
+    }
+  }
   const mask = state.mask ?? 0,
     blend = state.blendType ?? 0,
-    hasAlpha =
-      state.bpp === 4 &&
-      (state.alphaHint === 2 ||
-        (!state.alphaHint && pixels.some((v, i) => i % 4 === 3 && v !== 255))),
     copy = item.alpha === 255 && !hasAlpha,
     useBlend = Boolean(blend && !copy),
     clip = [
@@ -295,20 +421,20 @@ export function rasterizeRetainedBitmap(
       continue;
     }
     if (normal && state.bpp === 3) {
-      for (let column = 0; column < count; column++)
-        output.set(
-          [
-            input[start + column * 4],
-            input[start + column * 4 + 1],
-            input[start + column * 4 + 2],
-            255,
-          ],
-          at + column * 4,
-        );
+      for (let column = 0, s = start, d = at; column < count; column++, s += 4, d += 4) {
+        output[d] = input[s];
+        output[d + 1] = input[s + 1];
+        output[d + 2] = input[s + 2];
+        output[d + 3] = 255;
+      }
       continue;
     }
-    if (preserveTransparentRGB && normal && area[0] > 0 && emptyPixel(output, at - 4))
-      output.set([input[start], input[start + 1], input[start + 2], 0], at - 4);
+    if (preserveTransparentRGB && normal && area[0] > 0 && emptyPixel(output, at - 4)) {
+      output[at - 4] = input[start];
+      output[at - 3] = input[start + 1];
+      output[at - 2] = input[start + 2];
+      output[at - 1] = 0;
+    }
     if (copyToClear) output.set(input.subarray(start, start + count * 4), at);
     else if (packedBlend)
       blendPackedRow(output, at, input, start, count, outputWords, inputWords, item.alpha);
@@ -333,7 +459,11 @@ export function rasterizeRetainedBitmap(
       }
     const end = at + count * 4,
       last = start + (count - 1) * 4;
-    if (preserveTransparentRGB && normal && area[2] < width && emptyPixel(output, end))
-      output.set([input[last], input[last + 1], input[last + 2], 0], end);
+    if (preserveTransparentRGB && normal && area[2] < width && emptyPixel(output, end)) {
+      output[end] = input[last];
+      output[end + 1] = input[last + 1];
+      output[end + 2] = input[last + 2];
+      output[end + 3] = 0;
+    }
   }
 }

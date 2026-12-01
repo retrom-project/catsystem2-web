@@ -2,8 +2,10 @@
 // Task 8 predates STRING: it owns forty-byte cells and a separate schedule.
 import { nativeTextUnits } from './text-scanner.mjs';
 import { parseNativeIntegerPrefix } from './standard.mjs';
+import { narrowPunctuation, normalizeNarrowEncoding } from './data-text.mjs';
 export class LegacyTextState {
-  constructor() {
+  constructor(narrowEncoding = 'cp932') {
+    this.narrowEncoding = normalizeNarrowEncoding(narrowEncoding);
     this.words = new Int32Array(476);
     this.words[470] = 0xff000000;
     for (let i = 471; i <= 475; i++) this.words[i] = 20;
@@ -48,7 +50,12 @@ export class LegacyTextState {
   }
   glyph(code) {
     if (this.rows.length + 1 >= this.w(192)) return false;
-    if (this.w(469) && !this.rows.length && code === 0x8175) this.w(468, 1);
+    if (
+      this.w(469) &&
+      !this.rows.length &&
+      code === narrowPunctuation(this.narrowEncoding).quoteOpen
+    )
+      this.w(468, 1);
     else if (!code) return this.newline();
     const size = this.w(183),
       advance = code > 255 ? size : Math.trunc((size - 3) / 2) + 4;

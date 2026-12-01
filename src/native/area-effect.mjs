@@ -8,7 +8,6 @@ import { NativeBitmap } from './image.mjs';
 import { flipBitmapRows } from './raster-kernel.mjs';
 import {
   blendAreaPixels,
-  physicalPixel,
   prepareAreaWipeSource,
   prepareLegacyAreaColors,
 } from './area-effect-pixels.mjs';
@@ -115,6 +114,13 @@ export class NativeAreaEffectTask {
     return ((this.record.effectiveFrame ?? 0) - (this.record.pausedFrames ?? 0)) >>> 0;
   }
   async releaseWork() {
+    this.texturePublication = null;
+    this.lastChanged = null;
+    this.diffBounds = null;
+    this.diffSourceRevision = -1;
+    this.diffDestinationRevision = -1;
+    this.vramDiffOnly = false;
+    this.vramExpectedRevision = -1;
     if (this.state.work) await this.world.graphics.images.release(this.state.work);
     this.state.work = 0;
     for (const { handle } of this.state.imports) await this.world.graphics.images.release(handle);
@@ -508,6 +514,93 @@ export class NativeAreaEffectTask {
           : undefined,
       );
     state.work = images.create(state.width, state.height, this.record.id);
+    this.diffBounds = null;
+    this.diffSourceRevision = -1;
+    this.diffDestinationRevision = -1;
+    this.vramDiffOnly = false;
+    this.vramExpectedRevision = -1;
+    let sourcePixels = null;
+    if (
+      this.record.kind === 27 &&
+      !state.imports.length &&
+      target &&
+      input.state.bpp === 4 &&
+      target.state.bpp === 4
+    ) {
+      sourcePixels = await input.pixels();
+      const targetPixels = await target.pixels();
+      if ((sourcePixels.byteOffset & 3) === 0 && (targetPixels.byteOffset & 3) === 0) {
+        const src32 = new Uint32Array(
+            sourcePixels.buffer,
+            sourcePixels.byteOffset,
+            sourcePixels.byteLength >>> 2,
+          ),
+          dst32 = new Uint32Array(
+            targetPixels.buffer,
+            targetPixels.byteOffset,
+            targetPixels.byteLength >>> 2,
+          ),
+          sw = input.width,
+          sh = input.height,
+          dw = target.width,
+          dh = target.height;
+        let minX = state.width,
+          minY = state.height,
+          maxX = -1,
+          maxY = -1;
+        for (let y = 0; y < state.height; y++) {
+          let si = (sh - 1 - (sy + y)) * sw + sx,
+            di = (dh - 1 - (dy + y)) * dw + dx;
+          for (let x = 0; x < state.width; x++, si++, di++) {
+            if (src32[si] !== dst32[di]) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        this.diffBounds = maxX >= minX ? [minX, minY, maxX + 1, maxY + 1] : [0, 0, 0, 0];
+        this.diffSourceRevision = input.state.revision;
+        this.diffDestinationRevision = target.state.revision;
+        if (this.world.graphics.hasOrdinaryBitmapOutput && this.world.graphics.vramHandle) {
+          const vram = images.get(this.world.graphics.vramHandle),
+            [ox, oy] = state.output;
+          if (
+            vram &&
+            !vram.canvasDirty &&
+            vram.state.rgba &&
+            (vram.state.rgba.byteOffset & 3) === 0 &&
+            ox >= 0 &&
+            oy >= 0 &&
+            ox + state.width <= vram.width &&
+            oy + state.height <= vram.height
+          ) {
+            const vram32 = new Uint32Array(
+                vram.state.rgba.buffer,
+                vram.state.rgba.byteOffset,
+                vram.state.rgba.byteLength >>> 2,
+              ),
+              vw = vram.width;
+            let matches = true;
+            for (let y = 0; y < state.height && matches; y++) {
+              let si = (sh - 1 - (sy + y)) * sw + sx,
+                vi = (oy + y) * vw + ox;
+              for (let x = 0; x < state.width; x++, si++, vi++) {
+                if (src32[si] !== vram32[vi]) {
+                  matches = false;
+                  break;
+                }
+              }
+            }
+            if (matches) {
+              this.vramDiffOnly = true;
+              this.vramExpectedRevision = vram.state.revision;
+            }
+          }
+        }
+      }
+    }
     // These receivers allocate a zeroed surface; normal drawing writes it later.
     if (this.positionedWipeMask || this.blankWork) {
       state.initialized = true;
@@ -515,15 +608,18 @@ export class NativeAreaEffectTask {
     }
     const bitmap = images.get(state.work),
       pixels = await bitmap.pixels(),
-      sourcePixels = await input.pixels();
-    for (let y = 0; y < state.height; y++)
-      for (let x = 0; x < state.width; x++) {
-        const at = physicalPixel(input, sx + x, sy + y),
-          out = physicalPixel(bitmap, x, y);
-        pixels.set(sourcePixels.subarray(at, at + 4), out);
-        if (input.state.bpp === 3) pixels[out + 3] = 255;
-        if (alpha && state.fadeIn) pixels[out + 3] = 0;
-      }
+      rowBytes = state.width * 4;
+    sourcePixels ??= await input.pixels();
+    for (let y = 0; y < state.height; y++) {
+      const at = ((input.height - 1 - (sy + y)) * input.width + sx) * 4,
+        out = (state.height - 1 - y) * rowBytes;
+      pixels.set(sourcePixels.subarray(at, at + rowBytes), out);
+    }
+    if (input.state.bpp === 3) {
+      for (let out = 3; out < pixels.length; out += 4) pixels[out] = 255;
+    } else if (alpha && state.fadeIn) {
+      for (let out = 3; out < pixels.length; out += 4) pixels[out] = 0;
+    }
     await bitmap.changed();
     state.initialized = true;
   }
@@ -553,41 +649,101 @@ export class NativeAreaEffectTask {
       destination = await read(state.destination),
       mask = await read(state.mask),
       work = images.get(state.work);
-    blendAreaPixels(
-      {
-        ...state,
-        kind: this.record.kind,
-        source,
-        destination,
-        mask,
-        elapsed,
-        positionedWipeMask: this.positionedWipeMask,
-      },
-      await work.pixels(),
-    );
+    const vram = this.world.graphics.vramHandle ? images.get(this.world.graphics.vramHandle) : null;
+    if (this.vramDiffOnly && (!vram || vram.state.revision !== this.vramExpectedRevision))
+      this.vramDiffOnly = false;
+    const useBounds =
+      this.record.kind === 27 &&
+      this.diffBounds &&
+      !state.imports.length &&
+      (!this.blankWork || this.vramDiffOnly) &&
+      source?.revision === this.diffSourceRevision &&
+      destination?.revision === this.diffDestinationRevision;
+    if (!useBounds) {
+      this.diffBounds = null;
+      this.vramDiffOnly = false;
+    }
+    this.lastChanged =
+      blendAreaPixels(
+        {
+          ...state,
+          kind: this.record.kind,
+          source,
+          destination,
+          mask,
+          elapsed,
+          positionedWipeMask: this.positionedWipeMask,
+          bounds: useBounds ? this.diffBounds : null,
+        },
+        await work.pixels(),
+      ) ?? null;
     await work.changed();
   }
-  async upload(handle, origin = [0, 0], offset = null, extent = null) {
+  async upload(handle, origin = [0, 0], offset = null, extent = null, changed = null) {
     const state = this.state,
       [width, height] = extent ?? [state.width, state.height],
       bitmap = this.world.graphics.images.get(handle),
       frame = await bitmap.frame(),
-      rgba = flipBitmapRows(frame.rgba, frame.width, frame.height);
+      targetOffset = offset ?? [state.output[0] - origin[0], state.output[1] - origin[1]],
+      region = [
+        origin[0],
+        origin[1],
+        Math.min(frame.width, origin[0] + width),
+        Math.min(frame.height, origin[1] + height),
+      ];
+    if (this.world.graphics.hasOrdinaryBitmapOutput && bitmap.state.bpp !== 3) {
+      const vram = this.world.graphics.vramHandle
+        ? this.world.graphics.images.get(this.world.graphics.vramHandle)
+        : null;
+      if (
+        this.vramDiffOnly &&
+        (!vram ||
+          vram.state.revision !== this.vramExpectedRevision ||
+          (handle !== state.work &&
+            !(
+              handle === state.destination && bitmap.state.revision === this.diffDestinationRevision
+            )))
+      )
+        this.vramDiffOnly = false;
+      if (this.vramDiffOnly && this.diffBounds && this.record.kind === 27 && !offset && !extent) {
+        const [bx0, by0, bx1, by1] = this.diffBounds;
+        if (bx1 <= bx0 || by1 <= by0) return;
+        const subRegion = [
+          origin[0] + bx0,
+          origin[1] + by0,
+          Math.min(frame.width, origin[0] + bx1),
+          Math.min(frame.height, origin[1] + by1),
+        ];
+        await this.world.graphics.output(bitmap, targetOffset, subRegion, { flipY: true });
+        const currentVRAM = this.world.graphics.vramHandle
+          ? this.world.graphics.images.get(this.world.graphics.vramHandle)
+          : null;
+        if (currentVRAM === vram) this.vramExpectedRevision = currentVRAM.state.revision;
+        else this.vramDiffOnly = false;
+        return;
+      }
+      const tracks =
+        Boolean(changed) &&
+        handle === state.work &&
+        region[0] === 0 &&
+        region[1] === 0 &&
+        region[2] === frame.width &&
+        region[3] === frame.height;
+      const publication = await this.world.graphics.output(bitmap, targetOffset, region, {
+        flipY: true,
+        retained: tracks ? { previous: this.texturePublication ?? null, changed } : null,
+      });
+      this.texturePublication = tracks ? (publication ?? null) : null;
+      return;
+    }
+    this.texturePublication = null;
+    const rgba = flipBitmapRows(frame.rgba, frame.width, frame.height);
     if (bitmap.state.bpp === 3) for (let at = 3; at < rgba.length; at += 4) rgba[at] = 255;
     const physical = new NativeBitmap(this.world.graphics.images, {
       ...bitmap.state,
       rgba,
     });
-    await this.world.graphics.output(
-      physical,
-      offset ?? [state.output[0] - origin[0], state.output[1] - origin[1]],
-      [
-        origin[0],
-        origin[1],
-        Math.min(frame.width, origin[0] + width),
-        Math.min(frame.height, origin[1] + height),
-      ],
-    );
+    await this.world.graphics.output(physical, targetOffset, region);
   }
   async finish() {
     const state = this.state,
@@ -626,12 +782,25 @@ export class NativeAreaEffectTask {
         state.blendHeight,
       ]);
     else
-      await this.upload(state.work, alpha ? state.maskOrigin : [0, 0], alpha ? state.output : null);
+      await this.upload(
+        state.work,
+        alpha ? state.maskOrigin : [0, 0],
+        alpha ? state.output : null,
+        null,
+        this.lastChanged,
+      );
   }
   snapshot() {
     return { state: structuredClone(this.state), rainGraph: this.rainGraph?.snapshot() ?? null };
   }
   restore(saved) {
+    this.texturePublication = null;
+    this.lastChanged = null;
+    this.diffBounds = null;
+    this.diffSourceRevision = -1;
+    this.diffDestinationRevision = -1;
+    this.vramDiffOnly = false;
+    this.vramExpectedRevision = -1;
     this.state = structuredClone(saved.state);
     if (saved.rainGraph) {
       const sequence = this.world.graphics.renderSequence;

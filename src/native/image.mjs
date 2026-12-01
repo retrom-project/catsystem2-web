@@ -71,6 +71,12 @@ export function nativeBitmapState(bitmap) {
 export function nativeBitmapStorageOwned(bitmap) {
   if (!ownedBitmaps.has(bitmap) || Object.getPrototypeOf(bitmap) !== NativeBitmap.prototype)
     return false;
+  if (
+    bitmap.dataHandle &&
+    bitmap.registry?.nativeMemory?.refs?.data?.has(bitmap.dataHandle) &&
+    !bitmap.registry.nativeMemory.isOwned?.(bitmap.dataHandle)
+  )
+    return false;
   const state = nativeBitmapState(bitmap);
   if (!ownedBitmapStates.has(state) || borrowedBitmapStates.has(state)) return false;
   const view = Object.getOwnPropertyDescriptor(state, 'rgba')?.value;
@@ -153,16 +159,32 @@ const intersect = (a, b) => {
   return rect[0] < rect[2] && rect[1] < rect[3] ? rect : [0, 0, 0, 0];
 };
 
+function cloneBitmapState(state) {
+  const out = {};
+  for (const [key, value] of Object.entries(state)) {
+    if (key === 'owner') continue;
+    if (value === null || typeof value !== 'object') out[key] = value;
+    else if (value instanceof Uint8ClampedArray || value instanceof Uint8Array)
+      out[key] = value.slice();
+    else if (
+      Array.isArray(value) &&
+      (value.length === 0 || value.every((item) => item === null || typeof item !== 'object'))
+    )
+      out[key] = value.slice();
+    else out[key] = structuredClone(value);
+  }
+  return out;
+}
+
 export class NativeBitmap {
   constructor(registry, state, { dataHandle = 0, owner = state?.owner ?? null } = {}) {
     ownedBitmaps.add(this);
     this.registry = registry;
     this.dataHandle = dataHandle;
     this.owner = owner;
-    this._state = state ? structuredClone(state) : null;
+    this._state = state ? cloneBitmapState(state) : null;
     if (this._state) {
       ownedBitmapStates.add(this._state);
-      delete this._state.owner;
       this._state.revision ??= 0;
     }
     this.cachedFrame = null;
@@ -454,16 +476,36 @@ export class NativeBitmap {
   }
   async fill(x, y, width, height, color) {
     settleBitmapObservation(this);
-    const rect = intersect(
-      [x | 0, y | 0, (x + width) | 0, (y + height) | 0],
-      [0, 0, this.width, this.height],
-    );
+    const w = this.width,
+      h = this.height,
+      rect = intersect([x | 0, y | 0, (x + width) | 0, (y + height) | 0], [0, 0, w, h]);
     if (rect[0] === rect[2] || rect[1] === rect[3]) return false;
     const rgba = await nativeBitmapPixels(this),
-      value = [(color >>> 16) & 255, (color >>> 8) & 255, color & 255, color >>> 24];
-    for (let row = rect[1]; row < rect[3]; row++)
-      for (let column = rect[0]; column < rect[2]; column++)
-        rgba.set(value, (row * this.width + column) * 4);
+      r = (color >>> 16) & 255,
+      g = (color >>> 8) & 255,
+      b = color & 255,
+      a = color >>> 24,
+      words = packedBitmapWords(rgba);
+    if (words) {
+      const packed = (r | (g << 8) | (b << 16) | (a << 24)) >>> 0;
+      if (rect[0] === 0 && rect[2] === w) words.fill(packed, rect[1] * w, rect[3] * w);
+      else
+        for (let row = rect[1]; row < rect[3]; row++) {
+          const base = row * w;
+          words.fill(packed, base + rect[0], base + rect[2]);
+        }
+    } else {
+      for (let row = rect[1]; row < rect[3]; row++) {
+        let at = (row * w + rect[0]) * 4;
+        const end = (row * w + rect[2]) * 4;
+        for (; at < end; at += 4) {
+          rgba[at] = r;
+          rgba[at + 1] = g;
+          rgba[at + 2] = b;
+          rgba[at + 3] = a;
+        }
+      }
+    }
     nativeBitmapState(this).source = null;
     await this.changed();
     return true;
@@ -679,32 +721,49 @@ function averageBitmapCells(source, width, height, nextWidth, nextHeight) {
   return pixels;
 }
 
+const BLEND_RECIPROCAL = Uint32Array.from({ length: 256 }, (_, i) =>
+  i ? Math.floor(65536 / i) : 0,
+);
+const defaultTypedSet = ordinaryTypedProperties.get('set')?.value;
+
+function writeBlendPixel(destination, at, r, g, b, a) {
+  if (destination.set === defaultTypedSet) {
+    destination[at] = r;
+    destination[at + 1] = g;
+    destination[at + 2] = b;
+    destination[at + 3] = a;
+  } else destination.set([r, g, b, a], at);
+}
+
 export function blendBitmapPixel(destination, at, source, src, opacity = 255) {
   const alpha = (((source[src + 3] + 1) * (opacity & 65535)) >>> 8) & 255,
     oldAlpha = destination[at + 3];
   if (alpha === 0) {
-    if (destination.subarray(at, at + 4).every((v) => !v))
-      destination.set([source[src], source[src + 1], source[src + 2], alpha], at);
-  } else if (alpha === 255 || oldAlpha === 0)
-    destination.set([source[src], source[src + 1], source[src + 2], alpha], at);
-  else if (oldAlpha === 255) {
-    for (let c = 0; c < 3; c++)
-      destination[at + c] += Math.imul(source[src + c] - destination[at + c], alpha) >> 8;
+    if (!destination[at] && !destination[at + 1] && !destination[at + 2] && !oldAlpha)
+      writeBlendPixel(destination, at, source[src], source[src + 1], source[src + 2], 0);
+  } else if (alpha === 255 || oldAlpha === 0) {
+    writeBlendPixel(destination, at, source[src], source[src + 1], source[src + 2], alpha);
+  } else if (oldAlpha === 255) {
+    destination[at] += Math.imul(source[src] - destination[at], alpha) >> 8;
+    destination[at + 1] += Math.imul(source[src + 1] - destination[at + 1], alpha) >> 8;
+    destination[at + 2] += Math.imul(source[src + 2] - destination[at + 2], alpha) >> 8;
   } else {
     const overlap = Math.imul(alpha, oldAlpha) >> 8,
-      srcOnly = Math.imul(256 - oldAlpha, alpha) >> 8;
-    const destOnly = Math.imul(256 - alpha, oldAlpha) >> 8,
+      srcOnly = Math.imul(256 - oldAlpha, alpha) >> 8,
+      destOnly = Math.imul(256 - alpha, oldAlpha) >> 8,
       total = (overlap + srcOnly + destOnly) | 1,
-      reciprocal = Math.floor(65536 / total);
-    for (let c = 0; c < 3; c++)
-      destination[at + c] =
-        (Math.imul(
-          source[src + c] * (overlap + srcOnly) + destination[at + c] * destOnly,
-          reciprocal,
-        ) >>>
-          16) &
-        255;
-    destination[at + 3] = total & 255;
+      reciprocal = BLEND_RECIPROCAL[total],
+      srcWeight = overlap + srcOnly;
+    writeBlendPixel(
+      destination,
+      at,
+      (Math.imul(source[src] * srcWeight + destination[at] * destOnly, reciprocal) >>> 16) & 255,
+      (Math.imul(source[src + 1] * srcWeight + destination[at + 1] * destOnly, reciprocal) >>> 16) &
+        255,
+      (Math.imul(source[src + 2] * srcWeight + destination[at + 2] * destOnly, reciprocal) >>> 16) &
+        255,
+      total & 255,
+    );
   }
 }
 
@@ -1002,7 +1061,7 @@ export class NativeImages {
       this.assets.set(key, asset);
       while (this.assets.size > 32) this.assets.delete(this.assets.keys().next().value);
       bitmap = new NativeBitmap(this, metadata, { owner });
-      if (ownsPixels) bitmap.state.rgba = state.rgba;
+      if (ownsPixels) nativeBitmapState(bitmap).rgba = state.rgba;
     }
     this.world.imageLoaded?.({ file, frameID: id, owner, native: 'image' });
     return this.add(bitmap);
@@ -1050,8 +1109,8 @@ export class NativeImages {
       else if (next) {
         const destination = this.get(handle),
           source = this.get(next),
-          x = source.state.offsetX - destination.state.offsetX,
-          y = source.state.offsetY - destination.state.offsetY;
+          x = nativeBitmapState(source).offsetX - nativeBitmapState(destination).offsetX,
+          y = nativeBitmapState(source).offsetY - nativeBitmapState(destination).offsetY;
         try {
           if (physical) {
             const dx = Math.max(0, x),

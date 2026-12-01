@@ -522,7 +522,7 @@ test('exported raw-type gate table records explicit no-ops, getid ABI output and
   assert.deepEqual(FES_IMAGE_CONTROL_TYPE_GATES.setanm.types, [2, 6]);
   assert.equal(FES_IMAGE_CONTROL_TYPE_GATES.setanm.otherwise, 'no-op');
   assert.equal(FES_IMAGE_CONTROL_TYPE_GATES.getid.otherwise, 'write-reference-address');
-  assert.deepEqual(FES_IMAGE_CONTROL_TYPE_GATES.userfont.types, [11, 12, 21, 24, 29, 37, 38]);
+  assert.deepEqual(FES_IMAGE_CONTROL_TYPE_GATES.userfont.types, [11, 12, 21, 24, 29, 37, 38, 39]);
   assert.equal(FES_IMAGE_CONTROL_TYPE_GATES.mcpend.types, null);
   assert.equal(FES_IMAGE_CONTROL_TYPE_GATES.mcpend.otherwise, 'apply');
 });

@@ -66,7 +66,7 @@ const effectTypes = new Set([7, 8, 26, 27, 30, 31, 32]);
 const screenVerbs = new Set(['rdraw', 'rwipe', 'wbreak', 'rwmos', 'rfmos']);
 const imageEntryTypes = new Set([1, 2, 6, 11, 12, 16, 17, 18, 19, 20, 22]);
 const soundTypes = new Set([9, 10]);
-const textTypes = new Set([21, 29, 37]);
+const textTypes = new Set([21, 29, 37, 39]);
 const textSelectionCommands = new Set([
   'clear',
   'apendmark',
@@ -327,6 +327,7 @@ export class FESCoordinator {
       // dynamic create retains the collection's independent count0 behavior.
       if (!count) count = 1;
       const created = this.collection.create(type, reference.nameBytes, count, { scalar });
+      this.registerObjectNames(reference.nameBytes, created);
       if (type === 'BUTTON')
         this.instance.keyNames.add(fesByteView(this.collection.reference(created[0]).nameBytes));
     }
@@ -336,10 +337,23 @@ export class FESCoordinator {
         await this.definitions.rowCompiled(compiled, row.target, row.values);
     }
   }
+  registerObjectNames(name, created) {
+    if (!nativeABI(this.world?.profile).fes?.registerObjectHandlesInBank) return;
+    const record = this.world.objects.objects.get(this.instance.player.nativeOwner),
+      bank = record && this.world.runtime.variableBank(record, false),
+      key = this.instance.nativeVariableContextKey ?? this.instance.player.nativeVariableContextKey;
+    if (!bank || !key || !bank.selectContext(key)) return;
+    for (let index = 0; index < created.length; index++) {
+      const object = created[index];
+      if (object) bank.setName(name, index, object.handle);
+    }
+  }
   createObjects(typeIndex, name, count) {
     const type = (this.definitionTypes ?? FES_OBJECT_DEFINITION_ORDER)[typeIndex];
     if (!type) throw new Error('Unknown FES object factory index ' + typeIndex);
-    return this.collection.create(type, name, count);
+    const created = this.collection.create(type, name, count);
+    this.registerObjectNames?.(name, created);
+    return created;
   }
   topObject() {
     if (!this.top) {
@@ -962,7 +976,7 @@ export class FESCoordinator {
       await this.effects.model.allocate(effect);
       entry.effectTaskID = effect.taskId;
       entry.effectOwnedBitmaps = effect.ownedBitmaps.slice();
-    } else if (![3, 4, 9, 10, 24, 25, 29, 33, 36, 37, 38].includes(type))
+    } else if (![3, 4, 9, 10, 24, 25, 29, 33, 36, 37, 38, 39].includes(type))
       throw new Error('Unimplemented FES resource allocator raw' + type);
     for (const id of [
       entry.cleanupTaskID,
@@ -1043,7 +1057,7 @@ export class FESCoordinator {
         !soundTypes.has(type) &&
         type !== 21 &&
         type !== 29 &&
-        !(type === 37 && nativeABI(this.world.profile).capabilities.utf8Text)
+        !((type === 37 || type === 39) && nativeABI(this.world.profile).capabilities.utf8Text)
       )
         continue;
       const object = this.collection.lookup(entry.nameBytes, entry.index);
@@ -1072,7 +1086,7 @@ export class FESCoordinator {
     const type = entry.savedType;
     if (imageEntryTypes.has(type)) await this.images.cleanupEntry(this.instance, entry);
     else if ([3, 4, 33, 36].includes(type)) await this.requestDestroy(entry.previousTaskID);
-    else if ([13, 14, 15, 21, 29, 37].includes(type))
+    else if ([13, 14, 15, 21, 29, 37, 39].includes(type))
       await this.requestDestroy(entry.cleanupTaskID);
     else if ([7, 8, 26, 27, 30].includes(type)) {
       await this.requestDestroy(entry.effectTaskID);
@@ -1306,7 +1320,8 @@ export class FESCoordinator {
       let division = 0;
       for (let at = first; at < count; at++) {
         const object = lookup(at);
-        if (object?.nativeType === 29) division = this.strings.state(object).division;
+        if (object?.nativeType === 29 || object?.nativeType === 39)
+          division = this.strings.state(object).division;
       }
       instance.setLocal(0, division);
       return 0;
@@ -1329,7 +1344,7 @@ export class FESCoordinator {
         const type = object.nativeType;
         if (
           verb === 'insert'
-            ? type === 29
+            ? type === 29 || type === 39
             : verb === 'linecnt'
               ? type === 21 || type === 37
               : textTypes.has(type)
@@ -1351,7 +1366,7 @@ export class FESCoordinator {
         if (
           !object ||
           !this.strings.supports(object) ||
-          (verb === 'name' && object.nativeType !== 29)
+          (verb === 'name' && object.nativeType !== 29 && object.nativeType !== 39)
         )
           continue;
         await this.strings.command(instance, object, verb, args, { ...context, inputBytes });
@@ -1435,7 +1450,7 @@ export class FESCoordinator {
         if (resourcesOnly) await this.controls.setSleepVisibility(instance, object, sleeping);
         else await this.controls.update(instance, object);
       } else if (
-        [3, 4, 21, 29, 33, 36, 37].includes(object.nativeType) &&
+        [3, 4, 21, 29, 33, 36, 37, 39].includes(object.nativeType) &&
         object.nativeTaskID != null
       )
         await world.sendEngine(

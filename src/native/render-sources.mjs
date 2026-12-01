@@ -293,6 +293,7 @@ export class NativeRenderSources {
 }
 export function installNativeRenderSources(world) {
   const sources = (world.renderSources = new NativeRenderSources(world));
+  if (nativeABI(world.profile).messages.legacyTailSlots) return;
   for (const { id } of NATIVE_RENDER_SOURCE_CONTRACTS)
     world.runtime.register('main', id, (args, machine, task, scheduler) =>
       sources.apply(id, args, machine, task, scheduler),

@@ -7,7 +7,7 @@ import { EmoteProfiles } from './emote/profiles.mjs';
 import { EmoteRuntime } from './emote/runtime.mjs';
 import { EmoteGL } from './render/emote-gl.mjs';
 import { CanvasRenderer } from './render/canvas.mjs';
-import { CanvasTextGlyphs } from './render/native-text.mjs';
+import { CanvasTextGlyphs, CJK_TEXT_FALLBACKS, FIXED_TEXT_FAMILY } from './render/native-text.mjs';
 import { AudioMixer } from './audio.mjs';
 import { SaveStore } from './saves.mjs';
 import { parseXML, XMLNode } from './xml.mjs';
@@ -22,7 +22,9 @@ import { NativeWorld } from './native/world.mjs';
 import { NativeConfiguration } from './native/config.mjs';
 import { NativeFileStorage } from './native/storage.mjs';
 import { parseNativeXML } from './native/xml.mjs';
-import { nativeABI, NATIVE_ABIS } from './native/abi/index.mjs';
+import { nativeABI } from './native/abi/index.mjs';
+import { detectNarrowEncodingFromBytes, normalizeNarrowEncoding } from './native/data-text.mjs';
+import { NativeSceneReader } from './native/scene-data.mjs';
 import { loadNativeFreeType } from './native/font-backend.mjs';
 import { loadNativeZlib } from './native/zlib.mjs';
 import { NativeInputBindings } from './native/input-bindings.mjs';
@@ -31,17 +33,17 @@ import { browserWindowsLanguageID } from './native/windows-language-ids.mjs';
 import { NativeSteam } from './native/steam.mjs';
 import { requireCheckpointRestoreOwner } from './native/original-adapter.mjs';
 
-export async function prepareBrowserModules({ signal, prepareSceneWorkers = false } = {}) {
+export async function prepareBrowserModules({
+  signal,
+  profile = null,
+  prepareSceneWorkers = false,
+} = {}) {
   signal?.throwIfAborted();
-  const freeTypeVersions = new Set(
-      Object.values(NATIVE_ABIS)
-        .map(({ text }) => text.freeTypeVersion)
-        .filter((version) => version !== undefined),
-    ),
+  const freeTypeVersions = profile ? [nativeABI(profile).text.freeTypeVersion] : ['2.7.1', '2.4.8'],
     prepared = Promise.all([
       import('./native/fes-text-layout.mjs'),
       loadNativeZlib(),
-      ...Array.from(freeTypeVersions, loadNativeFreeType),
+      ...freeTypeVersions.map(loadNativeFreeType),
       new CanvasTextGlyphs().ready(),
     ]);
   if (!signal) await prepared;
@@ -62,6 +64,55 @@ export async function prepareBrowserModules({ signal, prepareSceneWorkers = fals
   if (prepareSceneWorkers) return await prepareSceneWorkerPool(signal);
 }
 
+async function detectGameNarrowEncoding(game) {
+  if (typeof game?.names !== 'function') return 'cp932';
+  const csts = game.names('cst');
+  if (!csts.length) return 'cp932';
+  const chunks = [];
+  let total = 0,
+    checked = 0;
+  for (const name of csts) {
+    if (checked >= 8 || total >= 4096) break;
+    const hit = typeof game.lookup === 'function' ? game.lookup(name) : null;
+    if (hit && hit.size < 128) continue;
+    checked++;
+    let bytes = null;
+    try {
+      bytes = await (game.readNative ? game.readNative(name, 3) : game.read(name));
+    } catch {
+      continue;
+    }
+    if (!bytes) continue;
+    const reader = new NativeSceneReader();
+    let loaded = false;
+    try {
+      loaded = await reader.load(bytes);
+    } catch {
+      continue;
+    }
+    if (!loaded) continue;
+    for (let block = 0; block < reader.blockCount && total < 4096; block++) {
+      const info = reader.blockInfo(block);
+      for (let line = 0; line < info.count && total < 4096; line++) {
+        const kind = reader.type(block, line);
+        if (kind !== 0x20 && kind !== 0x21) continue;
+        const text = reader.text(block, line);
+        if (!text?.length) continue;
+        chunks.push(text);
+        total += text.length;
+      }
+    }
+  }
+  if (!total) return 'cp932';
+  const sample = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    sample.set(chunk, at);
+    at += chunk.length;
+  }
+  return detectNarrowEncodingFromBytes(sample);
+}
+
 export class CatSystem2 {
   #storageNamespace;
   #importedGameSaveRevision = null;
@@ -77,6 +128,7 @@ export class CatSystem2 {
     steam = null,
     randomSeed,
     storageNamespace,
+    reclaimStorage = null,
     prepareSceneWorkers = true,
     sceneWorkers = null,
     transitionalExe = null,
@@ -96,6 +148,7 @@ export class CatSystem2 {
       requestedNativeProfile: nativeProfile,
       requestedUILanguage: uiLanguage,
       randomSeed,
+      reclaimStorage,
       prepareSceneWorkers,
       sceneWorkers,
       transitionalExe,
@@ -162,6 +215,7 @@ export class CatSystem2 {
     this.nativeProfile = selected.profile;
     this.nativeModule = selected.module;
     this.nativeExecutable = selected.executable;
+    this.narrowEncoding = normalizeNarrowEncoding(selected.narrowEncoding);
     const abi = nativeABI(selected.profile),
       loosePath = abi.startup.loosePath,
       startupBytes = await (loosePath
@@ -173,10 +227,7 @@ export class CatSystem2 {
       this.images.game = this.game;
       const { width, height } = this.game;
       if (this.canvas.width !== width || this.canvas.height !== height)
-        for (const target of [this.canvas, this.renderer.base, this.renderer.buffer]) {
-          target.width = width;
-          target.height = height;
-        }
+        this.renderer.resize(width, height);
     }
     this.motionLibrary = new MotionLibrary(this.game, {
       profile: this.nativeProfile,
@@ -187,15 +238,16 @@ export class CatSystem2 {
       return bytes ? parseXML(decodeText(bytes)) : new XMLNode('document');
     };
     this.startup = startupBytes ? parseXML(decodeText(startupBytes)) : new XMLNode('document');
-    [this.adv, this.vram, this.profiles] = await Promise.all([
-      xml('adv.xml'),
-      xml('vram.xml'),
-      EmoteProfiles.load(this.game),
-    ]);
+    [this.adv, this.vram] = await Promise.all([xml('adv.xml'), xml('vram.xml')]);
+    this.profiles = null;
+    this.emote = null;
     this.languages = (this.startup.node('language')?.children || [])
       .filter((n) => /^L\d+$/i.test(n.name))
       .map((n) => ({ code: n.value('prefix'), name: n.value('lang') }));
     if (!this.languages.length) this.languages = [{ code: 'jp', name: 'Japanese' }];
+    if (this.narrowEncoding === 'cp932' && this.languages.length <= 1)
+      this.narrowEncoding = await detectGameNarrowEncoding(this.game);
+    if (this.narrowEncoding !== 'cp932') this.game.applyStartupTitleEncoding?.(this.narrowEncoding);
     this.identity = identity ?? (await this.game.fingerprint());
     const storageNamespace = this.#storageNamespace ?? this.identity;
     if (gameSave === undefined) {
@@ -204,11 +256,6 @@ export class CatSystem2 {
     }
     this.quickSaveStart = Number(this.adv.value('save', 'quicksave', 'start')) || 5000;
     this.temporarySaveStart = Number(this.adv.value('save', 'autoerase', 'start')) || 7000;
-    this.emote = new EmoteRuntime(
-      this.game,
-      this.profiles,
-      new EmoteGL(this.game.width, this.game.height),
-    );
     this.names = await this.host.speakerTable();
     await this.renderer.loadFonts(this.game);
     const gamedefBytes = await (this.game.readNative
@@ -216,7 +263,9 @@ export class CatSystem2 {
         : this.game.read('config.int/gamedef.xml')),
       gamedef = gamedefBytes ? parseNativeXML(gamedefBytes, abi.xmlEncoding) : undefined;
     this.nativeDocuments = { startup, gamedef };
-    this.nativeStorage = new NativeFileStorage(this.game, storageNamespace);
+    this.nativeStorage = new NativeFileStorage(this.game, storageNamespace, undefined, {
+      reclaimStorage: this.reclaimStorage,
+    });
     await this.nativeStorage.open();
     if (gameSave !== undefined) await this.nativeStorage.prepareGameSave(gameSave, { signal });
     signal?.throwIfAborted();
@@ -236,8 +285,19 @@ export class CatSystem2 {
     this.mode = 'running';
     this.onState(this.status());
   }
+  textGlyphFallbackFamilies() {
+    if (this.narrowEncoding && this.narrowEncoding !== 'cp932') {
+      const bundled = this.renderer?.defaultFont ? [this.renderer.defaultFont] : [];
+      return [...bundled, ...(CJK_TEXT_FALLBACKS[this.narrowEncoding] ?? [])];
+    }
+    if (this.languages?.some((lang) => /^(?:cn|zh|sc|tc|tw|chs|cht)$/i.test(lang.code || '')))
+      return [FIXED_TEXT_FAMILY, ...CJK_TEXT_FALLBACKS.gbk];
+    return [];
+  }
   gameSaveStatus() {
-    return this.nativeStorage?.gameSaveStatus() ?? { progress: false, revision: '0' };
+    return (
+      this.nativeStorage?.gameSaveStatus() ?? { progress: false, revision: '0', slotRevision: '0' }
+    );
   }
   async exportGameSave({ signal } = {}) {
     signal?.throwIfAborted();
@@ -263,6 +323,7 @@ export class CatSystem2 {
       host: this.host,
       frameSource: this.frameSource,
       profile: this.nativeProfile,
+      narrowEncoding: this.narrowEncoding,
       startupDocument: startup,
       nativeModule,
       bootstrapOwner: {
@@ -273,6 +334,8 @@ export class CatSystem2 {
         explicitSeed: this.randomSeed,
         glyphs: new CanvasTextGlyphs({
           family: (name) => this.renderer.fonts.get(name.toLowerCase()),
+          fallbackFamilies: () => this.textGlyphFallbackFamilies(),
+          ensureFamily: (name) => this.renderer.ensureFontLoaded(name),
         }),
         fontFamilies: () => this.renderer.nativeFontFamilies(uiLanguage),
       },
@@ -282,6 +345,7 @@ export class CatSystem2 {
         gamedef,
         fontAvailability: (name) => this.renderer.fontAvailable(name),
         uiLanguage,
+        narrowEncoding: this.narrowEncoding,
       }),
       storage: this.nativeStorage,
       audio,
@@ -400,13 +464,26 @@ export class CatSystem2 {
     this.themeName = null;
     this.sceneHidden = false;
     this.renderer.clearBase();
+    await this.renderer.ensureAllFontsLoaded?.();
     this.titleFES = this.fes();
     await this.titleFES.start(this.flowName);
     this.mode = 'title';
     this.skip = false;
     this.auto = false;
   }
+  async ensureLegacyEmote() {
+    if (this.emote) return this.emote;
+    await this.renderer.ensureAllFontsLoaded?.();
+    this.profiles ??= await EmoteProfiles.load(this.game);
+    this.emote = new EmoteRuntime(
+      this.game,
+      this.profiles,
+      new EmoteGL(this.game.width, this.game.height),
+    );
+    return this.emote;
+  }
   async startStory(name) {
+    await this.ensureLegacyEmote();
     await this.particles?.close();
     this.titleFES = null;
     this.modal = null;
@@ -689,14 +766,22 @@ export class CatSystem2 {
   async render() {
     if (this.disposed) return;
     if (this.world) {
-      if (this.world.movies.renderGate) this.renderer.begin();
-      else
-        await this.stageRenderer.render(
-          this.world.graphics.stage,
-          this.audio.voiceInfo(),
-          this.world.particles.drawItems(),
-        );
-      this.renderer.present();
+      const directContext = this.renderer.directContext ?? null,
+        targetContext = directContext ?? this.renderer.ctx;
+      if (directContext) this.renderer.setDirect?.(true);
+      try {
+        if (this.world.movies.renderGate) this.renderer.begin(targetContext);
+        else
+          await this.stageRenderer.render(
+            this.world.graphics.stage,
+            this.audio.voiceInfo(),
+            this.world.particles.drawItems(),
+            { targetContext },
+          );
+        this.renderer.present();
+      } finally {
+        if (directContext) this.renderer.setDirect?.(false);
+      }
       this.world.completeHostFrame();
       this.onState(this.status());
       return;
@@ -823,7 +908,7 @@ export class CatSystem2 {
         sourceIdentity: this.identity,
         world: this.world.snapshot(audioTime),
         audio: this.audio.snapshot(audioTime),
-        emote: this.emote.snapshot(),
+        emote: this.emote ? this.emote.snapshot() : { states: {}, randomState: 0x12345678 },
       };
       this.checkpointSize(state);
       return state;
@@ -915,7 +1000,7 @@ export class CatSystem2 {
           this.host.nativeFESLoaded(record, record.implementation.player, next);
       this.bindNativeBanks();
       audio.activate();
-      this.emote.restore(saved.emote);
+      if (this.emote && saved.emote) this.emote.restore(saved.emote);
       this.frame = next.frame;
       this.mode = 'running';
       next.m2?.scenePreparation?.resume();

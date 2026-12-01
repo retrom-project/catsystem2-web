@@ -449,3 +449,128 @@ for (const profile of ['sdk-4.01-engine-2.6.1.74', 'nekopara-vol3-engine-2.6.1.7
     },
   );
 }
+
+test('modern and 2.6.1.67 AreaWipe accepts a smaller stencil placed at maskOrigin inside a larger source bitmap', async () => {
+  for (const profile of [
+    'bokutomo-engine-2.6.1.67',
+    'sdk-4.01-engine-2.6.1.74',
+    'nekopara-vol3-engine-2.6.1.76',
+    'amakano2-engine-2.6.1.90',
+  ]) {
+    const world = await dataWorld(profile);
+    try {
+      const { machine } = world.main,
+        call = (id, args) => world.runtime.native('main', id, args, machine, world.main),
+        images = world.graphics.images,
+        taskID = await world.objects.create({ kind: 26, parent: world.root }),
+        nativeID = world.nativeTaskID(taskID),
+        area = world.areaEffects.tasks.get(taskID),
+        handles = [
+          [12, 10],
+          [16, 16],
+          [8, 6],
+        ].map(([w, h]) => images.create(w, h, world.main.id)),
+        params = areaPixelParameters(
+          { kind: 26, duration: 4, extent: [12, 10], maskOrigin: [2, 2] },
+          handles,
+        );
+      params.forEach((value, i) => machine.store(128 + i * 4, value));
+      assert.deepEqual(await call(196, [nativeID, 128]), { control: 2 });
+      assert.equal(area.state.initialized, true);
+      assert.deepEqual([area.state.width, area.state.height], [12, 10]);
+      assert.deepEqual([area.state.blendWidth, area.state.blendHeight], [8, 6]);
+      assert.deepEqual(await call(197, [nativeID]), { control: 2 });
+      await area.drawTick();
+      assert.deepEqual(await call(203, [nativeID]), { control: 2 });
+    } finally {
+      await world.close();
+    }
+  }
+});
+
+test('2.6.1.63 kind 27 area crossfade computes exact diffBounds, blends identically to full scan, and invalidates on VRAM change', async () => {
+  const world = await dataWorld('rebellions-jp-engine-2.6.1.63');
+  try {
+    const { machine } = world.main,
+      call = (id, args) => world.runtime.native('main', id, args, machine, world.main),
+      images = world.graphics.images,
+      src = images.create(8, 6, world.main.id),
+      dst = images.create(8, 6, world.main.id),
+      srcPixels = await images.get(src).pixels(),
+      dstPixels = await images.get(dst).pixels();
+    srcPixels.fill(40);
+    for (let i = 3; i < srcPixels.length; i += 4) srcPixels[i] = 255;
+    dstPixels.set(srcPixels);
+    // Change a 2x2 sub-rectangle at logical (3, 2)..(4, 3).
+    for (let y = 2; y <= 3; y++)
+      for (let x = 3; x <= 4; x++) {
+        const at = ((6 - 1 - y) * 8 + x) * 4;
+        dstPixels.set([200, 120, 80, 255], at);
+      }
+    await images.get(src).changed();
+    await images.get(dst).changed();
+    const vram = await world.graphics.ensureVRAM(world.game.width, world.game.height);
+    await vram.blit(images.get(src), {
+      dx: 0,
+      dy: 0,
+      sx: 0,
+      sy: 0,
+      width: 8,
+      height: 6,
+      copy: true,
+      flipY: true,
+    });
+    const taskID = await world.objects.create({ kind: 27, parent: world.root }),
+      nativeID = world.nativeTaskID(taskID),
+      area = world.areaEffects.tasks.get(taskID),
+      params = [4, src, 0, 0, dst, 0, 0, 0, 0, 8, 6];
+    params.forEach((value, i) => machine.store(128 + i * 4, value));
+    await call(196, [nativeID, 128]);
+    assert.deepEqual(area.diffBounds, [3, 2, 5, 4]);
+    assert.equal(area.vramDiffOnly, true);
+    await call(197, [nativeID]);
+    area.record.effectiveFrame = area.state.start + 2;
+    await area.drawTick();
+    const vramBytes = await vram.pixels(),
+      stride = vram.width * 4;
+    // Unchanged pixel (0, 0) stays 40; changed pixel (3, 2) blends (40*128 + 200*128)>>8 = 120.
+    assert.deepEqual([...vramBytes.subarray(0, 4)], [40, 40, 40, 255]);
+    assert.deepEqual(
+      [...vramBytes.subarray(2 * stride + 3 * 4, 2 * stride + 4 * 4)],
+      [120, 80, 60, 255],
+    );
+    // Mutating VRAM externally invalidates vramDiffOnly on next tick.
+    vramBytes.fill(0);
+    await vram.changed();
+    area.record.effectiveFrame = area.state.start + 4;
+    await area.drawTick();
+    assert.equal(area.vramDiffOnly, false);
+    assert.deepEqual([...vramBytes.subarray(0, 4)], [40, 40, 40, 255]);
+    assert.deepEqual(
+      [...vramBytes.subarray(2 * stride + 3 * 4, 2 * stride + 4 * 4)],
+      [200, 120, 80, 255],
+    );
+    // Re-initialize with vramDiffOnly active, then mutate destination outside diffBounds before finish().
+    await vram.blit(images.get(src), {
+      dx: 0,
+      dy: 0,
+      sx: 0,
+      sy: 0,
+      width: 8,
+      height: 6,
+      copy: true,
+      flipY: true,
+    });
+    await call(196, [nativeID, 128]);
+    assert.equal(area.vramDiffOnly, true);
+    await call(197, [nativeID]);
+    const topLeftAt = (6 - 1 - 0) * 8 * 4;
+    dstPixels.set([10, 20, 30, 255], topLeftAt);
+    await images.get(dst).changed();
+    await call(203, [nativeID]);
+    assert.equal(area.vramDiffOnly, false);
+    assert.deepEqual([...(await vram.pixels()).subarray(0, 4)], [10, 20, 30, 255]);
+  } finally {
+    await world.close();
+  }
+});

@@ -48,7 +48,8 @@ export class StageRenderer {
     this.graphicsDevice?.close();
     this.gpu?.close();
     this.effects = new WeakMap();
-    if (this.plane) this.plane.width = this.plane.height = this.mask.width = this.mask.height = 0;
+    if (this._plane) this._plane.width = this._plane.height = 0;
+    if (this._mask) this._mask.width = this._mask.height = 0;
     stageSurfaceOwner(this).clear();
     this.surfaceTargets.clear();
     this.surfaceDepths.clear();
@@ -70,12 +71,44 @@ export class StageRenderer {
     this.effects = new WeakMap();
     if (renderer) this.attach(renderer, emote);
   }
+  get plane() {
+    if (!this._plane) {
+      this._plane = new OffscreenCanvas(this.renderer.canvas.width, this.renderer.canvas.height);
+      this._planeSized = true;
+    } else if (!this._planeSized && this.renderer?.canvas) {
+      this._plane.width = this.renderer.canvas.width;
+      this._plane.height = this.renderer.canvas.height;
+      this._planeSized = true;
+    }
+    return this._plane;
+  }
+  set plane(value) {
+    this._plane = value;
+    this._planeSized = Boolean(value);
+  }
+  get mask() {
+    if (!this._mask) {
+      this._mask = new OffscreenCanvas(this.renderer.canvas.width, this.renderer.canvas.height);
+      this._maskSized = true;
+    } else if (!this._maskSized && this.renderer?.canvas) {
+      this._mask.width = this.renderer.canvas.width;
+      this._mask.height = this.renderer.canvas.height;
+      this._maskSized = true;
+    }
+    return this._mask;
+  }
+  set mask(value) {
+    this._mask = value;
+    this._maskSized = Boolean(value);
+  }
   attach(renderer, emote) {
     if (this.renderer) throw new Error('Stage renderer already has a presentation target');
     this.renderer = renderer;
     this.emote = emote;
-    this.plane = new OffscreenCanvas(renderer.canvas.width, renderer.canvas.height);
-    this.mask = new OffscreenCanvas(renderer.canvas.width, renderer.canvas.height);
+    this._plane = new OffscreenCanvas(1, 1);
+    this._planeSized = false;
+    this._mask = new OffscreenCanvas(1, 1);
+    this._maskSized = false;
     this.gpu = new ParticlesGL(renderer.canvas.width, renderer.canvas.height, this.graphicsDevice);
     this.bindGraphicsDevice(this.gpu.graphicsDevice);
   }
@@ -357,7 +390,7 @@ export class StageRenderer {
     }
     ctx.restore();
   }
-  async render(stage, voice, additionalItems = [], { present = true } = {}) {
+  async render(stage, voice, additionalItems = [], { present = true, targetContext = null } = {}) {
     if (this.rendering) throw new Error('Stage rendering cannot be reentered');
     if (typeof present !== 'boolean') throw new TypeError('Stage presentation must be boolean');
     if (!present && !stage.nativeGraphics?.world?.screenEffects)
@@ -366,15 +399,16 @@ export class StageRenderer {
       previousFrameContext = this.gpu.frameContext,
       previousOpaqueTarget = this.gpu.frameOpaqueTarget;
     this.rendering = true;
+    this.presentContext = targetContext;
     try {
       const compose = async () => {
         const r = this.renderer,
-          ctx = r.ctx;
+          ctx = targetContext || r.ctx;
         await stage.nativeGraphics?.prepareRender(this);
         const nativeWorld = stage.nativeGraphics?.world,
           effects = nativeWorld?.screenEffects ?? null;
         if (present) {
-          if (!effects) r.begin();
+          if (!effects) r.begin(ctx);
           this.gpu.beginFrame(0xff000000, { preserve: Boolean(effects) });
         }
         this.currentD3DContext = stage.nativeGraphics?.d3dContext || this.d3dContext;
@@ -462,14 +496,19 @@ export class StageRenderer {
         this.gpu.frameOpaqueTarget = previousOpaqueTarget;
       }
       this.rendering = false;
+      this.presentContext = null;
     }
   }
 
   presentNative(options) {
     const { stageTarget } = options;
     if (stageTarget) {
-      const ctx = this.renderer.ctx;
-      if (stageTarget === this.gpu.primaryTarget && this.gpu.presentPrimaryTo?.(ctx)) return 0;
+      const ctx = this.presentContext || this.renderer.ctx;
+      if (
+        stageTarget === this.gpu.primaryTarget &&
+        this.gpu.presentPrimaryTo?.(ctx, { trustShadowState: this.rendering })
+      )
+        return 0;
       ctx.reset();
       ctx.drawImage(this.gpu.presentTarget(stageTarget), 0, 0);
       return 0;

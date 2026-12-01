@@ -370,14 +370,37 @@ export class KCSMachine {
     return true;
   }
   push(value) {
-    if (this.sp + 4 > this.memory.length) throw new Error(`KCS stack overflow at ${this.pc}`);
-    this.store(this.sp, value);
-    this.sp += 4;
+    const local = this.memoryStorage,
+      sp = this.sp;
+    if (local && sp >= 0) {
+      if (sp + 4 > local.length) throw new Error(`KCS stack overflow at ${this.pc}`);
+      const word = value >>> 0;
+      local[sp] = word;
+      local[sp + 1] = word >>> 8;
+      local[sp + 2] = word >>> 16;
+      local[sp + 3] = word >>> 24;
+      this.sp = sp + 4;
+      return;
+    }
+    if (sp + 4 > this.memory.length) throw new Error(`KCS stack overflow at ${this.pc}`);
+    this.store(sp, value);
+    this.sp = sp + 4;
   }
   pop() {
-    if (this.sp < 4) throw new Error(`KCS stack underflow at ${this.pc}`);
-    this.sp -= 4;
-    return this.load(this.sp);
+    const sp = this.sp;
+    if (sp < 4) throw new Error(`KCS stack underflow at ${this.pc}`);
+    const nextSp = sp - 4;
+    this.sp = nextSp;
+    const local = this.memoryStorage;
+    if (local && nextSp + 4 <= local.length)
+      return (
+        (local[nextSp] |
+          (local[nextSp + 1] << 8) |
+          (local[nextSp + 2] << 16) |
+          (local[nextSp + 3] << 24)) >>>
+        0
+      );
+    return this.load(nextSp);
   }
   raw(operand) {
     return operand.mode & 0x40 ? this.pop() : operand.value;
@@ -453,184 +476,314 @@ export class KCSMachine {
     if (this.waiting?.kind === 'message') this.push(0);
     this.resume();
   }
+  #rawAt(bytes, p, mode) {
+    return mode & 0x40
+      ? this.pop()
+      : (bytes[p + 1] | (bytes[p + 2] << 8) | (bytes[p + 3] << 16) | (bytes[p + 4] << 24)) >>> 0;
+  }
+  #readAt(bytes, p) {
+    const mode = bytes[p],
+      value = this.#rawAt(bytes, p, mode);
+    if (!(mode & 0x10)) return value;
+    const width = mode & 0x80 ? 4 : (mode & 15) === 1 ? 1 : (mode & 15) === 2 ? 2 : 4;
+    return this.load(value, width, Boolean(mode & 0x20) && !(mode & 0x80));
+  }
   step() {
     if (this.halted || this.waiting) return;
     const instructionPC = this.pc,
-      { op, args: o, size } = this.instruction();
+      codeSize = this.script.codeSize;
+    if (!Number.isInteger(instructionPC) || instructionPC < 0 || instructionPC >= codeSize)
+      throw new Error(`KCS instruction address ${instructionPC}`);
+    const bytes = this.script.body.bytes,
+      op = bytes[instructionPC];
+    if (op === undefined || op >= operandCounts.length || op === 63 || op === 64)
+      throw new Error(`KCS unknown opcode ${op} at ${instructionPC}`);
+    const size = 1 + operandCounts[op] * 5;
+    if (instructionPC + size > codeSize || instructionPC + size > bytes.length)
+      throw new Error(`KCS instruction exceeds code at ${instructionPC}`);
     if (op === 59) {
       this.halted = true;
       return;
     }
-    let next = this.pc + size;
+    const p0 = instructionPC + 1,
+      p1 = instructionPC + 6,
+      p2 = instructionPC + 11;
+    let next = instructionPC + size;
     this.steps++;
-    if (op > 0 && op <= 20 && op !== 8 && op !== 12) {
-      const a = this.read(o[0]),
-        b = this.read(o[1]);
-      this.push(arithmetic(op, a, b, o[0].mode, o[1].mode));
-    } else if (op === 8) this.push(~this.read(o[0]));
-    else if (op === 12) this.push(Number(!this.read(o[0])));
-    else if (op === 26) {
-      const value = this.read(o[0]);
-      this.push(o[0].float ? floatBits(-bitsFloat(value)) : -value);
-    } else if (op === 21 || (op >= 27 && op <= 36)) {
-      const address = this.raw(o[0]),
-        b = this.read(o[1]);
-      let value = b;
-      if (op !== 21) {
-        const a = this.load(address);
-        const alias = compoundArithmetic[op - 27];
-        if (op === 34)
-          value = (o[0].mode | o[1].mode) & 0x20 ? (a | 0) >> (b & 31) : a >>> (b & 31);
-        // The original unsigned /= handler stores the DIV remainder (EDX).
-        else if (op === 32 && !((o[0].mode | o[1].mode) & 0x24))
-          value = b ? (a >>> 0) % (b >>> 0) : 0;
-        else if (op === 32 && (o[0].mode | o[1].mode) & 4 && bitsFloat(b) === 0) value = b;
-        else if (op === 29 || op === 30) value = arithmetic(alias, b, a, o[1].mode, o[0].mode);
-        else value = arithmetic(alias, a, b, o[0].mode, o[1].mode);
+    switch (op) {
+      case 1:
+      case 2:
+      case 3:
+      case 4:
+      case 5:
+      case 6:
+      case 7:
+      case 9:
+      case 10:
+      case 11:
+      case 13:
+      case 14:
+      case 15:
+      case 16:
+      case 17:
+      case 18:
+      case 19:
+      case 20: {
+        const m0 = bytes[p0],
+          m1 = bytes[p1],
+          a = this.#readAt(bytes, p0),
+          b = this.#readAt(bytes, p1);
+        this.push(arithmetic(op, a, b, m0, m1));
+        break;
       }
-      this.store(address, value, o[0].width);
-      this.push(op === 21 && o[0].width < 4 ? this.load(address, o[0].width) : value);
-    } else if (op >= 22 && op <= 25) {
-      const address = this.raw(o[0]),
-        old = this.load(address);
-      if (op >= 24) this.push(old);
-      const delta = op === 22 || op === 24 ? 1 : -1;
-      if (isTypedStore(o[0].mode)) {
-        const width = (o[0].mode & 15) === 1 ? 1 : (o[0].mode & 15) === 2 ? 2 : 4;
-        const previous = this.load(address, width);
-        this.store(
-          address,
-          o[0].float ? floatBits(bitsFloat(old) + delta) : previous + delta,
-          width,
+      case 8:
+        this.push(~this.#readAt(bytes, p0));
+        break;
+      case 12:
+        this.push(Number(!this.#readAt(bytes, p0)));
+        break;
+      case 26: {
+        const m0 = bytes[p0],
+          value = this.#readAt(bytes, p0);
+        this.push(m0 & 4 ? floatBits(-bitsFloat(value)) : -value);
+        break;
+      }
+      case 21:
+      case 27:
+      case 28:
+      case 29:
+      case 30:
+      case 31:
+      case 32:
+      case 33:
+      case 34:
+      case 35:
+      case 36: {
+        const m0 = bytes[p0],
+          m1 = bytes[p1],
+          w0 = m0 & 0x80 ? 4 : (m0 & 15) === 1 ? 1 : (m0 & 15) === 2 ? 2 : 4,
+          address = this.#rawAt(bytes, p0, m0),
+          b = this.#readAt(bytes, p1);
+        let value = b;
+        if (op !== 21) {
+          const a = this.load(address);
+          const alias = compoundArithmetic[op - 27];
+          if (op === 34) value = (m0 | m1) & 0x20 ? (a | 0) >> (b & 31) : a >>> (b & 31);
+          // The original unsigned /= handler stores the DIV remainder (EDX).
+          else if (op === 32 && !((m0 | m1) & 0x24)) value = b ? (a >>> 0) % (b >>> 0) : 0;
+          else if (op === 32 && (m0 | m1) & 4 && bitsFloat(b) === 0) value = b;
+          else if (op === 29 || op === 30) value = arithmetic(alias, b, a, m1, m0);
+          else value = arithmetic(alias, a, b, m0, m1);
+        }
+        this.store(address, value, w0);
+        this.push(op === 21 && w0 < 4 ? this.load(address, w0) : value);
+        break;
+      }
+      case 22:
+      case 23:
+      case 24:
+      case 25: {
+        const m0 = bytes[p0],
+          address = this.#rawAt(bytes, p0, m0),
+          old = this.load(address);
+        if (op >= 24) this.push(old);
+        const delta = op === 22 || op === 24 ? 1 : -1;
+        if (isTypedStore(m0)) {
+          const width = (m0 & 15) === 1 ? 1 : (m0 & 15) === 2 ? 2 : 4;
+          const previous = this.load(address, width);
+          this.store(address, m0 & 4 ? floatBits(bitsFloat(old) + delta) : previous + delta, width);
+        }
+        if (op <= 23) this.push(this.load(address));
+        break;
+      }
+      case 37: {
+        const m0 = bytes[p0];
+        // PUSH copies four raw bytes; POP-without-dereference is already on the stack.
+        if (!(m0 & 0x40) || m0 & 0x10) {
+          const address = this.#rawAt(bytes, p0, m0);
+          this.push(m0 & 0x10 ? this.load(address) : address);
+        }
+        break;
+      }
+      case 38: {
+        const m0 = bytes[p0],
+          address = this.#rawAt(bytes, p0, m0),
+          value = this.pop();
+        if (isTypedStore(m0))
+          this.store(address, value, (m0 & 15) === 1 ? 1 : (m0 & 15) === 2 ? 2 : 4);
+        break;
+      }
+      case 39:
+      case 40: {
+        const address = this.#readAt(bytes, p0),
+          condition = this.pop();
+        if ((condition === 0) === (op === 39)) next = address;
+        this.sp = this.floor;
+        break;
+      }
+      case 41:
+        next = this.#readAt(bytes, p0);
+        this.sp = this.floor;
+        break;
+      case 42: {
+        const address = this.#readAt(bytes, p0),
+          count = this.#readAt(bytes, p1),
+          frame = this.sp - count;
+        if (count % 4 || count > this.sp) throw new Error('KCS bad call frame');
+        this.debug.scopes.push(this.debug.locals.length);
+        if (this.executionMode === 3) {
+          this.executionMode = 1;
+          this.debugBreakPC = next;
+        }
+        this.push(next);
+        this.push(this.fp);
+        this.push(this.floor);
+        this.fp = frame;
+        this.floor = this.sp;
+        this.depth++;
+        next = address;
+        break;
+      }
+      case 43: {
+        const id = this.#readAt(bytes, p0),
+          count = this.#readAt(bytes, p1);
+        if (count % 4 || count > this.sp) throw new Error('KCS invalid native arguments');
+        this.sp -= count;
+        this.nativeArgumentBase = this.sp;
+        const argc = count >>> 2,
+          args = new Array(argc);
+        for (let i = 0; i < argc; i++) args[i] = this.load(this.sp + i * 4);
+        if (!this.host?.native) throw new Error(`KCS native host absent for ${id.toString(16)}`);
+        const reply = this.host.native(id, args, this);
+        next = this.completeNative(reply, instructionPC, next, count, { id, args });
+        break;
+      }
+      case 44: {
+        const sizeArg = this.#readAt(bytes, p0),
+          count = this.#readAt(bytes, p1);
+        if (sizeArg > this.sp || this.fp + count + 12 > this.memory.length)
+          throw new Error('KCS invalid return frame');
+        const source = this.sp - sizeArg;
+        this.region(source, sizeArg);
+        this.sp = this.fp + count + 12;
+        this.floor = this.pop();
+        this.fp = this.pop();
+        next = this.pop();
+        if (count > this.sp) throw new Error('KCS invalid return arguments');
+        this.sp -= count;
+        this.copyBytes(this.sp, source, sizeArg);
+        this.sp += sizeArg;
+        this.depth = Math.max(0, this.depth - 1);
+        this.debug.functions.pop();
+        this.debug.scopes.pop();
+        break;
+      }
+      case 45:
+        this.pop();
+        break;
+      case 46:
+        this.push(this.#rawAt(bytes, p0, bytes[p0]));
+        break;
+      case 47:
+        this.push(this.load(this.#rawAt(bytes, p0, bytes[p0])));
+        break;
+      case 48: {
+        const address = this.#rawAt(bytes, p0, bytes[p0]),
+          count = this.#readAt(bytes, p1);
+        if (count > this.sp) throw new Error('KCS invalid stack copy');
+        this.copyBytes(address, this.sp - count, count);
+        break;
+      }
+      case 49:
+      case 50: {
+        const count = this.#readAt(bytes, p0),
+          floor = this.floor + (op === 49 ? count : -count);
+        if (floor < 0 || floor >= this.memory.length)
+          throw new Error('KCS stack overflow/underflow');
+        this.floor = this.sp = floor;
+        break;
+      }
+      case 51:
+        this.switchValue = this.pop();
+        break;
+      case 52: {
+        const value = this.#readAt(bytes, p0),
+          address = this.#readAt(bytes, p1);
+        if (this.switchValue === value) next = address;
+        break;
+      }
+      case 53: {
+        const a = this.#readAt(bytes, p0),
+          b = this.#readAt(bytes, p1),
+          address = this.#readAt(bytes, p2);
+        if (this.switchValue >= Math.min(a, b) && this.switchValue <= Math.max(a, b))
+          next = address;
+        break;
+      }
+      case 54:
+      case 55:
+        this.push(
+          floatBits(op === 54 ? this.#readAt(bytes, p0) >>> 0 : this.#readAt(bytes, p0) | 0),
         );
+        break;
+      case 56:
+      case 57: {
+        const value = bitsFloat(this.#readAt(bytes, p0));
+        this.push(
+          op === 56
+            ? Number.isFinite(value) && value >= -(2 ** 63) && value < 2 ** 63
+              ? Math.trunc(value) >>> 0
+              : 0
+            : Number.isFinite(value) && value >= -2147483648 && value < 2147483648
+              ? Math.trunc(value) >>> 0
+              : 0x80000000,
+        );
+        break;
       }
-      if (op <= 23) this.push(this.load(address));
-    } else if (op === 37) {
-      // PUSH copies four raw bytes; POP-without-dereference is already on the stack.
-      if (!(o[0].mode & 0x40) || o[0].mode & 0x10) {
-        const address = this.raw(o[0]);
-        this.push(o[0].mode & 0x10 ? this.load(address) : address);
+      case 58: {
+        const value = this.pop();
+        this.push(value);
+        this.push(value);
+        break;
       }
-    } else if (op === 38) {
-      const address = this.raw(o[0]),
-        value = this.pop();
-      if (isTypedStore(o[0].mode))
-        this.store(address, value, (o[0].mode & 15) === 1 ? 1 : (o[0].mode & 15) === 2 ? 2 : 4);
-    } else if (op === 39 || op === 40) {
-      const address = this.read(o[0]),
-        condition = this.pop();
-      if ((condition === 0) === (op === 39)) next = address;
-      this.sp = this.floor;
-    } else if (op === 41) {
-      next = this.read(o[0]);
-      this.sp = this.floor;
-    } else if (op === 42) {
-      const address = this.read(o[0]),
-        count = this.read(o[1]),
-        frame = this.sp - count;
-      if (count % 4 || count > this.sp) throw new Error('KCS bad call frame');
-      this.debug.scopes.push(this.debug.locals.length);
-      if (this.executionMode === 3) {
-        this.executionMode = 1;
-        this.debugBreakPC = next;
+      case 60:
+        this.sp = this.floor;
+        break;
+      case 61:
+        this.push(this.fp + this.#readAt(bytes, p0));
+        break;
+      case 62: {
+        const m0 = bytes[p0],
+          raw = this.#rawAt(bytes, p0, m0),
+          a = m0 & 0x10 ? this.load(raw) : raw,
+          b = this.#readAt(bytes, p1);
+        this.push(a + b);
+        break;
       }
-      this.push(next);
-      this.push(this.fp);
-      this.push(this.floor);
-      this.fp = frame;
-      this.floor = this.sp;
-      this.depth++;
-      next = address;
-    } else if (op === 43) {
-      const id = this.read(o[0]),
-        count = this.read(o[1]);
-      if (count % 4 || count > this.sp) throw new Error('KCS invalid native arguments');
-      this.sp -= count;
-      this.nativeArgumentBase = this.sp;
-      const args = Array.from({ length: count / 4 }, (_, i) => this.load(this.sp + i * 4));
-      if (!this.host?.native) throw new Error(`KCS native host absent for ${id.toString(16)}`);
-      const reply = this.host.native(id, args, this);
-      next = this.completeNative(reply, instructionPC, next, count, { id, args });
-    } else if (op === 44) {
-      const size = this.read(o[0]),
-        count = this.read(o[1]);
-      if (size > this.sp || this.fp + count + 12 > this.memory.length)
-        throw new Error('KCS invalid return frame');
-      const source = this.sp - size;
-      this.region(source, size);
-      this.sp = this.fp + count + 12;
-      this.floor = this.pop();
-      this.fp = this.pop();
-      next = this.pop();
-      if (count > this.sp) throw new Error('KCS invalid return arguments');
-      this.sp -= count;
-      this.copyBytes(this.sp, source, size);
-      this.sp += size;
-      this.depth = Math.max(0, this.depth - 1);
-      this.debug.functions.pop();
-      this.debug.scopes.pop();
-    } else if (op === 45) this.pop();
-    else if (op === 46) this.push(this.raw(o[0]));
-    else if (op === 47) this.push(this.load(this.raw(o[0])));
-    else if (op === 48) {
-      const address = this.raw(o[0]),
-        count = this.read(o[1]);
-      if (count > this.sp) throw new Error('KCS invalid stack copy');
-      this.copyBytes(address, this.sp - count, count);
-    } else if (op === 49 || op === 50) {
-      const count = this.read(o[0]),
-        floor = this.floor + (op === 49 ? count : -count);
-      if (floor < 0 || floor >= this.memory.length) throw new Error('KCS stack overflow/underflow');
-      this.floor = this.sp = floor;
-    } else if (op === 51) this.switchValue = this.pop();
-    else if (op === 52) {
-      const value = this.read(o[0]),
-        address = this.read(o[1]);
-      if (this.switchValue === value) next = address;
-    } else if (op === 53) {
-      const a = this.read(o[0]),
-        b = this.read(o[1]),
-        address = this.read(o[2]);
-      if (this.switchValue >= Math.min(a, b) && this.switchValue <= Math.max(a, b)) next = address;
-    } else if (op === 54 || op === 55)
-      this.push(floatBits(op === 54 ? this.read(o[0]) >>> 0 : this.read(o[0]) | 0));
-    else if (op === 56 || op === 57) {
-      const value = bitsFloat(this.read(o[0]));
-      this.push(
-        op === 56
-          ? Number.isFinite(value) && value >= -(2 ** 63) && value < 2 ** 63
-            ? Math.trunc(value) >>> 0
-            : 0
-          : Number.isFinite(value) && value >= -2147483648 && value < 2147483648
-            ? Math.trunc(value) >>> 0
-            : 0x80000000,
-      );
-    } else if (op === 58) {
-      const value = this.pop();
-      this.push(value);
-      this.push(value);
-    } else if (op === 60) this.sp = this.floor;
-    else if (op === 61) this.push(this.fp + this.read(o[0]));
-    else if (op === 62) {
-      const raw = this.raw(o[0]),
-        a = o[0].mode & 0x10 ? this.load(raw) : raw,
-        b = this.read(o[1]);
-      this.push(a + b);
-    } else if (op === 65) {
-      this.debug.line = this.read(o[0]);
-      this.debug.file = this.string(this.read(o[1]));
-      this.debug.sourceInitialized = true;
-    } else if (op === 66) {
-      if (this.debug.functions.length >= 256) throw new Error('KCS debug function stack overflow');
-      this.debug.functions.push(this.read(o[0]));
-    } else if (op === 67) {
-      const first = this.read(o[0]),
-        count = this.read(o[1]);
-      for (let i = 0; i < count; i++) this.debug.locals.push(first + i);
-    } else if (op === 68) {
-      const count = this.read(o[0]);
-      if (count > this.debug.locals.length) throw new Error('KCS debug scope underflow');
-      this.debug.locals.length -= count;
+      case 65:
+        this.debug.line = this.#readAt(bytes, p0);
+        this.debug.file = this.string(this.#readAt(bytes, p1));
+        this.debug.sourceInitialized = true;
+        break;
+      case 66:
+        if (this.debug.functions.length >= 256)
+          throw new Error('KCS debug function stack overflow');
+        this.debug.functions.push(this.#readAt(bytes, p0));
+        break;
+      case 67: {
+        const first = this.#readAt(bytes, p0),
+          count = this.#readAt(bytes, p1);
+        for (let i = 0; i < count; i++) this.debug.locals.push(first + i);
+        break;
+      }
+      case 68: {
+        const count = this.#readAt(bytes, p0);
+        if (count > this.debug.locals.length) throw new Error('KCS debug scope underflow');
+        this.debug.locals.length -= count;
+        break;
+      }
+      default:
+        break;
     }
     this.pc = next >>> 0;
   }
