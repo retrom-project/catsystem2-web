@@ -89,6 +89,7 @@ const midContracts = new Map([
   [949, ['soundQueries', 'sound.type.volume']],
   [953, ['soundQueries', 'sound.type.voicevol']],
   [954, ['soundQueries', 'sound.type.mute']],
+  [960, ['soundKeyMute', 'sound.key.mute']],
   [961, ['voiceSelector', 'emote.message547']],
   [966, ['history', 'displayLog.appendPath']],
   [967, ['history', 'scene.setPathExtra']],

@@ -688,6 +688,7 @@ export interface RuntimeNativeAnchors {
     readonly voiceSelector: boolean;
     readonly pathIndex: boolean;
     readonly soundQueries: boolean;
+    readonly soundKeyMute?: boolean;
     readonly history: boolean;
     readonly activeFes: boolean;
   } | null;

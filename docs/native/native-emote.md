@@ -33,6 +33,13 @@ branches. Each World resolves these two newly registered common bindings from
 its executable bytes, so a same-version structural fallback without this proof
 keeps the previous pending behavior. Observation data never decides dispatch.
 
+The separate Main960 key-mute alias also requires the shared Sound query owner,
+its formatted argument and control-one result, complete recursive 184-byte key
+records, CP932-aware lowercasing and exact key comparison. The getter reads the
+current mute field, maps its `-1` sentinel to zero and returns 100 on a missing
+key. A mismatch preserves the slot's previous unknown protection; no other key
+query is enabled by this proof.
+
 Native save loading also reaches two separately qualified tail operations. The
 Main961 selector alias requires the four-word/64-byte-name packet, raw509 switch
 entry, controller-zero lookup, selector owner fields, empty/nonempty branches and

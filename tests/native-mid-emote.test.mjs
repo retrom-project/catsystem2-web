@@ -9,6 +9,8 @@ import { emoteM2SequenceFiles, emoteM2Programs } from './fixtures/emote-m2-seque
 import { kcsProgram } from './helpers.mjs';
 import { nativeFESCommonHeadsForExecutable } from '../src/native/profile.mjs';
 import { NativeSceneData } from '../src/native/scene-data.mjs';
+import { NativeSoundConfiguration } from '../src/native/sound-config.mjs';
+import { parseXML } from '../src/xml.mjs';
 
 const bytes = (text) => new TextEncoder().encode(text);
 
@@ -40,6 +42,7 @@ const proved = {
   voiceSelector: true,
   pathIndex: true,
   soundQueries: true,
+  soundKeyMute: true,
   history: true,
   activeFes: true,
 };
@@ -50,8 +53,8 @@ test('independent mid-era contracts promote only proved slots and keep unrelated
   assert.equal(abi.plugins.emoteDriver, 'native');
   assert.equal(abi.startup.applicationServices.includes('m2'), true);
   for (const id of [
-    906, 907, 908, 909, 921, 925, 938, 939, 942, 943, 944, 946, 949, 953, 954, 961, 966, 967, 969,
-    971,
+    906, 907, 908, 909, 921, 925, 938, 939, 942, 943, 944, 946, 949, 953, 954, 960, 961, 966, 967,
+    969, 971,
   ]) {
     const got = abi.tables.main.entries[id],
       expected = exact.tables.main.entries[id];
@@ -72,6 +75,14 @@ test('independent mid-era contracts promote only proved slots and keep unrelated
   assert.equal(fallback.plugins.emoteDriver, null);
   assert.equal(fallback.tables.main.entries[925].status, 'constant-zero');
   assert.equal(fallback.tables.main.entries[969].status, 'unknown');
+  assert.equal(
+    derive({ ...proved, soundKeyMute: false }).tables.main.entries[960].status,
+    'unknown',
+  );
+  assert.equal(
+    derive({ ...proved, soundQueries: false }).tables.main.entries[960].status,
+    'unknown',
+  );
   assert.equal(derive({ ...proved, pathIndex: false }).tables.main.entries[971].status, 'unknown');
   for (const evidence of [
     { ...proved, voiceSelector: false },
@@ -92,6 +103,48 @@ test('independent mid-era contracts promote only proved slots and keep unrelated
     lookupFESCommonHead(onlySound.fes.commonHeads, bytes('lockactive')).entry.dispatchBinding,
     null,
   );
+});
+
+test('a proved key mute query uses the existing sound tree through real Script calls without editing it', async (t) => {
+  const abi = derive(proved),
+    selectors = ['VOICE', 'Leaf', 'Unset', 'missing', '表', 'voice.ogg'],
+    configuration = new NativeSoundConfiguration({
+      profile: abi.profile,
+      document: parseXML(
+        '<document><PART><voice><mute>7</mute><part><Leaf><mute>3</mute></Leaf><Unset><mute>-1</mute></Unset><表><mute>9</mute></表></part></voice></PART></document>',
+      ),
+    }),
+    before = configuration.snapshot(),
+    world = await dataWorld(
+      abi.profile,
+      {
+        'keys.kcs': kcsProgram(
+          selectors
+            .flatMap((_, i) => [
+              [37, 512 + i * 64],
+              [43, 960, 4],
+              [38, 80 + i * 4],
+            ])
+            .concat([[59]]),
+          selectors.map((text, i) => [512 + i * 64, text]),
+        ),
+      },
+      { soundConfiguration: configuration },
+    );
+  t.after(() => world.close({ flushFiles: false }));
+  const task = await world.spawnScript('keys.kcs');
+  await world.runtime.scheduler.execute(task);
+  assert.deepEqual(
+    selectors.map((_, i) => task.machine.load(80 + i * 4)),
+    [7, 3, 0, 100, 9, 100],
+  );
+  assert.deepEqual(configuration.snapshot(), before);
+  assert.equal(
+    world.runtime.abiObservations.snapshot().records.find((r) => r.id === 960).evidence
+      .midEmoteContract.group,
+    'soundKeyMute',
+  );
+  await world.objects.release(task.id);
 });
 
 test('a derived kind54 owns the existing model lifecycle and exposes its proved support query through a real VM', async () => {
@@ -206,8 +259,9 @@ test('a derived kind54 owns the existing model lifecycle and exposes its proved 
   assert.equal(nativeABI('sdk-4.01-engine-2.6.1.74').plugins.emoteDriver, 'placeholder');
 });
 
-test('VM calls to either unproved cold-load tail retain the existing unknown-slot protection', async () => {
+test('VM calls to unproved cold-load and key-query tails retain the existing unknown-slot protection', async () => {
   for (const [id, words, missing] of [
+    [960, 1, 'soundKeyMute'],
     [961, 4, 'voiceSelector'],
     [971, 1, 'pathIndex'],
   ]) {

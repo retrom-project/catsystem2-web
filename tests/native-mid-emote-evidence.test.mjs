@@ -54,6 +54,49 @@ function field(data, va, before, after) {
 }
 
 test(
+  'key mute reuse needs the exact key record, recursive lookup, normalization and result contract',
+  { skip: !root },
+  async () => {
+    const data = await original(68),
+      pe = readPE(data),
+      wrongLookup = Buffer.from(data),
+      wrongByteCompare = Buffer.from(data),
+      wrongFoundReturn = Buffer.from(data);
+    wrongLookup.writeInt32LE(0x599790 - (0x596aa0 + 5), pe.offset(0x596aa0) + 1);
+    wrongByteCompare.writeInt32LE(0x547300 - (0x43e3f4 + 5), pe.offset(0x43e3f4) + 1);
+    assert.equal(
+      data.subarray(pe.offset(0x599a2e), pe.offset(0x599a2e) + 2).toString('hex'),
+      '8bc6',
+    );
+    wrongFoundReturn.set([0x33, 0xc0], pe.offset(0x599a2e));
+    for (const copy of [
+      field(data, 0x4f7c0b, 1, 2),
+      field(data, 0x596ab0, 0xa8, 0xa4),
+      field(data, 0x596aab, 100, 99),
+      field(data, 0x596ab8, 0xff, 0),
+      field(data, 0x599a22, 0x10, 0x34),
+      field(data, 0x599a8a, 0xb8, 0xb4),
+      field(data, 0x54724b, 0xef, 0xfc),
+      field(data, 0x603de5, 0xbf, 0xc0),
+      wrongLookup,
+      wrongByteCompare,
+      wrongFoundReturn,
+    ]) {
+      const anchors = extractRuntimeNativeAnchors(copy);
+      assert.equal(anchors.midEmote.soundKeyMute, false);
+      assert.equal(anchors.midEmote.driver, true);
+      const abi = deriveRuntimeNativeABI({
+        engineVersion: '2.6.1.68',
+        executableSha256: createHash('sha256').update(copy).digest('hex'),
+        anchors,
+      });
+      assert.equal(abi.tables.main.entries[960].status, 'unknown');
+      assert.equal(abi.tables.main.entries[961].name, 'emote.message547');
+    }
+  },
+);
+
+test(
   'cold-load selector reuse requires its packet, dispatch table, controller and selector owner contracts',
   { skip: !root },
   async () => {
@@ -196,6 +239,7 @@ test(
       voiceSelector: true,
       pathIndex: true,
       soundQueries: true,
+      soundKeyMute: true,
       history: true,
       activeFes: true,
     });
@@ -207,8 +251,8 @@ test(
     assert.equal(derived.plugins.emoteDriver, 'native');
     assert.notEqual(derived.profile, profiles[68]);
     for (const id of [
-      906, 907, 908, 909, 921, 925, 938, 939, 942, 943, 944, 946, 949, 953, 954, 961, 966, 967, 969,
-      971,
+      906, 907, 908, 909, 921, 925, 938, 939, 942, 943, 944, 946, 949, 953, 954, 960, 961, 966, 967,
+      969, 971,
     ]) {
       const expected = nativeABI(profiles[68]).tables.main.entries[id],
         got = derived.tables.main.entries[id];
