@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import {
   extractRuntimeNativeAnchors,
   nativeFESCommonHeadsForExecutable,
+  readEngineVersion,
 } from '../src/native/profile.mjs';
 import { lookupFESCommonHead } from '../src/native/abi/fes-common-heads.mjs';
 import { deriveRuntimeNativeABI, nativeABI } from '../src/native/abi/index.mjs';
@@ -31,6 +32,31 @@ async function original(version) {
   return data;
 }
 const proof = (data) => extractRuntimeNativeAnchors(data).midEmote;
+const modelSlots = [910, 911, 912, 913, 914, 915, 916, 918, 919, 920, 929, 930, 931, 962];
+
+test('model ability proof does not select a version-resource label', { skip: !root }, async () => {
+  const data = await original(68),
+    copy = Buffer.from(data),
+    signature = Buffer.from('bd04effe', 'hex');
+  let count = 0;
+  for (let at = copy.indexOf(signature); at >= 0; at = copy.indexOf(signature, at + 4)) {
+    for (const delta of [8, 16]) {
+      copy.writeUInt32LE((2 << 16) | 6, at + delta);
+      copy.writeUInt32LE((9 << 16) | 117, at + delta + 4);
+    }
+    count++;
+  }
+  assert.ok(count > 0);
+  assert.equal(readEngineVersion(copy), '2.6.9.117');
+  assert.deepEqual(proof(copy), proof(data));
+  const abi = deriveRuntimeNativeABI({
+    engineVersion: readEngineVersion(copy),
+    executableSha256: createHash('sha256').update(copy).digest('hex'),
+    anchors: extractRuntimeNativeAnchors(copy),
+  });
+  assert.equal(abi.plugins.emoteDriver, 'native');
+  for (const id of modelSlots) assert.equal(abi.tables.main.entries[id].status, 'declared');
+});
 function change(data, before, after) {
   const copy = Buffer.from(data),
     needle = Buffer.from(before, 'hex'),
@@ -52,6 +78,52 @@ function field(data, va, before, after) {
   copy[at] = after;
   return copy;
 }
+
+test(
+  'model subcontracts require their real switch target, controller fields, data and returns',
+  { skip: !root },
+  async () => {
+    const data = await original(68),
+      pe = readPE(data);
+    for (const [va, before, after, affected] of [
+      [0x459341 + 2, 8, 4, [910]],
+      [0x4426cb + 4, 0x28, 0x2c, [911, 912, 913]],
+      [0x442a2e + 4, 0x2c, 0x28, [914, 915, 916]],
+      [0x449656 + 2, 0x28, 0x2c, [918]],
+      [0x4f7493 + 2, 0xc8, 0xc4, [919]],
+      [0x463dcb + 2, 0xd0, 0xcc, [920]],
+      [0x449d69 + 2, 0x28, 0x2c, [929]],
+      [0x449daf + 2, 0x24, 0x28, [930]],
+      [0x449456 + 2, 0x94, 0x98, [931]],
+      [0x7111e8 + 2, 0x80, 0, [962]],
+      [0x4f717f, 0x33, 0x31, []],
+    ]) {
+      const evidence = proof(field(data, va, before, after));
+      assert.equal(evidence.driver, true);
+      for (const id of modelSlots)
+        assert.equal(
+          evidence.mainSlots.includes(id),
+          affected.length ? !affected.includes(id) : false,
+          `field ${va.toString(16)} slot ${id}`,
+        );
+    }
+    const wrongTarget = Buffer.from(data);
+    wrongTarget.writeUInt32LE(0x4f6d19, pe.offset(0x4f7234) + (492 - 487) * 4);
+    const evidence = proof(wrongTarget);
+    for (const id of [911, 912, 913]) assert.equal(evidence.mainSlots.includes(id), false);
+    assert.equal(evidence.mainSlots.includes(914), true);
+    for (const id of modelSlots) {
+      const brokenWrapper = Buffer.from(data),
+        at = slot(data, id);
+      brokenWrapper[at] ^= 1;
+      const got = proof(brokenWrapper);
+      assert.equal(got.driver, true);
+      assert.equal(got.mainSlots.includes(id), false);
+      for (const other of modelSlots.filter((other) => other !== id))
+        assert.equal(got.mainSlots.includes(other), true);
+    }
+  },
+);
 
 test(
   'key mute reuse needs the exact key record, recursive lookup, normalization and result contract',
@@ -272,7 +344,10 @@ test(
       anchors = extractRuntimeNativeAnchors(data);
     assert.deepEqual(anchors.midEmote, {
       driver: true,
-      mainSlots: [906, 907, 908, 909, 921, 925],
+      mainSlots: [
+        906, 907, 908, 909, 921, 925, 910, 911, 912, 913, 914, 915, 916, 918, 919, 920, 929, 930,
+        931, 962,
+      ],
       voiceSelector: true,
       pathIndex: true,
       soundQueries: true,

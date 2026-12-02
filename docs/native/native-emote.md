@@ -33,6 +33,23 @@ branches. Each World resolves these two newly registered common bindings from
 its executable bytes, so a same-version structural fallback without this proof
 keeps the previous pending behavior. Observation data never decides dispatch.
 
+Additional model subcontracts qualify Main910–916, 918–920, 929–931 and 962
+individually through `mainSlots`. Each needs its complete wrapper, the actual
+extended-switch destination, receiver return paths, controller-zero lookup and
+the relevant attribute, variable, inertia, spline, color or fade operations.
+The variable maps keep their string ownership, exact byte comparison and physical
+record fields; a valid target address alone is insufficient. A conflicting slot
+or subfeature leaves the other proved entries available.
+
+Main962 aliases the existing dictionary wrapper for message531. Its receiver
+ignores the key and resets **all parameter scales** to one, dirties the variable
+owner and retains frame speeds. Null and empty dictionaries perform no reset;
+every item in a nonempty dictionary invokes that reset. This behavior is also
+confirmed by executing the corresponding original functions from another
+registered native build against authored trees. The later model's mode/fade
+fields have different offsets: reusable semantics and the common JavaScript
+implementation do not establish compatibility with the mid-era recognizer.
+
 The separate Main955/958/960 key queries also require the shared Sound owner,
 formatted arguments and control-one results, complete recursive 184-byte key
 records, temporary string ownership, CP932-aware lowercasing and exact key

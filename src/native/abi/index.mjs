@@ -1953,9 +1953,14 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
                 }
               : {}),
             emoteMainSlots: [
-              ...(anchors.midEmote?.driver ? [906, 907, 908, 909, 921, 925] : []),
-              ...(anchors.midEmote?.soundQueries ? [938, 939, 942, 943, 944, 946] : []),
-            ],
+              ...new Set([
+                ...(anchors.midEmote?.driver ? [906, 907, 908, 909, 921, 925] : []),
+                ...(anchors.midEmote?.driver
+                  ? (anchors.midEmote.mainSlots ?? []).filter((id) => id >= 910 && id <= 933)
+                  : []),
+                ...(anchors.midEmote?.soundQueries ? [938, 939, 942, 943, 944, 946] : []),
+              ]),
+            ].sort((a, b) => a - b),
             aliasedMainSlots: {
               ...(anchors.midEmote?.soundQueries ? { 949: 950, 953: 954, 954: 956 } : {}),
               ...(anchors.midEmote?.soundQueries && anchors.midEmote.soundKeyQueries?.includes(955)
@@ -1968,6 +1973,9 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
                 ? { 960: 963 }
                 : {}),
               ...(anchors.midEmote?.driver && anchors.midEmote?.voiceSelector ? { 961: 965 } : {}),
+              ...(anchors.midEmote?.driver && anchors.midEmote.mainSlots?.includes(962)
+                ? { 962: 966 }
+                : {}),
               ...(anchors.midEmote?.pathIndex ? { 971: 982 } : {}),
               ...(anchors.midEmote?.history ? { 966: 977, 967: 978, 969: 980 } : {}),
             },

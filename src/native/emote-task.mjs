@@ -251,7 +251,9 @@ export class M2Task extends NativeGraphicTask {
         for (const v of variables()) v.setSpeed(name(w), real(l));
         return undefined;
       case 531:
-        for (const v of variables()) v.resetSpeed(name(w));
+        // The receiver ignores the dictionary key and restores every parameter
+        // scale. Frame speeds live in different native fields and survive.
+        for (const v of variables()) v.resetScale();
         return undefined;
       case 532:
         for (const v of variables()) v.setScale(name(w), real(l));

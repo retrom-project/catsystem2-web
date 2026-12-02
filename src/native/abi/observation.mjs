@@ -80,6 +80,20 @@ const midContracts = new Map([
   [909, ['driver', 'emote.message528']],
   [921, ['driver', 'emote.message538Dictionary']],
   [925, ['driver', 'emote.constantOne']],
+  [910, ['mainSlots', 'emote.message529']],
+  [911, ['mainSlots', 'emote.message530Default']],
+  [912, ['mainSlots', 'emote.message530Named']],
+  [913, ['mainSlots', 'emote.message530Dictionary']],
+  [914, ['mainSlots', 'emote.message532Default']],
+  [915, ['mainSlots', 'emote.message532Named']],
+  [916, ['mainSlots', 'emote.message532Dictionary']],
+  [918, ['mainSlots', 'emote.message535']],
+  [919, ['mainSlots', 'emote.message536']],
+  [920, ['mainSlots', 'emote.message538']],
+  [929, ['mainSlots', 'emote.message543']],
+  [930, ['mainSlots', 'emote.message544']],
+  [931, ['mainSlots', 'emote.message545']],
+  [962, ['mainSlots', 'emote.message531Dictionary']],
   [938, ['soundQueries', 'sound.configurationLoaded']],
   [939, ['soundQueries', 'sound.master.volume']],
   [942, ['soundQueries', 'sound.master.mute']],
@@ -120,9 +134,12 @@ function slotAssessment(abi, origin, table, entry) {
   const contract = table === 'main' ? midContracts.get(entry.id) : null,
     recognizedMid =
       contract &&
-      (contract[0] === 'soundKeyQueries'
-        ? origin.anchors?.midEmote?.soundKeyQueries?.includes(entry.id)
-        : origin.anchors?.midEmote?.[contract[0]] === true) &&
+      (contract[0] === 'mainSlots'
+        ? origin.anchors?.midEmote?.mainSlots?.includes(entry.id) &&
+          abi.plugins.emoteDriver === 'native'
+        : contract[0] === 'soundKeyQueries'
+          ? origin.anchors?.midEmote?.soundKeyQueries?.includes(entry.id)
+          : origin.anchors?.midEmote?.[contract[0]] === true) &&
       entry.name === contract[1] &&
       ['declared', 'recovered'].includes(entry.status) &&
       (contract[0] !== 'driver' || abi.plugins.emoteDriver === 'native');

@@ -232,6 +232,118 @@ function voiceSelector(reader) {
   ].every((role) => reader.callee(role, code[role]));
 }
 
+/**
+ * Each extra entry owns its producer, switch destination and semantic callees.
+ * Fork roles so a missing subfeature cannot grant or erase its neighbours.
+ * @param {ContractReader} base
+ */
+function modelCommands(base) {
+  /** @type {[number[], number, string[]][]} */
+  const groups = [
+    [[910], 491, ['resolveEmoteVM', 'poseAttributes', 'findPoseAttribute']],
+    [
+      [911, 912, 913],
+      492,
+      [
+        'poseVariables',
+        'setVariableSpeed',
+        'setAllVariableSpeeds',
+        'variableLookup',
+        'assignVariableString',
+        'compareVariableString',
+        'compareVariableBytes',
+      ],
+    ],
+    [
+      [914, 915, 916],
+      494,
+      [
+        'poseVariables',
+        'setVariableScale',
+        'setAllVariableScales',
+        'variableLookup',
+        'assignVariableString',
+        'compareVariableString',
+        'compareVariableBytes',
+      ],
+    ],
+    [[918], 497, ['setPoseMode']],
+    [[919], 498, ['applyPoseTone']],
+    [
+      [920],
+      500,
+      [
+        'pausePoseInertia',
+        'pauseInertiaEntry',
+        'variableLookup',
+        'compareVariableString',
+        'compareVariableBytes',
+        'ownedPoseString',
+        'releasePoseString',
+        'assignVariableString',
+      ],
+    ],
+    [
+      [929],
+      505,
+      [
+        'startPoseSpline',
+        'ownedPoseString',
+        'releasePoseString',
+        'assignVariableString',
+        'copyPoseString',
+        'erasePoseString',
+        'reservePoseString',
+      ],
+    ],
+    [[930], 506, ['stopPoseSpline']],
+    [[931], 507, ['setPoseFade']],
+    [[962], 493, ['poseVariables', 'resetVariableScales']],
+  ];
+  const result = [];
+  for (const [slots, message, callees] of groups) {
+    for (const slot of slots) {
+      const reader = new ContractReader(base.bytes, base.inspection);
+      reader.roles = new Map(base.roles);
+      if (!reader.match(reader.inspection.slotOffset(slot), code[`emoteMain${slot}`])) continue;
+      const receiver = reader.inspection.rawFromVA(reader.roles.get('m2Receiver') ?? 0);
+      // These relative instruction positions belong to the receiver shape already
+      // matched by m2Driver; they are not executable addresses or build identities.
+      if (
+        !reader.match(receiver + 2607, '33c0eb19') ||
+        !reader.match(receiver + 2636, code.emoteReceiverReturn)
+      )
+        continue;
+      if (reader.find(code.m2ExtendedDispatch, receiver, receiver + 4096) < 0) continue;
+      const table = reader.inspection.rawFromVA(reader.roles.get('m2ExtendedCases') ?? 0),
+        at = table + (message - 487) * 4;
+      if (
+        table < 0 ||
+        at + 4 > reader.bytes.length ||
+        !reader.match(
+          reader.inspection.rawFromVA(reader.view.getUint32(at, true)),
+          code[`emoteCase${message}`],
+        )
+      )
+        continue;
+      // The tone case uses no controller. Every other group selects controller
+      // zero from the already qualified model's owned twelve-byte entries.
+      if (
+        message !== 498 &&
+        !['poseController', 'poseControllerLookup'].every((role) => reader.callee(role, code[role]))
+      )
+        continue;
+      if (!callees.every((role) => reader.callee(role, code[role]))) continue;
+      if (message === 493) {
+        const one = reader.inspection.rawFromVA(reader.roles.get('poseFloatOne') ?? 0);
+        if (one < 0 || reader.view.getUint32(one, true) !== 0x3f800000) continue;
+      }
+      result.push(slot);
+    }
+  }
+  return result;
+}
+
 /** @param {ContractReader} reader */
 function activeFes(reader) {
   for (const [name, pattern] of [
@@ -305,7 +417,7 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
         m2.callee('format', code.format) &&
         m2.callee('finishModel', code.finishModel) &&
         m2.callee('finishTimelines', code.finishTimelines),
-      mainSlots = driver ? [906, 907, 908, 909, 921, 925] : [];
+      mainSlots = driver ? [906, 907, 908, 909, 921, 925, ...modelCommands(m2)] : [];
     const soundSlots = [938, 939, 942, 943, 944, 946, 949, 953, 954],
       soundQueries =
         soundSlots.every((slot) => sound.match(inspection.slotOffset(slot), code[`main${slot}`])) &&
