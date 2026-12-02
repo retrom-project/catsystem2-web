@@ -277,7 +277,7 @@ export interface NativeVMTask {
 export type NativeHandler = (
   args: readonly number[],
   machine: KCSMachine,
-  task: NativeVMTask,
+  task: import('./kcs.d.ts').KCSTask,
   scheduler: KCSScheduler,
 ) => NativeReply | Promise<NativeReply>;
 

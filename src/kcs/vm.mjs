@@ -4,6 +4,7 @@
 import { encodeCP932 } from './strings.mjs';
 import { nativeDebugSymbol, nativeDebugValue } from './debug.mjs';
 import { nativeReply } from './native-reply.mjs';
+import { snapshotKCSMachine } from './checkpoint.mjs';
 export { nativeReply } from './native-reply.mjs';
 const operandCounts = new Uint8Array(69).fill(2);
 for (const op of [
@@ -833,29 +834,11 @@ export class KCSMachine {
       executed,
     };
   }
+  /** @returns {import('../../types/kcs.d.ts').KCSMachineCheckpoint} */
   snapshot() {
-    return {
-      memory: this.memory.slice(),
-      memoryID: this.memoryID,
-      blocks: this.blocks.map((block) => block.slice()),
-      blockIDs: this.blockIDs,
-      nextBlockID: this.nextBlockID,
-      pc: this.pc,
-      sp: this.sp,
-      floor: this.floor,
-      fp: this.fp,
-      depth: this.depth,
-      switchValue: this.switchValue,
-      halted: this.halted,
-      suspended: this.suspended,
-      waiting: structuredClone(this.waiting),
-      steps: this.steps,
-      debug: structuredClone(this.debug),
-      executionMode: this.executionMode,
-      debugBreakPC: this.debugBreakPC,
-      debugHook: this.debugHook,
-    };
+    return snapshotKCSMachine(this);
   }
+  /** @param {import('../../types/kcs.d.ts').KCSMachineCheckpoint} state */
   restore(state) {
     if (!(state.memory instanceof Uint8Array) || state.memory.length !== this.memory.length)
       throw new Error('KCS checkpoint memory does not match script');

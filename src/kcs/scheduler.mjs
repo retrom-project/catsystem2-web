@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import { KCSMachine, nativeReply } from './vm.mjs';
+import { snapshotKCSScheduler } from './checkpoint.mjs';
 
 // Browser I/O is awaited inside the current logical frame. Guest frame yields
 // remain distinct, so disk/cache speed cannot become an extra game frame.
@@ -37,7 +38,9 @@ export class KCSScheduler {
     this.shared = shared;
     this.budget = budget;
     this.programs = new Map();
+    /** @type {Map<number, import('../../types/kcs.d.ts').KCSTask>} */
     this.tasks = new Map();
+    /** @type {import('../../types/kcs.d.ts').KCSEvent[]} */
     this.events = [];
     this.frame = 0;
     this.nextID = 1;
@@ -48,6 +51,7 @@ export class KCSScheduler {
     if (!this.programs.has(name)) this.programs.set(name, await this.load(name));
     return this.add(this.programs.get(name), { ...options, name });
   }
+  /** @returns {import('../../types/kcs.d.ts').KCSTask} */
   add(
     program,
     { name = program.name, abi, context = {}, parent = null, priority = 0, id = this.nextID } = {},
@@ -247,40 +251,11 @@ export class KCSScheduler {
       this.running = false;
     }
   }
+  /** @returns {import('../../types/kcs.d.ts').KCSSchedulerCheckpoint} */
   snapshot() {
-    if (this.running || [...this.tasks.values()].some((task) => task.io && !task.io.ready))
-      throw new Error('KCS checkpoint requires settled, serialized I/O');
-    return {
-      frame: this.frame,
-      nextID: this.nextID,
-      nextEvent: this.nextEvent,
-      shared: this.shared.slice(),
-      events: structuredClone(this.events),
-      tasks: [...this.tasks.values()].map((task) => ({
-        id: task.id,
-        name: task.name,
-        abi: task.abi,
-        context: structuredClone(task.context),
-        parent: task.parent,
-        priority: task.priority,
-        status: task.status,
-        createdFrame: task.createdFrame,
-        finishedFrame: task.finishedFrame,
-        error: task.error,
-        messages: structuredClone(task.messages),
-        io: task.io
-          ? {
-              pc: task.io.pc,
-              native: task.io.native,
-              ready: true,
-              reply: structuredClone(task.io.reply),
-              error: task.io.error ? task.io.error.message : null,
-            }
-          : null,
-        machine: task.machine.snapshot(),
-      })),
-    };
+    return snapshotKCSScheduler(this);
   }
+  /** @param {import('../../types/kcs.d.ts').KCSSchedulerCheckpoint} state */
   async restore(state) {
     if (this.running) throw new Error('Cannot restore a running KCS scheduler');
     const next = new KCSScheduler({
