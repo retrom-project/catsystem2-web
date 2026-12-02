@@ -35,23 +35,9 @@ import {
 /** @typedef {import('../../types/engine.d.ts').NativeReply} NativeReply */
 /** @typedef {import('../files.mjs').GameFiles} GameFiles */
 
-/**
- * @typedef {{
- *   name: string;
- *   bytes: Uint8Array;
- *   position: number;
- *   readable: boolean;
- *   writable: boolean;
- *   dirty: boolean;
- * }} NativeOpenFile
- * @typedef {{
- *   records: Map<number, { type: string; value: NativeOpenFile }>;
- *   add(type: 'file', value: NativeOpenFile): number;
- *   get(id: number, type: 'file'): NativeOpenFile;
- *   release(id: number, type: 'file'): void;
- * }} NativeFileHandles
- * @typedef {Partial<NativeVMFormatServices> & { files?: NativeFileAccess; profile?: string }} NativeFileServices
- */
+/** @typedef {import('../../types/handles.d.ts').NativeOpenFile} NativeOpenFile */
+/** @typedef {Pick<import('./handles.mjs').NativeHandles, 'records' | 'add' | 'get' | 'release'>} NativeFileHandles */
+/** @typedef {Partial<NativeVMFormatServices> & { files?: NativeFileAccess; profile?: string }} NativeFileServices */
 
 const toolbarQuickSaveSlot = 'toolbar-quick-save';
 
@@ -722,9 +708,10 @@ export class NativeFileAccess {
     this.handles().release(handle, 'file');
   }
   async flushAll() {
-    for (const record of this.handles().records.values()) {
-      if (record.type !== 'file' || !record.value.dirty) continue;
-      const file = record.value;
+    for (const [id, record] of this.handles().records) {
+      if (record.type !== 'file') continue;
+      const file = this.handles().get(id, 'file');
+      if (!file.dirty) continue;
       if (!(await this.storage.write(file.name, file.bytes)))
         throw new Error(`Native file write failed: ${file.name}`);
       file.dirty = false;

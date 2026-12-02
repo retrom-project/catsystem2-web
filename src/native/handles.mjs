@@ -1,14 +1,41 @@
 // SPDX-License-Identifier: MPL-2.0
+// @ts-check
 // Serializable opaque handles for browser-owned resource records.
 import { nativeXMLHandleCodec } from './xml-node.mjs';
+/** @typedef {import('../../types/handles.d.ts').NativeHandleTypes} NativeHandleTypes */
+/** @typedef {import('../../types/handles.d.ts').NativeHandleRecord} NativeHandleRecord */
+/** @typedef {import('../../types/handles.d.ts').NativeHandleCodec} NativeHandleCodec */
+/** @typedef {import('../../types/handles.d.ts').NativeHandlesCheckpoint} NativeHandlesCheckpoint */
+
+/**
+ * @param {Map<number, NativeHandleRecord>} records
+ * @param {number} handle
+ * @param {string} type
+ * @returns {NativeHandleRecord}
+ */
+function requireRecord(records, handle, type) {
+  const record = records.get(handle >>> 0);
+  if (!record) throw new Error(`Invalid or released native ${type} handle ${handle}`);
+  if (record.type !== type)
+    throw new Error(`Native handle ${handle} has type ${record.type}, expected ${type}`);
+  return record;
+}
+
 export class NativeHandles {
   constructor() {
     this.next = 1;
+    /** @type {Map<number, NativeHandleRecord>} */
     this.records = new Map();
+    /** @type {Map<string, NativeHandleCodec>} */
     this.codecs = new Map();
+    /** @type {Set<NativeHandleRecord>} */
     this.releasing = new Set();
     this.registerType('xml', nativeXMLHandleCodec);
   }
+  /**
+   * @param {string} type
+   * @param {NativeHandleCodec} codec
+   */
   registerType(type, codec) {
     if (
       this.codecs.has(type) ||
@@ -19,6 +46,12 @@ export class NativeHandles {
       throw new Error(`Invalid or duplicate native resource codec ${type}`);
     this.codecs.set(type, codec);
   }
+  /**
+   * @template {string} Type
+   * @param {Type} type
+   * @param {NativeHandleTypes[Type]} value
+   * @returns {number}
+   */
   add(type, value) {
     if (!type || typeof type !== 'string')
       throw new Error('Native handle requires a resource type');
@@ -27,18 +60,31 @@ export class NativeHandles {
     this.records.set(handle, { type, value });
     return handle;
   }
+  /**
+   * @template {string} Type
+   * @overload
+   * @param {number} handle
+   * @param {Type} type
+   * @returns {NativeHandleTypes[Type]}
+   */
+  /**
+   * @param {number} handle
+   * @param {string} type
+   * @returns {unknown}
+   */
   get(handle, type) {
-    const record = this.records.get(handle >>> 0);
-    if (!record) throw new Error(`Invalid or released native ${type} handle ${handle}`);
-    if (record.type !== type)
-      throw new Error(`Native handle ${handle} has type ${record.type}, expected ${type}`);
-    return record.value;
+    return requireRecord(this.records, handle, type).value;
   }
+  /**
+   * @param {number} handle
+   * @param {string} type
+   * @returns {unknown}
+   */
   release(handle, type) {
     handle >>>= 0;
-    const value = this.get(handle, type),
-      records = this.records,
-      record = records.get(handle),
+    const records = this.records,
+      record = requireRecord(records, handle, type),
+      value = record.value,
       cleanup = this.codecs.get(type)?.release;
     if (!cleanup) {
       records.delete(handle);
@@ -48,6 +94,7 @@ export class NativeHandles {
     this.releasing.add(record);
     try {
       const dependents = cleanup(value, handle) ?? [],
+        /** @type {[number, NativeHandleRecord][]} */
         plan = [[handle, record]],
         ids = new Set([handle]);
       if (!Array.isArray(dependents)) throw new Error('Invalid native resource cleanup plan');
@@ -69,6 +116,7 @@ export class NativeHandles {
       this.releasing.delete(record);
     }
   }
+  /** @returns {NativeHandlesCheckpoint} */
   snapshot() {
     return {
       next: this.next,
@@ -83,9 +131,11 @@ export class NativeHandles {
       ),
     };
   }
+  /** @param {NativeHandlesCheckpoint} state */
   restore(state) {
     if (!Number.isSafeInteger(state.next) || state.next < 1 || state.next > 0x80000000)
       throw new Error('Invalid native handle checkpoint sequence');
+    /** @type {Map<number, NativeHandleRecord>} */
     const records = new Map();
     for (const [id, record] of state.records) {
       if (
