@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: MPL-2.0
+// @ts-check
+import { MID_EMOTE_CODE as code } from './mid-emote-code.mjs';
+/** @typedef {import('../../../types/engine.d.ts').NativePEInspection} NativePEInspection */
+
+/**
+ * A bounded native contract reader. Named address operands must retain their
+ * identity across callers and callees. No native code is executed, and no
+ * normalized hash, version, table length or marker alone grants an ability.
+ */
+class ContractReader {
+  /** @param {Uint8Array} bytes @param {NativePEInspection} inspection */
+  constructor(bytes, inspection) {
+    this.bytes = bytes;
+    this.inspection = inspection;
+    this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    /** @type {Map<string, number>} */
+    this.roles = new Map();
+  }
+  /** @param {number} at @param {string} pattern */
+  match(at, pattern) {
+    if (at < 0) return false;
+    const roles = new Map(this.roles);
+    for (const token of pattern.split(' ')) {
+      const address = /^@([cd])\((\w+)\)$/.exec(token);
+      if (address) {
+        if (at + 4 > this.bytes.length) return false;
+        const target =
+          address[1] === 'c'
+            ? this.inspection.vaFromRaw(at + 4) + this.view.getInt32(at, true)
+            : this.view.getUint32(at, true);
+        if (address[1] === 'c' && !this.inspection.isCodeVA(target)) return false;
+        if (address[1] === 'd' && !this.inspection.isImageVA(target)) return false;
+        const name = address[2];
+        if (name !== '_') {
+          if (roles.has(name) && roles.get(name) !== target) return false;
+          roles.set(name, target);
+        }
+        at += 4;
+      } else {
+        for (let i = 0; i < token.length; i += 2)
+          if (this.bytes[at++] !== parseInt(token.slice(i, i + 2), 16)) return false;
+      }
+    }
+    this.roles = roles;
+    return true;
+  }
+  /** @param {string} role @param {string} pattern */
+  callee(role, pattern) {
+    const va = this.roles.get(role);
+    return va !== undefined && this.match(this.inspection.rawFromVA(va), pattern);
+  }
+  /** @param {string} pattern @param {number} [start] @param {number} [end] */
+  find(pattern, start = 0, end = this.bytes.length) {
+    const first = parseInt(pattern.slice(0, 2), 16);
+    for (
+      let at = this.bytes.indexOf(first, start);
+      at >= 0 && at < end;
+      at = this.bytes.indexOf(first, at + 1)
+    ) {
+      if (this.inspection.isCodeVA(this.inspection.vaFromRaw(at)) && this.match(at, pattern))
+        return at;
+    }
+    return -1;
+  }
+  /** @param {string} text @param {number} at */
+  string(text, at) {
+    return (
+      at >= 0 &&
+      [...text].every((c, i) => this.bytes[at + i] === c.charCodeAt(0)) &&
+      this.bytes[at + text.length] === 0
+    );
+  }
+  /** @param {string} name @param {number} method */
+  virtualMethod(name, method) {
+    const word = (/** @type {number} */ at) => this.view.getUint32(at, true),
+      references = (/** @type {number} */ value) => {
+        const result = [];
+        for (let at = 0; at + 4 <= this.bytes.length; at += 4)
+          if (word(at) === value) result.push(at);
+        return result;
+      };
+    for (let text = this.bytes.indexOf(46); text >= 0; text = this.bytes.indexOf(46, text + 1)) {
+      if (!this.string(name, text)) continue;
+      const typeVA = this.inspection.vaFromRaw(text - 8);
+      for (const reference of references(typeVA)) {
+        const locator = reference - 12;
+        if (locator < 0 || word(locator) || word(locator + 4) || word(locator + 8)) continue;
+        for (const pointer of references(this.inspection.vaFromRaw(locator))) {
+          const vtable = pointer + 4;
+          if (vtable + 32 > this.bytes.length) continue;
+          if (
+            !Array.from({ length: 8 }, (_, i) => word(vtable + i * 4)).every(
+              this.inspection.isCodeVA,
+            )
+          )
+            continue;
+          return this.inspection.rawFromVA(word(vtable + method * 4));
+        }
+      }
+    }
+    return -1;
+  }
+}
+
+/** @param {ContractReader} reader */
+function emoteCreateImport(reader) {
+  const { view, inspection } = reader,
+    optional = view.getUint32(60, true) + 24,
+    imports = inspection.rawFromVA(
+      view.getUint32(optional + 104, true) + view.getUint32(optional + 28, true),
+    );
+  if (imports < 0) return null;
+  const imageBase = view.getUint32(optional + 28, true);
+  for (let at = imports; at < Math.min(imports + 4096, reader.bytes.length - 20); at += 20) {
+    const names = view.getUint32(at, true),
+      name = view.getUint32(at + 12, true),
+      iat = view.getUint32(at + 16, true);
+    if (!name) break;
+    if (!reader.string('emotedriver.dll', inspection.rawFromVA(imageBase + name))) continue;
+    const table = inspection.rawFromVA(imageBase + (names || iat));
+    if (table < 0) return null;
+    for (let i = 0; i < 256 && table + i * 4 + 4 <= reader.bytes.length; i++) {
+      const value = view.getUint32(table + i * 4, true);
+      if (!value) break;
+      if (value & 0x80000000) continue;
+      if (
+        reader.string(
+          '?EmoteCreate@@YAPAVIEmoteDevice@@ABUInitParam@1@@Z',
+          inspection.rawFromVA(imageBase + value) + 2,
+        )
+      )
+        return imageBase + iat + i * 4;
+    }
+  }
+  return null;
+}
+
+/** @param {ContractReader} reader */
+function m2Driver(reader) {
+  const { bytes, inspection, view } = reader,
+    create = emoteCreateImport(reader);
+  if (create === null) return false;
+  reader.roles.set('emoteCreateIAT', create);
+  // The actual factory switch binds kind54 to the 0x3b4-byte constructor.
+  if (reader.find(code.factory) < 0) return false;
+  const cases = inspection.rawFromVA(reader.roles.get('factoryCases') ?? 0);
+  if (
+    cases < 0 ||
+    cases + 55 * 4 > bytes.length ||
+    !reader.match(inspection.rawFromVA(view.getUint32(cases + 54 * 4, true)), code.kind54)
+  )
+    return false;
+  const ctor = inspection.rawFromVA(reader.roles.get('m2Constructor') ?? 0);
+  if (
+    ctor < 0 ||
+    reader.find(code.m2Constructor, ctor, ctor + 128) < 0 ||
+    reader.find(code.m2Defaults, ctor, ctor + 768) < 0
+  )
+    return false;
+  const vtable = inspection.rawFromVA(reader.roles.get('m2Vtable') ?? 0);
+  if (
+    vtable < 0 ||
+    vtable + 32 > bytes.length ||
+    !Array.from({ length: 8 }, (_, i) => view.getUint32(vtable + i * 4, true)).every(
+      inspection.isCodeVA,
+    )
+  )
+    return false;
+  const receiver = inspection.rawFromVA(view.getUint32(vtable + 28, true));
+  if (!reader.match(receiver, code.m2Receiver)) return false;
+  // Owner pointer, loaded state, packed color, depth and three tone words;
+  // load/release/busy/body-variable packets and deletion all use this object.
+  for (const pattern of [
+    code.m2Destroy,
+    code.m2Load,
+    code.m2ReleaseBusy,
+    code.m2Tone,
+    code.m2Variables,
+  ])
+    if (reader.find(pattern, receiver, receiver + 4096) < 0) return false;
+  if (
+    !reader.callee('loadModel', code.loadModel) ||
+    !reader.callee('releaseModel', code.releaseModel) ||
+    !reader.callee('destroyModel', code.destroyModel)
+  )
+    return false;
+  // FES creates kind54 and shares the manager initialized by the view/device.
+  if (
+    reader.find(code.fesM2) < 0 ||
+    reader.find(code.viewStartup) < 0 ||
+    !reader.callee('managerInit', code.managerInit) ||
+    !reader.callee('managerConstructor', code.managerConstructor)
+  )
+    return false;
+  return true;
+}
+
+/** @param {ContractReader} reader */
+function activeFes(reader) {
+  for (const [name, pattern] of [
+    ['lockactive', code.lockActive],
+    ['resetactive', code.resetActive],
+  ]) {
+    let found = false;
+    for (
+      let at = reader.bytes.indexOf(name.charCodeAt(0));
+      at >= 0;
+      at = reader.bytes.indexOf(name.charCodeAt(0), at + 1)
+    ) {
+      if (
+        at + 36 <= reader.bytes.length &&
+        reader.string(name, at) &&
+        reader.match(reader.inspection.rawFromVA(reader.view.getUint32(at + 32, true)), pattern)
+      ) {
+        found = true;
+        break;
+      }
+    }
+    if (!found) return false;
+  }
+  if (!reader.callee('appendActiveRecord', code.appendActiveRecord)) return false;
+  const tick = reader.virtualMethod('.?AVkcTaskFEScript@@', 2);
+  if (
+    tick < 0 ||
+    reader.find(code.activeRecordDispatch, tick, tick + 5120) < 0 ||
+    !reader.callee('popActiveRecord', code.popActiveRecord)
+  )
+    return false;
+  const cases = reader.inspection.rawFromVA(reader.roles.get('activeCases') ?? 0);
+  if (cases < 0 || cases + 23 * 4 > reader.bytes.length) return false;
+  return (
+    reader.match(
+      reader.inspection.rawFromVA(reader.view.getUint32(cases + 11 * 4, true)),
+      code.activeRecordReset,
+    ) &&
+    reader.match(
+      reader.inspection.rawFromVA(reader.view.getUint32(cases + 22 * 4, true)),
+      code.activeRecordLock,
+    )
+  );
+}
+
+/** @param {Uint8Array} bytes @param {NativePEInspection} inspection */
+export function nativeMidActiveFESEvidence(bytes, inspection) {
+  try {
+    return activeFes(new ContractReader(bytes, inspection));
+  } catch {
+    return false;
+  }
+}
+
+/** @param {Uint8Array} bytes @param {NativePEInspection} inspection */
+export function nativeMidEmoteEvidence(bytes, inspection) {
+  const make = () => new ContractReader(bytes, inspection),
+    m2 = make(),
+    sound = make(),
+    scene = make();
+  try {
+    const driver =
+        m2Driver(m2) &&
+        [906, 907, 908, 909, 921, 925].every((slot) =>
+          m2.match(inspection.slotOffset(slot), code[`main${slot}`]),
+        ) &&
+        m2.callee('format', code.format) &&
+        m2.callee('finishModel', code.finishModel) &&
+        m2.callee('finishTimelines', code.finishTimelines),
+      mainSlots = driver ? [906, 907, 908, 909, 921, 925] : [];
+    const soundSlots = [938, 939, 942, 943, 944, 946, 949, 953, 954],
+      soundQueries =
+        soundSlots.every((slot) => sound.match(inspection.slotOffset(slot), code[`main${slot}`])) &&
+        [
+          'configurationLoaded',
+          'masterVolume',
+          'masterMute',
+          'filenameVolume',
+          'filenamePlay',
+          'filenameMasterVolume',
+          'typeVolume',
+          'typeMute',
+          'typeVoiceVolume',
+          'filenameLookup',
+          'typeLookup',
+          'filenameMatch',
+          'typeMatch',
+        ].every((role) => sound.callee(role, code[role]));
+    const history =
+      [966, 967, 969].every((slot) =>
+        scene.match(inspection.slotOffset(slot), code[`main${slot}`]),
+      ) &&
+      ['appendPath', 'setPathExtra', 'messageCount'].every((role) =>
+        scene.callee(role, code[role]),
+      );
+    return { driver, mainSlots, soundQueries, history, activeFes: activeFes(make()) };
+  } catch {
+    return null;
+  }
+}

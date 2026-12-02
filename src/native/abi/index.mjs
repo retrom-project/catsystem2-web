@@ -957,6 +957,8 @@ function deriveEngine67FamilyABI({
   emoteMainSlots = null,
   aliasedMainSlots = null,
   reservedMainSlots = null,
+  activeFes = false,
+  sceneHistory = false,
 } = {}) {
   const shiftRule = (rule, { shiftBounds = false, delta = 0 }) => ({
     ...rule,
@@ -1006,6 +1008,14 @@ function deriveEngine67FamilyABI({
     executableSha256,
     configuration,
     unreviewed,
+    ...(sceneHistory
+      ? {
+          scene: {
+            ...engine67.scene,
+            behavior: { ...engine67.scene.behavior, messageCountTypeSideEffects: true },
+          },
+        }
+      : {}),
     plugins: {
       ...engine67.plugins,
       ...(emoteDriver !== null ? { emoteDriver } : {}),
@@ -1035,15 +1045,28 @@ function deriveEngine67FamilyABI({
         ? [...missingIdPathFields]
         : engine67.sound.missingIdPathFields,
     },
-    fes: controlKinds
-      ? {
-          ...engine67.fes,
-          controlResources: {
-            ...engine67.fes.controlResources,
-            kinds: [...controlKinds],
-          },
-        }
-      : engine67.fes,
+    fes:
+      controlKinds || activeFes
+        ? {
+            ...engine67.fes,
+            ...(activeFes
+              ? {
+                  commonHeads: {
+                    ...engine67.fes.commonHeads,
+                    reviewedBindings: [
+                      ...engine67.fes.commonHeads.reviewedBindings,
+                      'mid-common-resetactive-null',
+                      'mid-common-lockactive-int32',
+                    ],
+                  },
+                }
+              : {}),
+            controlResources: {
+              ...engine67.fes.controlResources,
+              kinds: [...(controlKinds ?? engine67.fes.controlResources.kinds)],
+            },
+          }
+        : engine67.fes,
     messages: {
       ...engine67.messages,
       root: { ...engine67.messages.root, soundReset: soundFirstMessage + 15 },
@@ -1162,6 +1185,7 @@ function deriveEngine67FamilyABI({
 }
 
 const engine68 = deriveEngine67FamilyABI({
+  activeFes: true,
   emoteDriver: 'native',
   requiredRenderer: true,
   emoteFes: true,
@@ -1920,6 +1944,24 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
             scriptNotifications,
             textCp932First,
             controlKinds: [40, 41, 42],
+            ...(anchors.midEmote?.driver
+              ? {
+                  emoteDriver: 'native',
+                  requiredRenderer: true,
+                  emoteFes: true,
+                  applicationServices: ['startup-sound', 'textures', 'title', 'm2', 'root-script'],
+                }
+              : {}),
+            emoteMainSlots: [
+              ...(anchors.midEmote?.driver ? [906, 907, 908, 909, 921, 925] : []),
+              ...(anchors.midEmote?.soundQueries ? [938, 939, 942, 943, 944, 946] : []),
+            ],
+            aliasedMainSlots: {
+              ...(anchors.midEmote?.soundQueries ? { 949: 950, 953: 954, 954: 956 } : {}),
+              ...(anchors.midEmote?.history ? { 966: 977, 967: 978, 969: 980 } : {}),
+            },
+            activeFes: anchors.midEmote?.activeFes ?? false,
+            sceneHistory: anchors.midEmote?.history ?? false,
           });
   }
   // Family 4: Legacy 56-byte (2.6.1.23..62)

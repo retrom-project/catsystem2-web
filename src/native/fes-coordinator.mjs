@@ -56,6 +56,7 @@ import { encodeCP932 } from '../kcs/strings.mjs';
 import { fesNarrowText } from '../fes/tokens.mjs';
 import { fesRawTail } from '../fes/source.mjs';
 import { nativeABI, nativeFESCommonHead } from './abi/index.mjs';
+import { lookupFESCommonHead } from './abi/fes-common-heads.mjs';
 import { replaceFESToneTable, clearFESToneTable } from './fes-tone-table.mjs';
 import { readNativeResource } from './resource-file.mjs';
 import { nativeDataString } from './data-text.mjs';
@@ -449,7 +450,9 @@ export class FESCoordinator {
   }
   commonHead(token, args, row) {
     const bytes = nativeDataString(this.instance.argumentBytes(token)),
-      member = nativeFESCommonHead(this.world.profile, bytes),
+      member = this.world.fesCommonHeads
+        ? lookupFESCommonHead(this.world.fesCommonHeads, bytes)
+        : nativeFESCommonHead(this.world.profile, bytes),
       name = fesByteView(bytes);
     if (member.kind === 'unreviewed') throw new Error('Unreviewed FES common command: ' + name);
     if (member.kind === 'absent') {

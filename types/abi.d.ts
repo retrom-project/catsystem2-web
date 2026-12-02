@@ -682,6 +682,13 @@ export interface RuntimeNativeAnchors {
   readonly textCp932First: number | null;
   readonly screenMosaicFirst: number | null;
   readonly hasUtf8FromCP932At1063: boolean;
+  readonly midEmote?: {
+    readonly driver: boolean;
+    readonly mainSlots: readonly number[];
+    readonly soundQueries: boolean;
+    readonly history: boolean;
+    readonly activeFes: boolean;
+  } | null;
   readonly wrapperEvidence?: {
     readonly drawRasterGate: {
       readonly rawMessage: number;

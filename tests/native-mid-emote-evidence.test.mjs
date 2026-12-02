@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: MPL-2.0
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import {
+  extractRuntimeNativeAnchors,
+  nativeFESCommonHeadsForExecutable,
+} from '../src/native/profile.mjs';
+import { lookupFESCommonHead } from '../src/native/abi/fes-common-heads.mjs';
+import { deriveRuntimeNativeABI, nativeABI } from '../src/native/abi/index.mjs';
+import { inspectNativeTables } from '../scripts/extract-native-abi.mjs';
+import { readPE } from '../scripts/native-audit.mjs';
+
+const root = process.env.CATSYSTEM2_MID_EMOTE_FIXTURES;
+const profiles = {
+  58: 'grisaia3-jp-engine-2.6.1.58',
+  63: 'rebellions-jp-engine-2.6.1.63',
+  67: 'bokutomo-engine-2.6.1.67',
+  68: 'harukaze-engine-2.6.1.68',
+};
+async function original(version) {
+  const data = await readFile(join(root, `2.6.1.${version}.exe`));
+  assert.equal(
+    createHash('sha256').update(data).digest('hex'),
+    nativeABI(profiles[version]).executableSha256 ??
+      'c8d4d7091347fc35b22b2dc0cb02793671cd726781d8462134ea602b191c729a',
+  );
+  return data;
+}
+const proof = (data) => extractRuntimeNativeAnchors(data).midEmote;
+function change(data, before, after) {
+  const copy = Buffer.from(data),
+    needle = Buffer.from(before, 'hex'),
+    at = copy.indexOf(needle);
+  assert.notEqual(at, -1, 'mutation must address a real native contract');
+  Buffer.from(after, 'hex').copy(copy, at);
+  return copy;
+}
+function slot(data, id) {
+  const pe = readPE(data),
+    main = inspectNativeTables(data).tables.find((table) => table.name === 'main');
+  return pe.offset(Number(main.entries[id].handlerVA));
+}
+
+test(
+  'original mid-era native group is reusable without either registry, while the three marker-bearing stub builds remain protected',
+  { skip: !root },
+  async () => {
+    for (const version of [58, 63, 67]) {
+      const data = await original(version),
+        anchors = extractRuntimeNativeAnchors(data);
+      assert.equal(anchors.features.m2Plane, true);
+      assert.equal(anchors.midEmote.driver, false);
+      assert.deepEqual(anchors.midEmote.mainSlots, []);
+    }
+    const data = await original(68),
+      anchors = extractRuntimeNativeAnchors(data);
+    assert.deepEqual(anchors.midEmote, {
+      driver: true,
+      mainSlots: [906, 907, 908, 909, 921, 925],
+      soundQueries: true,
+      history: true,
+      activeFes: true,
+    });
+    const derived = deriveRuntimeNativeABI({
+      engineVersion: '2.6.1.68',
+      executableSha256: 'fe'.repeat(32),
+      anchors,
+    });
+    assert.equal(derived.plugins.emoteDriver, 'native');
+    assert.notEqual(derived.profile, profiles[68]);
+    for (const id of [
+      906, 907, 908, 909, 921, 925, 938, 939, 942, 943, 944, 946, 949, 953, 954, 966, 967, 969,
+    ]) {
+      const expected = nativeABI(profiles[68]).tables.main.entries[id],
+        got = derived.tables.main.entries[id];
+      assert.equal(got.name, expected.name);
+      assert.equal(got.canonicalID, expected.canonicalID);
+      assert.deepEqual(got.signature, expected.signature);
+    }
+  },
+);
+
+test(
+  'native receiver, creation, import, ownership and wrapper conflicts cannot open the M2 capability',
+  { skip: !root },
+  async () => {
+    const data = await original(68);
+    for (const [name, before, after] of [
+      [
+        'support result',
+        '8b442410c70001000000b801000000c21000',
+        '8b442410c70000000000b801000000c21000',
+      ],
+      ['busy packet', '6a006a0068ea010000ff30ff7104ff5210', '6a006a0068eb010000ff30ff7104ff5210'],
+      [
+        'object layout',
+        'c787840300000000003fc78788030000ffffffff',
+        'c787880300000000003fc78788030000ffffffff',
+      ],
+      ['factory kind', '6a366a0150508bcfff5210', '6a356a0150508bcfff5210'],
+      [
+        'owned model release',
+        '558bec8b5508538d5914568b338bce8b460480780d00',
+        '558bec8b5508538d5918568b338bce8b460480780d00',
+      ],
+    ]) {
+      const got = proof(change(data, before, after));
+      assert.equal(got.driver, false, name);
+      assert.deepEqual(got.mainSlots, [], name);
+    }
+    const missingImport = Buffer.from(data),
+      importAt = missingImport.indexOf(Buffer.from('?EmoteCreate@@'));
+    assert.notEqual(importAt, -1);
+    missingImport[importAt + 1] = 88;
+    assert.equal(proof(missingImport).driver, false);
+    const activeConflict = proof(
+      change(data, 'c745ec0b000000c745f000000000', 'c745ec0e000000c745f000000000'),
+    );
+    assert.equal(activeConflict.activeFes, false);
+    assert.equal(
+      activeConflict.driver,
+      true,
+      'independent common-head conflict does not erase M2 proof',
+    );
+    const receiverConflict = change(data, '89839c030000e931f9ffff', '8983a0030000e931f9ffff');
+    assert.equal(
+      proof(receiverConflict).activeFes,
+      false,
+      'the record receiver must agree with the producer',
+    );
+    for (const source of [await original(67), receiverConflict]) {
+      const registration = nativeFESCommonHeadsForExecutable(profiles[68], {
+        name: 'same-version-unregistered.exe',
+        bytes: source,
+      });
+      assert.equal(
+        lookupFESCommonHead(registration, Buffer.from('lockactive')).entry.dispatchBinding,
+        null,
+      );
+    }
+    const registration = nativeFESCommonHeadsForExecutable(profiles[68], {
+      name: 'unregistered.exe',
+      bytes: data,
+      sha256: 'f'.repeat(64),
+    });
+    assert.equal(
+      lookupFESCommonHead(registration, Buffer.from('lockactive')).entry.dispatchBinding,
+      'active-lock-int32',
+    );
+  },
+);
+
+test(
+  'same wrapper shape with a different sound lookup or scene receiver does not reuse the alias',
+  { skip: !root },
+  async () => {
+    const data = await original(68),
+      pe = readPE(data),
+      source = slot(data, 943),
+      target = slot(data, 949),
+      sound = Buffer.from(data);
+    // Both wrappers have the same formatter, packet shape and getter return. Only
+    // the getter's full lookup/field contract distinguishes filename from type.
+    const sourceVA = pe.sections.find(
+      (s) => source >= s.rawOffset && source < s.rawOffset + s.rawSize,
+    );
+    const getter = sourceVA.va + source - sourceVA.rawOffset + 35 + data.readInt32LE(source + 31);
+    const targetVA = pe.sections.find(
+      (s) => target >= s.rawOffset && target < s.rawOffset + s.rawSize,
+    );
+    sound.writeInt32LE(getter - (targetVA.va + target - targetVA.rawOffset + 35), target + 31);
+    assert.equal(proof(sound).soundQueries, false);
+    assert.equal(proof(sound).driver, true);
+    const scene = Buffer.from(data),
+      at = slot(data, 969);
+    scene[at + 36] ^= 16;
+    assert.equal(proof(scene).history, false);
+    assert.equal(proof(scene).driver, true);
+  },
+);
+
+test(
+  'native capability proof survives an image relocation rather than selecting the original fingerprint or addresses',
+  { skip: !root },
+  async () => {
+    const data = await original(68),
+      pe = readPE(data),
+      copy = Buffer.from(data),
+      optional = data.readUInt32LE(60) + 24,
+      delta = 0x100000;
+    const valid = (value) =>
+      pe.sections.some(
+        (section) => value >= section.va && value < section.va + section.virtualSize,
+      );
+    const words = new Set();
+    // This immutable PE has stripped relocation records. Rebase actual absolute
+    // instruction operands and pointer tables offline; relative branches stay put.
+    const assembly = execFileSync(
+      'objdump',
+      ['-d', '-w', '-M', 'intel', join(root, '2.6.1.68.exe')],
+      { encoding: 'utf8', maxBuffer: 80_000_000 },
+    );
+    for (const line of assembly.split('\n')) {
+      const parts = line.split('\t');
+      if (parts.length < 3 || !/^\s*[0-9a-f]+:$/.test(parts[0])) continue;
+      const address = parseInt(parts[0], 16),
+        body = Buffer.from(
+          parts[1]
+            .trim()
+            .split(/ +/)
+            .map((v) => parseInt(v, 16)),
+        );
+      if (
+        body[0] === 232 ||
+        body[0] === 233 ||
+        (body[0] === 15 && body[1] >= 128 && body[1] <= 143)
+      )
+        continue;
+      for (const literal of parts[2].matchAll(/0x[0-9a-f]+/g)) {
+        const value = Number(literal[0]);
+        if (!valid(value)) continue;
+        for (let i = 0; i + 4 <= body.length; i++) {
+          if (body.readUInt32LE(i) !== value) continue;
+          words.add(pe.offset(address) + i);
+          if (parts[2].startsWith('jmp')) {
+            let table = pe.offset(value);
+            while (table + 4 <= data.length && pe.executable(data.readUInt32LE(table))) {
+              words.add(table);
+              table += 4;
+            }
+          }
+        }
+      }
+    }
+    for (const section of pe.sections.filter(
+      (section) => !section.executable && ['.data', '.rdata'].includes(section.name),
+    )) {
+      for (let at = section.rawOffset; at + 4 <= section.rawOffset + section.rawSize; at += 4)
+        if (valid(data.readUInt32LE(at))) {
+          const ascii = (byte) => byte >= 32 && byte <= 126;
+          if (
+            data[at + 3] === 0 &&
+            ascii(data[at - 1]) &&
+            [...data.subarray(at, at + 3)].every(ascii)
+          )
+            continue;
+          words.add(at);
+        }
+    }
+    assert.ok(words.size > 1000);
+    for (const at of words) copy.writeUInt32LE(data.readUInt32LE(at) + delta, at);
+    copy.writeUInt32LE(pe.imageBase + delta, optional + 28);
+    assert.deepEqual(proof(copy), proof(data));
+  },
+);

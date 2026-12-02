@@ -73,6 +73,27 @@ function anchorChecks(abi, anchors) {
 
 const shifted = (value, delta) => (value === null ? null : value + delta);
 
+const midContracts = new Map([
+  [906, ['driver', 'emote.message524']],
+  [907, ['driver', 'emote.message526']],
+  [908, ['driver', 'emote.message527']],
+  [909, ['driver', 'emote.message528']],
+  [921, ['driver', 'emote.message538Dictionary']],
+  [925, ['driver', 'emote.constantOne']],
+  [938, ['soundQueries', 'sound.configurationLoaded']],
+  [939, ['soundQueries', 'sound.master.volume']],
+  [942, ['soundQueries', 'sound.master.mute']],
+  [943, ['soundQueries', 'sound.filename.volume']],
+  [944, ['soundQueries', 'sound.filename.play']],
+  [946, ['soundQueries', 'sound.filename.mastervol']],
+  [949, ['soundQueries', 'sound.type.volume']],
+  [953, ['soundQueries', 'sound.type.voicevol']],
+  [954, ['soundQueries', 'sound.type.mute']],
+  [966, ['history', 'displayLog.appendPath']],
+  [967, ['history', 'scene.setPathExtra']],
+  [969, ['history', 'scene.messageCount']],
+]);
+
 function slotAssessment(abi, origin, table, entry) {
   const canonicalID = entry.canonicalID ?? entry.id,
     checks = anchorChecks(abi, origin.anchors),
@@ -91,10 +112,17 @@ function slotAssessment(abi, origin, table, entry) {
       cameraMessages &&
       ['reset', 'attach', 'detach'].every((field) => camera[field] === cameraMessages[field]),
     cameraSlot = table === 'main' && entry.id >= 1065 && entry.id <= 1069;
+  const contract = table === 'main' ? midContracts.get(entry.id) : null,
+    recognizedMid =
+      contract &&
+      origin.anchors?.midEmote?.[contract[0]] === true &&
+      entry.name === contract[1] &&
+      ['declared', 'recovered'].includes(entry.status) &&
+      (contract[0] !== 'driver' || abi.plugins.emoteDriver === 'native');
   const reasons = [],
-    lowConfidence = [
-      origin.route === 'structural' ? 'unverified-structural-slot' : 'unverified-family-slot',
-    ];
+    lowConfidence = recognizedMid
+      ? []
+      : [origin.route === 'structural' ? 'unverified-structural-slot' : 'unverified-family-slot'];
   if (modernTail && !recognized && !(cameraSlot && cameraMatches))
     reasons.push('table-length-semantic');
   if (cameraSlot && camera && cameraMessages && !cameraMatches)
@@ -127,6 +155,13 @@ function slotAssessment(abi, origin, table, entry) {
       structuralChecks: origin.structure ?? null,
       features: origin.anchors?.features ?? null,
       wrapperSubcontracts: origin.anchors?.wrapperEvidence ?? null,
+      midEmoteContract: recognizedMid
+        ? {
+            group: contract[0],
+            semantic: contract[1],
+            basis: 'native-caller-receiver-layout-and-lifecycle',
+          }
+        : null,
       anchors: checks,
       recognizedMapping: recognized
         ? {
@@ -145,7 +180,7 @@ function slotAssessment(abi, origin, table, entry) {
             }
           : null,
     },
-    missingEvidence: ['current-build-slot-semantics'],
+    missingEvidence: recognizedMid ? [] : ['current-build-slot-semantics'],
   };
 }
 

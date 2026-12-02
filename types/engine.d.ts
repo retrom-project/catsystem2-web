@@ -99,6 +99,7 @@ export interface NativePEInspection {
   rawFromVA(va: number): number;
   vaFromRaw(raw: number): number;
   isCodeVA(va: number): boolean;
+  isImageVA(va: number): boolean;
 }
 
 export interface SteamProvider {

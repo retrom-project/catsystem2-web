@@ -9,6 +9,32 @@ codes into [`M2Task`](../../src/native/emote-task.mjs) messages.
 [`emote-fes.mjs`](../../src/native/emote-fes.mjs) drives JS M2PLANE motion and commands.
 No wrapper calls an original EXE handler or DLL export.
 
+Mid-era unregistered builds can reuse the existing native M2 implementation when
+[`mid-emote-evidence.mjs`](../../src/native/abi/mid-emote-evidence.mjs) recognizes
+the complete reviewed creation/receiver/owner group. The proof binds kind54's
+allocation and constructor, its vtable and physical fields, load/release/busy and
+body-variable packets, imported EmoteCreate device, view initialization, FES
+driver and Main906/907/908/909/921/925. Address operands retain caller/callee identity;
+record/packet IDs, member offsets, local branches and return controls stay
+literal. A version label, table length or M2PLANE marker cannot supply this proof.
+The intentionally narrow compiler shapes may fail to recognize a compatible
+build; that retains its previous fallback rather than inventing a new rejection.
+
+Sound query lookups, scene-history aliases and common active records have separate
+proofs. Only the reviewed slots are promoted; other M2 commands and tail aliases
+retain their previous statuses. The active-record proof includes the producer,
+owned 20-byte queue copy/pop, FES receiver switch and its lock/null-reference
+branches. Each World resolves these two newly registered common bindings from
+its executable bytes, so a same-version structural fallback without this proof
+keeps the previous pending behavior. Observation data never decides dispatch.
+
+The authored VM/model tests exercise argument order, result/control words,
+program ownership and model release. Optional original-PE regressions use
+`CATSYSTEM2_MID_EMOTE_FIXTURES` pointing to an ignored directory containing
+`2.6.1.{58,63,67,68}.exe`. They check the native positive group, marker-bearing
+stubs, conflicting receivers/lookups/imports/layouts, partial proof and rebasing.
+Original game bytes and browser receipts remain outside Git.
+
 External DIF chains, persistent DEFVAL pins, action queues, automatic blink,
 sound-clock lip, inertia and spline controllers feed the PSB animation and
 geometry API. Common task messages preserve float32 position/scale/angle,

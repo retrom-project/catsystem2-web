@@ -9,6 +9,7 @@ import {
 import { Binary } from '../binary.mjs';
 import { binaryIdentity } from '../identity.mjs';
 import { nativeWrapperEvidence } from './abi/wrapper-evidence.mjs';
+import { nativeMidEmoteEvidence, nativeMidActiveFESEvidence } from './abi/mid-emote-evidence.mjs';
 /** @typedef {import('../../types/abi.d.ts').NativeABI} NativeABI */
 /** @typedef {import('../../types/abi.d.ts').RuntimeNativeAnchors} RuntimeNativeAnchors */
 /** @typedef {import('../../types/engine.d.ts').NarrowEncoding} NarrowEncoding */
@@ -468,6 +469,8 @@ function inspectNativePE(
       return section ? section.va + raw - section.rawOffset : -1;
     },
     isCodeVA,
+    isImageVA: (va) =>
+      pe.sections.some((section) => va >= section.va && va < section.va + section.virtualSize),
   };
 }
 
@@ -573,6 +576,28 @@ export function extractRuntimeNativeAnchors(bytes) {
     screenMosaicFirst: singleImm(690),
     hasUtf8FromCP932At1063: main.count > 1063 && isUtf8FromCP932Stub(bytes, slotOffset(1063)),
     wrapperEvidence: nativeWrapperEvidence(bytes, inspected),
+    midEmote: nativeMidEmoteEvidence(bytes, inspected),
+  };
+}
+
+/**
+ * Resolve only the newly reviewed common records for this World. Structural
+ * admission still inherits its existing ABI; lack of evidence retains the
+ * previous pending binding rather than granting the new active operations.
+ * Explicit profile-only callers already provide the reviewed ABI contract.
+ * @param {string} profile
+ * @param {import('../../types/engine.d.ts').NativeExecutableBytes | null | undefined} executable
+ */
+export function nativeFESCommonHeadsForExecutable(profile, executable) {
+  const registration = nativeABI(profile).fes.commonHeads,
+    additions = new Set(['mid-common-resetactive-null', 'mid-common-lockactive-int32']);
+  if (!executable?.bytes || !registration.reviewedBindings.some((id) => additions.has(id)))
+    return registration;
+  const inspection = inspectNativePE(executable.bytes);
+  if (inspection && nativeMidActiveFESEvidence(executable.bytes, inspection)) return registration;
+  return {
+    ...registration,
+    reviewedBindings: registration.reviewedBindings.filter((id) => !additions.has(id)),
   };
 }
 
