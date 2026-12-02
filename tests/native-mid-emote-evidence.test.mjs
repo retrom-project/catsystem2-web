@@ -45,6 +45,82 @@ function slot(data, id) {
   return pe.offset(Number(main.entries[id].handlerVA));
 }
 
+function field(data, va, before, after) {
+  const copy = Buffer.from(data),
+    at = readPE(data).offset(va);
+  assert.equal(copy[at], before, 'the negative must address the reviewed native field');
+  copy[at] = after;
+  return copy;
+}
+
+test(
+  'busy and model lookup receivers must keep their actual member and traversal contracts',
+  { skip: !root },
+  async () => {
+    const data = await original(68);
+    for (const copy of [field(data, 0x44fee9, 0x20, 0x24), field(data, 0x451f77, 0x14, 0x18)]) {
+      const anchors = extractRuntimeNativeAnchors(copy);
+      assert.equal(anchors.midEmote.driver, false);
+      const derived = deriveRuntimeNativeABI({
+        engineVersion: '2.6.1.68',
+        executableSha256: createHash('sha256').update(copy).digest('hex'),
+        anchors,
+      });
+      assert.equal(derived.plugins.emoteDriver, null);
+      assert.equal(derived.tables.main.entries[909].status, 'constant-zero');
+    }
+  },
+);
+
+test(
+  'history promotion requires the real record layout and complete 28-byte append, not an entry prefix or another stack-balanced queue',
+  { skip: !root },
+  async () => {
+    const data = await original(68),
+      pe = readPE(data),
+      wrongQueue = Buffer.from(data),
+      missingAppend = Buffer.from(data);
+    wrongQueue.writeInt32LE(0x5de410 - (0x5aa492 + 5), pe.offset(0x5aa492) + 1);
+    assert.equal(data[pe.offset(0x5aa492)], 0xe8);
+    missingAppend.fill(0x90, pe.offset(0x5aa492), pe.offset(0x5aa492) + 5);
+    for (const copy of [
+      field(data, 0x5aa48c, 0x50, 0x4c),
+      wrongQueue,
+      missingAppend,
+      field(data, 0x5acd11, 0x10, 0x14),
+    ]) {
+      const anchors = extractRuntimeNativeAnchors(copy);
+      assert.equal(anchors.midEmote.history, false);
+      const derived = deriveRuntimeNativeABI({
+        engineVersion: '2.6.1.68',
+        executableSha256: createHash('sha256').update(copy).digest('hex'),
+        anchors,
+      });
+      assert.equal(derived.tables.main.entries[966].status, 'unknown');
+      assert.equal(anchors.midEmote.driver, true, 'independent M2 proof remains intact');
+    }
+  },
+);
+
+test(
+  'the active queue pop validates both successful return paths as well as the empty path',
+  { skip: !root },
+  async () => {
+    const copy = field(await original(68), 0x5c2355, 1, 0),
+      anchors = extractRuntimeNativeAnchors(copy);
+    assert.equal(anchors.midEmote.activeFes, false);
+    assert.equal(anchors.midEmote.driver, true);
+    const registration = nativeFESCommonHeadsForExecutable(profiles[68], {
+      name: 'unknown.exe',
+      bytes: copy,
+    });
+    assert.equal(
+      lookupFESCommonHead(registration, Buffer.from('lockactive')).entry.dispatchBinding,
+      null,
+    );
+  },
+);
+
 test(
   'original mid-era native group is reusable without either registry, while the three marker-bearing stub builds remain protected',
   { skip: !root },

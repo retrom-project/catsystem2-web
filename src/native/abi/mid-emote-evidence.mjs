@@ -182,7 +182,9 @@ function m2Driver(reader) {
   if (
     !reader.callee('loadModel', code.loadModel) ||
     !reader.callee('releaseModel', code.releaseModel) ||
-    !reader.callee('destroyModel', code.destroyModel)
+    !reader.callee('destroyModel', code.destroyModel) ||
+    !reader.callee('getModel', code.getModel) ||
+    !reader.callee('modelBusy', code.modelBusy)
   )
     return false;
   // FES creates kind54 and shares the manager initialized by the view/device.
@@ -219,7 +221,11 @@ function activeFes(reader) {
     }
     if (!found) return false;
   }
-  if (!reader.callee('appendActiveRecord', code.appendActiveRecord)) return false;
+  if (
+    !reader.callee('appendActiveRecord', code.appendActiveRecord) ||
+    !reader.callee('growActiveQueue', code.growActiveQueue)
+  )
+    return false;
   const tick = reader.virtualMethod('.?AVkcTaskFEScript@@', 2);
   if (
     tick < 0 ||
@@ -288,9 +294,13 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
       [966, 967, 969].every((slot) =>
         scene.match(inspection.slotOffset(slot), code[`main${slot}`]),
       ) &&
-      ['appendPath', 'setPathExtra', 'messageCount'].every((role) =>
-        scene.callee(role, code[role]),
-      );
+      [
+        'appendPath',
+        'appendHistoryRecord',
+        'growHistoryQueue',
+        'setPathExtra',
+        'messageCount',
+      ].every((role) => scene.callee(role, code[role]));
     return { driver, mainSlots, soundQueries, history, activeFes: activeFes(make()) };
   } catch {
     return null;

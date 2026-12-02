@@ -17,6 +17,11 @@ body-variable packets, imported EmoteCreate device, view initialization, FES
 driver and Main906/907/908/909/921/925. Address operands retain caller/callee identity;
 record/packet IDs, member offsets, local branches and return controls stay
 literal. A version label, table length or M2PLANE marker cannot supply this proof.
+Bound callees also need their own contracts: model lookup returns the selected
+map payload, busy reads the model's active/controller fields, and history append
+assembles and commits a 28-byte record through its own queue. The common queue's
+20-byte copy and every pop return path are checked separately; a callable address
+or an entry prologue does not establish those operations.
 The intentionally narrow compiler shapes may fail to recognize a compatible
 build; that retains its previous fallback rather than inventing a new rejection.
 
