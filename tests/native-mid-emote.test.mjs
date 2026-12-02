@@ -42,7 +42,7 @@ const proved = {
   voiceSelector: true,
   pathIndex: true,
   soundQueries: true,
-  soundKeyMute: true,
+  soundKeyQueries: [955, 958, 960],
   history: true,
   activeFes: true,
 };
@@ -53,8 +53,8 @@ test('independent mid-era contracts promote only proved slots and keep unrelated
   assert.equal(abi.plugins.emoteDriver, 'native');
   assert.equal(abi.startup.applicationServices.includes('m2'), true);
   for (const id of [
-    906, 907, 908, 909, 921, 925, 938, 939, 942, 943, 944, 946, 949, 953, 954, 960, 961, 966, 967,
-    969, 971,
+    906, 907, 908, 909, 921, 925, 938, 939, 942, 943, 944, 946, 949, 953, 954, 955, 958, 960, 961,
+    966, 967, 969, 971,
   ]) {
     const got = abi.tables.main.entries[id],
       expected = exact.tables.main.entries[id];
@@ -76,7 +76,7 @@ test('independent mid-era contracts promote only proved slots and keep unrelated
   assert.equal(fallback.tables.main.entries[925].status, 'constant-zero');
   assert.equal(fallback.tables.main.entries[969].status, 'unknown');
   assert.equal(
-    derive({ ...proved, soundKeyMute: false }).tables.main.entries[960].status,
+    derive({ ...proved, soundKeyQueries: [955, 958] }).tables.main.entries[960].status,
     'unknown',
   );
   assert.equal(
@@ -105,13 +105,13 @@ test('independent mid-era contracts promote only proved slots and keep unrelated
   );
 });
 
-test('a proved key mute query uses the existing sound tree through real Script calls without editing it', async (t) => {
+test('proved key queries distinguish current volume, master volume and mute through real Script calls', async (t) => {
   const abi = derive(proved),
-    selectors = ['VOICE', 'Leaf', 'Unset', 'missing', '表', 'voice.ogg'],
+    selectors = ['VOICE', 'Leaf', 'Unset', 'missing', '表', 'voice.ogg', 'ABCDEFGHIJKLMNOPQ'],
     configuration = new NativeSoundConfiguration({
       profile: abi.profile,
       document: parseXML(
-        '<document><PART><voice><mute>7</mute><part><Leaf><mute>3</mute></Leaf><Unset><mute>-1</mute></Unset><表><mute>9</mute></表></part></voice></PART></document>',
+        '<document><PART><voice><volume>31</volume><mastervol>47</mastervol><mute>7</mute><part><Leaf><volume>23</volume><mastervol>37</mastervol><mute>3</mute></Leaf><表><volume>61</volume><mastervol>19</mastervol><mute>9</mute></表></part></voice><Unset><volume>-1</volume><mastervol>-1</mastervol><mute>-1</mute></Unset><abcdefghijklmnopq><volume>13</volume><mastervol>29</mastervol><mute>0</mute></abcdefghijklmnopq></PART></document>',
       ),
     }),
     before = configuration.snapshot(),
@@ -120,11 +120,13 @@ test('a proved key mute query uses the existing sound tree through real Script c
       {
         'keys.kcs': kcsProgram(
           selectors
-            .flatMap((_, i) => [
-              [37, 512 + i * 64],
-              [43, 960, 4],
-              [38, 80 + i * 4],
-            ])
+            .flatMap((_, i) =>
+              [955, 958, 960].flatMap((id, j) => [
+                [37, 512 + i * 64],
+                [43, id, 4],
+                [38, 80 + (i * 3 + j) * 4],
+              ]),
+            )
             .concat([[59]]),
           selectors.map((text, i) => [512 + i * 64, text]),
         ),
@@ -135,14 +137,17 @@ test('a proved key mute query uses the existing sound tree through real Script c
   const task = await world.spawnScript('keys.kcs');
   await world.runtime.scheduler.execute(task);
   assert.deepEqual(
-    selectors.map((_, i) => task.machine.load(80 + i * 4)),
-    [7, 3, 0, 100, 9, 100],
+    Array.from({ length: selectors.length * 3 }, (_, i) => task.machine.load(80 + i * 4)),
+    [
+      31, 47, 7, 23, 37, 3, 0xffffffff, 0xffffffff, 0, 100, 100, 100, 61, 19, 9, 100, 100, 100, 13,
+      29, 0,
+    ],
   );
   assert.deepEqual(configuration.snapshot(), before);
   assert.equal(
     world.runtime.abiObservations.snapshot().records.find((r) => r.id === 960).evidence
       .midEmoteContract.group,
-    'soundKeyMute',
+    'soundKeyQueries',
   );
   await world.objects.release(task.id);
 });
@@ -261,11 +266,13 @@ test('a derived kind54 owns the existing model lifecycle and exposes its proved 
 
 test('VM calls to unproved cold-load and key-query tails retain the existing unknown-slot protection', async () => {
   for (const [id, words, missing] of [
-    [960, 1, 'soundKeyMute'],
+    [955, 1, 'soundKeyQueries'],
+    [958, 1, 'soundKeyQueries'],
+    [960, 1, 'soundKeyQueries'],
     [961, 4, 'voiceSelector'],
     [971, 1, 'pathIndex'],
   ]) {
-    const abi = derive({ ...proved, [missing]: false }),
+    const abi = derive({ ...proved, [missing]: missing === 'soundKeyQueries' ? [] : false }),
       world = await dataWorld(
         abi.profile,
         {

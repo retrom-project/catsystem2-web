@@ -89,7 +89,9 @@ const midContracts = new Map([
   [949, ['soundQueries', 'sound.type.volume']],
   [953, ['soundQueries', 'sound.type.voicevol']],
   [954, ['soundQueries', 'sound.type.mute']],
-  [960, ['soundKeyMute', 'sound.key.mute']],
+  [955, ['soundKeyQueries', 'sound.key.volume']],
+  [958, ['soundKeyQueries', 'sound.key.mastervol']],
+  [960, ['soundKeyQueries', 'sound.key.mute']],
   [961, ['voiceSelector', 'emote.message547']],
   [966, ['history', 'displayLog.appendPath']],
   [967, ['history', 'scene.setPathExtra']],
@@ -118,7 +120,9 @@ function slotAssessment(abi, origin, table, entry) {
   const contract = table === 'main' ? midContracts.get(entry.id) : null,
     recognizedMid =
       contract &&
-      origin.anchors?.midEmote?.[contract[0]] === true &&
+      (contract[0] === 'soundKeyQueries'
+        ? origin.anchors?.midEmote?.soundKeyQueries?.includes(entry.id)
+        : origin.anchors?.midEmote?.[contract[0]] === true) &&
       entry.name === contract[1] &&
       ['declared', 'recovered'].includes(entry.status) &&
       (contract[0] !== 'driver' || abi.plugins.emoteDriver === 'native');

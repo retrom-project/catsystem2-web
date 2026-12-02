@@ -324,19 +324,31 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
           'filenameMatch',
           'typeMatch',
         ].every((role) => sound.callee(role, code[role]));
-    const soundKeyMute =
-      soundQueries &&
-      sound.match(inspection.slotOffset(960), code.main960) &&
-      [
-        'keyMute',
-        'keyLookup',
-        'keyMatch',
-        'keyStringCompare',
-        'keyBytesCompare',
-        'lowerSoundKey',
-        'lowerSoundByte',
-        'soundCP932Pair',
-      ].every((role) => sound.callee(role, code[role]));
+    const keyGetters = /** @type {const} */ ([
+      [955, 'keyVolume'],
+      [958, 'keyMasterVolume'],
+      [960, 'keyMute'],
+    ]);
+    const soundKeyQueries = soundQueries
+      ? keyGetters.flatMap(([slot, role]) => {
+          const query = make();
+          query.roles = new Map(sound.roles);
+          return query.match(inspection.slotOffset(slot), code[`main${slot}`]) &&
+            [
+              role,
+              'assignSoundKey',
+              'keyLookup',
+              'keyMatch',
+              'keyStringCompare',
+              'keyBytesCompare',
+              'lowerSoundKey',
+              'lowerSoundByte',
+              'soundCP932Pair',
+            ].every((name) => query.callee(name, code[name]))
+            ? [slot]
+            : [];
+        })
+      : [];
     const history =
       [966, 967, 969].every((slot) =>
         scene.match(inspection.slotOffset(slot), code[`main${slot}`]),
@@ -360,7 +372,7 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
       voiceSelector: driver && voiceSelector(m2),
       pathIndex,
       soundQueries,
-      soundKeyMute,
+      soundKeyQueries,
       history,
       activeFes: activeFes(make()),
     };

@@ -78,12 +78,13 @@ test(
       field(data, 0x599a8a, 0xb8, 0xb4),
       field(data, 0x54724b, 0xef, 0xfc),
       field(data, 0x603de5, 0xbf, 0xc0),
+      field(data, 0x4300a8, 0x10, 0x14),
       wrongLookup,
       wrongByteCompare,
       wrongFoundReturn,
     ]) {
       const anchors = extractRuntimeNativeAnchors(copy);
-      assert.equal(anchors.midEmote.soundKeyMute, false);
+      assert.equal(anchors.midEmote.soundKeyQueries.includes(960), false);
       assert.equal(anchors.midEmote.driver, true);
       const abi = deriveRuntimeNativeABI({
         engineVersion: '2.6.1.68',
@@ -92,6 +93,42 @@ test(
       });
       assert.equal(abi.tables.main.entries[960].status, 'unknown');
       assert.equal(abi.tables.main.entries[961].name, 'emote.message547');
+    }
+  },
+);
+
+test(
+  'volume and master-volume key getters qualify separately and cannot exchange fields or defaults',
+  { skip: !root },
+  async () => {
+    const data = await original(68);
+    for (const [id, va, fieldVA, expected, other] of [
+      [955, 0x596670, 0x5966f0, 0x98, 0x80],
+      [958, 0x5968b0, 0x596930, 0x80, 0x98],
+    ]) {
+      const swappedGetter = Buffer.from(data),
+        wrapper = slot(data, id);
+      const callVA = id === 955 ? 0x4f7cff : 0x4f7bbf;
+      swappedGetter.writeInt32LE((id === 955 ? 0x5968b0 : 0x596670) - (callVA + 5), wrapper + 0x20);
+      for (const copy of [
+        field(data, fieldVA, expected, other),
+        field(data, va + 0x76, 100, 99),
+        swappedGetter,
+      ]) {
+        const anchors = extractRuntimeNativeAnchors(copy),
+          keys = anchors.midEmote.soundKeyQueries;
+        assert.equal(keys.includes(id), false);
+        assert.deepEqual(
+          keys,
+          [955, 958, 960].filter((slot) => slot !== id),
+        );
+        const abi = deriveRuntimeNativeABI({
+          engineVersion: '2.6.1.68',
+          executableSha256: createHash('sha256').update(copy).digest('hex'),
+          anchors,
+        });
+        assert.equal(abi.tables.main.entries[id].status, 'unknown');
+      }
     }
   },
 );
@@ -239,7 +276,7 @@ test(
       voiceSelector: true,
       pathIndex: true,
       soundQueries: true,
-      soundKeyMute: true,
+      soundKeyQueries: [955, 958, 960],
       history: true,
       activeFes: true,
     });
@@ -251,8 +288,8 @@ test(
     assert.equal(derived.plugins.emoteDriver, 'native');
     assert.notEqual(derived.profile, profiles[68]);
     for (const id of [
-      906, 907, 908, 909, 921, 925, 938, 939, 942, 943, 944, 946, 949, 953, 954, 960, 961, 966, 967,
-      969, 971,
+      906, 907, 908, 909, 921, 925, 938, 939, 942, 943, 944, 946, 949, 953, 954, 955, 958, 960, 961,
+      966, 967, 969, 971,
     ]) {
       const expected = nativeABI(profiles[68]).tables.main.entries[id],
         got = derived.tables.main.entries[id];

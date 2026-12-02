@@ -1958,7 +1958,13 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
             ],
             aliasedMainSlots: {
               ...(anchors.midEmote?.soundQueries ? { 949: 950, 953: 954, 954: 956 } : {}),
-              ...(anchors.midEmote?.soundQueries && anchors.midEmote?.soundKeyMute
+              ...(anchors.midEmote?.soundQueries && anchors.midEmote.soundKeyQueries?.includes(955)
+                ? { 955: 957 }
+                : {}),
+              ...(anchors.midEmote?.soundQueries && anchors.midEmote.soundKeyQueries?.includes(958)
+                ? { 958: 960 }
+                : {}),
+              ...(anchors.midEmote?.soundQueries && anchors.midEmote.soundKeyQueries?.includes(960)
                 ? { 960: 963 }
                 : {}),
               ...(anchors.midEmote?.driver && anchors.midEmote?.voiceSelector ? { 961: 965 } : {}),
