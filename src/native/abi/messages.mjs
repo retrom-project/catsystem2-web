@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
+// @ts-check
 import { nativeABI } from './index.mjs';
 
+/** @typedef {import('../../../types/abi.d.ts').ABIMessageDirection} ABIMessageDirection */
+/** @typedef {import('../../../types/abi.d.ts').MapABIMessageOptions} MapABIMessageOptions */
+
+/**
+ * @param {string} profile
+ * @param {string} channel
+ * @param {ABIMessageDirection} direction
+ * @param {number} message
+ * @param {number} [kind]
+ * @param {MapABIMessageOptions} [options]
+ * @returns {number | undefined}
+ */
 export function mapABIMessage(
   profile,
   channel,
@@ -16,8 +29,8 @@ export function mapABIMessage(
     if (
       (rule.min === null || message >= rule.min) &&
       (rule.max === null || message <= rule.max) &&
-      (!rule.kinds || rule.kinds.includes(kind)) &&
-      (!rule.exceptKinds || !rule.exceptKinds.includes(kind))
+      (!rule.kinds || (kind !== undefined && rule.kinds.includes(kind))) &&
+      (!rule.exceptKinds || kind === undefined || !rule.exceptKinds.includes(kind))
     )
       return message + rule.offset;
   }

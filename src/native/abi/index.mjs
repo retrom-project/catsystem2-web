@@ -8,11 +8,25 @@ import { validateNativeSignature, nativeSignatureDifferences } from './signature
 import { resolveNativeTables } from './tables.mjs';
 import { validateFESCommonHeads, lookupFESCommonHead } from './fes-common-heads.mjs';
 
+/** @typedef {import('../../../types/abi.d.ts').DeriveRuntimeNativeABIInput} DeriveRuntimeNativeABIInput */
+/** @typedef {import('../../../types/abi.d.ts').FESCommonHeadLookupResult} FESCommonHeadLookupResult */
+/** @typedef {import('../../../types/abi.d.ts').NativeABI} NativeABI */
+/** @typedef {import('../../../types/abi.d.ts').NativeABIRegistration} NativeABIRegistration */
+/** @typedef {import('../../../types/abi.d.ts').NativeABIRegistry} NativeABIRegistry */
+
+/**
+ * @param {NativeABIRegistration} registration
+ * @returns {NativeABI}
+ */
 export function resolveABI(registration) {
   validatePlainData(registration);
   return validateABI({ ...registration, tables: resolveNativeTables(registration.tables) });
 }
 
+/**
+ * @param {NativeABI} abi
+ * @returns {NativeABI}
+ */
 export function validateABI(abi) {
   validatePlainData(abi);
   if (!abi || abi.id !== `cs2-${abi.engineVersion}` || typeof abi.profile !== 'string')
@@ -1682,14 +1696,22 @@ for (const [profile, engineVersion, factory] of rawABISpecs) {
   });
 }
 
+/** @type {NativeABIRegistry} */
 export const NATIVE_ABIS = Object.freeze(abisContainer);
 
+/**
+ * @param {string} version
+ * @returns {NativeABI | null}
+ */
 export function nativeABIByVersion(version) {
   return abiGettersByVersion.get(version)?.() ?? null;
 }
 
 const dynamicABIs = new Map();
 
+/**
+ * @returns {void}
+ */
 export function clearDynamicABIs() {
   dynamicABIs.clear();
 }
@@ -1702,6 +1724,10 @@ function dynamicProfileName(engineVersion, executableSha256) {
   return `dynamic-engine-${engineVersion}-${tag}`;
 }
 
+/**
+ * @param {DeriveRuntimeNativeABIInput} input
+ * @returns {NativeABI | null}
+ */
 export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchors }) {
   if (
     typeof engineVersion !== 'string' ||
@@ -1988,6 +2014,10 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
   return resolved;
 }
 
+/**
+ * @param {string} profile
+ * @returns {NativeABI}
+ */
 export function nativeABI(profile) {
   const abi = Object.hasOwn(NATIVE_ABIS, profile) ? NATIVE_ABIS[profile] : dynamicABIs.get(profile);
   if (!abi)
@@ -1997,10 +2027,19 @@ export function nativeABI(profile) {
   return abi;
 }
 
+/**
+ * @param {string} profile
+ * @param {Uint8Array} bytes
+ * @returns {FESCommonHeadLookupResult}
+ */
 export function nativeFESCommonHead(profile, bytes) {
   return lookupFESCommonHead(nativeABI(profile).fes.commonHeads, bytes);
 }
 
+/**
+ * @param {string} version
+ * @returns {NativeABI}
+ */
 export function abiForEngineVersion(version) {
   const abi =
     nativeABIByVersion(version) ??
@@ -2088,6 +2127,11 @@ function validateUnreviewed(abi) {
 
 // An explicit unknown is data, not a false capability or a modern default.
 // Consumers use this accessor at the real operation; metadata remains plain data.
+/**
+ * @param {string} profile
+ * @param {string} path
+ * @returns {unknown}
+ */
 export function nativeABIBehavior(profile, path) {
   const abi = nativeABI(profile),
     value = behaviorAt(abi, path);
