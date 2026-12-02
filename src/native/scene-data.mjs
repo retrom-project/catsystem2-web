@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // CST readers and history records are native resources, independent of the
 // system KCS program which interprets a game's commands.
-import { Binary, inflate } from '../binary.mjs';
+import { Binary } from '../binary.mjs';
 import { readTranslation } from '../formats/scene.mjs';
+import { readSceneBody } from '../formats/cst-body.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
 import { nativeReply } from '../kcs/vm.mjs';
 import { parseNativeIntegerPrefix } from './standard.mjs';
@@ -103,10 +104,8 @@ export class NativeSceneReader {
     const packed = file.u32(8),
       size = file.u32(12);
     if (bytes.length !== 16 + (packed || size)) return false;
-    const body = new Binary(
-      packed ? await inflate(file.range(16, packed), size) : file.range(16, size).slice(),
-      'Native CatScene body',
-    );
+    const decoded = await readSceneBody(bytes),
+      body = new Binary(packed ? decoded : decoded.slice(), 'Native CatScene body');
     const blockCount = body.u32(4),
       offsetsOffset = 16 + body.u32(8),
       stringsOffset = 16 + body.u32(12);
