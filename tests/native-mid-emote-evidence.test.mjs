@@ -152,6 +152,46 @@ test(
   },
 );
 
+test(
+  'every newly reached owned-string leaf is proved before granting its dependent ability',
+  { skip: !root },
+  async () => {
+    const data = await original(68);
+    for (const [va, before] of [
+      [0x430250, 0x55],
+      [0x4300e0, 0x56],
+      [0x42fed0, 0x53],
+    ]) {
+      const evidence = proof(field(data, va, before, 0xc3));
+      assert.equal(evidence.driver, true);
+      assert.equal(evidence.soundLevels, false);
+      for (const id of [
+        911,
+        912,
+        913,
+        914,
+        915,
+        916,
+        917,
+        920,
+        924,
+        926,
+        927,
+        928,
+        929,
+        ...globalSlots,
+      ])
+        assert.equal(evidence.mainSlots.includes(id), false, `leaf ${va.toString(16)} slot ${id}`);
+      for (const id of [910, 918, 919, 930, 931, 962])
+        assert.equal(
+          evidence.mainSlots.includes(id),
+          true,
+          `independent leaf ${va.toString(16)} slot ${id}`,
+        );
+    }
+  },
+);
+
 test('model ability proof does not select a version-resource label', { skip: !root }, async () => {
   const data = await original(68),
     copy = Buffer.from(data),

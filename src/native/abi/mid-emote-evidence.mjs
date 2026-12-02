@@ -199,6 +199,37 @@ function m2Driver(reader) {
   return true;
 }
 
+/**
+ * Follow the finite owned-string helper graph to a fixed point. A callee can
+ * bind another helper on its first match, so filtering the initial role map
+ * would skip long-string reserve/copy/erase paths discovered later.
+ * @param {ContractReader} reader
+ */
+function ownedStringClosure(reader) {
+  const contracts = [
+    'ownedPoseString',
+    'releasePoseString',
+    'assignVariableString',
+    'copyPoseString',
+    'erasePoseString',
+    'reservePoseString',
+    'appendBodyToken',
+    'appendPoseString',
+    'destroyPoseStrings',
+    'clearPoseStrings',
+    'variableLookup',
+    'compareVariableString',
+    'compareVariableBytes',
+  ];
+  const checked = new Set();
+  for (;;) {
+    const role = contracts.find((role) => reader.roles.has(role) && !checked.has(role));
+    if (!role) return true;
+    if (!reader.callee(role, code[role])) return false;
+    checked.add(role);
+  }
+}
+
 /** @param {ContractReader} base */
 function soundLevels(base) {
   const reader = new ContractReader(base.bytes, base.inspection);
@@ -265,6 +296,7 @@ function soundLevels(base) {
     ].every((role) => reader.callee(role, code[role]))
   )
     return false;
+  if (!ownedStringClosure(reader)) return false;
   if (
     ![...reader.roles.keys()]
       .filter((role) => role.startsWith('levelLiteral'))
@@ -488,7 +520,8 @@ function modelCommands(base) {
         )
       )
         continue;
-      if (!callees.every((role) => reader.callee(role, code[role]))) continue;
+      if (!callees.every((role) => reader.callee(role, code[role])) || !ownedStringClosure(reader))
+        continue;
       // Controller selection may be in the receiver or the manager. Both use
       // owned twelve-byte entries, rather than inferring a valid model pointer.
       if (
@@ -573,23 +606,7 @@ function globalCommands(base) {
       )
     )
       continue;
-    // These shared helpers are optional only when this group's native closure
-    // never references them. Required methods above always need a bound target.
-    if (
-      ![
-        'assignVariableString',
-        'copyPoseString',
-        'erasePoseString',
-        'reservePoseString',
-        'appendBodyToken',
-        'variableLookup',
-        'compareVariableString',
-        'compareVariableBytes',
-      ]
-        .filter((role) => reader.roles.has(role))
-        .every((role) => reader.callee(role, code[role]))
-    )
-      continue;
+    if (!ownedStringClosure(reader)) continue;
     if (
       ![...reader.roles.keys()]
         .filter((role) => role.startsWith('configLiteral'))
