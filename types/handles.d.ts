@@ -31,10 +31,10 @@ export interface NativeHandleDependent extends NativeHandleRecord {
   handle: number;
 }
 
-export interface NativeHandleCodec {
-  snapshot(value: unknown): unknown;
-  restore(state: unknown): unknown;
-  release?(value: unknown, handle: number): NativeHandleDependent[] | void;
+export interface NativeHandleCodec<Value = unknown> {
+  snapshot(value: Value): unknown;
+  restore(state: unknown): Value;
+  release?(value: Value, handle: number): NativeHandleDependent[] | void;
 }
 
 // Serialized codec payloads are untrusted until the registered codec restores

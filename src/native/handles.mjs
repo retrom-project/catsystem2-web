@@ -33,8 +33,9 @@ export class NativeHandles {
     this.registerType('xml', nativeXMLHandleCodec);
   }
   /**
-   * @param {string} type
-   * @param {NativeHandleCodec} codec
+   * @template {string} Type
+   * @param {Type} type
+   * @param {import('../../types/handles.d.ts').NativeHandleCodec<NativeHandleTypes[Type]>} codec
    */
   registerType(type, codec) {
     if (

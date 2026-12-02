@@ -47,3 +47,13 @@ handles.registerType('invalid', {
 // @ts-expect-error Persisted codec payloads are not already live resource values.
 const decodedFile: NativeOpenFile = checkpoint.records[0][1].value;
 void decodedFile;
+
+handles.registerType('file', {
+  snapshot: (value) => value.bytes,
+  restore: () => file,
+});
+handles.registerType('file', {
+  snapshot: (value) => value.bytes,
+  // @ts-expect-error Known codecs must restore the live value associated with their tag.
+  restore: () => 'not a live file',
+});
