@@ -47,11 +47,20 @@ export class KCSScheduler {
     this.nextEvent = 1;
     this.running = false;
   }
+  /**
+   * @param {string} name
+   * @param {import('../../types/kcs.d.ts').KCSTaskOptions} options
+   * @returns {Promise<import('../../types/kcs.d.ts').KCSTask>}
+   */
   async spawn(name, options) {
     if (!this.programs.has(name)) this.programs.set(name, await this.load(name));
     return this.add(this.programs.get(name), { ...options, name });
   }
-  /** @returns {import('../../types/kcs.d.ts').KCSTask} */
+  /**
+   * @param {unknown} program
+   * @param {import('../../types/kcs.d.ts').KCSTaskOptions} [options]
+   * @returns {import('../../types/kcs.d.ts').KCSTask}
+   */
   add(
     program,
     { name = program.name, abi, context = {}, parent = null, priority = 0, id = this.nextID } = {},

@@ -58,10 +58,20 @@ export interface KCSNativeIO {
   ready: boolean;
   reply: NativeReply | null;
   error: Error | null;
-  promise: Promise<void> | null;
+  promise?: Promise<void> | null;
+}
+
+export interface KCSTaskOptions {
+  name?: string;
+  abi: NativeTableName;
+  context?: Record<string, unknown>;
+  parent?: number | null;
+  priority?: number;
+  id?: number;
 }
 
 export interface KCSTask extends NativeVMTask {
+  defaultSharedBinding: { bytes(): Uint8Array };
   priority: number;
   createdFrame: number;
   finishedFrame: number | null;
