@@ -1382,7 +1382,7 @@
       "status": "implemented",
       "source": "https://cs2.suki.jp/manual/fes/reference/cn/automove.html",
       "implementation": "src/fes; src/native/fes-coordinator.mjs; src/native/fes-input.mjs",
-      "evidence": ["tests/fes-automove-default.test.mjs", "docs/native-fes-task.md"],
+      "evidence": ["tests/fes-automove-default.test.mjs", "docs/native/native-fes-task.md"],
       "note": "Both frozen profiles read required operand1 through bank/SCRIPT once, then the distinct reference-name bank/index parser; current raw1/2/6/11/12/22 copy the proven cursor point into the existing FIFO and return0. Dequeue reads current autocur, uses owning Input125 flags0 to establish the sole savedMouse, then Input137 flags0/w4 with separately masked low16 XY; real138/drag/warp/tick behavior remains authoritative. Default, gate reentry, close/error and fresh restore cover unknown/known saved state without constructor recapture. Other automatic-move commands remain separate.",
       "signatures": ["automove [obj]"]
     },
@@ -1492,7 +1492,10 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/cn/clipboard.html",
       "implementation": "src/fes/instance.mjs; src/native/fes-platform-frontends.mjs; src/native/clipboard-browser.mjs",
-      "evidence": ["tests/fes-platform-default.test.mjs", "docs/fes-platform-frontends.md"],
+      "evidence": [
+        "tests/fes-platform-default.test.mjs",
+        "docs/subsystems/fes-platform-frontends.md"
+      ],
       "note": "Both frozen normal handlers reach the ordinary World/kind34 coordinator FIFO: one existing operand is expanded once, CF_TEXT preserves its narrow bytes and literal backslash-n, and open/empty/write/finally-close honor owner cancellation without resuming script effects. Browser clipboard permissions and complete OS behavior remain D8 host acceptance; authored transports do not establish real permission success.",
       "signatures": ["clipboard [str]"]
     },
@@ -1514,7 +1517,10 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/cn/config_open.html",
       "implementation": "src/fes/instance.mjs; src/native/fes-platform-frontends.mjs; src/native/window-browser.mjs",
-      "evidence": ["tests/fes-platform-default.test.mjs", "docs/fes-platform-frontends.md"],
+      "evidence": [
+        "tests/fes-platform-default.test.mjs",
+        "docs/subsystems/fes-platform-frontends.md"
+      ],
       "note": "Both frozen normal handlers queue and await the existing owner-scoped Host configuration action without reading operands or writing script results. The actual BrowserHost modal applies its working copy to active settings and cancels on owner close. Complete native PropertySheet pages, help/export visibility and platform reinitialization remain D8 work; the existing browser controls do not claim page or visual equivalence.",
       "signatures": ["config_open"]
     },
@@ -1528,7 +1534,7 @@
       "evidence": [
         "tests/native-save-slots.test.mjs",
         "scripts/verify-native-save-slots.mjs",
-        "docs/native-save-slots.md"
+        "docs/native/native-save-slots.md"
       ],
       "note": "Both mounted profiles execute the original command and file helpers against the same CSS storage and live banks. Differential checks cover all eleven save commands; fresh-World system clients verify FES datasave and KCS restore. Complete save-screen and whole-title acceptance are separate.",
       "signatures": ["datasave [no] [obj]"]
@@ -1675,7 +1681,7 @@
       "evidence": [
         "tests/fes-fontcom-default.test.mjs",
         "tests/native-default-font.test.mjs",
-        "docs/fes-platform-frontends.md"
+        "docs/subsystems/fes-platform-frontends.md"
       ],
       "note": "Both frozen normal handlers implement case-sensitive init/count/get/search/default through the real default factory, two-pass owned catalog and current enumeration checkpoint. Raw search tails bypass bank/SCRIPT expansion; missing tails preserve output after index evaluation. Default reads true default Settings only. Full host OS font discovery and a JS-owned default Settings tree remain D8 dependencies; active layout font is a separate source.",
       "signatures": ["fontcom [com] (p1) (p2) ..."]
@@ -1789,7 +1795,7 @@
       "status": "implemented",
       "source": "https://cs2.suki.jp/manual/fes/reference/cn/lockactive.html",
       "implementation": "src/fes",
-      "evidence": ["tests/fes-lockactive-default.test.mjs", "docs/native-fes-task.md"],
+      "evidence": ["tests/fes-lockactive-default.test.mjs", "docs/native/native-fes-task.md"],
       "note": "Both frozen profiles read optional operand1 once (missing/empty0), queue its int32 and return -3. The sole FES owner scalar drives canonical64 hover through real Graph7/8: matched entries zero active to empty/index0 before callbacks, then leave reads the latest lock to retain current state or clear empty/index-1 and pressed validity. Unknown IDs use their separate clear/retain path. Default/fresh, actual Input tick, callback reentry and close/error are covered.",
       "signatures": ["lockactive [lock]"]
     },
@@ -1814,7 +1820,7 @@
       "evidence": [
         "tests/native-save-slots.test.mjs",
         "scripts/verify-native-save-slots.mjs",
-        "docs/native-save-slots.md"
+        "docs/native/native-save-slots.md"
       ],
       "note": "Both mounted profiles execute the original command and file helpers against the same CSS storage and live banks. Differential checks cover all eleven save commands; fresh-World system clients verify FES datasave and KCS restore. Complete save-screen and whole-title acceptance are separate.",
       "signatures": ["newsave [v] [min] [max]"]
@@ -1837,7 +1843,10 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/cn/opensite.html",
       "implementation": "src/fes/instance.mjs; src/native/fes-platform-frontends.mjs; src/native/fes-shell-errors.mjs; src/native/window-browser.mjs",
-      "evidence": ["tests/fes-platform-default.test.mjs", "docs/fes-platform-frontends.md"],
+      "evidence": [
+        "tests/fes-platform-default.test.mjs",
+        "docs/subsystems/fes-platform-frontends.md"
+      ],
       "note": "Both frozen normal handlers expand the first and optional second operand once and queue exact first://second bytes in the ordinary coordinator FIFO. Real unsigned ShellExecute results select the proven localized error modal; owner close prevents new UI and script continuation. BrowserNativeWindow explicitly rejects external open until its D8 platform action is implemented; authored results do not establish real external launch behavior.",
       "signatures": ["opensite [url1] [url2]"]
     },
@@ -1873,7 +1882,7 @@
       "evidence": [
         "tests/native-screen-effect.test.mjs",
         "tests/browser/native-screen-effect.spec.mjs",
-        "docs/native-screen-effects.md"
+        "docs/native/native-screen-effects.md"
       ],
       "note": "Both frozen profiles execute the original command, native resource/capture and MOT/callback lifecycle. Actual GPU and fresh-World pixels are checked; exhaustive parameter variants and a separate final-screen oracle remain unaccepted.",
       "signatures": ["rdraw [frame]"]
@@ -1885,7 +1894,7 @@
       "status": "implemented",
       "source": "https://cs2.suki.jp/manual/fes/reference/cn/react.html",
       "implementation": "src/fes",
-      "evidence": ["tests/fes-react-default.test.mjs", "docs/native-fes-task.md"],
+      "evidence": ["tests/fes-react-default.test.mjs", "docs/native/native-fes-task.md"],
       "note": "Frozen SDK74/Game76 normal react ignores operands, queues the existing FIFO and returns -3. Its consumer gates on a nonempty active name, updates mouse, sends owning Top Input93 flags1 (w0/l1), then uses the current name/index for FOCUS. Both default paths cover ordering, unchanged references, late query-time rebinding, close/error and fresh restore.",
       "signatures": ["react"]
     },
@@ -1918,7 +1927,7 @@
       "status": "implemented",
       "source": "https://cs2.suki.jp/manual/fes/reference/cn/restoremove.html",
       "implementation": "src/fes; src/native/fes-coordinator.mjs; src/native/fes-input.mjs",
-      "evidence": ["tests/fes-restoremove-default.test.mjs", "docs/native-fes-task.md"],
+      "evidence": ["tests/fes-restoremove-default.test.mjs", "docs/native/native-fes-task.md"],
       "note": "Frozen SDK74/Game76 restoremove ignores operands and queues only its operation (Game10/SDK13), returning0. At dequeue current autocur gates reading the existing savedMouse; no125 or saved overwrite occurs. Known Y/X low16 values enter the actual Input137 flags0/w4 tail and unchanged138 path. Gate0 unknown is a no-op; gate1 unknown is diagnosed without fabrication or recapture. Default337/FIFO, actual Input, close/live errors and fresh unknown/known/pending records are covered.",
       "signatures": ["restoremove"]
     },
@@ -1932,7 +1941,7 @@
       "evidence": [
         "tests/fes-contracts.test.mjs",
         "scripts/verify-native-fes-return-title.mjs",
-        "docs/native-window-commands.md"
+        "docs/native/native-window-commands.md"
       ],
       "note": "Both pinned FES handlers enqueue their complete native event packet. The host posts original window message 0x468 and the interpreter continues; World window-message effects have a separate contract.",
       "signatures": ["rettitle"]
@@ -1947,7 +1956,7 @@
       "evidence": [
         "tests/native-screen-effect.test.mjs",
         "tests/browser/native-screen-effect.spec.mjs",
-        "docs/native-screen-effects.md"
+        "docs/native/native-screen-effects.md"
       ],
       "note": "Both frozen profiles execute the original command, native resource/capture and MOT/callback lifecycle. Actual GPU and fresh-World pixels are checked; exhaustive parameter variants and a separate final-screen oracle remain unaccepted.",
       "signatures": ["rwipe [mask] [frame]"]
@@ -1962,7 +1971,7 @@
       "evidence": [
         "tests/native-save-slots.test.mjs",
         "scripts/verify-native-save-slots.mjs",
-        "docs/native-save-slots.md"
+        "docs/native/native-save-slots.md"
       ],
       "note": "Both mounted profiles execute the original command and file helpers against the same CSS storage and live banks. Differential checks cover all eleven save commands; fresh-World system clients verify FES datasave and KCS restore. Complete save-screen and whole-title acceptance are separate.",
       "signatures": ["saveapend_str [no] [id] [text]"]
@@ -1977,7 +1986,7 @@
       "evidence": [
         "tests/native-save-slots.test.mjs",
         "scripts/verify-native-save-slots.mjs",
-        "docs/native-save-slots.md"
+        "docs/native/native-save-slots.md"
       ],
       "note": "Both mounted profiles execute the original command and file helpers against the same CSS storage and live banks. Differential checks cover all eleven save commands; fresh-World system clients verify FES datasave and KCS restore. Complete save-screen and whole-title acceptance are separate.",
       "signatures": ["savecopy [src] [dst]"]
@@ -1992,7 +2001,7 @@
       "evidence": [
         "tests/native-save-slots.test.mjs",
         "scripts/verify-native-save-slots.mjs",
-        "docs/native-save-slots.md"
+        "docs/native/native-save-slots.md"
       ],
       "note": "Both mounted profiles execute the original command and file helpers against the same CSS storage and live banks. Differential checks cover all eleven save commands; fresh-World system clients verify FES datasave and KCS restore. Complete save-screen and whole-title acceptance are separate.",
       "signatures": ["savedelete [no]"]
@@ -2007,7 +2016,7 @@
       "evidence": [
         "tests/native-save-slots.test.mjs",
         "scripts/verify-native-save-slots.mjs",
-        "docs/native-save-slots.md"
+        "docs/native/native-save-slots.md"
       ],
       "note": "Both mounted profiles execute the original command and file helpers against the same CSS storage and live banks. Differential checks cover all eleven save commands; fresh-World system clients verify FES datasave and KCS restore. Complete save-screen and whole-title acceptance are separate.",
       "signatures": ["saveexchg [n1] [n2]"]
@@ -2022,7 +2031,7 @@
       "evidence": [
         "tests/native-save-slots.test.mjs",
         "scripts/verify-native-save-slots.mjs",
-        "docs/native-save-slots.md"
+        "docs/native/native-save-slots.md"
       ],
       "note": "Both mounted profiles execute the original command and file helpers against the same CSS storage and live banks. Differential checks cover all eleven save commands; fresh-World system clients verify FES datasave and KCS restore. Complete save-screen and whole-title acceptance are separate.",
       "signatures": ["saveexist [save no] [flag no] (version)"]
@@ -2037,7 +2046,7 @@
       "evidence": [
         "tests/native-save-slots.test.mjs",
         "scripts/verify-native-save-slots.mjs",
-        "docs/native-save-slots.md"
+        "docs/native/native-save-slots.md"
       ],
       "note": "Both mounted profiles execute the original command and file helpers against the same CSS storage and live banks. Differential checks cover all eleven save commands; fresh-World system clients verify FES datasave and KCS restore. Complete save-screen and whole-title acceptance are separate.",
       "signatures": ["saveget_str [no] [id] [s]"]
@@ -2118,7 +2127,10 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/cn/sysvoice.html",
       "implementation": "src/fes/instance.mjs; src/native/fes-coordinator.mjs; src/native/fes-system-voice.mjs",
-      "evidence": ["tests/fes-system-voice-default.test.mjs", "docs/native-fes-system-voice.md"],
+      "evidence": [
+        "tests/fes-system-voice-default.test.mjs",
+        "docs/native/native-fes-system-voice.md"
+      ],
       "note": "Both frozen normal handlers select from the current48 name-byte/nonzero-flag slots, retain supplied candidate order/duplicates and use one shared integer MT draw for a nonempty list. The ordinary World factory preserves byte expansion/evaluation/output order, bounded bank writes and fresh current-state restore; selection creates no audio channel or wait. The existing synchronous Host debug-output mapping does not claim native debug-window installation/visibility equivalence, which remains D8 work.",
       "signatures": ["sysvoice [var]"]
     },
@@ -2148,7 +2160,7 @@
         "tests/fes-contracts.test.mjs",
         "scripts/verify-native-window-commands.mjs",
         "scripts/verify-native-window-actions.mjs",
-        "docs/native-window-commands.md"
+        "docs/native/native-window-commands.md"
       ],
       "note": "The original argument expression posts 0x46C and yields. Both original application callbacks confirm all 13 selector mappings; original menu handlers confirm packet routing, action order, fullscreen guards and return values in 832 comparisons. Browser platform actions and dialogs remain under integration.",
       "signatures": ["wndmenu [id]"]
@@ -2171,7 +2183,7 @@
       "status": "implemented",
       "source": "https://cs2.suki.jp/download",
       "implementation": "src/native/fes-coordinator.mjs",
-      "evidence": ["tests/fes-automoveex-default.test.mjs", "docs/native-fes-task.md"],
+      "evidence": ["tests/fes-automoveex-default.test.mjs", "docs/native/native-fes-task.md"],
       "note": "Frozen74/76 default wrappers require raw numeric X/Y, optionally copy frames (default8), preserve signed-low16 OR packing and enqueue return0 in the existing FIFO. The dequeue-time autocur gate reaches owning Top Input125, the unique savedMouse writer and Input137 with copied words; actual138 viewport/tick behavior stays authoritative. Both registered profiles cover evaluate-once/missing operands, packed negative X, raw frame bits, no forced flush and the current gate. Ordinary automove XY/w4 and restoremove remain unchanged; unknown slots and unregistered ABIs stay disabled.",
       "signatures": []
     },
@@ -2182,7 +2194,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/download",
       "implementation": "src/native/fes-coordinator.mjs",
-      "evidence": ["tests/fes-btnsimulate-default.test.mjs", "docs/native-fes-task.md"],
+      "evidence": ["tests/fes-btnsimulate-default.test.mjs", "docs/native/native-fes-task.md"],
       "note": "btnsimulate: frozen74/76 two-required-numeric wrapper, original FIFO/return-3 and owning Top Input154 into the existing pulse/tick service. Missing second preserves first evaluation; expanded-empty is0; extras ignored. Default, close/live errors and fresh restore are covered. This leaf does not claim drag/dragimg/draghelp; unsafe indices remain explicit diagnostics.",
       "signatures": []
     },
@@ -2226,7 +2238,10 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/download",
       "implementation": "src/fes/instance.mjs; src/native/fes-coordinator.mjs; src/native/fes-system-voice.mjs; src/native/sound-config.mjs",
-      "evidence": ["tests/fes-system-voice-default.test.mjs", "docs/native-fes-system-voice.md"],
+      "evidence": [
+        "tests/fes-system-voice-default.test.mjs",
+        "docs/native/native-fes-system-voice.md"
+      ],
       "note": "Despite extension catalog classification, both frozen ABIs install this normal command. The default World selects current-tree IDs with readiness gating, raw comma components/empty zero, first-match/miss-retained paths or strict-one PART preorder, repeated weighting and shared integer MT. It does not play or wait for sound. Current loaded-without-MASTER branches are tested through the existing service restore after valid startup; invalid-tree startup and native debug-window visibility remain explicit D8 gaps.",
       "signatures": []
     },
@@ -2263,7 +2278,7 @@
         "tests/native-fes-images.test.mjs",
         "tests/native-retained-raster.test.mjs",
         "tests/browser/native-text.spec.mjs",
-        "docs/native-fes-images.md",
+        "docs/native/native-fes-images.md",
         "tests/fes-define-type-case-default.test.mjs",
         "tests/native-fes-input.test.mjs",
         "tests/fes-input-event-bytes.test.mjs"
@@ -2282,7 +2297,7 @@
         "tests/native-fes-images.test.mjs",
         "tests/native-retained-raster.test.mjs",
         "tests/browser/native-text.spec.mjs",
-        "docs/native-fes-images.md"
+        "docs/native/native-fes-images.md"
       ],
       "note": "Both original constructors, complete header/apply and built-in command handlers, frame/MOT and retained ANM execute. Original CPU compositor covers MASK/BTYPE/affine/clip; 43 CPU/VRAM cases per PE and ten asymmetric final GPU cases per PE pass. Compound viewport/nested-renderer adapters, complete skin/input acceptance and CPU performance remain open.",
       "signatures": []
@@ -2294,7 +2309,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/code/o_cplane.html",
       "implementation": "src/native/fes-planes.mjs; src/native/fes-objects.mjs; src/native/graphics.mjs",
-      "evidence": ["tests/native-fes-planes.test.mjs", "docs/native-fes-planes.md"],
+      "evidence": ["tests/native-fes-planes.test.mjs", "docs/native/native-fes-planes.md"],
       "note": "Both original constructors, definition apply, built-ins, frame drivers and KCS motions execute; actual child task identities and parent/surface transforms survive fresh World. SimplePlane receiver/GraphManager is still a host adapter; complete geometry/messages and browser transition acceptance remain open.",
       "signatures": []
     },
@@ -2308,7 +2323,7 @@
       "evidence": [
         "tests/native-fes-planes.test.mjs",
         "tests/browser/native-retained-owner.spec.mjs",
-        "docs/native-fes-images.md"
+        "docs/native/native-fes-images.md"
       ],
       "note": "Both original 960-byte constructors, definition application, built-ins and frame drivers execute. Original refex retains a real external image owner and emits retained kind 3; both-profile asymmetric full CPU/GPU pixels, KCS release, fresh World and final destruction pass. Capture/reference variants and all command combinations remain under audit.",
       "signatures": []
@@ -2324,7 +2339,7 @@
         "tests/native-fes-images.test.mjs",
         "tests/native-retained-raster.test.mjs",
         "tests/browser/native-text.spec.mjs",
-        "docs/native-fes-images.md"
+        "docs/native/native-fes-images.md"
       ],
       "note": "Both original constructors, complete header/apply and built-in command handlers, frame/MOT and retained ANM execute. Original CPU compositor covers MASK/BTYPE/affine/clip; 43 CPU/VRAM cases per PE and ten asymmetric final GPU cases per PE pass. Compound viewport/nested-renderer adapters, complete skin/input acceptance and CPU performance remain open.",
       "signatures": []
@@ -2336,7 +2351,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/code/o_logstring.html",
       "implementation": "src/native/fes-log.mjs; src/native/text-log.mjs; src/native/fes-objects.mjs",
-      "evidence": ["tests/native-text.test.mjs", "docs/native-text.md"],
+      "evidence": ["tests/native-text.test.mjs", "docs/native/native-text.md"],
       "note": "Original constructors, frame drivers, slot-created STRING children, layout and display-log binding execute in the mounted SDK/game PE. Authored runtime/restore tests pass; remaining columns and paging/color edge cases still require coverage.",
       "signatures": []
     },
@@ -2350,7 +2365,7 @@
       "evidence": [
         "tests/native-text.test.mjs",
         "scripts/verify-native-nv-text.mjs",
-        "docs/native-text.md"
+        "docs/native/native-text.md"
       ],
       "note": "Original profiled object constructors/commands/drivers and text writers execute; NV main/sub sections, frame state, bitmap/VRAM, SIZE/SIZE2, image fonts and fresh-process restore have authored fixtures. Remaining definition columns, complete UI integration and browser glyph-pixel acceptance remain open; SDK STRING8 is absent, never aliased.",
       "signatures": []
@@ -2367,7 +2382,7 @@
         "tests/fes-particle-param-default.test.mjs",
         "tests/fes-particle-start-default.test.mjs",
         "tests/fes-particle-init-default.test.mjs",
-        "docs/native-fes-task.md"
+        "docs/native/native-fes-task.md"
       ],
       "note": "Finite74/76 normal DEFINE raw23 attach: one optional reference parse, increasing holders/first-hole stop, per-holder current target lookup and only live raw3/4/33 target classes. The existing resource FIFO sends321 to the actual owned kind16; both default profiles cover CPLANE/PLANE, wrong-class skip, clean-dirty fresh restore and deletion/owner lifetime without extra Stop or replay. Missing/invalid references and missing-target NULL remain explicit unproved diagnostics, never guessed detach. Finite param freezes extent, reads/evaluates up to32 present raw signed-int32 operands once before holders, skips NULL/non23 and reuses the existing float32 setter; actual319/320 cover zero padding, float32 boundaries and empty/SOUND selections without init/PPI/start. Finite start follows both sole object-command entries, reads no operands, skips NULL/non23 and transports the existing request through actual owned315/318; wrapper observations exclude prior row-bank expansion and do not claim synchronous PPI playback. Finite five-present init freezes extent, reads/evaluates the existing five fields once before holders, skips NULL/non23 and reuses configuration without clearing FES registers. Both normal profiles use a real PTCL program and HG3 texture, observing314 zero32 then319/320 and315/318 through actual owned kind16 tasks. Existing missing/length/count/resource diagnostics remain; native missing scratch, abnormal filename bytes and full PPI behavior remain independent gates; no whole PARTICLE, malformed-input or PPI completion is claimed.",
       "signatures": []
@@ -2379,7 +2394,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/code/o_plane.html",
       "implementation": "src/native/fes-planes.mjs; src/native/fes-objects.mjs; src/native/graphics.mjs",
-      "evidence": ["tests/native-fes-planes.test.mjs", "docs/native-fes-planes.md"],
+      "evidence": ["tests/native-fes-planes.test.mjs", "docs/native/native-fes-planes.md"],
       "note": "Both original FES drivers and the pre-script/post-script image-count phases execute. True SimplePlane children, parent/surface transforms, KCS motion and all three CPU area-task branches have fresh-World fixtures. The complete original SimplePlane receiver/GraphManager path and final browser transition acceptance remain open.",
       "signatures": []
     },
@@ -2390,7 +2405,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/code/o_savepanel.html",
       "implementation": "src/native/fes-images.mjs",
-      "evidence": ["tests/native-fes-images.test.mjs", "docs/native-fes-images.md"],
+      "evidence": ["tests/native-fes-images.test.mjs", "docs/native/native-fes-images.md"],
       "note": "Both pinned constructors, header application, all ptype branches, CSS flag/thumbnail/string/date loading and original composite drivers execute. Public fixtures cover native pixels and fresh-World recovery; complete save-screen interaction and every image-derived edge case remain under audit.",
       "signatures": []
     },
@@ -2403,7 +2418,7 @@
       "implementation": "src/native/fes-controls.mjs; src/native/control-task.mjs",
       "evidence": [
         "tests/native-controls.test.mjs",
-        "docs/native-fes-controls.md",
+        "docs/native/native-fes-controls.md",
         "tests/fes-input-event-bytes.test.mjs"
       ],
       "note": "Original constructors, complete header/apply and command handlers, child tasks, drag/repeat/focus/value events, native MOT, sleep and fresh-process restore execute for both frozen profiles. Authored execution and pixel tests pass; complete UI/skin acceptance remains open. Normal native events retain the collection raw name/index through pressed, resource and control callbacks without presentation-key lookup; bare input and keyboard-name filtering retain their separate contracts.",
@@ -2418,7 +2433,7 @@
       "implementation": "src/native/fes-controls.mjs; src/native/control-task.mjs",
       "evidence": [
         "tests/native-controls.test.mjs",
-        "docs/native-fes-controls.md",
+        "docs/native/native-fes-controls.md",
         "tests/fes-input-event-bytes.test.mjs"
       ],
       "note": "Original constructors, complete header/apply and command handlers, child tasks, drag/repeat/focus/value events, native MOT, sleep and fresh-process restore execute for both frozen profiles. Authored execution and pixel tests pass; complete UI/skin acceptance remains open. Normal native events retain the collection raw name/index through pressed, resource and control callbacks without presentation-key lookup; bare input and keyboard-name filtering retain their separate contracts.",
@@ -2433,7 +2448,7 @@
       "implementation": "src/native/fes-controls.mjs; src/native/control-task.mjs",
       "evidence": [
         "tests/native-controls.test.mjs",
-        "docs/native-fes-controls.md",
+        "docs/native/native-fes-controls.md",
         "tests/fes-input-event-bytes.test.mjs"
       ],
       "note": "Original constructors, complete header/apply and command handlers, child tasks, drag/repeat/focus/value events, native MOT, sleep and fresh-process restore execute for both frozen profiles. Authored execution and pixel tests pass; complete UI/skin acceptance remains open. Normal native events retain the collection raw name/index through pressed, resource and control callbacks without presentation-key lookup; bare input and keyboard-name filtering retain their separate contracts.",
@@ -2471,7 +2486,7 @@
       "evidence": [
         "tests/native-text.test.mjs",
         "scripts/verify-native-nv-text.mjs",
-        "docs/native-text.md"
+        "docs/native/native-text.md"
       ],
       "note": "Original profiled object constructors/commands/drivers and text writers execute; NV main/sub sections, frame state, bitmap/VRAM, SIZE/SIZE2, image fonts and fresh-process restore have authored fixtures. Remaining definition columns, complete UI integration and browser glyph-pixel acceptance remain open; SDK STRING8 is absent, never aliased.",
       "signatures": []
@@ -2483,7 +2498,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/code/object.html",
       "implementation": "src/native/fes-images.mjs; src/native/engine-files.mjs",
-      "evidence": ["tests/native-fes-images.test.mjs", "docs/native-fes-images.md"],
+      "evidence": ["tests/native-fes-images.test.mjs", "docs/native/native-fes-images.md"],
       "note": "Both original constructors, TABLE header loading and load row/variant selection execute. Authored binary tables check selected files, empty and unsigned-invalid variants, actual retained pixels, replacement selection and fresh-World restore. Other table formats and all table command combinations remain separate coverage gaps.",
       "signatures": []
     },
@@ -2494,7 +2509,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/code/object.html",
       "implementation": "src/native/fes-images.mjs; src/native/engine-files.mjs",
-      "evidence": ["tests/native-fes-images.test.mjs", "docs/native-fes-images.md"],
+      "evidence": ["tests/native-fes-images.test.mjs", "docs/native/native-fes-images.md"],
       "note": "Both original TABLE loaders and image drivers execute. Authored CP932 CSV fixtures select only circle-marked rows and column variant+2; invalid rows/variants and empty filenames preserve the current image. Retained pixels and fresh-World restore are covered; other table combinations and global cache lifecycle remain open.",
       "signatures": []
     },
@@ -2516,7 +2531,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/code/object.html",
       "implementation": "src/native/fes-images.mjs; src/native/engine-files.mjs",
-      "evidence": ["tests/native-fes-images.test.mjs", "docs/native-fes-images.md"],
+      "evidence": ["tests/native-fes-images.test.mjs", "docs/native/native-fes-images.md"],
       "note": "Both original 86400-byte table loaders and image drivers execute. Authored plain-prefix fixtures cover character/pose selection, both variant bank bounds, replacement pixels and fresh-World restore. Complex variant masks and compound layer acceptance remain partial; CHTABLE2/3 are separate unverified formats.",
       "signatures": []
     },
@@ -2527,7 +2542,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/code/object.html",
       "implementation": "src/native/fes-images.mjs; src/native/engine-files.mjs",
-      "evidence": ["tests/native-fes-images.test.mjs", "docs/native-fes-images.md"],
+      "evidence": ["tests/native-fes-images.test.mjs", "docs/native/native-fes-images.md"],
       "note": "Both original relative-offset tree loaders, image drivers and load/max/baseopt commands execute. Authored fixtures cover leading axes, dimension/value lookup, suffixes, missing-selector behavior, replacement pixels and fresh-World restore. Complete mask combinations and command coverage remain open.",
       "signatures": []
     },
@@ -2538,7 +2553,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/code/object.html",
       "implementation": "src/native/fes-log.mjs; src/native/text-log.mjs; src/native/fes-objects.mjs",
-      "evidence": ["tests/native-text.test.mjs", "docs/native-text.md"],
+      "evidence": ["tests/native-text.test.mjs", "docs/native/native-text.md"],
       "note": "The game original constructor/driver creates paired STRING8 children and executes real display-log data. This type is absent from the frozen SDK. Remaining paging/color and definition coverage is incomplete.",
       "signatures": []
     },
@@ -2563,7 +2578,7 @@
       "evidence": [
         "tests/native-text.test.mjs",
         "scripts/verify-native-nv-text.mjs",
-        "docs/native-text.md"
+        "docs/native/native-text.md"
       ],
       "note": "Original profiled object constructors/commands/drivers and text writers execute; NV main/sub sections, frame state, bitmap/VRAM, SIZE/SIZE2, image fonts and fresh-process restore have authored fixtures. Remaining definition columns, complete UI integration and browser glyph-pixel acceptance remain open; SDK STRING8 is absent, never aliased.",
       "signatures": []
@@ -2575,7 +2590,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/co/anm.html",
       "implementation": "src/native/fes-images.mjs; src/native/retained-draw.mjs; src/native/draw-task.mjs",
-      "evidence": ["tests/native-fes-images.test.mjs", "docs/native-fes-images.md"],
+      "evidence": ["tests/native-fes-images.test.mjs", "docs/native/native-fes-images.md"],
       "note": "IMAGE/BUTTON use their original command handlers and retained ANM interpreter for frame/alpha/display, including fresh-process continuation and the reviewed game prefetch callback. Other object variants and all instruction/skin combinations are not yet accepted.",
       "signatures": ["[obj] anm (play)"]
     },
@@ -2590,7 +2605,7 @@
         "tests/fes-source-bytes.test.mjs",
         "tests/fes-source-player.test.mjs",
         "tests/browser/public.spec.mjs",
-        "docs/native-fes-source.md"
+        "docs/native/native-fes-source.md"
       ],
       "note": "Default JS coordinator copies exact source-tail bytes after one bank/SCRIPT expansion, skips null slots and admits only frozen STRING/NVSTRING/STRING8 types. Missing str tails clear without expansion; missing apend tails return. SDK74 has no default STRING8 factory. LOG and other types are frozen no-ops; manual applicability is not widened. Real D5 bytes, StageRenderer pixels and fresh World restoration are verified with EXE construction disabled.",
       "signatures": ["[obj] apend [str]"]
@@ -2606,7 +2621,7 @@
         "tests/fes-text-commands.test.mjs",
         "tests/fes-text-log-driver.test.mjs",
         "tests/browser/public.spec.mjs",
-        "docs/native-fes-task.md"
+        "docs/native/native-fes-task.md"
       ],
       "note": "Default JS whole-selection handler skips null slots and admits frozen STRING/NVSTRING/STRING8 only. It preserves each admitted class's encoded mark, ignores supplied argument tokens and retains pending text across a fresh World without EXE construction.",
       "signatures": ["[obj] apendmark"]
@@ -2684,7 +2699,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/co/blockcolor.html",
       "implementation": "src/native/fes-log.mjs; src/native/text-log.mjs; src/native/fes-objects.mjs",
-      "evidence": ["tests/native-text.test.mjs", "docs/native-text.md"],
+      "evidence": ["tests/native-text.test.mjs", "docs/native/native-text.md"],
       "note": "The original block color command is dispatched against native log records. Full pixel, paging and selection coverage remains incomplete.",
       "signatures": ["[obj] blockcolor [line] [type]"]
     },
@@ -2695,7 +2710,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/co/blockinfo.html",
       "implementation": "src/native/fes-log.mjs; src/native/text-log.mjs; src/native/fes-objects.mjs",
-      "evidence": ["tests/native-text.test.mjs", "docs/native-text.md"],
+      "evidence": ["tests/native-text.test.mjs", "docs/native/native-text.md"],
       "note": "Runs the original LOGSTRING handler against native display-log blocks and voice records. Authored source history rebuild and runtime tests exist; full output-index/whole-array coverage remains.",
       "signatures": ["[obj] blockinfo [line] [block] [min] [max] [pcm]"]
     },
@@ -2721,7 +2736,7 @@
         "tests/fes-text-commands.test.mjs",
         "tests/fes-text-log-driver.test.mjs",
         "tests/browser/public.spec.mjs",
-        "docs/native-fes-task.md"
+        "docs/native/native-fes-task.md"
       ],
       "note": "Default JS whole-selection handler skips null slots, admits frozen STRING/NVSTRING/STRING8 only and ignores supplied argument tokens. Pending clears reach the actual D5 writer and survive fresh World restoration with EXE construction disabled.",
       "signatures": ["[obj] clear"]
@@ -2817,7 +2832,7 @@
       "evidence": [
         "tests/fes-contracts.test.mjs",
         "tests/native-fes-images.test.mjs",
-        "docs/native-fes-images.md"
+        "docs/native/native-fes-images.md"
       ],
       "note": "Original SAVEPANEL display-ID selection and ranges run through the mounted handlers; authored NORM/image parts and complete composite restoration are checked in both profiles.",
       "signatures": ["[obj] dispid [d] [pid1] (pid2) (pid3) ..."]
@@ -2855,7 +2870,7 @@
         "tests/fes-text-commands.test.mjs",
         "tests/fes-text-log-driver.test.mjs",
         "tests/browser/public.spec.mjs",
-        "docs/native-fes-task.md"
+        "docs/native/native-fes-task.md"
       ],
       "note": "Default JS whole-selection handler reads its two optional output-index expressions once at their distinct parameter positions before traversal. It skips null slots, admits frozen STRING/NVSTRING/STRING8 and suppresses each output only at index-1; later admitted objects overwrite earlier outputs. Default World tests retain expression side effects and exact output order.",
       "signatures": ["[obj] endpos [x] [y]"]
@@ -2904,7 +2919,7 @@
       "status": "implemented",
       "source": "https://cs2.suki.jp/manual/fes/reference/co/getflag.html",
       "implementation": "src/native/fes-images.mjs",
-      "evidence": ["tests/native-fes-images.test.mjs", "docs/native-fes-images.md"],
+      "evidence": ["tests/native-fes-images.test.mjs", "docs/native/native-fes-images.md"],
       "note": "Both original handlers read the SAVEPANEL private flag bank and write the requested global. Authored CSS checks include a populated flag and unsigned out-of-range indices -1/1024.",
       "signatures": ["[obj] getflag [v] [f]"]
     },
@@ -3003,7 +3018,7 @@
         "tests/fes-text-commands.test.mjs",
         "tests/fes-text-log-driver.test.mjs",
         "tests/browser/public.spec.mjs",
-        "docs/native-fes-task.md"
+        "docs/native/native-fes-task.md"
       ],
       "note": "Default JS whole-selection handler stops at the first null slot and changes only NVSTRING section state. Other frozen object types are no-ops; supplied argument tokens are ignored. Explicit-index and mixed-group default World paths are verified.",
       "signatures": ["[obj] insert"]
@@ -3019,7 +3034,7 @@
         "tests/fes-text-commands.test.mjs",
         "tests/fes-text-log-driver.test.mjs",
         "tests/browser/public.spec.mjs",
-        "docs/native-fes-task.md"
+        "docs/native/native-fes-task.md"
       ],
       "note": "Default JS whole-selection handler skips null slots and writes local0 for each admitted STRING/NVSTRING/STRING8 in selection order. An empty admitted subset leaves the previous local untouched; supplied argument tokens are ignored.",
       "signatures": ["[obj] isdraw"]
@@ -3069,7 +3084,7 @@
         "tests/fes-text-profiles.test.mjs",
         "tests/fes-text-fonts.test.mjs",
         "tests/browser/public.spec.mjs",
-        "docs/native-fes-task.md"
+        "docs/native/native-fes-task.md"
       ],
       "note": "prof/d_prof and font/fontind preserve complete executing raw tails with no bank/SCRIPT expansion, once-only numeric evaluation, mixed groups/holes and fresh default-World restoration. Font omission reads the current JS Settings byte block; frozen CP932 conversion, NV copy/discard and LOG main/secondary gates remain version-specific, including Game-only fontind_sub. Other layout modes and the separate FES task message19 conditional-default/FIFO consumer are still partial.",
       "signatures": ["[obj] layout [mode] (p1) (p2) ..."]
@@ -3081,7 +3096,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/co/linecolor.html",
       "implementation": "src/native/fes-log.mjs; src/native/text-log.mjs; src/native/fes-objects.mjs",
-      "evidence": ["tests/native-text.test.mjs", "docs/native-text.md"],
+      "evidence": ["tests/native-text.test.mjs", "docs/native/native-text.md"],
       "note": "The original per-line color command is dispatched for native LOGSTRING types. Full pixel, paging and whole-array contract fixtures remain incomplete.",
       "signatures": ["[obj] linecolor [line] [n] [s] [r]"]
     },
@@ -3092,7 +3107,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/co/lineinfo.html",
       "implementation": "src/native/fes-log.mjs; src/native/text-log.mjs; src/native/fes-objects.mjs",
-      "evidence": ["tests/native-text.test.mjs", "docs/native-text.md"],
+      "evidence": ["tests/native-text.test.mjs", "docs/native/native-text.md"],
       "note": "Runs the original LOGSTRING handler against the actual source scene/command records; no host.log or invented line index is used. Full output-index/array coverage remains.",
       "signatures": ["[obj] lineinfo [line] [str] [num]"]
     },
@@ -3327,7 +3342,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/co/ptype.html",
       "implementation": "src/native/fes-images.mjs",
-      "evidence": ["tests/native-fes-images.test.mjs", "docs/native-fes-images.md"],
+      "evidence": ["tests/native-fes-images.test.mjs", "docs/native/native-fes-images.md"],
       "note": "All ten original ptype branches execute in both pinned engines. Actual CSS thumbnail/string, object-reference and numeric branches have authored fixtures; unused/manual-different fields retain native defaults. Remaining full parameter/scene integration is not claimed.",
       "signatures": ["[obj] ptype [type] [pid] (ex1) (ex2) ..."]
     },
@@ -3386,7 +3401,7 @@
         "tests/fes-text-commands.test.mjs",
         "tests/fes-text-log-driver.test.mjs",
         "tests/browser/public.spec.mjs",
-        "docs/native-fes-task.md"
+        "docs/native/native-fes-task.md"
       ],
       "note": "Default JS whole-selection handler skips null slots and admits frozen STRING/NVSTRING/STRING8 plus LOGSTRING/LOGSTRING8. LOG reset visits the original generated text subset through the existing canonical first-wins child group. Supplied argument tokens are ignored; SDK74 has no UTF8 object factory.",
       "signatures": ["[obj] reset"]
@@ -3442,7 +3457,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/co/setanm.html",
       "implementation": "src/native/fes-images.mjs; src/native/retained-draw.mjs; src/native/draw-task.mjs",
-      "evidence": ["tests/native-fes-images.test.mjs", "docs/native-fes-images.md"],
+      "evidence": ["tests/native-fes-images.test.mjs", "docs/native/native-fes-images.md"],
       "note": "IMAGE/BUTTON use their original command handlers and retained ANM interpreter for frame/alpha/display, including fresh-process continuation and the reviewed game prefetch callback. Other object variants and all instruction/skin combinations are not yet accepted.",
       "signatures": ["[obj] setanm (anm)"]
     },
@@ -3464,7 +3479,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/co/setlog.html",
       "implementation": "src/native/fes-log.mjs; src/native/text-log.mjs; src/native/fes-objects.mjs",
-      "evidence": ["tests/native-text.test.mjs", "docs/native-text.md"],
+      "evidence": ["tests/native-text.test.mjs", "docs/native/native-text.md"],
       "note": "Binds the real shared display-log manager to LOGSTRING/LOGSTRING8 and executes original child creation/rendering. Both-profile runtime and checkpoint tests pass; complete page/selection coverage remains.",
       "signatures": ["[obj] setlog [log]"]
     },
@@ -3475,7 +3490,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/co/setsave.html",
       "implementation": "src/native/fes-images.mjs",
-      "evidence": ["tests/native-fes-images.test.mjs", "docs/native-fes-images.md"],
+      "evidence": ["tests/native-fes-images.test.mjs", "docs/native/native-fes-images.md"],
       "note": "Original save%04d.dat formatting, CSS import, private flag bank, file-time conversion and part rebuild execute in both profiles with a real authored save. Error/reload/start-offset combinations and complete save UI acceptance remain under audit.",
       "signatures": ["[obj] setsave [no] [sid] [start]"]
     },
@@ -3523,7 +3538,7 @@
         "tests/fes-text-commands.test.mjs",
         "tests/fes-text-log-driver.test.mjs",
         "tests/browser/public.spec.mjs",
-        "docs/native-fes-task.md"
+        "docs/native/native-fes-task.md"
       ],
       "note": "Default JS whole-selection handler skips null slots and admits frozen STRING/NVSTRING/STRING8 only. It queues the existing D5 finish state, ignores supplied argument tokens and retains that pending operation across fresh World restoration.",
       "signatures": ["[obj] skip"]
@@ -3583,7 +3598,7 @@
         "tests/fes-source-bytes.test.mjs",
         "tests/fes-source-player.test.mjs",
         "tests/browser/public.spec.mjs",
-        "docs/native-fes-source.md"
+        "docs/native/native-fes-source.md"
       ],
       "note": "Default JS coordinator copies exact source-tail bytes after one bank/SCRIPT expansion, skips null slots and admits only frozen STRING/NVSTRING/STRING8 types. Missing str tails clear without expansion; missing apend tails return. SDK74 has no default STRING8 factory. LOG and other types are frozen no-ops; manual applicability is not widened. Real D5 bytes, StageRenderer pixels and fresh World restoration are verified with EXE construction disabled.",
       "signatures": ["[obj] str (str)"]
@@ -3643,7 +3658,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/co/userfont.html",
       "implementation": "src/native/fes-objects.mjs; src/native/fes-text.mjs; src/native/text-task.mjs",
-      "evidence": ["tests/native-text.test.mjs", "docs/native-text.md"],
+      "evidence": ["tests/native-text.test.mjs", "docs/native/native-text.md"],
       "note": "Original handler executes for STRING/STRING8/NVSTRING, including real group count and selected indices; writer parsing/reveal/layout and image-font paths are native. Complete applicable-type coverage (including log objects), remaining definition fields and browser pixel acceptance are not yet claimed.",
       "signatures": ["[obj] userfont [pid] [font] [code] [x] [y] [w] [h]"]
     },
@@ -3654,7 +3669,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/co/userfontobj.html",
       "implementation": "src/native/fes-objects.mjs; src/native/fes-text.mjs; src/native/text-task.mjs",
-      "evidence": ["tests/native-text.test.mjs", "docs/native-text.md"],
+      "evidence": ["tests/native-text.test.mjs", "docs/native/native-text.md"],
       "note": "Original handler executes for STRING/STRING8/NVSTRING, including real group count and selected indices; writer parsing/reveal/layout and image-font paths are native. Complete applicable-type coverage (including log objects), remaining definition fields and browser pixel acceptance are not yet claimed.",
       "signatures": ["[obj] userfontobj [obj]"]
     },
@@ -3742,7 +3757,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/download",
       "implementation": "src/native/fes-objects.mjs; src/native/fes-text.mjs; src/native/text-task.mjs",
-      "evidence": ["tests/native-text.test.mjs", "docs/native-text.md"],
+      "evidence": ["tests/native-text.test.mjs", "docs/native/native-text.md"],
       "note": "Original handler executes for STRING/STRING8/NVSTRING, including real group count and selected indices; writer parsing/reveal/layout and image-font paths are native. Complete applicable-type coverage (including log objects), remaining definition fields and browser pixel acceptance are not yet claimed.",
       "signatures": []
     },
@@ -3753,7 +3768,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/download",
       "implementation": "src/native/fes-objects.mjs; src/native/fes-text.mjs; src/native/text-task.mjs",
-      "evidence": ["tests/native-text.test.mjs", "docs/native-text.md"],
+      "evidence": ["tests/native-text.test.mjs", "docs/native/native-text.md"],
       "note": "Original handler executes for STRING/STRING8/NVSTRING, including real group count and selected indices; writer parsing/reveal/layout and image-font paths are native. Complete applicable-type coverage (including log objects), remaining definition fields and browser pixel acceptance are not yet claimed.",
       "signatures": []
     },
@@ -3764,7 +3779,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/download",
       "implementation": "src/native/fes-log.mjs; src/native/text-log.mjs; src/native/fes-objects.mjs",
-      "evidence": ["tests/native-text.test.mjs", "docs/native-text.md"],
+      "evidence": ["tests/native-text.test.mjs", "docs/native/native-text.md"],
       "note": "Dispatches the original handler and preserves original history path indices; indices are not derived from a host log-array position. Full output/array coverage remains incomplete.",
       "signatures": []
     },
@@ -3952,7 +3967,7 @@
       "evidence": [
         "tests/native-fes-factory.test.mjs",
         "tests/native-fes-planes.test.mjs",
-        "docs/native-fes-planes.md"
+        "docs/native/native-fes-planes.md"
       ],
       "note": "Both original factory switches allocate a 44-byte Base/type-0 object for declared VIEW. Original built-in type filters execute; no image/viewport task is invented. Public fixtures cover native identity, commands and fresh-World restoration.",
       "signatures": []
@@ -3964,7 +3979,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/download",
       "implementation": "src/native/fes-area.mjs; src/native/area-effect.mjs; src/native/fes-objects.mjs",
-      "evidence": ["tests/native-fes-planes.test.mjs", "docs/native-fes-planes.md"],
+      "evidence": ["tests/native-fes-planes.test.mjs", "docs/native/native-fes-planes.md"],
       "note": "Both original constructors, resource initialization/list frame, CPU alpha-task 27 and completion cleanup execute. Fixtures check intermediate VRAM, retained surface separation, child destruction, upload reenabling and fresh World; complete parameters and final browser acceptance remain open.",
       "signatures": []
     },
@@ -3975,7 +3990,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/download",
       "implementation": "src/native/fes-area.mjs; src/native/area-effect.mjs; src/native/fes-objects.mjs",
-      "evidence": ["tests/native-fes-planes.test.mjs", "docs/native-fes-planes.md"],
+      "evidence": ["tests/native-fes-planes.test.mjs", "docs/native/native-fes-planes.md"],
       "note": "Both original constructors, Plane image-count phases, resource initialization/frame and CPU tasks 26/28 execute. Fixtures cover incoming/outgoing/cross-image selection, intermediate mask/alpha VRAM and complete cleanup across fresh World. Complete mask/parameter combinations and final browser acceptance remain open.",
       "signatures": []
     },
@@ -3986,7 +4001,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/download",
       "implementation": "src/native/fes-images.mjs",
-      "evidence": ["tests/native-fes-images.test.mjs", "docs/native-fes-images.md"],
+      "evidence": ["tests/native-fes-images.test.mjs", "docs/native/native-fes-images.md"],
       "note": "Both original constructors, definition application, ptype branch handlers and frame composition execute into actual retained pixels. Authored NORM and image parts and fresh-World composites are checked; complete input, reconfiguration and all panel command combinations remain open.",
       "signatures": []
     },
@@ -3997,7 +4012,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/download",
       "implementation": "src/native/fes-images.mjs; src/native/engine-files.mjs",
-      "evidence": ["tests/native-fes-images.test.mjs", "docs/native-fes-images.md"],
+      "evidence": ["tests/native-fes-images.test.mjs", "docs/native/native-fes-images.md"],
       "note": "Both original section-table loaders, image drivers and load/max/baseopt commands execute. Authored fixtures cover _TOP_ and named section traversal, placeholder merging, invalid and partial paths, plain-prefix suffix behavior, replacement pixels and fresh-World restore. Complete mask combinations and command coverage remain open.",
       "signatures": []
     },
@@ -4008,7 +4023,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/download",
       "implementation": "src/native/fes-images.mjs; src/native/retained-draw.mjs",
-      "evidence": ["tests/native-fes-images.test.mjs", "docs/native-fes-images.md"],
+      "evidence": ["tests/native-fes-images.test.mjs", "docs/native/native-fes-images.md"],
       "note": "Both original constructors, header apply functions, frame drivers and nine-frame window composers execute. Authored HG3 fixtures cover all four corners, four tiled edges, center pixels, size-before-load, actual retained drawing, visibility and fresh-World VRAM restore. Reference sizing, all command combinations and browser-pixel acceptance remain open.",
       "signatures": []
     },
@@ -4022,7 +4037,7 @@
       "evidence": [
         "tests/native-screen-effect.test.mjs",
         "tests/browser/native-screen-effect.spec.mjs",
-        "docs/native-screen-effects.md"
+        "docs/native/native-screen-effects.md"
       ],
       "note": "Original object constructor, common definition parser, resource-list driver, MOT scheduling, callback drawing, cleanup and checkpoint run in both mounted profiles. Browser coverage includes global transition entry points; exhaustive parameters and object commands remain under audit.",
       "signatures": []
@@ -4037,7 +4052,7 @@
       "evidence": [
         "tests/native-screen-effect.test.mjs",
         "tests/browser/native-screen-effect.spec.mjs",
-        "docs/native-screen-effects.md"
+        "docs/native/native-screen-effects.md"
       ],
       "note": "Original object constructor, common definition parser, resource-list driver, MOT scheduling, callback drawing, cleanup and checkpoint run in both mounted profiles. Browser coverage includes global transition entry points; exhaustive parameters and object commands remain under audit.",
       "signatures": []
@@ -4052,7 +4067,7 @@
       "evidence": [
         "tests/native-fes-factory.test.mjs",
         "tests/native-fes-planes.test.mjs",
-        "docs/native-fes-planes.md"
+        "docs/native/native-fes-planes.md"
       ],
       "note": "Both original factories register NUMIMG group count and return success but allocate no type-28 objects. Count/NULL lookup/empty-target command behavior and fresh World are preserved; this is defined native absence, not an invented number display.",
       "signatures": []
@@ -4067,7 +4082,7 @@
       "evidence": [
         "tests/native-screen-effect.test.mjs",
         "tests/browser/native-screen-effect.spec.mjs",
-        "docs/native-screen-effects.md"
+        "docs/native/native-screen-effects.md"
       ],
       "note": "Original object constructor, common definition parser, resource-list driver, MOT scheduling, callback drawing, cleanup and checkpoint run in both mounted profiles. Browser coverage includes global transition entry points; exhaustive parameters and object commands remain under audit.",
       "signatures": []
@@ -4082,7 +4097,7 @@
       "evidence": [
         "tests/native-screen-effect.test.mjs",
         "tests/browser/native-screen-effect.spec.mjs",
-        "docs/native-screen-effects.md"
+        "docs/native/native-screen-effects.md"
       ],
       "note": "Original object constructor, common definition parser, resource-list driver, MOT scheduling, callback drawing, cleanup and checkpoint run in both mounted profiles. Browser coverage includes global transition entry points; exhaustive parameters and object commands remain under audit.",
       "signatures": []
@@ -4097,7 +4112,7 @@
       "evidence": [
         "tests/native-screen-effect.test.mjs",
         "tests/browser/native-screen-effect.spec.mjs",
-        "docs/native-screen-effects.md"
+        "docs/native/native-screen-effects.md"
       ],
       "note": "Original object constructor, common definition parser, resource-list driver, MOT scheduling, callback drawing, cleanup and checkpoint run in both mounted profiles. Browser coverage includes global transition entry points; exhaustive parameters and object commands remain under audit.",
       "signatures": []
@@ -4109,7 +4124,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/download",
       "implementation": "src/native/fes-data.mjs; src/native/fes-objects.mjs; src/native/fes-graphics.mjs",
-      "evidence": ["tests/native-fes-data.test.mjs", "docs/native-fes-data.md"],
+      "evidence": ["tests/native-fes-data.test.mjs", "docs/native/native-fes-data.md"],
       "note": "Original constructors, FILE definition, TAB parser and get handler execute in the shared PE. Tests cover signed row IDs, quotes, CP932/raw UTF-8/invalid bytes, missing cells, output flags and fresh-World continuation. Broader invalid-input combinations and complete UI acceptance remain open.",
       "signatures": []
     },
@@ -4120,7 +4135,7 @@
       "status": "partial",
       "source": "https://cs2.suki.jp/download",
       "implementation": "src/native/fes-data.mjs; src/native/fes-objects.mjs; src/native/fes-graphics.mjs",
-      "evidence": ["tests/native-fes-data.test.mjs", "docs/native-fes-data.md"],
+      "evidence": ["tests/native-fes-data.test.mjs", "docs/native/native-fes-data.md"],
       "note": "Original constructors, no-op definition callback, make Win32 enumeration and indexed count/name/fullpath queries execute in shared PE state. Tests cover directories, native profile pattern differences, case-preserving results, accumulating maps, invalid indices and fresh-World continuation. Complete platform/path input acceptance remains open.",
       "signatures": []
     },
@@ -4134,7 +4149,7 @@
       "evidence": [
         "tests/native-m2.test.mjs",
         "tests/browser/emote-native.spec.mjs",
-        "docs/emote-compatibility.md"
+        "docs/subsystems/emote-compatibility.md"
       ],
       "note": "Both original FES constructors/commands/drivers execute. The game uses the actual shared-process E-mote task and mounted DLL; the SDK runs its actual SimplePlane placeholder. Fresh GPU and model paths are checked. Sustained large-model performance, arbitrary variants and full UI acceptance remain open.",
       "signatures": []
@@ -4150,7 +4165,7 @@
         "tests/fes-effekseer-default.test.mjs",
         "tests/fes-effekseer-caller.test.mjs",
         "tests/effekseer-task-gpu.test.mjs",
-        "docs/effekseer.md"
+        "docs/subsystems/effekseer.md"
       ],
       "note": "Registered76 raw36 reaches the real kind61 manager, World FILE/texture loads, FIFO transforms, SIZE rebuild/previous-ID cleanup, play/stop571 quirk and fresh restore with the same live executor. Its eligible D6 callback borrows the Task MeshBatch/Ring and current World StageRenderer GPU/target/depth without Play, Update, RNG or resource replay. SDK74/unknown remain unavailable. Full geometry/device pixels, historical dirty regions, legal2000 coverage, final performance and complete EFKPLANE/W4/W5 acceptance remain open.",
       "signatures": []
@@ -4165,7 +4180,7 @@
       "evidence": [
         "tests/native-save-slots.test.mjs",
         "scripts/verify-native-save-slots.mjs",
-        "docs/native-save-slots.md"
+        "docs/native/native-save-slots.md"
       ],
       "note": "Original fixed-profile extension handler, CSS/file-time or sort operations and live bank writes are included in the complete two-profile save-command checks; this is not a claim of whole save-screen acceptance.",
       "signatures": []
@@ -4180,7 +4195,7 @@
       "evidence": [
         "tests/native-save-slots.test.mjs",
         "scripts/verify-native-save-slots.mjs",
-        "docs/native-save-slots.md"
+        "docs/native/native-save-slots.md"
       ],
       "note": "Original fixed-profile extension handler, CSS/file-time or sort operations and live bank writes are included in the complete two-profile save-command checks; this is not a claim of whole save-screen acceptance.",
       "signatures": []
@@ -4195,7 +4210,7 @@
       "evidence": [
         "tests/native-save-slots.test.mjs",
         "scripts/verify-native-save-slots.mjs",
-        "docs/native-save-slots.md"
+        "docs/native/native-save-slots.md"
       ],
       "note": "Original fixed-profile extension handler, CSS/file-time or sort operations and live bank writes are included in the complete two-profile save-command checks; this is not a claim of whole save-screen acceptance.",
       "signatures": []
@@ -4210,7 +4225,7 @@
       "evidence": [
         "tests/native-screen-effect.test.mjs",
         "tests/browser/native-screen-effect.spec.mjs",
-        "docs/native-screen-effects.md"
+        "docs/native/native-screen-effects.md"
       ],
       "note": "The original command allocates its FES object, captures the native target and schedules original MOT/callback execution. Both-profile GPU completion, duplicate-live guards and cleanup are tested; exhaustive parameters and independent final-screen coverage remain open.",
       "signatures": []
@@ -4225,7 +4240,7 @@
       "evidence": [
         "tests/native-screen-effect.test.mjs",
         "tests/browser/native-screen-effect.spec.mjs",
-        "docs/native-screen-effects.md"
+        "docs/native/native-screen-effects.md"
       ],
       "note": "The original command allocates its FES object, captures the native target and schedules original MOT/callback execution. Both-profile GPU completion, duplicate-live guards and cleanup are tested; exhaustive parameters and independent final-screen coverage remain open.",
       "signatures": []
@@ -4240,7 +4255,7 @@
       "evidence": [
         "tests/native-screen-effect.test.mjs",
         "tests/browser/native-screen-effect.spec.mjs",
-        "docs/native-screen-effects.md"
+        "docs/native/native-screen-effects.md"
       ],
       "note": "The original command allocates its FES object, captures the native target and schedules original MOT/callback execution. Both-profile GPU completion, duplicate-live guards and cleanup are tested; exhaustive parameters and independent final-screen coverage remain open.",
       "signatures": []

@@ -29,10 +29,10 @@ const contentDatabaseSlots = [
 const optionalTaskRecordSlots = [576, 689];
 
 const scalarEvidence =
-  'Own fixed 2.6.1.76 unmodified physical IA32 scalar wrappers/callees: 222 Main samples plus 233 Generic vectors and exact own-body/callee bridges to the 19 common scalar entries. Current real KCS verifies raw NaN/domain/signed-zero/endpoints, complete caller and owner state, fixed mapped argv prefixes, ignored tail words, actual unmapped diagnostics and independent cold interpreter continuation. Original initialization seed and platform boundaries remain explicit. This is finite-case functional evidence, not completion of all numeric shapes or other auxiliary entries. See tests/fixtures/modern-interpreter-scalar-golden.json and docs/native-scalar-math.md.';
+  'Own fixed 2.6.1.76 unmodified physical IA32 scalar wrappers/callees: 222 Main samples plus 233 Generic vectors and exact own-body/callee bridges to the 19 common scalar entries. Current real KCS verifies raw NaN/domain/signed-zero/endpoints, complete caller and owner state, fixed mapped argv prefixes, ignored tail words, actual unmapped diagnostics and independent cold interpreter continuation. Original initialization seed and platform boundaries remain explicit. This is finite-case functional evidence, not completion of all numeric shapes or other auxiliary entries. See tests/fixtures/modern-interpreter-scalar-golden.json and docs/native/native-scalar-math.md.';
 
 const geometryEvidence =
-  'Own fixed 2.6.1.76 initialized physical IA32 geometry: 110 complete-region vectors plus101 actual-KCS argv frame/alias/angle vectors, with 13 own complete-body/callee Main bridges and separately measured Main662. The existing92 Main corpus and independent current-matrix cold inverse are physical too. Real current KCS compares raw data/shared/heap/current-matrix, native control/result, exact fixed argv prefixes/tail and fresh-owner/World cold state. The old scalar-copy capture and nine exact initialized-backend discrepancies remain separately archived. No geometry pointer/shape outside the measured defined contracts is inferred. See tests/fixtures/modern-interpreter-geometry-golden.json and docs/native-vector-matrix.md.';
+  'Own fixed 2.6.1.76 initialized physical IA32 geometry: 110 complete-region vectors plus101 actual-KCS argv frame/alias/angle vectors, with 13 own complete-body/callee Main bridges and separately measured Main662. The existing92 Main corpus and independent current-matrix cold inverse are physical too. Real current KCS compares raw data/shared/heap/current-matrix, native control/result, exact fixed argv prefixes/tail and fresh-owner/World cold state. The old scalar-copy capture and nine exact initialized-backend discrepancies remain separately archived. No geometry pointer/shape outside the measured defined contracts is inferred. See tests/fixtures/modern-interpreter-geometry-golden.json and docs/native/native-vector-matrix.md.';
 
 const stringPlaneOperations = [
   124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 138, 139, 456, 585, 599,
@@ -579,7 +579,7 @@ export default {
     mxcsr: 8064,
     precisionBits: 24,
     rounding: 'nearest',
-    evidence: 'ordinary Direct3D9 initialization; docs/ppi-compatibility.md',
+    evidence: 'ordinary Direct3D9 initialization; docs/subsystems/ppi-compatibility.md',
   },
   messages: {
     screenEvent: 18,
@@ -1134,7 +1134,7 @@ export default {
         {
           ids: [96, 97],
           value:
-            'Own prepared 2.6.1.76 Plane raw 72–74 copies four button rows, binds Input in model coordinates, selects the texture pose and returns the original phase and blocked word. See docs/native-plane-sdk.md.',
+            'Own prepared 2.6.1.76 Plane raw 72–74 copies four button rows, binds Input in model coordinates, selects the texture pose and returns the original phase and blocked word. See docs/native/native-plane-sdk.md.',
         },
         {
           ids: [
@@ -1228,7 +1228,7 @@ export default {
           ids: [241, 251, 611, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 695, 884],
           value: {
             decision: 'js-owned-inputs',
-            evidence: 'docs/native-domain5-review.md',
+            evidence: 'docs/native/native-domain5-review.md',
             phase: 5,
           },
         },
@@ -1237,7 +1237,7 @@ export default {
           value: {
             behavior: 'Typed owned 40-byte name pairs feed parsed Script Scene consumers',
             decision: 'js-owned-inputs',
-            evidence: 'docs/native-name-tables.md#modern-loaded-resource-consumers',
+            evidence: 'docs/native/native-name-tables.md#modern-loaded-resource-consumers',
             phase: 4,
             reachability: {
               dynamicNativeOperands: 0,
@@ -1269,14 +1269,14 @@ export default {
         {
           ids: [0],
           value:
-            'Own unchanged physical IA32 formatter and actual CRT logger retain CP932 bytes through both stages, mapped first argv word and ignored tails, exact 499-byte terminated logs and control2 without a result store. Current real KCS compares complete VM/owner state and cold continuation against each own-PE input; native 500-byte unterminated output and unprovided logger variadic conversions remain diagnosed. See tests/fixtures/native-logger-golden.json and docs/kcs-vm.md.',
+            'Own unchanged physical IA32 formatter and actual CRT logger retain CP932 bytes through both stages, mapped first argv word and ignored tails, exact 499-byte terminated logs and control2 without a result store. Current real KCS compares complete VM/owner state and cold continuation against each own-PE input; native 500-byte unterminated output and unprovided logger variadic conversions remain diagnosed. See tests/fixtures/native-logger-golden.json and docs/subsystems/kcs-vm.md.',
         },
         { ids: NATIVE_INTERPRETER_GEOMETRY_IDS.generic, value: geometryEvidence },
         { ids: NATIVE_INTERPRETER_SCALAR_IDS['generic'], value: scalarEvidence },
         {
           ids: [38, 39, 40],
           value:
-            'Own actual Motion memory constructor binds its1192-byte shared record at receiver+8 and registers this same receiver on its live VM. Generic38 writes only receiver+9c zero and returns control4 without storing a result; actual KCS stops before later writes, preserves earlier writes, and accepts ignored argv tails. Normal return retains the active word. Actual destructor releases the VM/actor allocations. Generic39/40 read no argv words and retain the independently proved integer/real MT19937 streams and complete state; current real KCS tail and cold cases reuse the own random goldens. See tests/fixtures/modern-motion-control-golden.json and docs/native-motion-checkpoints.md.',
+            'Own actual Motion memory constructor binds its1192-byte shared record at receiver+8 and registers this same receiver on its live VM. Generic38 writes only receiver+9c zero and returns control4 without storing a result; actual KCS stops before later writes, preserves earlier writes, and accepts ignored argv tails. Normal return retains the active word. Actual destructor releases the VM/actor allocations. Generic39/40 read no argv words and retain the independently proved integer/real MT19937 streams and complete state; current real KCS tail and cold cases reuse the own random goldens. See tests/fixtures/modern-motion-control-golden.json and docs/native/native-motion-checkpoints.md.',
         },
       ],
     },
@@ -1302,7 +1302,7 @@ export default {
         {
           ids: [0],
           value:
-            'Own unchanged physical IA32 formatter and actual CRT logger retain CP932 bytes through both stages, mapped first argv word and ignored tails, exact 499-byte terminated logs and control2 without a result store. Current real KCS compares complete VM/owner state and cold continuation against each own-PE input; native 500-byte unterminated output and unprovided logger variadic conversions remain diagnosed. See tests/fixtures/native-logger-golden.json and docs/kcs-vm.md. The two own Particle tables select the same exact receiver, which reads no owner field and uses the same formatter/logger bodies as Generic0; eight actual Particle entry calls verify the bridge with full writable .data snapshots.',
+            'Own unchanged physical IA32 formatter and actual CRT logger retain CP932 bytes through both stages, mapped first argv word and ignored tails, exact 499-byte terminated logs and control2 without a result store. Current real KCS compares complete VM/owner state and cold continuation against each own-PE input; native 500-byte unterminated output and unprovided logger variadic conversions remain diagnosed. See tests/fixtures/native-logger-golden.json and docs/subsystems/kcs-vm.md. The two own Particle tables select the same exact receiver, which reads no owner field and uses the same formatter/logger bodies as Generic0; eight actual Particle entry calls verify the bridge with full writable .data snapshots.',
         },
         { ids: NATIVE_INTERPRETER_SCALAR_IDS['particle-v1'], value: scalarEvidence },
         {
@@ -1348,7 +1348,7 @@ export default {
         {
           ids: [0],
           value:
-            'Own unchanged physical IA32 formatter and actual CRT logger retain CP932 bytes through both stages, mapped first argv word and ignored tails, exact 499-byte terminated logs and control2 without a result store. Current real KCS compares complete VM/owner state and cold continuation against each own-PE input; native 500-byte unterminated output and unprovided logger variadic conversions remain diagnosed. See tests/fixtures/native-logger-golden.json and docs/kcs-vm.md. The two own Particle tables select the same exact receiver, which reads no owner field and uses the same formatter/logger bodies as Generic0; eight actual Particle entry calls verify the bridge with full writable .data snapshots.',
+            'Own unchanged physical IA32 formatter and actual CRT logger retain CP932 bytes through both stages, mapped first argv word and ignored tails, exact 499-byte terminated logs and control2 without a result store. Current real KCS compares complete VM/owner state and cold continuation against each own-PE input; native 500-byte unterminated output and unprovided logger variadic conversions remain diagnosed. See tests/fixtures/native-logger-golden.json and docs/subsystems/kcs-vm.md. The two own Particle tables select the same exact receiver, which reads no owner field and uses the same formatter/logger bodies as Generic0; eight actual Particle entry calls verify the bridge with full writable .data snapshots.',
         },
         { ids: NATIVE_INTERPRETER_SCALAR_IDS['particle-v2'], value: scalarEvidence },
         {

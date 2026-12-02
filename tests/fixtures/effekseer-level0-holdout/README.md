@@ -14,5 +14,5 @@ compiler, private data or local research runner.
 
 The six calibration calls and these three independent calls are native CPU
 level0 byte evidence. They establish no GPU, World integration, mip-chain or
-CRT sampling result. See `docs/effekseer-texture-level0.md` for the module's
+CRT sampling result. See `docs/subsystems/effekseer-texture-level0.md` for the module's
 fixed format/capability domain and resource ownership boundary.

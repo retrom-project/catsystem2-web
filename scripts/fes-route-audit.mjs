@@ -44,7 +44,7 @@ export const FES_ROUTE_AUDIT = Object.freeze(
       'tests/fes-route-audit.test.mjs',
       'tests/native-fes-task.test.mjs',
       'tests/default-fes-world.test.mjs',
-      'docs/b-phase7-route-audit.md',
+      'docs/archive/b-phase7-route-audit.md',
     ],
     consumerRoutes: messages.length
       ? [

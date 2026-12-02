@@ -15,7 +15,7 @@ test('authored name-pair qualification remains distinct from the old static reac
 });
 test('reviewed SDK data entries have their own evidence and observed argument counts', async () => {
   const document = await readFile(
-      new URL('../docs/native-domain4-review.md', import.meta.url),
+      new URL('../docs/native/native-domain4-review.md', import.meta.url),
       'utf8',
     ),
     abi = nativeABI('sdk-4.01-engine-2.6.1.74'),
