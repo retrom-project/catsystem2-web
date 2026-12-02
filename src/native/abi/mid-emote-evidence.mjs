@@ -299,6 +299,86 @@ function modelCommands(base) {
     [[930], 506, ['stopPoseSpline']],
     [[931], 507, ['setPoseFade']],
     [[962], 493, ['poseVariables', 'resetVariableScales']],
+    [
+      [917],
+      495,
+      [
+        'syncPoseManagers',
+        'setModelBody',
+        'parseBodySelector',
+        'splitBodySelector',
+        'nextBodyToken',
+        'appendBodyToken',
+        'applyBodySelector',
+        'queryBodySelector',
+        'copyBodyToken',
+        'findBodyDefinition',
+        'resolveBodyCurve',
+        'clearBodyVariables',
+        'applyBodyValues',
+        'copyBodyVector',
+        'appendPoseString',
+        'destroyPoseStrings',
+        'refreshBodyBounds',
+        'queryModelBounds',
+        'queryPoseBounds',
+        'variableLookup',
+        'assignVariableString',
+        'compareVariableString',
+        'compareVariableBytes',
+        'copyPoseString',
+        'erasePoseString',
+        'reservePoseString',
+      ],
+    ],
+    [
+      [926],
+      496,
+      [
+        'resolveEmoteVM',
+        'getModelBody',
+        'modelTreeLookup',
+        'queryBodySelector',
+        'appendPoseString',
+        'destroyPoseStrings',
+        'clearPoseStrings',
+        'copyPoseString',
+        'assignVariableString',
+        'erasePoseString',
+        'reservePoseString',
+      ],
+    ],
+    [
+      [927],
+      503,
+      [
+        'setModelBlink',
+        'setPoseBlink',
+        'configureBlink',
+        'resetBlink',
+        'clearAutomaticVariable',
+        'variableLookup',
+        'assignVariableString',
+        'compareVariableString',
+        'compareVariableBytes',
+      ],
+    ],
+    [
+      [928],
+      504,
+      [
+        'setModelLip',
+        'setPoseLip',
+        'configureLip',
+        'resetLip',
+        'clearAutomaticVariable',
+        'variableLookup',
+        'assignVariableString',
+        'compareVariableString',
+        'compareVariableBytes',
+      ],
+    ],
+    [[924], 502, ['resetLipBank']],
   ];
   const result = [];
   for (const [slots, message, callees] of groups) {
@@ -326,14 +406,22 @@ function modelCommands(base) {
         )
       )
         continue;
-      // The tone case uses no controller. Every other group selects controller
-      // zero from the already qualified model's owned twelve-byte entries.
+      if (!callees.every((role) => reader.callee(role, code[role]))) continue;
+      // Controller selection may be in the receiver or the manager. Both use
+      // owned twelve-byte entries, rather than inferring a valid model pointer.
       if (
         message !== 498 &&
-        !['poseController', 'poseControllerLookup'].every((role) => reader.callee(role, code[role]))
+        ((reader.roles.has('poseController') &&
+          !reader.callee('poseController', code.poseController)) ||
+          !reader.callee('poseControllerLookup', code.poseControllerLookup))
       )
         continue;
-      if (!callees.every((role) => reader.callee(role, code[role]))) continue;
+      if (
+        ![...reader.roles.keys()]
+          .filter((role) => role.startsWith('bodyLiteral'))
+          .every((role) => reader.callee(role, code[role]))
+      )
+        continue;
       if (message === 493) {
         const one = reader.inspection.rawFromVA(reader.roles.get('poseFloatOne') ?? 0);
         if (one < 0 || reader.view.getUint32(one, true) !== 0x3f800000) continue;

@@ -4,6 +4,8 @@ import { EmoteGeometry } from './geometry.mjs';
 import { M2Variables } from './m2-variables.mjs';
 import { M2Controllers } from './m2-controllers.mjs';
 import { NativeMT19937 } from '../ppi/random.mjs';
+import { encodeCP932 } from '../kcs/strings.mjs';
+import { compareNativeBytes } from '../native/dictionary.mjs';
 
 const f = Math.fround;
 
@@ -68,6 +70,20 @@ export class M2Model {
   setBody(program, options) {
     this.body = program;
     this.setProgram(this.program, options);
+  }
+  get bodySelection() {
+    return Object.entries(this.pose.body.patterns)
+      .map(
+        ([digit, options]) =>
+          (options[this.bodyVariables.codes[digit]]
+            ? this.bodyVariables.codes[digit]
+            : undefined) ??
+          Object.keys(options).sort((a, b) =>
+            compareNativeBytes(encodeCP932(a), encodeCP932(b)),
+          )[0] ??
+          '$',
+      )
+      .join(',');
   }
   playTimeline(label) {
     if (this.customTimeline) this.animation.timelines.stop(this.customTimeline);

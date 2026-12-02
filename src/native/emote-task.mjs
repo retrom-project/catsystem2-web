@@ -259,13 +259,13 @@ export class M2Task extends NativeGraphicTask {
         for (const v of variables()) v.setScale(name(w), real(l));
         return undefined;
       case 533:
-        this.model?.setBody(name(l) ?? '');
+        this.model?.setBody(name(l) ?? '', { animate: Boolean(w) });
         return undefined;
       case 534:
-        if (this.model && l) memory().writeString(this.model.body, l);
+        if (l) memory().writeString(this.model?.bodySelection ?? '', l);
         return undefined;
       case 535:
-        this.m2.mode = l >>> 0;
+        if (this.model) this.m2.mode = l >>> 0;
         return undefined;
       case 536:
         this.m2.tone = [0, 1, 2].map((i) => memory().load(l + i * 4));
@@ -282,6 +282,7 @@ export class M2Task extends NativeGraphicTask {
       case 540:
         this.m2.soundBank = w >>> 0;
         this.m2.soundEnabled = Boolean(l);
+        await this.soundMessage(211, l);
         if (this.m2.soundEnabled) await this.installLip();
         else {
           this.model?.external.lip.stop();
@@ -289,10 +290,12 @@ export class M2Task extends NativeGraphicTask {
         }
         return undefined;
       case 541:
+        if (!this.model) return undefined;
         this.m2.blink = Boolean(l);
         this.configure();
         return undefined;
       case 542:
+        if (!this.model) return undefined;
         this.m2.lip = Boolean(l);
         this.configure();
         return undefined;
@@ -303,6 +306,7 @@ export class M2Task extends NativeGraphicTask {
         this.model?.external.spline.stop();
         return undefined;
       case 545: {
+        if (!this.model) return undefined;
         this.m2.fadeFrames = l >>> 0;
         if (this.model?.lastFrame != null) {
           const obsolete = this.oldModel;

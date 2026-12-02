@@ -160,6 +160,8 @@ export class EmoteProfiles {
       }
     }
     for (const [name, rest] of s.defval || []) e.defaults[name] = Number(rest[0]);
+    for (const [digit] of s.dif || [])
+      if (Number.isInteger(Number(digit)) && Number(digit) > 0) e.patterns[Number(digit)] ??= {};
     let pattern;
     for (const [head, rest] of s.pattern || []) {
       if (head.startsWith('%')) {

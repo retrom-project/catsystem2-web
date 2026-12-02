@@ -33,7 +33,7 @@ branches. Each World resolves these two newly registered common bindings from
 its executable bytes, so a same-version structural fallback without this proof
 keeps the previous pending behavior. Observation data never decides dispatch.
 
-Additional model subcontracts qualify Main910–916, 918–920, 929–931 and 962
+Additional model subcontracts qualify Main910–920, 924, 926–931 and 962
 individually through `mainSlots`. Each needs its complete wrapper, the actual
 extended-switch destination, receiver return paths, controller-zero lookup and
 the relevant attribute, variable, inertia, spline, color or fade operations.
@@ -49,6 +49,17 @@ confirmed by executing the corresponding original functions from another
 registered native build against authored trees. The later model's mode/fade
 fields have different offsets: reusable semantics and the common JavaScript
 implementation do not establish compatibility with the mid-era recognizer.
+
+The body group checks token parsing, owned 24-byte strings/vectors, model and
+controller selection, DIF application and the bounds refresh. Main917 retains
+its immediate/animated argument; Main926 serializes the resolved selection,
+including the first available code and `$` for an empty descriptor, rather than
+echoing an input containing keep markers. Both are checked against original
+receiver code, with a second native build executing the selection query.
+Blink/lip setters check their configuration, reset and automatic-variable paths.
+Without a model, mode, fade, blink and lip setters remain inert; the body query
+writes an empty string. Sound association also forwards the level-capture
+property to the existing sound task before installing or stopping lip data.
 
 The separate Main955/958/960 key queries also require the shared Sound owner,
 formatted arguments and control-one results, complete recursive 184-byte key

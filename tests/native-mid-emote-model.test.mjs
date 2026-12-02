@@ -8,7 +8,9 @@ import { dataWorld } from './fixtures/data-world.mjs';
 import { emoteM2SequenceFiles, emoteM2Programs } from './fixtures/emote-m2-sequences.mjs';
 import { kcsProgram } from './helpers.mjs';
 
-const extra = [910, 911, 912, 913, 914, 915, 916, 918, 919, 920, 929, 930, 931, 962];
+const extra = [
+  910, 911, 912, 913, 914, 915, 916, 918, 919, 920, 929, 930, 931, 962, 917, 926, 927, 928, 924,
+];
 let sequence = 100;
 function derived(mainSlots = extra) {
   return deriveRuntimeNativeABI({
@@ -57,8 +59,14 @@ test('model subcontracts promote their own slots without granting the other E-mo
 });
 
 test('proved model commands run through ordinary VM calls and mutate the owned model', async () => {
-  const files = emoteM2SequenceFiles(),
-    gamePrograms = new Map(),
+  const files = emoteM2SequenceFiles();
+  files['authored.pfl'] = new TextEncoder().encode(
+    '#charaname\n1 body authored\n#motname\n1 0 base authored.dif body.dif\n',
+  );
+  files['body.dif'] = new TextEncoder().encode(
+    '#dif\n1 body\n2 empty\n#pattern\n%1 1 default\nv0 0\n%1 2\nv0 10\n#chain\n1 linear 10\n',
+  );
+  const gamePrograms = new Map(),
     world = await dataWorld(derived().profile, files, { initialize: false });
   world.game.width = world.game.height = 64;
   world.game.resolveCategory = (name, category) => (category === 'm2psb' ? name + '.psb' : name);
@@ -101,6 +109,16 @@ test('proved model commands run through ordinary VM calls and mutate the owned m
       assert.equal(task.machine.load(80), 0x12345678, `control two at ${id}`);
       return task;
     }
+    await call(927, [target, 0]);
+    await call(928, [target, 0]);
+    await call(918, [target, 17]);
+    await call(931, [target, 9]);
+    const empty = await call(926, [target, 128], [[128, 'untouched']]);
+    assert.equal(empty.machine.string(128), '');
+    assert.equal(actor.m2.blink, true);
+    assert.equal(actor.m2.lip, true);
+    assert.equal(actor.m2.mode, 0);
+    assert.equal(actor.m2.fadeFrames, null);
     await call(906, [target, 128, 0], [[128, emoteM2Programs[0]]]);
     assert.equal(world.m2.tasks.get(id), actor);
     for (const [slot, args] of [
@@ -140,6 +158,38 @@ test('proved model commands run through ordinary VM calls and mutate the owned m
     await call(920, [target, 128, 1], [[128, 'v0']]);
     await call(929, [target, 128], [[128, 'missing-spline']]);
     await call(930, [target]);
+    const initialBody = await call(926, [target, 128]);
+    assert.equal(initialBody.machine.string(128), '1,$');
+    await call(917, [target, 128, 0], [[128, '2']]);
+    assert.equal(actor.model.bodyVariables.targets.get('v0'), 10);
+    assert.equal(actor.model.bodyVariables.activeTransitions.size, 0);
+    assert.equal(
+      actor.model.animation.controls.transition.find((entry) => entry.label === 'v0').controller
+        .value[0],
+      10,
+    );
+    await call(917, [target, 128, 0], [[128, '1']]);
+    await call(917, [target, 128, 1], [[128, '2']]);
+    assert.equal(actor.model.bodyVariables.activeTransitions.has('v0'), true);
+    await call(917, [target, 128, 1], [[128, '$']]);
+    const selectedBody = await call(926, [target, 128]);
+    assert.equal(selectedBody.machine.string(128), '2,$');
+    await call(927, [target, 0]);
+    await call(928, [target, 0]);
+    assert.equal(actor.model.external.blink.enabled, false);
+    assert.equal(actor.model.external.lip.enabled, false);
+    await call(927, [target, 1]);
+    await call(928, [target, 1]);
+    assert.equal(actor.model.external.blink.enabled, true);
+    assert.equal(actor.model.external.lip.enabled, true);
+    assert.ok(world.sound.primary(id));
+    world.sound.audio = { channels: new Map() };
+    await call(924, [target, 1, 0]);
+    assert.equal(world.sound.device[0].property, 1);
+    assert.equal(actor.m2.soundEnabled, true);
+    await call(924, [target, 0, 0]);
+    assert.equal(world.sound.device[0].property, 0);
+    assert.equal(actor.model.external.lip.samples, null);
     const model = actor.model;
     model.update(10);
     await call(931, [target, 4]);
@@ -156,6 +206,7 @@ test('proved model commands run through ordinary VM calls and mutate the owned m
     for (const slot of extra)
       assert.equal(records.find((r) => r.id === slot).evidence.midEmoteContract.group, 'mainSlots');
   } finally {
+    world.sound.audio = null;
     await world.close({ flushFiles: false });
   }
 });

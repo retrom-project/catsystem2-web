@@ -32,7 +32,9 @@ async function original(version) {
   return data;
 }
 const proof = (data) => extractRuntimeNativeAnchors(data).midEmote;
-const modelSlots = [910, 911, 912, 913, 914, 915, 916, 918, 919, 920, 929, 930, 931, 962];
+const modelSlots = [
+  910, 911, 912, 913, 914, 915, 916, 918, 919, 920, 929, 930, 931, 962, 917, 926, 927, 928, 924,
+];
 
 test('model ability proof does not select a version-resource label', { skip: !root }, async () => {
   const data = await original(68),
@@ -95,7 +97,14 @@ test(
       [0x449d69 + 2, 0x28, 0x2c, [929]],
       [0x449daf + 2, 0x24, 0x28, [930]],
       [0x449456 + 2, 0x94, 0x98, [931]],
-      [0x7111e8 + 2, 0x80, 0, [962]],
+      [0x7111e8 + 2, 0x80, 0, [962, 917]],
+      [0x4518ff + 2, 0x14, 0x10, [917]],
+      [0x4519c9 + 2, 0x5c, 0x58, [926]],
+      [0x449c45 + 2, 0x40, 0x44, [927]],
+      [0x449cc5 + 2, 0x44, 0x40, [928]],
+      [0x4f6f84 + 1, 0xcf, 0xce, [924]],
+      [0x710c30, 0x2c, 0x3b, [917, 926]],
+      [0x710c1c, 0x24, 0x40, [917, 926]],
       [0x4f717f, 0x33, 0x31, []],
     ]) {
       const evidence = proof(field(data, va, before, after));
@@ -344,10 +353,7 @@ test(
       anchors = extractRuntimeNativeAnchors(data);
     assert.deepEqual(anchors.midEmote, {
       driver: true,
-      mainSlots: [
-        906, 907, 908, 909, 921, 925, 910, 911, 912, 913, 914, 915, 916, 918, 919, 920, 929, 930,
-        931, 962,
-      ],
+      mainSlots: [906, 907, 908, 909, 921, 925, ...modelSlots],
       voiceSelector: true,
       pathIndex: true,
       soundQueries: true,

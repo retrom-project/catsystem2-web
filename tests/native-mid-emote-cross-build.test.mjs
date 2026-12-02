@@ -57,6 +57,41 @@ test(
       assert.equal(p.load(owner + 156), 1);
       assert.equal(p.load(owner + 296), 0);
       assert.equal(p.load(owner + 148), 0);
+
+      const definition = p.allocate(64, true),
+        outer = p.allocate(64, true),
+        group = p.allocate(64, true),
+        inner = p.allocate(128, true),
+        item = p.allocate(128, true),
+        output = p.allocate(12, true);
+      for (const [sentinel, node] of [
+        [outer, group],
+        [inner, item],
+      ]) {
+        for (let word = 0; word < 3; word++) {
+          p.store(sentinel + word * 4, node);
+          p.store(node + word * 4, sentinel);
+        }
+        p.write(sentinel + 13, Uint8Array.of(1));
+      }
+      p.store(definition + 36, outer);
+      p.store(group + 48, inner);
+      p.write(item + 16, new TextEncoder().encode('chosen\0'));
+      p.store(item + 32, 6);
+      p.store(item + 36, 15);
+      for (const [selected, count, expected] of [
+        [1, 1, 'chosen'],
+        [0, 1, 'chosen'],
+        [0, 0, '$'],
+      ]) {
+        p.store(item + 88, selected);
+        p.store(group + 52, count);
+        if (!count) for (let word = 0; word < 3; word++) p.store(inner + word * 4, inner);
+        await engine.call(0x587400, [output], definition);
+        const begin = p.load(output);
+        assert.equal((p.load(output + 4) - begin) / 24, 1);
+        assert.equal(p.string(p.load(begin + 20) < 16 ? begin : p.load(begin)), expected);
+      }
     } finally {
       await engine.close();
     }
