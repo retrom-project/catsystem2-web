@@ -58,6 +58,17 @@ test(
       assert.equal(p.load(owner + 296), 0);
       assert.equal(p.load(owner + 148), 0);
 
+      const lipOwner = p.allocate(256, true),
+        lipTree = p.allocate(32, true);
+      for (let i = 0; i < 3; i++) p.store(lipTree + i * 4, lipTree);
+      p.write(lipTree + 13, Uint8Array.of(1));
+      p.store(lipOwner + 12, lipTree);
+      p.store(lipOwner + 32, 700);
+      p.store(lipOwner + 36, 700);
+      await engine.call(0x584cd0, [], lipOwner);
+      assert.equal(p.load(lipOwner + 32), 0, 'native lip disable resets the cached previous level');
+      assert.equal(p.load(lipOwner + 36), 0, 'native lip disable also resets the current level');
+
       const definition = p.allocate(64, true),
         outer = p.allocate(64, true),
         group = p.allocate(64, true),

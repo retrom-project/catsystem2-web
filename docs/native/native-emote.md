@@ -57,6 +57,9 @@ including the first available code and `$` for an empty descriptor, rather than
 echoing an input containing keep markers. Both are checked against original
 receiver code, with a second native build executing the selection query.
 Blink/lip setters check their configuration, reset and automatic-variable paths.
+Disabling lip also clears its cached envelope, allowing the same high-level
+window to restart a flow after re-enabling it; an original later-build CPU reset
+and an ordinary VM toggle regression cover this effect.
 Without a model, mode, fade, blink and lip setters remain inert; the body query
 writes an empty string. Sound association also forwards the level-capture
 property to the existing sound task before installing or stopping lip data.

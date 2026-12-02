@@ -128,11 +128,13 @@ export class M2Lip {
           stop: false,
           lookAheadStop: false,
         });
-    } else
+    } else {
+      this.previousLevel = 0;
       for (const entry of this.entries) {
         this.pending.set(entry.variable, entry.base);
         entry.playing = false;
       }
+    }
   }
   flush(write) {
     for (const [name, value] of this.pending) write(name, value);

@@ -162,6 +162,16 @@ test('global commands load preferences, explicitly reconfigure live models and c
     assert.equal(levelCalls.length, 1);
     assert.equal(levelCalls[0][1], 80);
     assert.equal(entry.playing, true, 'qualified Sound209 feeds the existing lip controller');
+    await call(928, [target, 0]);
+    assert.equal(model.external.lip.previousLevel, 0, 'native disable clears the cached envelope');
+    await call(928, [target, 1]);
+    await actor.tick();
+    assert.equal(
+      entry.playing,
+      true,
+      'the same 80-item high window restarts lip flow after re-enable',
+    );
+    assert.equal(levelCalls.length, 2);
     playing = false;
     await actor.tick();
     assert.equal(entry.playing, false);
@@ -172,7 +182,7 @@ test('global commands load preferences, explicitly reconfigure live models and c
       undefined,
       'missing packet proof retains the old protection',
     );
-    assert.equal(levelCalls.length, 1);
+    assert.equal(levelCalls.length, 2);
     world.sound.audio = null;
 
     saved.set(
