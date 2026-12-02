@@ -113,7 +113,22 @@ export class M2Lip {
   }
   setEnabled(value) {
     this.enabled = Boolean(value);
-    if (!this.enabled)
+    if (this.enabled) {
+      this.pending.clear();
+      for (const entry of this.entries)
+        Object.assign(entry, {
+          playing: false,
+          start: 0,
+          index: 0,
+          from: 0,
+          to: 0,
+          frames: 0,
+          check: false,
+          next: null,
+          stop: false,
+          lookAheadStop: false,
+        });
+    } else
       for (const entry of this.entries) {
         this.pending.set(entry.variable, entry.base);
         entry.playing = false;

@@ -8,12 +8,14 @@ import { execFileSync } from 'node:child_process';
 import {
   extractRuntimeNativeAnchors,
   nativeFESCommonHeadsForExecutable,
+  nativeM2LevelMessageForExecutable,
   readEngineVersion,
 } from '../src/native/profile.mjs';
 import { lookupFESCommonHead } from '../src/native/abi/fes-common-heads.mjs';
 import { deriveRuntimeNativeABI, nativeABI } from '../src/native/abi/index.mjs';
 import { inspectNativeTables } from '../scripts/extract-native-abi.mjs';
 import { readPE } from '../scripts/native-audit.mjs';
+import { MID_EMOTE_CODE } from '../src/native/abi/mid-emote-code.mjs';
 
 const root = process.env.CATSYSTEM2_MID_EMOTE_FIXTURES;
 const profiles = {
@@ -35,6 +37,95 @@ const proof = (data) => extractRuntimeNativeAnchors(data).midEmote;
 const modelSlots = [
   910, 911, 912, 913, 914, 915, 916, 918, 919, 920, 929, 930, 931, 962, 917, 926, 927, 928, 924,
 ];
+const globalSlots = [922, 923, 932, 933];
+
+test(
+  'M2 level packets need both current receivers, sound ownership and the level-window contract',
+  { skip: !root },
+  async () => {
+    const data = await original(68),
+      profile = profiles[68],
+      executable = (bytes) => ({ bytes, sha256: '01'.repeat(32) });
+    assert.equal(nativeM2LevelMessageForExecutable(profile, executable(data)), 209);
+    assert.equal(
+      nativeM2LevelMessageForExecutable(profile, {
+        bytes: data,
+        sha256: nativeABI(profile).executableSha256,
+      }),
+      209,
+    );
+    for (const [va, before, after] of [
+      [0x4b367e + 2, 0, 1],
+      [0x4b27d4 + 2, 0x68, 0x6c],
+      [0x49a314 + 2, 0x80, 0x84],
+      [0x4998ba + 2, 0x50, 0x4f],
+      [0x4f66d2 + 2, 0x98, 0x94],
+    ]) {
+      const copy = field(data, va, before, after),
+        evidence = proof(copy);
+      assert.equal(evidence.driver, true);
+      assert.equal(evidence.soundLevels, false);
+      assert.equal(evidence.mainSlots.includes(924), false);
+      assert.equal(evidence.mainSlots.includes(928), true);
+      assert.equal(nativeM2LevelMessageForExecutable(profile, executable(copy)), null);
+    }
+    for (const symbol of ['timeGetTime', 'EnterCriticalSection', 'LeaveCriticalSection']) {
+      const copy = Buffer.from(data),
+        at = copy.indexOf(Buffer.from(symbol + '\0'));
+      assert.notEqual(at, -1);
+      copy[at] = 88;
+      assert.equal(proof(copy).soundLevels, false);
+      assert.equal(nativeM2LevelMessageForExecutable(profile, executable(copy)), null);
+    }
+  },
+);
+
+test(
+  'global reuse needs the owner, XML fields and actual clipboard report contracts',
+  { skip: !root },
+  async () => {
+    const data = await original(68);
+    for (const [va, before, after, affected] of [
+      [0x453cf9 + 2, 0x28, 0x2c, [922]],
+      [0x45404b + 2, 0x28, 0x2c, [923]],
+      [0x710c94, 0x6d, 0x78, [922, 923]],
+      [0x45376e + 3, 100, 99, [922, 923, 932]],
+      [0x449dd4 + 2, 0xf8, 0xfc, [932]],
+      [0x443170 + 2, 0x84, 0x80, [933]],
+      [0x546a9b + 1, 1, 13, [933]],
+      [0x4f8293, 0x7e, 0x7c, [933]],
+    ]) {
+      const evidence = proof(field(data, va, before, after));
+      assert.equal(evidence.driver, true, `global field ${va.toString(16)}`);
+      for (const id of globalSlots)
+        assert.equal(
+          evidence.mainSlots.includes(id),
+          !affected.includes(id),
+          `global field ${va.toString(16)} slot ${id}`,
+        );
+      for (const id of modelSlots) assert.equal(evidence.mainSlots.includes(id), true);
+    }
+    for (const symbol of ['OpenClipboard', 'SetClipboardData', 'MultiByteToWideChar']) {
+      const copy = Buffer.from(data),
+        at = copy.indexOf(Buffer.from(symbol + '\0'));
+      assert.notEqual(at, -1);
+      copy[at] = 88;
+      const evidence = proof(copy);
+      assert.equal(evidence.mainSlots.includes(933), false);
+      for (const id of globalSlots.filter((id) => id !== 933))
+        assert.equal(evidence.mainSlots.includes(id), true);
+    }
+    for (const id of globalSlots) {
+      const copy = Buffer.from(data);
+      copy[slot(copy, id)] ^= 1;
+      const evidence = proof(copy);
+      assert.equal(evidence.driver, true);
+      assert.equal(evidence.mainSlots.includes(id), false);
+      for (const other of globalSlots.filter((other) => other !== id))
+        assert.equal(evidence.mainSlots.includes(other), true);
+    }
+  },
+);
 
 test('model ability proof does not select a version-resource label', { skip: !root }, async () => {
   const data = await original(68),
@@ -353,7 +444,8 @@ test(
       anchors = extractRuntimeNativeAnchors(data);
     assert.deepEqual(anchors.midEmote, {
       driver: true,
-      mainSlots: [906, 907, 908, 909, 921, 925, ...modelSlots],
+      soundLevels: true,
+      mainSlots: [...Array.from({ length: 28 }, (_, i) => 906 + i), 962],
       voiceSelector: true,
       pathIndex: true,
       soundQueries: true,
@@ -493,7 +585,18 @@ test(
       pe.sections.some(
         (section) => value >= section.va && value < section.va + section.virtualSize,
       );
-    const words = new Set();
+    const words = new Set(),
+      literalWords = new Set(
+        Object.entries(MID_EMOTE_CODE)
+          .filter(([name, hex]) => name.includes('Literal') && /^[0-9a-f]{8}$/.test(hex))
+          .map(([, hex]) => Buffer.from(hex, 'hex'))
+          .filter(
+            (bytes) =>
+              bytes[3] === 0 &&
+              [...bytes.subarray(0, 3)].every((byte) => byte >= 32 && byte <= 126),
+          )
+          .map((bytes) => bytes.readUInt32LE(0)),
+      );
     // This immutable PE has stripped relocation records. Rebase actual absolute
     // instruction operands and pointer tables offline; relative branches stay put.
     const assembly = execFileSync(
@@ -540,9 +643,10 @@ test(
         if (valid(data.readUInt32LE(at))) {
           const ascii = (byte) => byte >= 32 && byte <= 126;
           if (
-            data[at + 3] === 0 &&
-            ascii(data[at - 1]) &&
-            [...data.subarray(at, at + 3)].every(ascii)
+            literalWords.has(data.readUInt32LE(at)) ||
+            (data[at + 3] === 0 &&
+              ascii(data[at - 1]) &&
+              [...data.subarray(at, at + 3)].every(ascii))
           )
             continue;
           words.add(at);

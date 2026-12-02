@@ -9,7 +9,11 @@ import {
 import { Binary } from '../binary.mjs';
 import { binaryIdentity } from '../identity.mjs';
 import { nativeWrapperEvidence } from './abi/wrapper-evidence.mjs';
-import { nativeMidEmoteEvidence, nativeMidActiveFESEvidence } from './abi/mid-emote-evidence.mjs';
+import {
+  nativeMidEmoteEvidence,
+  nativeMidActiveFESEvidence,
+  nativeMidSoundLevelsEvidence,
+} from './abi/mid-emote-evidence.mjs';
 /** @typedef {import('../../types/abi.d.ts').NativeABI} NativeABI */
 /** @typedef {import('../../types/abi.d.ts').RuntimeNativeAnchors} RuntimeNativeAnchors */
 /** @typedef {import('../../types/engine.d.ts').NarrowEncoding} NarrowEncoding */
@@ -599,6 +603,22 @@ export function nativeFESCommonHeadsForExecutable(profile, executable) {
     ...registration,
     reviewedBindings: registration.reviewedBindings.filter((id) => !additions.has(id)),
   };
+}
+
+/**
+ * Reuse a verified ABI's level packet directly; structural reuse checks the
+ * current bytes. This is execution capability data, independent of observation.
+ * @param {string} profile
+ * @param {import('../../types/engine.d.ts').NativeExecutableBytes | null | undefined} executable
+ */
+export function nativeM2LevelMessageForExecutable(profile, executable) {
+  const abi = nativeABI(profile),
+    message = abi.sound.m2LevelArrayMessage;
+  if (message === undefined) return null;
+  if (!executable || (executable.sha256 && executable.sha256 === abi.executableSha256))
+    return message;
+  const inspection = inspectNativePE(executable.bytes);
+  return inspection && nativeMidSoundLevelsEvidence(executable.bytes, inspection) ? message : null;
 }
 
 /**

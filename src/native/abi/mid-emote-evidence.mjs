@@ -199,6 +199,87 @@ function m2Driver(reader) {
   return true;
 }
 
+/** @param {ContractReader} base */
+function soundLevels(base) {
+  const reader = new ContractReader(base.bytes, base.inspection);
+  reader.roles = new Map(base.roles);
+  const { inspection, view, bytes } = reader,
+    factory = inspection.rawFromVA(reader.roles.get('factoryCases') ?? 0),
+    m2Vtable = inspection.rawFromVA(reader.roles.get('m2Vtable') ?? 0);
+  if (
+    factory < 0 ||
+    m2Vtable < 0 ||
+    !reader.match(
+      inspection.rawFromVA(view.getUint32(factory + 13 * 4, true)),
+      code.soundCaptureFactory,
+    ) ||
+    !reader.callee('soundCaptureConstructor', code.soundCaptureConstructor) ||
+    !reader.match(inspection.rawFromVA(view.getUint32(m2Vtable + 8, true)), code.m2SoundFrame)
+  )
+    return false;
+  const table = inspection.rawFromVA(reader.roles.get('soundCaptureVtable') ?? 0);
+  if (
+    table < 0 ||
+    table + 32 > bytes.length ||
+    !reader.match(inspection.rawFromVA(view.getUint32(table + 28, true)), code.soundCaptureReceiver)
+  )
+    return false;
+  const indices = inspection.rawFromVA(reader.roles.get('soundMessageIndices') ?? 0),
+    cases = inspection.rawFromVA(reader.roles.get('soundMessageCases') ?? 0);
+  if (indices < 0 || cases < 0 || indices + 195 > bytes.length) return false;
+  /** @type {Array<[number, string]>} */
+  const packets = [
+    [207, code.soundCapturePropertyCase],
+    [209, code.soundCaptureLevelsCase],
+  ];
+  for (const [message, pattern] of packets) {
+    const entry = cases + bytes[indices + message - 19] * 4;
+    if (
+      entry + 4 > bytes.length ||
+      !reader.match(inspection.rawFromVA(view.getUint32(entry, true)), pattern)
+    )
+      return false;
+  }
+  if (
+    ![
+      'soundCaptureProperty',
+      'soundCaptureLevels',
+      'soundBankProperty',
+      'soundBankLevels',
+      'soundCaptureEmpty',
+      'soundCaptureZero',
+      'soundCaptureReturn',
+      'soundPCMProperty',
+      'soundPCMLevels',
+      'soundPLVLevels',
+      'm2FeedLevels',
+      'feedLipLevels',
+      'm2StopLevels',
+      'poseController',
+      'poseControllerLookup',
+      'clearAutomaticVariable',
+      'assignVariableString',
+      'variableLookup',
+      'compareVariableString',
+      'compareVariableBytes',
+    ].every((role) => reader.callee(role, code[role]))
+  )
+    return false;
+  if (
+    ![...reader.roles.keys()]
+      .filter((role) => role.startsWith('levelLiteral'))
+      .every((role) => reader.callee(role, code[role]))
+  )
+    return false;
+  return (
+    reader.roles.get('timeGetTimeIAT') === platformImport(reader, 'WINMM.dll', 'timeGetTime') &&
+    ['EnterCriticalSection', 'LeaveCriticalSection'].every(
+      (symbol) =>
+        reader.roles.get(symbol + 'IAT') === platformImport(reader, 'KERNEL32.dll', symbol),
+    )
+  );
+}
+
 /** @param {ContractReader} reader */
 function voiceSelector(reader) {
   const receiver = reader.inspection.rawFromVA(reader.roles.get('m2Receiver') ?? 0);
@@ -432,6 +513,190 @@ function modelCommands(base) {
   return result;
 }
 
+/** @param {ContractReader} base */
+function globalCommands(base) {
+  /** @type {[number, string[]][]} */
+  const groups = [
+    [
+      922,
+      [
+        'readM2Settings',
+        'makeSettingsPath',
+        'readSettingsFile',
+        'settingsInteger',
+        'readSettingsPath',
+        'parseSettingsInteger',
+        'destroySettingsXML',
+        'nextSettingsEntry',
+      ],
+    ],
+    [
+      923,
+      [
+        'writeM2Settings',
+        'makeSettingsPath',
+        'newSettingsXML',
+        'writeSettingsInteger',
+        'writeSettingsPath',
+        'writeSettingsFile',
+        'destroySettingsXML',
+      ],
+    ],
+    [
+      932,
+      [
+        'configureAllModels',
+        'configureModelControllers',
+        'applyModelSettings',
+        'configurePoseInertia',
+        'configureInertiaLevel',
+        'configureInertiaEnabled',
+        'nextSettingsEntry',
+        'configureBlink',
+        'configureLip',
+        'resetBlink',
+        'resetLip',
+        'clearAutomaticVariable',
+      ],
+    ],
+  ];
+  const slots = [];
+  for (const [slot, methods] of groups) {
+    const reader = new ContractReader(base.bytes, base.inspection);
+    reader.roles = new Map(base.roles);
+    if (
+      !reader.match(reader.inspection.slotOffset(slot), code[`emoteMain${slot}`]) ||
+      !reader.callee('managerConstructor', code.settingsManagerBridge) ||
+      !['m2SettingsConstructor', 'emptyModelSettings', 'emptyPartSettings', ...methods].every(
+        (role) => reader.callee(role, code[role]),
+      )
+    )
+      continue;
+    // These shared helpers are optional only when this group's native closure
+    // never references them. Required methods above always need a bound target.
+    if (
+      ![
+        'assignVariableString',
+        'copyPoseString',
+        'erasePoseString',
+        'reservePoseString',
+        'appendBodyToken',
+        'variableLookup',
+        'compareVariableString',
+        'compareVariableBytes',
+      ]
+        .filter((role) => reader.roles.has(role))
+        .every((role) => reader.callee(role, code[role]))
+    )
+      continue;
+    if (
+      ![...reader.roles.keys()]
+        .filter((role) => role.startsWith('configLiteral'))
+        .every((role) => reader.callee(role, code[role]))
+    )
+      continue;
+    slots.push(slot);
+  }
+  return slots;
+}
+
+/** @param {ContractReader} reader @param {string} library @param {string} symbol */
+function platformImport(reader, library, symbol) {
+  try {
+    const { view, inspection, bytes } = reader,
+      optional = view.getUint32(60, true) + 24,
+      imageBase = view.getUint32(optional + 28, true),
+      imports = inspection.rawFromVA(imageBase + view.getUint32(optional + 104, true));
+    if (imports < 0) return null;
+    for (let at = imports; at + 20 <= Math.min(imports + 4096, bytes.length); at += 20) {
+      const name = view.getUint32(at + 12, true);
+      if (!name) break;
+      if (!reader.string(library, inspection.rawFromVA(imageBase + name))) continue;
+      const names = view.getUint32(at, true),
+        iat = view.getUint32(at + 16, true),
+        table = inspection.rawFromVA(imageBase + (names || iat));
+      if (table < 0) return null;
+      for (let i = 0; i < 1024 && table + i * 4 + 4 <= bytes.length; i++) {
+        const value = view.getUint32(table + i * 4, true);
+        if (!value) break;
+        if (
+          !(value & 0x80000000) &&
+          reader.string(symbol, inspection.rawFromVA(imageBase + value) + 2)
+        )
+          return imageBase + iat + i * 4;
+      }
+    }
+  } catch {
+    /* A missing platform contract cannot erase other model evidence. */
+  }
+  return null;
+}
+
+/** @param {ContractReader} base */
+function reportCommand(base) {
+  const reader = new ContractReader(base.bytes, base.inspection);
+  reader.roles = new Map(base.roles);
+  if (
+    !reader.match(reader.inspection.slotOffset(933), code.emoteMain933) ||
+    !reader.callee('loadModel', code.reportLoadModel) ||
+    ![
+      'modelReport',
+      'poseControllerLookup',
+      'queryReportVariables',
+      'appendReportVariable',
+      'destroyReportVariables',
+      'normaliseReportString',
+      'reportUTF8ToACP',
+      'copyModelReport',
+      'reportFormat',
+      'reportZero',
+      'setModelReportFile',
+      'setReportFile',
+      'setModelReportCharacter',
+      'setReportCharacter',
+      'setModelReportMotion',
+      'setReportMotion',
+      'setReportName',
+      'convertReportName',
+      'clearReportName',
+      'copyPoseString',
+      'ownedPoseString',
+      'releasePoseString',
+      'assignVariableString',
+      'erasePoseString',
+      'reservePoseString',
+    ].every((role) => reader.callee(role, code[role]))
+  )
+    return false;
+  if (
+    ![...reader.roles.keys()]
+      .filter((role) => role.startsWith('reportLiteral'))
+      .every((role) => reader.callee(role, code[role]))
+  )
+    return false;
+  /** @type {[string, string[]][]} */
+  const imports = [
+    ['USER32.dll', ['OpenClipboard', 'EmptyClipboard', 'SetClipboardData', 'CloseClipboard']],
+    [
+      'KERNEL32.dll',
+      [
+        'lstrlenA',
+        'lstrcpyA',
+        'GlobalAlloc',
+        'GlobalLock',
+        'GlobalUnlock',
+        'MultiByteToWideChar',
+        'WideCharToMultiByte',
+      ],
+    ],
+  ];
+  return imports.every(([library, symbols]) =>
+    symbols.every(
+      (symbol) => reader.roles.get(symbol + 'IAT') === platformImport(reader, library, symbol),
+    ),
+  );
+}
+
 /** @param {ContractReader} reader */
 function activeFes(reader) {
   for (const [name, pattern] of [
@@ -491,6 +756,16 @@ export function nativeMidActiveFESEvidence(bytes, inspection) {
 }
 
 /** @param {Uint8Array} bytes @param {NativePEInspection} inspection */
+export function nativeMidSoundLevelsEvidence(bytes, inspection) {
+  try {
+    const reader = new ContractReader(bytes, inspection);
+    return m2Driver(reader) && soundLevels(reader);
+  } catch {
+    return false;
+  }
+}
+
+/** @param {Uint8Array} bytes @param {NativePEInspection} inspection */
 export function nativeMidEmoteEvidence(bytes, inspection) {
   const make = () => new ContractReader(bytes, inspection),
     m2 = make(),
@@ -505,7 +780,20 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
         m2.callee('format', code.format) &&
         m2.callee('finishModel', code.finishModel) &&
         m2.callee('finishTimelines', code.finishTimelines),
-      mainSlots = driver ? [906, 907, 908, 909, 921, 925, ...modelCommands(m2)] : [];
+      hasSoundLevels = driver && soundLevels(m2),
+      mainSlots = driver
+        ? [
+            906,
+            907,
+            908,
+            909,
+            921,
+            925,
+            ...modelCommands(m2).filter((slot) => slot !== 924 || hasSoundLevels),
+            ...globalCommands(m2),
+            ...(reportCommand(m2) ? [933] : []),
+          ].sort((a, b) => a - b)
+        : [];
     const soundSlots = [938, 939, 942, 943, 944, 946, 949, 953, 954],
       soundQueries =
         soundSlots.every((slot) => sound.match(inspection.slotOffset(slot), code[`main${slot}`])) &&
@@ -568,6 +856,7 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
         );
     return {
       driver,
+      soundLevels: hasSoundLevels,
       mainSlots,
       voiceSelector: driver && voiceSelector(m2),
       pathIndex,

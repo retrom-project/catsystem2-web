@@ -4,15 +4,21 @@ import assert from 'node:assert/strict';
 import { deriveRuntimeNativeABI, nativeABI } from '../src/native/abi/index.mjs';
 import { floatBits, encodeCP932 } from '../src/kcs.mjs';
 import { NativeDictionary } from '../src/native/dictionary.mjs';
+import { BrowserNativeClipboard } from '../src/native/clipboard-browser.mjs';
 import { dataWorld } from './fixtures/data-world.mjs';
-import { emoteM2SequenceFiles, emoteM2Programs } from './fixtures/emote-m2-sequences.mjs';
+import {
+  emoteM2SequenceFiles,
+  emoteM2Programs,
+  emoteM2LipFiles,
+} from './fixtures/emote-m2-sequences.mjs';
 import { kcsProgram } from './helpers.mjs';
 
 const extra = [
   910, 911, 912, 913, 914, 915, 916, 918, 919, 920, 929, 930, 931, 962, 917, 926, 927, 928, 924,
 ];
+const globalSlots = [922, 923, 932, 933];
 let sequence = 100;
-function derived(mainSlots = extra) {
+function derived(mainSlots = [...extra, ...globalSlots]) {
   return deriveRuntimeNativeABI({
     engineVersion: '2.6.9.117',
     executableSha256: (++sequence).toString(16).padStart(8, '0') + '0'.repeat(56),
@@ -32,6 +38,7 @@ function derived(mainSlots = extra) {
       hasUtf8FromCP932At1063: false,
       midEmote: {
         driver: true,
+        soundLevels: true,
         mainSlots,
         voiceSelector: false,
         pathIndex: false,
@@ -46,15 +53,191 @@ function derived(mainSlots = extra) {
 test('model subcontracts promote their own slots without granting the other E-mote entries', () => {
   const exact = nativeABI('harukaze-engine-2.6.1.68'),
     fallback = derived([]);
-  for (const id of extra) {
+  for (const id of [...extra, ...globalSlots]) {
     const abi = derived([id]);
     assert.equal(abi.tables.main.entries[id].name, exact.tables.main.entries[id].name);
     assert.deepEqual(
       abi.tables.main.entries[id].signature,
       exact.tables.main.entries[id].signature,
     );
-    for (const other of extra.filter((other) => other !== id))
+    for (const other of [...extra, ...globalSlots].filter((other) => other !== id))
       assert.deepEqual(abi.tables.main.entries[other], fallback.tables.main.entries[other]);
+  }
+});
+
+test('global commands load preferences, explicitly reconfigure live models and copy a report through VM calls', async () => {
+  const files = emoteM2LipFiles(),
+    saved = new Map(),
+    programs = new Map(),
+    calls = [],
+    writes = [],
+    world = await dataWorld(derived().profile, files, {
+      initialize: false,
+      storage: {
+        read: async (name) => saved.get(name) ?? null,
+        write: async (name, bytes) => {
+          saved.set(name, bytes.slice());
+          return true;
+        },
+      },
+    });
+  world.game.width = world.game.height = 64;
+  world.game.resolveCategory = (name, category) => (category === 'm2psb' ? name + '.psb' : name);
+  world.game.readCategory = (name, category) =>
+    world.game.read(world.game.resolveCategory(name, category));
+  world.game.requireCategory = (name, category) =>
+    world.game.require(world.game.resolveCategory(name, category));
+  const read = world.runtime.read;
+  world.runtime.read = (name, ...args) =>
+    programs.has(name)
+      ? Promise.resolve(programs.get(name))
+      : read.call(world.runtime, name, ...args);
+  const clipboard = new BrowserNativeClipboard({
+    clipboard: { writeText: async (text) => writes.push(text) },
+  });
+  for (const method of ['open', 'empty', 'write', 'close']) {
+    const original = clipboard[method].bind(clipboard);
+    clipboard[method] = (...args) => {
+      calls.push([method, ...args]);
+      return original(...args);
+    };
+  }
+  world.runtime.services.nativeClipboard = clipboard;
+  let sequence = 0;
+  async function call(id, args = [], strings = []) {
+    const name = `global-${++sequence}.kcs`;
+    programs.set(
+      name,
+      kcsProgram(
+        [
+          [37, 0xfeedbeef],
+          ...args.map((word) => [37, word]),
+          [43, id, args.length * 4],
+          [38, 80],
+          [59],
+        ],
+        strings,
+      ),
+    );
+    const script = await world.spawnScript(name);
+    await world.runtime.scheduler.execute(script);
+    assert.equal(script.machine.halted, true);
+    assert.equal(script.machine.load(80), 0xfeedbeef);
+  }
+  try {
+    await world.initialize('case.kcs');
+    await call(933);
+    assert.deepEqual(calls, [], 'an empty report never opens or empties a clipboard');
+    const id = await world.objects.create({ kind: 54, parent: world.root }),
+      target = world.nativeTaskID(id),
+      actor = world.graphics.get(id);
+    await call(906, [target, 128, 0], [[128, 'aa01,1,1:0']]);
+    const model = actor.model,
+      document = model.document;
+    model.update(1);
+    model.update(4);
+    const entry = model.external.lip.entries[0];
+    assert.ok(entry);
+    entry.playing = true;
+    entry.frames = 10;
+    entry.start = 7;
+    await call(928, [target, 1]);
+    assert.equal(entry.playing, false);
+    assert.equal(entry.frames, 0);
+    assert.equal(entry.start, 0, 'repeated enable restarts the native lip state');
+
+    const levelCalls = [];
+    let playing = true;
+    world.sound.audio = {
+      channels: new Map(),
+      nativePlaying: () => playing,
+      nativeLevels: (key, count) => {
+        levelCalls.push([key, count]);
+        return Array(count).fill(700);
+      },
+    };
+    await call(924, [target, 1, 0]);
+    assert.equal(world.sound.device[0].property, 1);
+    await actor.tick();
+    assert.equal(levelCalls.length, 1);
+    assert.equal(levelCalls[0][1], 80);
+    assert.equal(entry.playing, true, 'qualified Sound209 feeds the existing lip controller');
+    playing = false;
+    await actor.tick();
+    assert.equal(entry.playing, false);
+    for (const raw of [219, 220, 221]) assert.equal(await actor.soundMessage(raw), undefined);
+    world.sound.m2LevelArrayMessage = null;
+    assert.equal(
+      await actor.soundMessage(213),
+      undefined,
+      'missing packet proof retains the old protection',
+    );
+    assert.equal(levelCalls.length, 1);
+    world.sound.audio = null;
+
+    saved.set(
+      'm2setting.xml',
+      new TextEncoder().encode(
+        '<?xml version="1.0" encoding="UTF-8"?><document><aa><eff><blink>0</blink><lip>0</lip></eff><inertia><lv>37</lv></inertia></aa></document>',
+      ),
+    );
+    await call(922);
+    assert.equal(world.m2.configuration.models.get('aa').fade, 0);
+    assert.equal(world.m2.configuration.models.get('aa').level, 37);
+    assert.equal(world.m2.configuration.interleave, 1);
+    assert.equal(
+      model.external.blink.enabled,
+      true,
+      'loading preferences does not apply them to existing models',
+    );
+    await call(932);
+    assert.equal(actor.model, model);
+    assert.equal(model.document, document);
+    assert.equal(world.m2.documents.get('authored').document, document);
+    assert.equal(model.external.blink.enabled, false);
+    assert.equal(model.external.lip.enabled, false);
+    world.m2.configuration.models.get('aa').motion = 0xffffffff;
+    await call(923);
+    const xml = new TextDecoder().decode(saved.get('m2setting.xml'));
+    assert.ok(xml.includes('<motion>-1</motion>'));
+    assert.ok(xml.includes('<eff_to_fade>0</eff_to_fade>'));
+    assert.ok(!xml.includes('<lv>37</lv>'), 'the native writer omits the per-model inertia level');
+
+    model.animation.setVariable('v0', 1.25);
+    model.animation.update(0);
+    const before = structuredClone(model.snapshot());
+    await call(933);
+    const expected = `[BANK ID : ${target | 0}]\r\nファイル,authored\r\nキャラクタ,body\r\nモーション,base\r\nv0,1.250000\r\n\r\n`;
+    assert.deepEqual(writes, ['', expected]);
+    assert.deepEqual(
+      calls.map(([method]) => method),
+      ['open', 'empty', 'write', 'write', 'close'],
+    );
+    assert.deepEqual(
+      model.snapshot(),
+      before,
+      'reporting does not tick, render or mutate controllers',
+    );
+    calls.length = writes.length = 0;
+    clipboard.clipboard = {
+      writeText: async () => {
+        throw Error('permission denied');
+      },
+    };
+    await call(933);
+    assert.equal(clipboard.opened, false);
+    assert.equal(calls.at(-1)[0], 'close');
+    calls.length = 0;
+    world.runtime.services.nativeClipboard = undefined;
+    await call(933);
+    assert.deepEqual(calls, []);
+    world.runtime.services.nativeClipboard = clipboard;
+    actor.unloadModel();
+    await call(933);
+    assert.deepEqual(calls, []);
+  } finally {
+    world.sound.audio = null;
+    await world.close({ flushFiles: false });
   }
 });
 

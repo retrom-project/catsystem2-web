@@ -61,6 +61,43 @@ Without a model, mode, fade, blink and lip setters remain inert; the body query
 writes an empty string. Sound association also forwards the level-capture
 property to the existing sound task before installing or stopping lip data.
 
+Main922/923 separately prove the settings constructor, XML reader/writer, every
+referenced key and default, owned model/part records and their destruction paths.
+Reading settings updates the shared configuration without reconfiguring live
+models; Main932 explicitly applies it to every owned model, including restarting
+automatic blink/lip state. It preserves immutable PSB documents. Missing model
+settings use motion/effect defaults of one, fade zero and inertia level 100;
+the writer retains the native signed integer format and omits that model-level
+inertia value. Per-part level/enable values retain their previous defaults.
+
+Main933 proves the model-name producers, ordered model and variable traversal,
+owned variable records, float formatting, UTF-8/CP932 conversion and actual
+clipboard carrier/imports. The original output is CF_TEXT, with bank ID, file,
+character, motion and sorted variable/value rows. It uses the existing native
+clipboard service. Empty reports and unavailable clipboard services leave it
+untouched; browser permission failure retains the wrapper's control-two return.
+Tests supply an isolated clipboard implementation and never write the user's
+desktop clipboard. Reporting neither advances nor mutates the model.
+
+The sound association's necessary per-frame dependency is independently proved:
+M2 raw209 sends `{destination, count}` to the Sound receiver, which supplies an
+80-item PLV/PCM level window. Its proof includes task creation, the device owner,
+both message cases, packet offsets, critical-section and timer imports, ring/PLV
+copy paths and the M2 lip consumer. Only a verified build or matching current
+structural bytes supply `sound.m2LevelArrayMessage`; diagnostic observations do
+not participate. This narrow route reuses the existing level backend and does
+not enable the absent sound-frame or sidecar messages 219/220/221.
+
+Together these independent groups cover the 23 additional mid-era entries
+910–920, 922–924, 926–933 and 962. The corpus inventory records 17 of these in
+static KCS calls and ten actually reached before the unrelated particle-plugin
+boundary. Body set/query are the most frequent observed pair; settings and the
+report are also tested through ordinary VM calls despite no dynamic hit in that
+route. An independently loaded real role PSB provides a short render/ownership
+check; that is separate from reaching a role through the original story. The
+normal story currently stops at an unimplemented particle plugin, so it does not
+establish natural role-scene completion.
+
 The separate Main955/958/960 key queries also require the shared Sound owner,
 formatted arguments and control-one results, complete recursive 184-byte key
 records, temporary string ownership, CP932-aware lowercasing and exact key

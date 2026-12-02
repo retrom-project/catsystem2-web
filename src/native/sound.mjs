@@ -3,6 +3,7 @@
 // sound tasks; each task owns its own 140-byte control and auxiliary records.
 import { mapABIMessage } from './abi/messages.mjs';
 import { nativeABI, nativeABIBehavior } from './abi/index.mjs';
+import { nativeM2LevelMessageForExecutable } from './profile.mjs';
 import { bitsFloat, floatBits, nativeReply } from '../kcs/vm.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
 import {
@@ -209,6 +210,10 @@ export class NativeSound {
     this.audio = world.audio;
     this.tasks = new Map();
     this.abi = nativeABI(world.profile || world.configuration.profile);
+    this.m2LevelArrayMessage = nativeM2LevelMessageForExecutable(
+      this.abi.profile,
+      world.bootstrapOwner?.executable,
+    );
     this.sceneVoicePreparation =
       !world.transitionalExe &&
       this.abi.engineVersion === '2.6.1.76' &&
@@ -996,7 +1001,10 @@ export class NativeSoundTask {
   async message(words, context = {}) {
     const [sender, rawID, w, l] = words,
       bank = w >>> 0;
-    const id = mapABIMessage(this.sound.abi.profile, 'sound', 'canonical', rawID);
+    const id =
+      rawID === this.sound.m2LevelArrayMessage
+        ? 213
+        : mapABIMessage(this.sound.abi.profile, 'sound', 'canonical', rawID);
     if (this.sound.abi.sound.delegateFrom !== null && rawID >= this.sound.abi.sound.delegateFrom)
       return this.base.message(words, context);
     if (!this.sound.audio) return 0;

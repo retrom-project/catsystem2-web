@@ -11,6 +11,9 @@ import { nativeABI } from './abi/index.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
 import { compareNativeBytes } from './dictionary.mjs';
 import { M2ScenePreparation } from './emote-scene-preparation.mjs';
+import { nativeFormatFloat, floatBits } from '../kcs.mjs';
+import { writeNativeClipboard } from './unicode-output.mjs';
+import { encodeNativeCP932, decodeNativeCP932 } from './cp932.mjs';
 
 const settingsFields = {
   motion: ['motion'],
@@ -19,6 +22,7 @@ const settingsFields = {
   eff_blink: ['eff', 'blink'],
   eff_lip: ['eff', 'lip'],
   fade: ['eff_to_fade'],
+  level: ['inertia', 'lv'],
 };
 const escape = (text) =>
   String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -149,12 +153,11 @@ export class M2Owner {
     this.configuration.interleave = value(1, 'interleaving');
     for (const [name, model] of this.configuration.models)
       for (const [field, path] of Object.entries(settingsFields))
-        model[field] = value(1, name, ...path);
+        model[field] = value(field === 'fade' ? 0 : field === 'level' ? 100 : 1, name, ...path);
     for (const [name, level] of this.configuration.levels)
       this.configuration.levels.set(name, value(level, 'inertia', name, 'lv'));
     for (const [name, enabled] of this.configuration.enabled)
       this.configuration.enabled.set(name, value(enabled, 'inertia', name, 'enable'));
-    for (const task of this.tasks.values()) task.configure();
     return true;
   }
   async saveSettings() {
@@ -166,7 +169,7 @@ export class M2Owner {
     )) {
       lines.push(
         `  <${escape(name)}>`,
-        `    <eff_to_fade>${model.fade}</eff_to_fade>`,
+        `    <eff_to_fade>${model.fade | 0}</eff_to_fade>`,
         '    <eff>',
       );
       for (const [key, field] of [
@@ -175,8 +178,8 @@ export class M2Owner {
         ['inertia', 'eff_iner'],
         ['dif', 'eff_dif'],
       ])
-        lines.push(`      <${key}>${model[field]}</${key}>`);
-      lines.push('    </eff>', `    <motion>${model.motion}</motion>`, `  </${escape(name)}>`);
+        lines.push(`      <${key}>${model[field] | 0}</${key}>`);
+      lines.push('    </eff>', `    <motion>${model.motion | 0}</motion>`, `  </${escape(name)}>`);
     }
     if (this.configuration.levels.size || this.configuration.enabled.size) {
       lines.push('  <inertia>');
@@ -189,29 +192,63 @@ export class M2Owner {
       )) {
         lines.push(`    <${escape(name)}>`);
         if (this.configuration.enabled.has(name))
-          lines.push(`      <enable>${this.configuration.enabled.get(name)}</enable>`);
+          lines.push(`      <enable>${this.configuration.enabled.get(name) | 0}</enable>`);
         if (this.configuration.levels.has(name))
-          lines.push(`      <lv>${this.configuration.levels.get(name)}</lv>`);
+          lines.push(`      <lv>${this.configuration.levels.get(name) | 0}</lv>`);
         lines.push(`    </${escape(name)}>`);
       }
       lines.push('  </inertia>');
     }
     lines.push(
-      `  <interleaving>${this.configuration.interleave}</interleaving>`,
+      `  <interleaving>${this.configuration.interleave | 0}</interleaving>`,
       '</document>',
       '',
     );
     await this.world.storage.write('m2setting.xml', new TextEncoder().encode(lines.join('\r\n')));
   }
-  async command(id) {
+  report() {
+    const utf8 = new TextEncoder(),
+      narrow = (text) =>
+        utf8.encode(text).length > 4000 ? '' : decodeNativeCP932(encodeNativeCP932(text)),
+      entries = [...this.tasks.entries()].sort(
+        ([a], [b]) => (this.world.nativeTaskID(a) | 0) - (this.world.nativeTaskID(b) | 0),
+      );
+    let text = '';
+    for (const [id, task] of entries) {
+      const model = task.model,
+        pose = model?.pose;
+      if (!pose?.model || !pose.character || !pose.motion) continue;
+      text +=
+        `[BANK ID : ${this.world.nativeTaskID(id) | 0}]\r\n` +
+        `ファイル,${pose.model}\r\nキャラクタ,${narrow(pose.character)}\r\nモーション,${narrow(pose.motion)}\r\n`;
+      for (const name of model.animation
+        .variables()
+        .sort((a, b) => compareNativeBytes(utf8.encode(a), utf8.encode(b)))) {
+        const word = floatBits(model.animation.variable(name));
+        text += `${narrow(name)},${word >>> 31 ? '-' : ''}${nativeFormatFloat(word, 6, false)}\r\n`;
+      }
+      text += '\r\n';
+    }
+    return text;
+  }
+  async command(id, task = { id: this.world.root }) {
     await this.initialize();
     if (id === 922) await this.loadSettings();
     else if (id === 923) await this.saveSettings();
-    else if (id === 932) this.documents.clear();
-    else if (id === 933)
-      this.world.host.nativeLog?.(
-        JSON.stringify({ models: [...this.tasks.values()].map((task) => task.program) }),
-      );
+    else if (id === 932)
+      for (const task of this.tasks.values()) task.configure({ resetBlink: true, resetLip: true });
+    else if (id === 933) {
+      const text = this.report(),
+        services = this.world.runtime.services;
+      if (
+        !text ||
+        !['open', 'empty', 'write', 'close'].every(
+          (method) => typeof services.nativeClipboard?.[method] === 'function',
+        )
+      )
+        return;
+      await writeNativeClipboard(services, task, () => text);
+    }
   }
   snapshot() {
     return {

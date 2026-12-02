@@ -955,6 +955,7 @@ function deriveEngine67FamilyABI({
   emoteFes = null,
   applicationServices = null,
   emoteMainSlots = null,
+  m2LevelArrayMessage = null,
   aliasedMainSlots = null,
   reservedMainSlots = null,
   activeFes = false,
@@ -1038,6 +1039,7 @@ function deriveEngine67FamilyABI({
     },
     sound: {
       ...engine67.sound,
+      ...(m2LevelArrayMessage !== null ? { m2LevelArrayMessage } : {}),
       firstMessage: soundFirstMessage,
       lastMessage: soundFirstMessage + 38,
       delegateFrom: soundFirstMessage + 39,
@@ -1185,6 +1187,7 @@ function deriveEngine67FamilyABI({
 }
 
 const engine68 = deriveEngine67FamilyABI({
+  m2LevelArrayMessage: 209,
   activeFes: true,
   emoteDriver: 'native',
   requiredRenderer: true,
@@ -1961,6 +1964,9 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
                 ...(anchors.midEmote?.soundQueries ? [938, 939, 942, 943, 944, 946] : []),
               ]),
             ].sort((a, b) => a - b),
+            ...(anchors.midEmote?.driver && anchors.midEmote.soundLevels
+              ? { m2LevelArrayMessage: 209 }
+              : {}),
             aliasedMainSlots: {
               ...(anchors.midEmote?.soundQueries ? { 949: 950, 953: 954, 954: 956 } : {}),
               ...(anchors.midEmote?.soundQueries && anchors.midEmote.soundKeyQueries?.includes(955)

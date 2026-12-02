@@ -478,6 +478,7 @@ export interface NativeABIInput {
 }
 
 export interface NativeABISound {
+  readonly m2LevelArrayMessage?: number;
   readonly legacyTypes: readonly string[];
   readonly legacyVolumeAliases: Readonly<Record<string, number>>;
   readonly filenamePolicy: {
@@ -684,6 +685,7 @@ export interface RuntimeNativeAnchors {
   readonly hasUtf8FromCP932At1063: boolean;
   readonly midEmote?: {
     readonly driver: boolean;
+    readonly soundLevels?: boolean;
     readonly mainSlots: readonly number[];
     readonly voiceSelector: boolean;
     readonly pathIndex: boolean;

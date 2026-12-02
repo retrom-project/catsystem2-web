@@ -150,7 +150,7 @@ function nativeFormatCString(machine, address) {
     bytes.push(byte);
   }
 }
-function nativeFormatFloat(word, precision, alternate) {
+export function nativeFormatFloat(word, precision, alternate) {
   const number = Math.abs(bitsFloat(word));
   let digits, point;
   if (Number.isFinite(number)) {
