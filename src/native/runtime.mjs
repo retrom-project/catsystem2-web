@@ -2,7 +2,8 @@
 import { readKCS, nativeReply, formatNativeAt, encodeCP932 } from '../kcs.mjs';
 import { KCSScheduler } from '../kcs/scheduler.mjs';
 import { nativeCatalog } from './catalog.mjs';
-import { nativeABI, nativeABIBehavior } from './abi/index.mjs';
+import { nativeABI, nativeABIBehavior, runtimeNativeABIObservation } from './abi/index.mjs';
+import { NativeABIObservations } from './abi/observation.mjs';
 import { NATIVE_SEMANTICS } from './abi/semantics.mjs';
 import { NativeHandles } from './handles.mjs';
 import { NativeBufferMemory } from './buffer-memory.mjs';
@@ -56,13 +57,18 @@ export class UnsupportedKCSNative extends Error {
 // A recovered declaration is not an implementation. Every dispatch must return
 // an explicit control reply or report an unsupported call with its guest state.
 export class NativeRuntime {
-  constructor({ profile, read, services = {}, shared, budget }) {
+  constructor({ profile, read, services = {}, shared, budget, abiObservation }) {
     const abi = nativeABI(profile);
     this.profile = profile;
     this.read = read;
     this.handles = this.createHandles();
     this.handlers = new Map();
     this.calls = new Map();
+    this.abiObservations = new NativeABIObservations(
+      abi,
+      abiObservation ?? runtimeNativeABIObservation(profile),
+      services.diagnostic,
+    );
     this.tables = new Map(
       Object.keys(abi.tables).map((table) => [table, nativeCatalog(profile, table)]),
     );
@@ -101,8 +107,8 @@ export class NativeRuntime {
         if (!bytes) throw new Error(`Missing KCS resource ${name}`);
         return { ...(await readKCS(bytes)), name };
       },
-      native: (table, id, args, machine, task, scheduler) =>
-        this.native(table, id, args, machine, task, scheduler),
+      native: (table, id, args, machine, task, scheduler, site) =>
+        this.native(table, id, args, machine, task, scheduler, site),
       diagnostic: (detail, task) =>
         this.services.diagnostic?.({
           ...detail,
@@ -279,8 +285,24 @@ export class NativeRuntime {
     this.handlers.set(key, handler);
     return true;
   }
-  native(table, id, args, machine, task, scheduler) {
+  native(table, id, args, machine, task, scheduler, site) {
+    const entry = this.tables.get(table)?.[id],
+      canonicalID = entry?.canonicalID ?? id,
+      observation = this.abiObservations.begin(
+        table,
+        entry,
+        machine,
+        task,
+        scheduler,
+        site,
+        entry?.status === 'reserved' || entry?.status === 'constant-zero'
+          ? entry.status
+          : this.handlers.has(`${table}:${canonicalID}`)
+            ? 'registered-handler'
+            : 'builtin',
+      );
     const annotate = (error) => {
+      this.abiObservations.finish(observation, null, true);
       error.details ??= {
         profile: this.profile,
         table,
@@ -295,7 +317,13 @@ export class NativeRuntime {
     };
     try {
       const reply = this.dispatchNative(table, id, args, machine, task, scheduler);
-      return reply && typeof reply.then === 'function' ? reply.catch(annotate) : reply;
+      const complete = (value) => {
+        this.abiObservations.finish(observation, value);
+        return value;
+      };
+      return reply && typeof reply.then === 'function'
+        ? reply.then(complete, annotate)
+        : complete(reply);
     } catch (error) {
       return annotate(error);
     }

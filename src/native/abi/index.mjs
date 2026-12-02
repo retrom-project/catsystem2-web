@@ -13,6 +13,7 @@ import { validateFESCommonHeads, lookupFESCommonHead } from './fes-common-heads.
 /** @typedef {import('../../../types/abi.d.ts').NativeABI} NativeABI */
 /** @typedef {import('../../../types/abi.d.ts').NativeABIRegistration} NativeABIRegistration */
 /** @typedef {import('../../../types/abi.d.ts').NativeABIRegistry} NativeABIRegistry */
+/** @typedef {import('../../../types/abi.d.ts').NativeABIObservationOrigin} NativeABIObservationOrigin */
 
 /**
  * @param {NativeABIRegistration} registration
@@ -1708,12 +1709,20 @@ export function nativeABIByVersion(version) {
 }
 
 const dynamicABIs = new Map();
+/** @type {Map<string, NativeABIObservationOrigin>} */
+const dynamicABIObservations = new Map();
+
+/** @param {string} profile */
+export function runtimeNativeABIObservation(profile) {
+  return dynamicABIObservations.get(profile) ?? null;
+}
 
 /**
  * @returns {void}
  */
 export function clearDynamicABIs() {
   dynamicABIs.clear();
+  dynamicABIObservations.clear();
 }
 
 function dynamicProfileName(engineVersion, executableSha256) {
@@ -1777,7 +1786,8 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     textCp932First !== null &&
     scriptNotifications !== null;
 
-  let candidate = null;
+  let candidate = null,
+    templateProfile = null;
 
   // Family 1: Modern UTF-8 (2.6.1.76+)
   if (
@@ -1793,6 +1803,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     (controlFirst === null || (controlFirst >= 375 && controlFirst <= 405)) &&
     (textCp932First === null || (textCp932First >= 447 && textCp932First <= 480))
   ) {
+    templateProfile = engine76.profile;
     candidate = deriveModernABI(engine76, {
       engineVersion,
       profile,
@@ -1832,6 +1843,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     mainCount >= 980 &&
     mainCount <= 1150
   ) {
+    templateProfile = engine74.profile;
     candidate = deriveModernABI(engine74, {
       engineVersion,
       profile,
@@ -1854,6 +1866,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     soundFirstMessage >= 170 &&
     soundFirstMessage <= 178
   ) {
+    templateProfile = soundFirstMessage <= 173 ? engine63.profile : engine67.profile;
     candidate =
       soundFirstMessage <= 173
         ? deriveEngine63FamilyABI({
@@ -1914,6 +1927,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       mainCount >= 760 &&
       mainCount <= 890
     ) {
+      templateProfile = engine23.profile;
       candidate = deriveEngine23FamilyABI({
         engineVersion,
         profile,
@@ -1933,6 +1947,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       mainCount >= 860 &&
       mainCount <= 980
     ) {
+      templateProfile = engine63.profile;
       const includeM2Plane = Boolean(features.m2Plane);
       const includeRedirectHeads = Boolean(features.redirectHeads);
       const soundLastMessage = soundFirstMessage + (includeM2Plane ? 38 : 33);
@@ -1982,6 +1997,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     soundFirstMessage >= 158 &&
     soundFirstMessage <= 166
   ) {
+    templateProfile = 'utatemeguri-engine-2.5.3.19';
     if (systemVoiceRows !== null && systemVoiceRows !== 32) return null;
     candidate = deriveEngine19ABI({
       engineVersion,
@@ -2011,6 +2027,12 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     return null;
   }
   dynamicABIs.set(profile, resolved);
+  dynamicABIObservations.set(profile, {
+    route: 'dynamic',
+    executableSha256,
+    templateProfile,
+    anchors: structuredClone(anchors),
+  });
   return resolved;
 }
 

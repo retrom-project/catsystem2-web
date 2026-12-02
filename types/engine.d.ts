@@ -77,6 +77,7 @@ export interface NativeModuleMetadata {
 export interface NativeExecutableBytes {
   name: string;
   bytes: Uint8Array;
+  abiObservation?: import('./abi.d.ts').NativeABIObservationOrigin;
 }
 
 export interface SelectedNativeProfile {

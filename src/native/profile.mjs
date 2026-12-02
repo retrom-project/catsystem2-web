@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // @ts-check
-import { nativeABI, nativeABIByVersion, deriveRuntimeNativeABI } from './abi/index.mjs';
+import {
+  nativeABI,
+  nativeABIByVersion,
+  deriveRuntimeNativeABI,
+  runtimeNativeABIObservation,
+} from './abi/index.mjs';
 import { Binary } from '../binary.mjs';
 import { binaryIdentity } from '../identity.mjs';
 /** @typedef {import('../../types/abi.d.ts').NativeABI} NativeABI */
@@ -31,6 +36,7 @@ import { binaryIdentity } from '../identity.mjs';
  *   bytes: Uint8Array;
  *   name: string;
  *   depth: number;
+ *   abiObservation?: import('../../types/abi.d.ts').NativeABIObservationOrigin;
  * }} ProfileCandidate
  */
 
@@ -551,6 +557,7 @@ export function extractRuntimeNativeAnchors(bytes) {
       notify570 !== null && notify571 !== null && notify572 !== null
         ? { 570: notify570, 571: notify571, 572: notify572 }
         : null,
+    observedScriptNotifications: { 570: notify570, 571: notify571, 572: notify572 },
     textCp932First: singleImm(611),
     screenMosaicFirst: singleImm(690),
     hasUtf8FromCP932At1063: main.count > 1063 && isUtf8FromCP932Stub(bytes, slotOffset(1063)),
@@ -673,6 +680,12 @@ async function selectNativeProfileInner(game, explicit) {
         bytes,
         name,
         depth: executableDepth(game, name),
+        abiObservation: {
+          route: 'structural',
+          executableSha256: sha256,
+          structure: verified,
+          anchors: extractRuntimeNativeAnchors(bytes),
+        },
       });
       continue;
     }
@@ -697,6 +710,7 @@ async function selectNativeProfileInner(game, explicit) {
           bytes,
           name,
           depth: executableDepth(game, name),
+          abiObservation: runtimeNativeABIObservation(derived.profile) ?? undefined,
         });
         continue;
       }
@@ -730,12 +744,16 @@ async function selectNativeProfileInner(game, explicit) {
     throw new Error(
       `A unique reviewed CatSystem2 executable fingerprint is required. Found ${JSON.stringify(observed)}.`,
     );
-  const { profile, narrowEncoding, name, bytes } = selected[0];
+  const { profile, narrowEncoding, name, bytes, abiObservation } = selected[0];
   return {
     profile,
     ...(narrowEncoding !== 'cp932' ? { narrowEncoding } : {}),
     module: nativeModuleMetadata(profile, { name, resource: readPEVersionResource(bytes) }),
-    executable: { name, bytes },
+    executable: {
+      name,
+      bytes,
+      ...(abiObservation ? { abiObservation: { ...abiObservation, name } } : {}),
+    },
   };
 }
 

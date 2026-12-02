@@ -73,7 +73,7 @@ export class KCSScheduler {
     task.machine = new KCSMachine(
       program,
       {
-        native: (nativeID, args, machine) => this.native(task, nativeID, args, machine),
+        native: (nativeID, args, machine, site) => this.native(task, nativeID, args, machine, site),
         diagnostic: (detail) => this.diagnostic?.(detail, task),
       },
       this.shared,
@@ -84,7 +84,7 @@ export class KCSScheduler {
     this.tasks.set(id, task);
     return task;
   }
-  native(task, id, args, machine) {
+  native(task, id, args, machine, site) {
     if (task.io) {
       if (task.io.pc !== machine.pc || task.io.native !== id)
         throw new Error(`KCS task ${task.id} resumed at a different I/O call`);
@@ -94,7 +94,7 @@ export class KCSScheduler {
       if (error) throw error;
       return reply;
     }
-    const reply = this.dispatch(task.abi, id, args, machine, task, this);
+    const reply = this.dispatch(task.abi, id, args, machine, task, this, site);
     if (!reply || typeof reply.then !== 'function') return reply;
     const io = {
       pc: machine.pc,
@@ -323,7 +323,7 @@ export class KCSScheduler {
         task.machine.bindShared(task.defaultSharedBinding);
       }
       task.machine.host = {
-        native: (id, args, machine) => this.native(task, id, args, machine),
+        native: (id, args, machine, site) => this.native(task, id, args, machine, site),
         diagnostic: (detail) => this.diagnostic?.(detail, task),
       };
     }

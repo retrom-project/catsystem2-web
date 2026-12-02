@@ -677,6 +677,7 @@ export interface RuntimeNativeAnchors {
   readonly particleTaskMessageStart: number | null;
   readonly controlFirst: number | null;
   readonly scriptNotifications: Readonly<Record<number, number>> | null;
+  readonly observedScriptNotifications?: Readonly<Record<number, number | null>>;
   readonly textCp932First: number | null;
   readonly screenMosaicFirst: number | null;
   readonly hasUtf8FromCP932At1063: boolean;
@@ -686,4 +687,13 @@ export interface DeriveRuntimeNativeABIInput {
   readonly engineVersion: string;
   readonly executableSha256: string;
   readonly anchors: RuntimeNativeAnchors;
+}
+
+export interface NativeABIObservationOrigin {
+  readonly route: 'structural' | 'dynamic';
+  readonly executableSha256: string;
+  readonly name?: string;
+  readonly templateProfile?: string;
+  readonly anchors: RuntimeNativeAnchors | null;
+  readonly structure?: { readonly mainCount: number; readonly blockSizes: readonly number[] };
 }

@@ -8,6 +8,7 @@
 - [Native 语义目录与引擎注册数据](native-abi-data.md)
 - [Native 签名声明规范](native-signatures.md)
 - [Native 构建准入规则](native-abi-acceptance.md)
+- [未登记构建的 ABI 执行观察](native-abi-observation.md)
 - [离线 ABI 勘测](native-abi-survey.md)
 - [普通产品运行时与显式 Oracle 边界](native-oracle-boundary.md)
 - [Domain 4 ABI 审阅](native-domain4-review.md)

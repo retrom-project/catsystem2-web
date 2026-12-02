@@ -373,6 +373,7 @@ export class NativeWorld {
     });
     this.runtime = new NativeRuntime({
       profile,
+      abiObservation: bootstrapOwner?.executable?.abiObservation,
       read: (name, category) =>
         this.game.readCategory ? this.game.readCategory(name, category) : this.game.read(name),
       services: {
