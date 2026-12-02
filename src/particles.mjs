@@ -31,6 +31,10 @@ export class ParticleScriptResourceMissing extends Error {
   }
 }
 export class Particles {
+  /**
+   * @param {unknown} stage
+   * @param {import('../types/world.d.ts').ParticlesOptions} [options]
+   */
   constructor(
     stage,
     {

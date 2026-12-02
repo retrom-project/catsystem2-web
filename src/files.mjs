@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+// @ts-check
 import { Binary, decodeText, boundedCount } from './binary.mjs';
 import { sourceIdentity } from './identity.mjs';
 import { parseNativeXML, findNativeXML } from './native/xml.mjs';
@@ -9,11 +10,34 @@ import { NativeResourceSearch, nativeUpdatePriority } from './native/resource-se
 import { StartupBlowfish } from './native/startup-blowfish.mjs';
 import { readNativeStartupVCode2 } from './native/startup-resources.mjs';
 import { NativeMT19937 } from './ppi/random.mjs';
+/** @typedef {import('../types/files.d.ts').RangeReadCallback} RangeReadCallback */
+/** @typedef {import('../types/files.d.ts').ReadableFile} ReadableFile */
+/** @typedef {import('../types/files.d.ts').FileHit} FileHit */
+/** @typedef {import('../types/files.d.ts').CapturedArchiveRange} CapturedArchiveRange */
+/** @typedef {import('../types/files.d.ts').KIFArchiveEntry} KIFArchiveEntry */
+/** @typedef {import('../types/files.d.ts').KIFOpenOptions} KIFOpenOptions */
+/** @typedef {import('../types/files.d.ts').MovieStream} MovieStream */
+/** @typedef {import('../types/files.d.ts').MovieCanPlayType} MovieCanPlayType */
+/** @typedef {import('../types/files.d.ts').ConvertedMovieCallback} ConvertedMovieCallback */
+/** @typedef {import('../types/files.d.ts').MovieSource} MovieSource */
+/** @typedef {import('../types/files.d.ts').HTTPMediaRecord} HTTPMediaRecord */
+/** @typedef {import('../types/files.d.ts').HTTPManifest} HTTPManifest */
+/** @typedef {import('../types/files.d.ts').GameFilesOptions} GameFilesOptions */
+/** @typedef {import('../types/files.d.ts').MountedArchiveTable} MountedArchiveTable */
+/** @typedef {import('../types/files.d.ts').NativeListRow} NativeListRow */
+/** @typedef {import('../types/files.d.ts').NativeSearchSources} NativeSearchSources */
+/** @typedef {import('../types/files.d.ts').NativeSearchCandidate} NativeSearchCandidate */
+/** @typedef {import('../types/engine.d.ts').NarrowEncoding} NarrowEncoding */
 
 const KIF_ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const KIF_KEY_ENTRY = '__key__.dat';
 const sjisDecoder = new TextDecoder('shift_jis');
 
+/**
+ * @param {Uint8Array} bytes
+ * @param {string} tagName
+ * @returns {Uint8Array | null}
+ */
 function extractXMLTagBytes(bytes, tagName) {
   let latin = '';
   for (let at = 0; at < bytes.length; at += 16384)
@@ -50,6 +74,10 @@ function extractXMLTagBytes(bytes, tagName) {
   return null;
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @returns {string | null}
+ */
 function declaredXMLEncoding(bytes) {
   let head = '';
   const limit = Math.min(bytes.length, 256);
@@ -57,6 +85,11 @@ function declaredXMLEncoding(bytes) {
   return head.match(/<\?xml\b[^>]*\bencoding\s*=\s*["']([^"']+)["']/i)?.[1]?.toLowerCase() ?? null;
 }
 
+/**
+ * @param {Uint8Array} startup
+ * @param {NarrowEncoding | null} [narrowEncoding]
+ * @returns {string}
+ */
 function decodeStartupTitle(startup, narrowEncoding = null) {
   const titleBytes = extractXMLTagBytes(startup, 'title');
   if (!titleBytes || !titleBytes.length) return '';
@@ -81,6 +114,10 @@ function decodeStartupTitle(startup, narrowEncoding = null) {
   return decodeNarrowBytes(titleBytes, encoding);
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @returns {number}
+ */
 function kifHash(bytes) {
   let crc = 0xffffffff;
   for (const byte of bytes) {
@@ -100,6 +137,10 @@ for (let i = 0; i < 794; i++) {
   KIF_LCG794_A = Math.imul(KIF_LCG794_A, 69069) >>> 0;
   KIF_LCG794_C = (Math.imul(KIF_LCG794_C, 69069) + 1) >>> 0;
 }
+/**
+ * @param {number} seed
+ * @returns {number}
+ */
 function kifFirstUint32(seed) {
   const n0 = seed >>> 0,
     n1 = (Math.imul(69069, n0) + 1) >>> 0,
@@ -118,6 +159,12 @@ function kifFirstUint32(seed) {
   return (r ^ (r >>> 18)) >>> 0;
 }
 
+/**
+ * @param {Uint8Array} raw
+ * @param {number} v2Hash
+ * @param {number} index
+ * @returns {string}
+ */
 function decryptKifFilename(raw, v2Hash, index) {
   const k = kifFirstUint32((v2Hash + index) >>> 0),
     baseShift = ((k >>> 24) + ((k >>> 16) & 0xff) + ((k >>> 8) & 0xff) + (k & 0xff)) & 0xff,
@@ -132,12 +179,21 @@ function decryptKifFilename(raw, v2Hash, index) {
   return sjisDecoder.decode(out.subarray(0, len));
 }
 
+/**
+ * @param {string | Uint8Array | null | undefined} vcode2
+ * @returns {Uint8Array | null}
+ */
 function kifVCode2Bytes(vcode2) {
   if (typeof vcode2 === 'string') return new TextEncoder().encode(vcode2);
   if (vcode2 instanceof Uint8Array) return vcode2;
   return null;
 }
 
+/**
+ * @param {Binary} table
+ * @param {number} offset
+ * @returns {boolean}
+ */
 function isKifKeyEntry(table, offset) {
   const bytes = table.range(offset, 64),
     end = bytes.indexOf(0),
@@ -147,12 +203,21 @@ function isKifKeyEntry(table, offset) {
   return true;
 }
 
+/** @type {WeakMap<ReadableFile, { archive: KIFArchive; offset: number; size: number }>} */
 const encryptedKifLocations = new WeakMap();
 
 class EncryptedKIFFile {
+  /** @type {KIFArchive} */
   #archive;
+  /** @type {number} */
   #offset;
 
+  /**
+   * @param {KIFArchive} archive
+   * @param {number} offset
+   * @param {number} size
+   * @param {number | undefined} modifiedMs
+   */
   constructor(archive, offset, size, modifiedMs) {
     this.#archive = archive;
     this.#offset = offset;
@@ -161,6 +226,12 @@ class EncryptedKIFFile {
     encryptedKifLocations.set(this, { archive, offset, size });
     Object.freeze(this);
   }
+  /**
+   * @param {number} at
+   * @param {number} count
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<Uint8Array>}
+   */
   async read(at, count, signal) {
     if (
       !Number.isSafeInteger(at) ||
@@ -177,11 +248,22 @@ class EncryptedKIFFile {
 }
 
 export class HTTPFile {
+  /**
+   * @param {string} url
+   * @param {number} size
+   * @param {number} [modifiedMs]
+   */
   constructor(url, size, modifiedMs) {
     this.url = url;
     this.size = size;
     this.modifiedMs = modifiedMs;
   }
+  /**
+   * @param {number} at
+   * @param {number} count
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<Uint8Array>}
+   */
   async read(at, count, signal) {
     if (at < 0 || count < 0 || at + count > this.size) throw new Error('File read out of bounds');
     if (!count) return new Uint8Array();
@@ -199,11 +281,17 @@ export class HTTPFile {
 }
 
 export class BlobFile {
+  /** @param {File | (Blob & { lastModified?: number })} blob */
   constructor(blob) {
     this.blob = blob;
     this.size = blob.size;
     this.modifiedMs = blob.lastModified;
   }
+  /**
+   * @param {number} at
+   * @param {number} count
+   * @returns {Promise<Uint8Array>}
+   */
   async read(at, count) {
     if (at < 0 || count < 0 || at + count > this.size) throw new Error('File read out of bounds');
     return new Uint8Array(await this.blob.slice(at, at + count).arrayBuffer());
@@ -213,8 +301,14 @@ export class BlobFile {
 // A host transfers ownership of each read result and keeps the mounted file
 // immutable for the lifetime of this backing.
 export class RangeFile {
+  /** @type {RangeReadCallback} */
   #readAt;
 
+  /**
+   * @param {number} size
+   * @param {RangeReadCallback} readAt
+   * @param {number} [modifiedMs]
+   */
   constructor(size, readAt, modifiedMs) {
     if (!Number.isSafeInteger(size) || size < 0 || typeof readAt !== 'function')
       throw new TypeError('Host range backing requires an exact file size and readAt callback');
@@ -223,6 +317,12 @@ export class RangeFile {
     this.#readAt = readAt;
     Object.freeze(this);
   }
+  /**
+   * @param {number} at
+   * @param {number} count
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<Uint8Array>}
+   */
   async read(at, count, signal) {
     if (
       !Number.isSafeInteger(at) ||
@@ -242,11 +342,19 @@ export class RangeFile {
   }
 }
 
+/**
+ * @param {ReadableFile} file
+ * @returns {Blob | ReadableFile | string | undefined}
+ */
 const mountedBacking = (file) => {
   if (file instanceof BlobFile) return file.blob;
   return file instanceof RangeFile || file instanceof EncryptedKIFFile ? file : file.url;
 };
 
+/**
+ * @param {ReadableFile} file
+ * @returns {boolean}
+ */
 export function hasMountedRangeBacking(file) {
   return (
     (file instanceof HTTPFile && file.read === HTTPFile.prototype.read) ||
@@ -256,6 +364,11 @@ export function hasMountedRangeBacking(file) {
   );
 }
 
+/**
+ * @param {FileHit} hit
+ * @param {object | null | undefined} epoch
+ * @returns {CapturedArchiveRange | null}
+ */
 export function captureArchiveRange(hit, epoch) {
   const { file, offset, size } = hit;
   if (!epoch || !hasMountedRangeBacking(file)) return null;
@@ -271,6 +384,12 @@ export function captureArchiveRange(hit, epoch) {
   };
 }
 
+/**
+ * @param {CapturedArchiveRange} range
+ * @param {FileHit} hit
+ * @param {object | null | undefined} epoch
+ * @returns {boolean}
+ */
 export function matchesArchiveRange(range, hit, epoch) {
   const { file, offset, size } = hit;
   return (
@@ -286,17 +405,33 @@ export function matchesArchiveRange(range, hit, epoch) {
 }
 
 export class KIFArchive {
+  /**
+   * @param {ReadableFile} file
+   * @param {string} name
+   */
+  constructor(file, name) {
+    this.file = file;
+    this.name = name;
+    /** @type {KIFArchiveEntry[]} */
+    this.entries = [];
+    this.encrypted = false;
+    /** @type {StartupBlowfish | undefined} */
+    this.cipher = undefined;
+  }
+
+  /**
+   * @param {ReadableFile} file
+   * @param {string} name
+   * @param {KIFOpenOptions} [options]
+   * @returns {Promise<KIFArchive>}
+   */
   static async open(file, name, { vcode2, resolveVCode2 } = {}) {
     const header = new Binary(await file.read(0, 8), name);
     if (!header.magic('KIF\0')) throw new Error(`${name}: expected KIF archive`);
     const count = boundedCount(header.u32(4), 100000, 'KIF entries');
     const table = new Binary(await file.read(8, count * 72), name);
     const minOffset = 8 + count * 72;
-    const archive = new KIFArchive();
-    archive.file = file;
-    archive.name = name;
-    archive.entries = [];
-    archive.encrypted = false;
+    const archive = new KIFArchive(file, name);
     let keyIndex = -1;
     for (let i = 0; i < count; i++) {
       if (!isKifKeyEntry(table, i * 72)) continue;
@@ -346,6 +481,14 @@ export class KIFArchive {
     }
     return archive;
   }
+  /**
+   * @param {number} entryOffset
+   * @param {number} entrySize
+   * @param {number} at
+   * @param {number} count
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<Uint8Array>}
+   */
   async readDecryptedRange(entryOffset, entrySize, at, count, signal) {
     const encryptedEnd = entrySize & ~7;
     if (at >= encryptedEnd) return this.file.read(entryOffset + at, count, signal);
@@ -357,12 +500,16 @@ export class KIFArchive {
       encLen = encStop - rawStart;
     if (encLen > 0) {
       const view = raw.subarray(0, encLen);
-      this.cipher.decryptInto(view, view);
+      /** @type {StartupBlowfish} */ (this.cipher).decryptInto(view, view);
     }
     return rawStart === at && rawEnd === at + count
       ? raw
       : raw.slice(at - rawStart, at - rawStart + count);
   }
+  /**
+   * @param {KIFArchiveEntry} entry
+   * @returns {Promise<Uint8Array>}
+   */
   async read(entry) {
     return entry.file ? entry.file.read(0, entry.size) : this.file.read(entry.offset, entry.size);
   }
@@ -370,7 +517,29 @@ export class KIFArchive {
 
 // All inputs are read-only. Archive payloads are fetched on demand, never preloaded as one game-sized buffer.
 export class GameFiles {
+  /**
+   * @param {ReadonlyMap<string, ReadableFile>} files
+   * @param {GameFilesOptions} [options]
+   */
   constructor(files, { identity, convertedMovie } = {}) {
+    /** @type {string | undefined} */
+    this.identity = undefined;
+    /** @type {Promise<string> | undefined} */
+    this.identityPromise = undefined;
+    /** @type {ConvertedMovieCallback | undefined} */
+    this.convertedMovie = undefined;
+    /** @type {Record<string, HTTPMediaRecord> | undefined} */
+    this.media = undefined;
+    /** @type {KIFArchive[]} */
+    this.archives = [];
+    /** @type {Map<string, FileHit | undefined> | undefined} */
+    this.startupAliases = undefined;
+    /** @type {NativeResources | undefined} */
+    this.nativeResources = undefined;
+    /** @type {Uint8Array | null} */
+    this.startupBytes = null;
+    /** @type {NativeResourceSearch | undefined} */
+    this.nativeSearch = undefined;
     if (identity !== undefined) {
       if (typeof identity !== 'string' || !/^[0-9a-f]{64}$/.test(identity))
         throw new TypeError('Invalid mounted game identity');
@@ -382,22 +551,35 @@ export class GameFiles {
       this.convertedMovie = convertedMovie;
     }
     this.input = files;
+    /** @type {Map<string, FileHit>} */
     this.index = new Map();
+    /** @type {Map<string, FileHit>} */
     this.qualifiedIndex = new Map();
+    /** @type {Set<string>} */
     this.looseQualifiedKeys = new Set();
+    /** @type {Map<string, ReadableFile>} */
     this.looseIndex = new Map();
+    /** @type {Map<string, FileHit>} */
     this.archiveIndex = new Map();
+    /** @type {Map<string, FileHit>} */
     this.archiveQualifiedIndex = new Map();
+    /** @type {Map<string, Uint8Array>} */
     this.exeBytesCache = new Map();
     this.width = 1280;
     this.height = 720;
     this.title = 'CatSystem2';
   }
+  /**
+   * @param {string} manifestURL
+   * @returns {Promise<GameFiles>}
+   */
   static async fromHTTP(manifestURL) {
     const response = await fetch(manifestURL);
     if (!response.ok) throw new Error(`Game manifest: HTTP ${response.status}`);
+    /** @type {HTTPManifest} */
     const manifest = await response.json(),
       base = new URL(manifestURL, location.href);
+    /** @type {Map<string, ReadableFile>} */
     const files = new Map(
       manifest.files.map((f) => [
         f.path,
@@ -421,6 +603,10 @@ export class GameFiles {
     await game.open();
     return game;
   }
+  /**
+   * @param {FileList | Iterable<File> | ArrayLike<File>} files
+   * @returns {Promise<GameFiles>}
+   */
   static async fromFileList(files) {
     const list = Array.from(files),
       prefix = list[0]?.webkitRelativePath.split('/')[0] + '/';
@@ -436,18 +622,24 @@ export class GameFiles {
     return game;
   }
   async open() {
-    const isPatchPath = (path) => /(^|\/)patch\//i.test(path),
-      pathDepth = (path) => resourcePath(path).split('/').length - 1,
-      ordered = resolveGameRootEntries([...this.input]).sort(
-        ([a], [b]) =>
-          Number(isPatchPath(a)) - Number(isPatchPath(b)) ||
-          pathDepth(a) - pathDepth(b) ||
-          a.toLowerCase().localeCompare(b.toLowerCase()),
-      );
+    /** @param {string} path */
+    const isPatchPath = (path) => /(^|\/)patch\//i.test(path);
+    /** @param {string} path */
+    const pathDepth = (path) => resourcePath(path).split('/').length - 1;
+    const ordered = resolveGameRootEntries([...this.input]).sort(
+      ([a], [b]) =>
+        Number(isPatchPath(a)) - Number(isPatchPath(b)) ||
+        pathDepth(a) - pathDepth(b) ||
+        a.toLowerCase().localeCompare(b.toLowerCase()),
+    );
     this.archives = [];
+    /** @type {Map<string, MountedArchiveTable>} */
     const nativeArchives = new Map(),
+      /** @type {Map<string, FileHit>} */
       nativeLoose = new Map(),
+      /** @type {Map<string, NativeListRow[]>} */
       nativeLists = new Map(),
+      /** @type {Set<string>} */
       directories = new Set();
     for (const [path] of ordered) {
       const parts = resourcePath(path)
@@ -459,6 +651,11 @@ export class GameFiles {
         parts.pop();
       }
     }
+    /**
+     * @param {string} name
+     * @param {FileHit} hit
+     * @param {boolean} patch
+     */
     const add = (name, hit, patch) => {
       const key = resourcePath(name);
       if (patch || !this.qualifiedIndex.has(key)) {
@@ -467,10 +664,12 @@ export class GameFiles {
         else this.looseQualifiedKeys.delete(key);
       }
     };
+    /** @type {Promise<Uint8Array | null> | null} */
     let resolvedVCode2Promise = null;
     const resolveVCode2 = () => {
       if (resolvedVCode2Promise) return resolvedVCode2Promise;
       resolvedVCode2Promise = (async () => {
+        /** @type {Uint8Array | null} */
         let fallbackCode = null;
         for (const [path, file] of ordered) {
           if (!/\.exe$/i.test(path)) continue;
@@ -478,7 +677,9 @@ export class GameFiles {
             const exeBytes = await file.read(0, file.size);
             this.exeBytesCache.set(resourcePath(path), exeBytes);
             const basename = resourcePath(path).split('/').pop();
-            if (!this.exeBytesCache.has(basename)) this.exeBytesCache.set(basename, exeBytes);
+            if (basename && !this.exeBytesCache.has(basename))
+              this.exeBytesCache.set(basename, exeBytes);
+            /** @type {Uint8Array | null} */
             const code = readNativeStartupVCode2(exeBytes);
             if (!code?.length) continue;
             const isToken = code.every(
@@ -508,6 +709,7 @@ export class GameFiles {
             ? Number(isFwpArchivePath(b)) - Number(isFwpArchivePath(a))
             : Number(isFwpArchivePath(a)) - Number(isFwpArchivePath(b))),
       );
+    /** @type {(KIFArchive | null)[]} */
     const openedArchives = new Array(intEntries.length).fill(null);
     if (intEntries.length) {
       let cursor = 0;
@@ -519,7 +721,13 @@ export class GameFiles {
           try {
             openedArchives[idx] = await KIFArchive.open(file, path, { resolveVCode2 });
           } catch (error) {
-            if (error?.message === `${path}: expected KIF archive`) continue;
+            if (
+              error &&
+              typeof error === 'object' &&
+              'message' in error &&
+              error.message === `${path}: expected KIF archive`
+            )
+              continue;
             throw error;
           }
         }
@@ -533,6 +741,7 @@ export class GameFiles {
       this.archives.push(archive);
       const patch = isPatchPath(path);
       const logicalArchive = logicalArchiveName(path),
+        /** @type {MountedArchiveTable} */
         mountedArchive = { name: logicalArchive, entries: new Map() };
       if (patch || !nativeArchives.has(logicalArchive))
         nativeArchives.set(logicalArchive, mountedArchive);
@@ -542,8 +751,15 @@ export class GameFiles {
         const entryResource = resourcePath(entry.name),
           slash = entryResource.lastIndexOf('/'),
           key = slash >= 0 ? entryResource.slice(slash + 1) : entryResource,
+          /** @type {FileHit} */
           hit = archive.encrypted
-            ? { file: entry.file, offset: 0, size: entry.size, path, archive: true }
+            ? {
+                file: /** @type {ReadableFile} */ (entry.file),
+                offset: 0,
+                size: entry.size,
+                path,
+                archive: true,
+              }
             : { file: archive.file, offset: entry.offset, size: entry.size, path, archive: true };
         if (!mountedArchive.entries.has(entryResource))
           mountedArchive.entries.set(entryResource, hit);
@@ -562,8 +778,9 @@ export class GameFiles {
       if (isArchivePath(path)) continue;
       const exact = resourcePath(path);
       if (!this.looseIndex.has(exact)) this.looseIndex.set(exact, file);
-      const key = path.split('/').pop().toLowerCase();
+      const key = (path.split('/').pop() ?? '').toLowerCase();
       const patch = isPatchPath(path),
+        /** @type {FileHit} */
         hit = { file, offset: 0, size: file.size, path },
         logicalPath = resourcePath(path).replace(/^patch\//i, '');
       if (patch || !nativeLoose.has(logicalPath)) nativeLoose.set(logicalPath, hit);
@@ -576,6 +793,7 @@ export class GameFiles {
     for (const [path, file] of ordered.filter(([name]) => /\.lst$/i.test(name))) {
       const list = resourcePath(path),
         text = decodeText(await file.read(0, file.size));
+      /** @type {NativeListRow[]} */
       const rows = [];
       nativeLists.set(list, rows);
       for (const line of text.split(/\r\n|\r|\n/)) {
@@ -594,6 +812,7 @@ export class GameFiles {
           archive: archive ? resourcePath(archive) : '',
         });
         const loosePrefix = directory ? `${resourcePath(directory)}/` : '';
+        /** @type {[string, FileHit][]} */
         const pendingLoose = [];
         for (const name of this.looseQualifiedKeys)
           if (name.startsWith(loosePrefix)) {
@@ -604,6 +823,7 @@ export class GameFiles {
         for (const [alias, hit] of pendingLoose) add(alias, hit, false);
         if (!archive) continue;
         const prefix = `${resourcePath(archive)}/`,
+          /** @type {[string, FileHit][]} */
           pendingArchive = [];
         for (const [name, hit] of this.qualifiedIndex)
           if (name.startsWith(prefix))
@@ -615,7 +835,7 @@ export class GameFiles {
       throw new Error('No CatSystem2 archives or scripts found');
     const overrides = [...nativeArchives.values()]
       .filter((archive) => nativeUpdatePriority(archive.name) !== null)
-      .sort((a, b) => nativeUpdatePriority(b.name) - nativeUpdatePriority(a.name));
+      .sort((a, b) => (nativeUpdatePriority(b.name) ?? 0) - (nativeUpdatePriority(a.name) ?? 0));
     this.applyStartup(await this.read('startup.xml'), {
       archives: nativeArchives,
       loose: nativeLoose,
@@ -624,17 +844,27 @@ export class GameFiles {
       overrides,
     });
   }
+  /**
+   * @param {Uint8Array | null} startup
+   * @returns {GameFiles}
+   */
   withStartup(startup) {
     // A Core can select its startup mounts without changing the shared game index.
+    /** @type {GameFiles} */
     const game = Object.create(this);
     game.width = 800;
     game.height = 600;
     game.title = 'CatSystem2';
     game.qualifiedIndex = new Map(this.qualifiedIndex);
     game.looseQualifiedKeys = new Set(this.looseQualifiedKeys);
-    game.applyStartup(startup, this.nativeSearch);
+    game.applyStartup(startup, /** @type {NativeResourceSearch} */ (this.nativeSearch));
     return game;
   }
+  /**
+   * @param {Uint8Array | null} startup
+   * @param {NativeSearchSources} sources
+   * @param {{ narrowEncoding?: NarrowEncoding | null }} [options]
+   */
   applyStartup(startup, sources, { narrowEncoding = null } = {}) {
     for (const [name, previous] of this.startupAliases ?? []) {
       if (previous) {
@@ -650,17 +880,22 @@ export class GameFiles {
     this.nativeResources = undefined;
     this.startupBytes = startup ?? null;
     if (startup) {
-      const xml = decodeText(startup),
-        tag = (name) => xml.match(new RegExp(`<${name}[^>]*>([^<]*)</${name}>`, 'i'))?.[1];
+      const xml = decodeText(startup);
+      /** @param {string} name */
+      const tag = (name) => xml.match(new RegExp(`<${name}[^>]*>([^<]*)</${name}>`, 'i'))?.[1];
       this.width = Number(tag('width')) || 1280;
       this.height = Number(tag('height')) || 720;
       this.title = decodeStartupTitle(startup, narrowEncoding) || tag('title') || this.title;
       if (/^\s*<\?xml/i.test(xml)) {
-        const configuration = parseNativeXML(startup),
-          dimension = (name, fallback) => {
-            const value = findNativeXML(configuration, `SCREEN/${name}`);
-            return value ? (parseNativeInteger(value.text) ?? 0) & 65535 : fallback;
-          };
+        const configuration = parseNativeXML(startup);
+        /**
+         * @param {string} name
+         * @param {number} fallback
+         */
+        const dimension = (name, fallback) => {
+          const value = findNativeXML(configuration, `SCREEN/${name}`);
+          return value ? (parseNativeInteger(value.text) ?? 0) & 65535 : fallback;
+        };
         this.width = dimension('v_width', 800);
         this.height = dimension('v_height', 600);
         this.nativeResources = new NativeResources(configuration);
@@ -685,7 +920,11 @@ export class GameFiles {
       }
     }
     this.nativeSearch = new NativeResourceSearch({
-      ...sources,
+      archives: sources.archives,
+      loose: sources.loose,
+      directories: sources.directories,
+      lists: sources.lists,
+      overrides: sources.overrides,
       mounts: this.nativeResources
         ? this.nativeResources.entries.filter((entry) => entry.archive)
         : [...sources.archives.values()]
@@ -693,51 +932,96 @@ export class GameFiles {
             .map((archive) => ({ archive: archive.name, directory: '' })),
     });
   }
+  /** @param {NarrowEncoding | null} narrowEncoding */
   applyStartupTitleEncoding(narrowEncoding) {
     if (!this.startupBytes) return;
     const decoded = decodeStartupTitle(this.startupBytes, narrowEncoding);
     if (decoded) this.title = decoded;
   }
+  /**
+   * @param {string} name
+   * @returns {boolean}
+   */
   has(name) {
     return !!this.lookup(name);
   }
+  /**
+   * @param {string} name
+   * @returns {FileHit | undefined}
+   */
   lookup(name) {
     const key = resourcePath(name);
     return key.includes('/') ? this.qualifiedIndex.get(key) : this.index.get(key);
   }
+  /**
+   * @param {string} extension
+   * @returns {string[]}
+   */
   names(extension) {
     return [...this.index.keys()].filter((n) => n.endsWith(`.${extension}`));
   }
+  /**
+   * @param {string} name
+   * @param {(hit: FileHit) => Promise<Uint8Array | null>} [readHit]
+   * @returns {Promise<Uint8Array | null>}
+   */
   async read(name, readHit) {
     const hit = this.lookup(name);
     if (!hit) return !readHit && this.nativeSearch ? this.readNative(name, 3) : null;
     return readHit ? readHit(hit) : hit.file.read(hit.offset, hit.size);
   }
+  /**
+   * @param {string} name
+   * @returns {Promise<Uint8Array | null>}
+   */
   async readLoose(name) {
     const file = this.looseIndex.get(resourcePath(name));
     return file ? file.read(0, file.size) : null;
   }
+  /**
+   * @param {string} name
+   * @returns {Promise<Uint8Array | null>}
+   */
   async readArchive(name) {
     const key = resourcePath(name),
       hit = key.includes('/') ? this.archiveQualifiedIndex.get(key) : this.archiveIndex.get(key);
     return hit ? hit.file.read(hit.offset, hit.size) : null;
   }
+  /**
+   * @param {string} name
+   * @param {number} [mode]
+   * @returns {NativeSearchCandidate[]}
+   */
   nativeCandidates(name, mode = 3) {
     resourcePath(name);
     if (!this.nativeSearch) throw new Error('Native resource mounts have not been initialized');
     return this.nativeSearch.candidates(name, mode);
   }
+  /**
+   * @param {string} name
+   * @param {number} [mode]
+   * @param {(candidate: NativeSearchCandidate) => Promise<Uint8Array | null>} [readHit]
+   * @returns {Promise<Uint8Array | null>}
+   */
   async readNative(name, mode = 3, readHit) {
     const candidate = this.nativeCandidates(name, mode).find((item) => item.hit);
-    if (!candidate) return null;
+    if (!candidate?.hit) return null;
     const { file, offset, size } = candidate.hit;
     return readHit ? readHit(candidate) : file.read(offset, size);
   }
+  /**
+   * @param {string} name
+   * @returns {Promise<Uint8Array>}
+   */
   async require(name) {
     const bytes = await this.read(name);
     if (!bytes) throw new Error(`Missing resource: ${name}`);
     return bytes;
   }
+  /**
+   * @param {string} name
+   * @returns {Uint8Array | null}
+   */
   takeCachedExe(name) {
     if (!this.exeBytesCache?.size) return null;
     const key = resourcePath(name),
@@ -749,9 +1033,16 @@ export class GameFiles {
   clearExeCache() {
     this.exeBytesCache?.clear();
   }
+  /**
+   * @param {Iterable<string>} names
+   * @returns {Promise<Map<string, Uint8Array>>}
+   */
   async readMany(names) {
+    /** @type {Map<string, Uint8Array>} */
     const results = new Map(),
+      /** @type {Map<KIFArchive | ReadableFile, { file: ReadableFile; cipher: StartupBlowfish | null; entries: { name: string; offset: number; size: number }[]; minStart: number; maxEnd: number; totalSizes: number }>} */
       groups = new Map(),
+      /** @type {string[]} */
       singles = [];
     for (const name of names) {
       const hit = this.lookup(name);
@@ -766,7 +1057,7 @@ export class GameFiles {
         if (!group) {
           group = {
             file: enc.archive.file,
-            cipher: enc.archive.cipher,
+            cipher: enc.archive.cipher ?? null,
             entries: [],
             minStart: Infinity,
             maxEnd: 0,
@@ -802,6 +1093,7 @@ export class GameFiles {
         group.totalSizes += hit.size;
       } else singles.push(name);
     }
+    /** @type {Promise<unknown>[]} */
     const tasks = [];
     for (const group of groups.values()) {
       const span = group.maxEnd - group.minStart;
@@ -843,10 +1135,20 @@ export class GameFiles {
     await Promise.all(tasks);
     return results;
   }
+  /**
+   * @param {string} name
+   * @param {readonly string[]} extensions
+   * @returns {string | undefined}
+   */
   resolve(name, extensions) {
     if (this.has(name)) return name;
     return extensions.map((e) => `${name}.${e}`).find((n) => this.has(n));
   }
+  /**
+   * @param {string} name
+   * @param {string} category
+   * @returns {string | null}
+   */
   resolveCategory(name, category) {
     if (!this.nativeResources) return this.has(name) ? name : null;
     const resolved = this.nativeResources.resolve(name, category);
@@ -854,6 +1156,11 @@ export class GameFiles {
     if (this.has(resolved)) return resolved;
     return this.nativeSearch?.candidates(resolved, 3).some((item) => item.hit) ? resolved : null;
   }
+  /**
+   * @param {string} name
+   * @param {string} category
+   * @returns {Promise<Uint8Array | null>}
+   */
   async readCategory(name, category) {
     const resolved = this.resolveCategory(name, category);
     if (resolved === null) return null;
@@ -863,13 +1170,24 @@ export class GameFiles {
     }
     return this.read(resolved);
   }
+  /**
+   * @param {string} name
+   * @param {string} category
+   * @returns {Promise<Uint8Array>}
+   */
   async requireCategory(name, category) {
     const bytes = await this.readCategory(name, category);
     if (bytes === null) throw new Error(`Missing ${category} resource: ${name}`);
     return bytes;
   }
+  /**
+   * @param {string} name
+   * @param {MovieCanPlayType} canPlayType
+   * @param {MovieStream | null} [stream]
+   * @returns {Promise<MovieSource | null>}
+   */
   async movieSource(name, canPlayType, stream = null) {
-    const hit = stream ? null : this.lookup(name);
+    const hit = stream ? null : (this.lookup(name) ?? null);
     if (!stream && !hit) return null;
     const path = resourcePath(name);
     if (this.convertedMovie) {
@@ -895,38 +1213,49 @@ export class GameFiles {
         }
       }
     }
-    const named = this.media?.[path],
-      matches = (record) =>
-        record?.sourceSize === stream.bytes.length && record.sourceSha256 === stream.sha256,
-      converted = stream && !matches(named) ? Object.values(this.media ?? {}).find(matches) : named;
+    const named = this.media?.[path];
+    /** @param {HTTPMediaRecord | undefined} record */
+    const matches = (record) =>
+      Boolean(
+        stream &&
+          record?.sourceSize === stream.bytes.length &&
+          record.sourceSha256 === stream.sha256,
+      );
+    const converted =
+      stream && !matches(named) ? Object.values(this.media ?? {}).find(matches) : named;
     if (converted) {
       if (
         converted.sourceIdentity !== (await this.fingerprint()) ||
-        converted.sourceSize !== (stream?.bytes.length ?? hit.size)
+        converted.sourceSize !== (stream?.bytes.length ?? hit?.size)
       )
         throw new Error('Movie sidecar source differs from the mounted resource');
       return canPlayType(converted.mime) ? { url: converted.url } : null;
     }
-    const extension = name.split('.').at(-1).toLowerCase(),
-      mime =
-        stream?.mime ??
-        {
-          mp4: 'video/mp4',
-          m4v: 'video/mp4',
-          webm: 'video/webm',
-          ogv: 'video/ogg',
-          wmv: 'video/x-ms-wmv',
-          avi: 'video/x-msvideo',
-          mpg: 'video/mpeg',
-          mpeg: 'video/mpeg',
-        }[extension];
+    const extension = (name.split('.').at(-1) ?? '').toLowerCase();
+    /** @type {Record<string, string>} */
+    const mimeByExtension = {
+      mp4: 'video/mp4',
+      m4v: 'video/mp4',
+      webm: 'video/webm',
+      ogv: 'video/ogg',
+      wmv: 'video/x-ms-wmv',
+      avi: 'video/x-msvideo',
+      mpg: 'video/mpeg',
+      mpeg: 'video/mpeg',
+    };
+    const mime = stream?.mime ?? mimeByExtension[extension];
     if (!mime || !canPlayType(mime)) return null;
     if (hit && hit.offset === 0 && hit.size === hit.file.size && hit.file.url)
       return { url: hit.file.url };
-    return movieBlob(
-      new Blob([stream?.bytes ?? (await hit.file.read(hit.offset, hit.size))], { type: mime }),
-    );
+    const payload =
+      stream?.bytes ??
+      (await /** @type {FileHit} */ (hit).file.read(
+        /** @type {FileHit} */ (hit).offset,
+        /** @type {FileHit} */ (hit).size,
+      ));
+    return movieBlob(new Blob([/** @type {BlobPart} */ (payload)], { type: mime }));
   }
+  /** @returns {Promise<string>} */
   async fingerprint() {
     if (this.identity) return this.identity;
     this.identityPromise ||= sourceIdentity(this.input);
@@ -935,6 +1264,11 @@ export class GameFiles {
   }
 }
 
+/**
+ * @param {Blob} blob
+ * @param {() => void} [release]
+ * @returns {MovieSource}
+ */
 function movieBlob(blob, release) {
   const url = URL.createObjectURL(blob);
   let retained = true;
@@ -952,28 +1286,52 @@ function movieBlob(blob, release) {
   };
 }
 
+/**
+ * @param {string} text
+ * @returns {string}
+ */
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/**
+ * @param {string} path
+ * @returns {boolean}
+ */
 function isArchivePath(path) {
   return /\.int(?:\.fwp)?$/i.test(path);
 }
 
+/**
+ * @param {string} path
+ * @returns {boolean}
+ */
 function isFwpArchivePath(path) {
   return /\.int\.fwp$/i.test(path);
 }
 
+/**
+ * @param {FileHit | null | undefined} hit
+ * @returns {boolean}
+ */
 function isArchiveHit(hit) {
   return Boolean(hit?.archive || isArchivePath(hit?.path ?? ''));
 }
 
+/**
+ * @param {string} path
+ * @returns {string}
+ */
 function logicalArchiveName(path) {
   return resourcePath(path)
     .replace(/^patch\//i, '')
     .replace(/\.fwp$/i, '');
 }
 
+/**
+ * @param {[string, ReadableFile][]} entries
+ * @returns {[string, ReadableFile][]}
+ */
 function resolveGameRootEntries(entries) {
   const hasRootMarkers = entries.some(([path]) => {
     const normalized = resourcePath(path).replace(/^patch\//i, '');
@@ -984,7 +1342,9 @@ function resolveGameRootEntries(entries) {
     );
   });
   if (hasRootMarkers) return entries;
+  /** @type {Set<string>} */
   const startupDirs = new Set(),
+    /** @type {Set<string>} */
     archiveDirs = new Set();
   for (const [path] of entries) {
     const normalized = resourcePath(path);
@@ -1003,6 +1363,7 @@ function resolveGameRootEntries(entries) {
     shallowest = candidates.filter((dir) => dir.split('/').length === minDepth);
   if (shallowest.length !== 1) return entries;
   const prefix = `${shallowest[0]}/`,
+    /** @type {[string, ReadableFile][]} */
     rebased = [];
   for (const [path, file] of entries) {
     const normalized = resourcePath(path);
@@ -1016,6 +1377,10 @@ function resolveGameRootEntries(entries) {
   return rebased.length ? rebased : entries;
 }
 
+/**
+ * @param {string} name
+ * @returns {string}
+ */
 function resourcePath(name) {
   if (typeof name !== 'string' || name.includes('\0'))
     throw new Error('Invalid game resource name');

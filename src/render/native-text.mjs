@@ -28,6 +28,7 @@ export const CJK_TEXT_FALLBACKS = Object.freeze({
 const GENERIC_FAMILIES = new Set(['sans-serif', 'serif', 'monospace', 'system-ui']);
 let fixedFontLoading;
 export class CanvasTextGlyphs {
+  /** @param {import('../../types/world.d.ts').CanvasTextGlyphsOptions} [options] */
   constructor({
     family = () => FIXED_TEXT_FAMILY,
     fallbackFamilies = () => [],

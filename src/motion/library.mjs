@@ -11,6 +11,10 @@ const lowerAscii = (name) => name.replace(/[A-Z]/g, (character) => character.toL
 const lastSeparator = (bytes) => Math.max(bytes.lastIndexOf(0x2f), bytes.lastIndexOf(0x5c));
 
 export class MotionLibrary {
+  /**
+   * @param {import('../files.mjs').GameFiles} game
+   * @param {import('../../types/world.d.ts').MotionLibraryOptions} [options]
+   */
   constructor(
     game,
     { profile, random = new ParticleRandom(), onDebug = null, calculations, read = null } = {},

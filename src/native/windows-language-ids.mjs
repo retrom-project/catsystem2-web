@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+// @ts-check
 // Numeric assignments from Microsoft MS-LCID section 2.2, Language ID table.
 // These are identifier facts, including its explicitly named reserved IDs.
 // https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-lcid/63d3d639-7fd2-4afb-abbe-0d5b5551eef8
@@ -96,7 +97,9 @@ const assignments = `
 7c67=ff-Latn 7c68=ha-Latn 7c92=ku-Arab e40c=fr-015
 `;
 
+/** @type {Map<string, number>} */
 const exact = new Map(),
+  /** @type {Map<string, { id: number; canonical: boolean }>} */
   specific = new Map();
 for (const pair of assignments.trim().split(/\s+/)) {
   const [hex, name] = pair.split('='),
@@ -119,6 +122,10 @@ for (const [name, id] of exact) {
 // Browser preference is an explicit host policy, not a claim to read the OS's
 // Windows UI language. No assigned ID means undefined, preserving startup's
 // original language/default selection instead of manufacturing LANGID zero.
+/**
+ * @param {string} [language]
+ * @returns {number | undefined}
+ */
 export function browserWindowsLanguageID(language = globalThis.navigator?.language) {
   if (typeof language !== 'string' || !language) return undefined;
   let locale;

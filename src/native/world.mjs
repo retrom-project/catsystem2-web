@@ -115,6 +115,7 @@ export class NativeWorld {
   #closingInputs = null;
   #closePromise = null;
 
+  /** @param {import('../../types/world.d.ts').NativeWorldOptions} options */
   constructor({
     game,
     images,
@@ -596,6 +597,26 @@ export class NativeWorld {
     for (const [kind, factory] of Object.entries(factories))
       this.objects.register(Number(kind), factory);
     this.transitionalExe?.installWorldFeatures?.(this);
+    /** @type {import('./config.mjs').NativeConfiguration} */
+    this.configuration;
+    /** @type {string} */
+    this.profile;
+    /** @type {import('../ppi/random.mjs').ParticleRandom} */
+    this.random;
+    /** @type {import('../audio.mjs').AudioMixer | null | undefined} */
+    this.audio;
+    /** @type {import('./input-bindings.mjs').NativeInputBindings | undefined} */
+    this.inputBindings;
+    /** @type {import('../../types/world.d.ts').NativeWorldGraphics} */
+    this.graphics;
+    /** @type {import('../../types/world.d.ts').NativeWorldMovies} */
+    this.movies;
+    /** @type {import('../../types/world.d.ts').NativeWorldParticles} */
+    this.particles;
+    /** @type {import('../../types/world.d.ts').NativeWorldM2 | undefined} */
+    this.m2;
+    /** @type {boolean | undefined} */
+    this.quitRequested;
   }
   base(record) {
     return this.engineMessages.base(record);

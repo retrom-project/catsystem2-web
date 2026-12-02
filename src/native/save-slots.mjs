@@ -1,8 +1,37 @@
 // SPDX-License-Identifier: MPL-2.0
+// @ts-check
 import { NativeGlobalFile, nativeSavePath, nativeSaveSlotName } from './persistence.mjs';
 import { tokenizeNativeFESSoundConfiguration } from './fes-sound-config.mjs';
 import { nativeFileTime, nativeSystemTime } from './file-time.mjs';
 import { nativeABI } from './abi/index.mjs';
+/** @typedef {import('./storage.mjs').NativeFileStorage} NativeFileStorage */
+
+/**
+ * @typedef {{ slot: number; time: bigint; exists: boolean }} SaveSlotRow
+ * @typedef {{
+ *   runtimeID: number;
+ *   argumentBytes(token: unknown): Uint8Array;
+ *   value(text: string): number;
+ *   setGlobal(index: number, value: number): void;
+ * }} SaveSlotFESInstance
+ * @typedef {{
+ *   profile: string;
+ *   storage: NativeFileStorage;
+ *   objects: {
+ *     objects: Map<
+ *       number,
+ *       { kind: number; context: { contextName?: string; stringBank?: number } }
+ *     >;
+ *   };
+ *   runtime: {
+ *     handles: {
+ *       get(id: number, type: 'global-file'): NativeGlobalFile;
+ *       get(id: number, type: 'string-bank'): { setBytes(index: number, bytes: Uint8Array): void };
+ *     };
+ *     services?: { localOffsetMinutes?(): number };
+ *   };
+ * }} SaveSlotWorld
+ */
 
 export const NATIVE_FES_SAVE_COMMANDS = Object.freeze([
   'saveexist',
@@ -20,6 +49,11 @@ export const NATIVE_FES_SAVE_COMMANDS = Object.freeze([
 const decoder = new TextDecoder('shift_jis');
 // The original partition moves the middle pivot first. Its comparator returns
 // zero for both equal and older timestamps, so equal-date ordering is visible.
+/**
+ * @param {SaveSlotRow[]} rows
+ * @param {number} first
+ * @param {number} last
+ */
 function sortSlots(rows, first = 0, last = rows.length - 1) {
   while (first < last) {
     const middle = (first + last) >>> 1,
@@ -37,22 +71,42 @@ function sortSlots(rows, first = 0, last = rows.length - 1) {
     first = position + 1;
   }
 }
+/**
+ * @param {number} first
+ * @param {number} last
+ * @returns {number[]}
+ */
 function slotRange(first, last) {
   const count = Math.max(0, (last | 0) - (first | 0) + 1);
   if (count > 0x1000000) throw new RangeError('Native save slot range exceeds its resource limit');
   return Array.from({ length: count }, (_, index) => (first + index) | 0);
 }
 export class NativeSaveSlots {
+  /** @param {SaveSlotWorld} world */
   constructor(world) {
     this.world = world;
   }
+  /**
+   * @param {string} command
+   * @returns {boolean}
+   */
   supports(command) {
     return NATIVE_FES_SAVE_COMMANDS.includes(command);
   }
+  /**
+   * @template T
+   * @param {readonly string[]} names
+   * @param {() => Promise<T>} action
+   * @returns {Promise<T>}
+   */
   #mutate(names, action) {
     const storage = this.world.storage;
     return storage.gameSaveEnabled ? storage.withGameSaveWrite(names, action) : action();
   }
+  /**
+   * @param {string} name
+   * @returns {Promise<boolean>}
+   */
   async remove(name) {
     const storage = this.world.storage;
     return this.#mutate([name], async () => {
@@ -61,6 +115,10 @@ export class NativeSaveSlots {
       return storage.remove?.(name) ?? false;
     });
   }
+  /**
+   * @param {string} name
+   * @returns {Promise<NativeGlobalFile | null>}
+   */
   async load(name) {
     const bytes = await this.world.storage.read(name);
     if (!bytes) return null;
@@ -70,6 +128,12 @@ export class NativeSaveSlots {
       return null;
     }
   }
+  /**
+   * @param {string} name
+   * @param {NativeGlobalFile} file
+   * @param {boolean} [updateModified]
+   * @returns {Promise<boolean>}
+   */
   async write(name, file, updateModified = true) {
     const storage = this.world.storage;
     return this.#mutate([name], async () => {
@@ -81,19 +145,30 @@ export class NativeSaveSlots {
       // the actual store (which also handles in-memory views and cache reclaim).
       if (
         (space && !space.estimated && space.availableBytes < bytes.length) ||
-        info?.attributes & 1
+        (info?.attributes ?? 0) & 1
       )
         return false;
       try {
         if (!(await storage.write(name, bytes, { updateModified }))) return false;
       } catch (error) {
-        if (error && typeof error === 'object' && error.name === 'QuotaExceededError') return false;
+        if (
+          error &&
+          typeof error === 'object' &&
+          'name' in error &&
+          error.name === 'QuotaExceededError'
+        )
+          return false;
         throw error;
       }
       if (!updateModified && info) await storage.setTimes?.(name, { modifiedMs: info.modifiedMs });
       return true;
     });
   }
+  /**
+   * @param {string} first
+   * @param {string} second
+   * @param {string} directory
+   */
   async exchange(first, second, directory) {
     const storage = this.world.storage;
     return this.#mutate([first, second], async () => {
@@ -127,6 +202,12 @@ export class NativeSaveSlots {
       await this.remove(tempB);
     });
   }
+  /**
+   * @param {SaveSlotFESInstance} instance
+   * @param {string} command
+   * @param {Uint8Array | string} source
+   * @returns {Promise<number>}
+   */
   async command(instance, command, source) {
     if (!this.supports(command)) throw new Error(`Unknown native FES save command ${command}`);
     const world = this.world,
@@ -136,12 +217,19 @@ export class NativeSaveSlots {
     const directory = record.context.contextName;
     if (typeof directory !== 'string')
       throw new Error('Native FES save command requires its initialized context directory');
-    const tokens = tokenizeNativeFESSoundConfiguration(source, world.profile).slice(1),
-      bytes = (index) => instance.argumentBytes(tokens[index]),
-      number = (index) => instance.value(decoder.decode(bytes(index))) | 0,
-      name = (index) => nativeSavePath(directory, nativeSaveSlotName(number(index))),
-      set = (index, value) => instance.setGlobal(index >>> 0, value >>> 0),
-      storage = world.storage;
+    const tokens = tokenizeNativeFESSoundConfiguration(source, world.profile).slice(1);
+    /** @param {number} index */
+    const bytes = (index) => instance.argumentBytes(tokens[index]);
+    /** @param {number} index */
+    const number = (index) => instance.value(decoder.decode(bytes(index))) | 0;
+    /** @param {number} index */
+    const name = (index) => nativeSavePath(directory, nativeSaveSlotName(number(index)));
+    /**
+     * @param {number} index
+     * @param {number} value
+     */
+    const set = (index, value) => instance.setGlobal(index >>> 0, value >>> 0);
+    const storage = world.storage;
     if (!tokens.length) return 0;
     if (command === 'datasave') {
       if (tokens.length < 2 || !number(1)) return 0;
@@ -238,6 +326,7 @@ export class NativeSaveSlots {
             ? tokens.slice(1).map((_, index) => number(index + 1))
             : slotRange(number(1), number(2));
       if (command === 'sortsave' && slots.length < 2) return 0;
+      /** @type {SaveSlotRow[]} */
       const rows = [];
       for (const slot of slots) {
         const info = await storage.stat?.(nativeSavePath(directory, nativeSaveSlotName(slot)));
@@ -248,6 +337,7 @@ export class NativeSaveSlots {
         });
       }
       if (command === 'newsave') {
+        /** @type {SaveSlotRow | null} */
         let latest = null;
         for (const row of rows) if (row.exists && (!latest || row.time > latest.time)) latest = row;
         set(destination, latest?.slot ?? -1);

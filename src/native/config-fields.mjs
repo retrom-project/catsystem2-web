@@ -159,6 +159,7 @@ export class NativeConfigurationFields {
       enumerable: true,
       get: () => this.candidates,
     });
+    /** @type {import('../../types/world.d.ts').NativeConfigurationLanguage | undefined} */
     this.language = abi.configuration.language
       ? { default: 0, ui: 0, main: 0, sub: 0xffffffff, entries: [], optionTable: '' }
       : undefined;
@@ -259,6 +260,7 @@ export class NativeConfigurationFields {
     this.systemVoice = new Uint8Array(systemVoiceRows * 68);
     this.sysplay = new Uint32Array(this.systemVoice.buffer, systemVoiceRows * 32, systemVoiceRows);
     this.sysplay.fill(1);
+    /** @type {import('../../types/world.d.ts').NativeConfigurationKeys} */
     this.keys = { rows: Array.from({ length: keyRows }, (_, i) => this.keyRow(i)) };
     Object.defineProperty(this.keys, 'enableJoypad', {
       enumerable: true,

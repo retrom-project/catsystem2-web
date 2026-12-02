@@ -73,6 +73,16 @@ export class Stage {
       toneTables: {},
       motionPending: new Set(),
     });
+    /** @type {number} */
+    this.frame;
+    /** @type {Record<string, import('../types/world.d.ts').StageActorRecord>} */
+    this.actors;
+    /** @type {Set<string>} */
+    this.unsupported;
+    /** @type {import('./motion/library.mjs').MotionLibrary | null | undefined} */
+    this.motionLibrary;
+    /** @type {((request: unknown) => unknown) | undefined} */
+    this.imageLoaded;
   }
   configureVRAM(xml) {
     if (Object.values(this.planes).some((p) => p.pictures.length))

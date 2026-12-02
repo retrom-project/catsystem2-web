@@ -1,12 +1,30 @@
 // SPDX-License-Identifier: MPL-2.0
+// @ts-check
+/** @typedef {import('../../types/engine.d.ts').SceneWorkerKind} SceneWorkerKind */
+/** @typedef {import('../../types/engine.d.ts').SceneWorkerLease} SceneWorkerLease */
+/** @typedef {import('../../types/engine.d.ts').SceneWorkerPool} SceneWorkerPool */
+
+/** @type {Record<SceneWorkerKind, URL>} */
 const entryPoints = {
   model: new URL('../emote/psz-worker.mjs', import.meta.url),
   image: new URL('./hg3-prepare-worker.mjs', import.meta.url),
 };
 
+/**
+ * @param {Worker} worker
+ * @param {unknown} data
+ * @param {Transferable[]} transfer
+ * @param {AbortSignal} signal
+ * @returns {Promise<unknown>}
+ */
 function exchange(worker, data, transfer, signal) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
+    /**
+     * @template T
+     * @param {(value: T) => void} complete
+     * @param {T} value
+     */
     const finish = (complete, value) => {
       signal.removeEventListener('abort', abort);
       worker.onmessage = worker.onerror = worker.onmessageerror = null;
@@ -31,15 +49,23 @@ function exchange(worker, data, transfer, signal) {
 class SceneWorker {
   #worker;
   #stopped = new AbortController();
+  /** @type {SceneWorkerLease | null} */
   #lease = null;
   #sending = false;
 
+  /** @param {SceneWorkerKind} kind */
   constructor(kind) {
     this.#worker = new Worker(entryPoints[kind], { type: 'module' });
   }
   get enabled() {
     return !this.#stopped.signal.aborted;
   }
+  /**
+   * @param {unknown} data
+   * @param {Transferable[]} transfer
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<unknown>}
+   */
   async send(data, transfer, signal) {
     if (this.#sending) throw new Error('A scene preparation worker request is already active');
     this.#sending = true;
@@ -59,8 +85,13 @@ class SceneWorker {
       this.#sending = false;
     }
   }
+  /**
+   * @param {boolean} retain
+   * @returns {SceneWorkerLease | null}
+   */
   acquire(retain) {
     if (!this.enabled || this.#lease || this.#sending) return null;
+    /** @type {SceneWorkerLease} */
     const lease = {
       send: (data, transfer, signal) => {
         if (this.#lease !== lease) throw new Error('Scene preparation worker was released');
@@ -83,10 +114,13 @@ class SceneWorker {
 }
 
 class PreparedSceneWorkers {
+  /** @type {Map<SceneWorkerKind, SceneWorker>} */
   #workers = new Map();
+  /** @type {AbortSignal | undefined} */
   #signal;
   #abort = () => this.close();
 
+  /** @param {AbortSignal} [signal] */
   constructor(signal) {
     this.#signal = signal;
     signal?.addEventListener('abort', this.#abort, { once: true });
@@ -95,7 +129,7 @@ class PreparedSceneWorkers {
     if (typeof Worker !== 'function') return;
     const timeout = AbortSignal.timeout?.(5000);
     await Promise.all(
-      Object.keys(entryPoints).map(async (kind) => {
+      /** @type {SceneWorkerKind[]} */ (Object.keys(entryPoints)).map(async (kind) => {
         try {
           const worker = new SceneWorker(kind);
           this.#workers.set(kind, worker);
@@ -106,9 +140,17 @@ class PreparedSceneWorkers {
       }),
     );
   }
+  /**
+   * @param {SceneWorkerKind} kind
+   * @returns {boolean}
+   */
   enabled(kind) {
     return this.#workers.get(kind)?.enabled ?? false;
   }
+  /**
+   * @param {SceneWorkerKind} kind
+   * @returns {SceneWorkerLease | null}
+   */
   acquire(kind) {
     return this.#workers.get(kind)?.acquire(true) ?? null;
   }
@@ -119,6 +161,10 @@ class PreparedSceneWorkers {
   }
 }
 
+/**
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<SceneWorkerPool>}
+ */
 export async function prepareSceneWorkerPool(signal) {
   signal?.throwIfAborted();
   const workers = new PreparedSceneWorkers(signal);
@@ -132,6 +178,11 @@ export async function prepareSceneWorkerPool(signal) {
   }
 }
 
+/**
+ * @param {{ sceneWorkers?: SceneWorkerPool | null; prepareSceneWorkers?: boolean }} world
+ * @param {SceneWorkerKind} kind
+ * @returns {boolean}
+ */
 export function canPrepareSceneWorker(world, kind) {
   return (
     world.sceneWorkers?.enabled(kind) ??
@@ -139,6 +190,11 @@ export function canPrepareSceneWorker(world, kind) {
   );
 }
 
+/**
+ * @param {{ sceneWorkers?: SceneWorkerPool | null; prepareSceneWorkers?: boolean }} world
+ * @param {SceneWorkerKind} kind
+ * @returns {SceneWorkerLease | null}
+ */
 export function acquireSceneWorker(world, kind) {
   if (world.sceneWorkers) return world.sceneWorkers.acquire(kind);
   return canPrepareSceneWorker(world, kind) ? new SceneWorker(kind).acquire(false) : null;

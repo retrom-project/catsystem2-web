@@ -7,10 +7,13 @@
 在日常提交与 CI 中，优先运行不依赖私有游戏资源的基础门禁：
 
 ```sh
-npm run check         # 源码边界检查、测试分组检查、ESLint、Prettier
+npm run typecheck     # TypeScript 增量静态类型检查（tsc --noEmit）
+npm run check         # 源码边界检查、测试分组检查、类型检查、ESLint、Prettier
 npm run test:js       # 纯 JS / golden 单元测试
 npm run build         # 验证 standalone 产物打包
 ```
+
+静态类型检查通过根目录 `tsconfig.json`（`allowJs: true`、`checkJs: false`、`strict: true`、`noEmit: true`）以增量方式运行，不引入编译或打包步骤：共享领域类型声明集中在 `types/*.d.ts`（含 `types/abi.d.ts` 与在编译期校验 `src/engine.mjs` / `src/files.mjs` 导出满足 `retrom-runtime` 宿主契约的 `types/host-contract-check.d.ts`），源码模块通过在文件头添加 `// @ts-check` 并配合 JSDoc 注释按需接入。`tsconfig.json` 与 `types/*.d.ts` 仅用于开发与 CI 检查，不会进入 `dist/`。
 
 如果修改了 `scripts/fes-audit.contracts.json` 或 FES 契约，可同步校验契约矩阵：
 

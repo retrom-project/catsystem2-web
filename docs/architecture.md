@@ -25,6 +25,13 @@ JavaScript 实现组成；图像与界面由 `StageRenderer` 承接，音视频�
 共同使用普通 JavaScript owner；不隐式打开原进程。当前唯一实际 ESM 图同时用于源码
 门禁和 standalone 文件计划，发行不复制整个 `src`/`web` 或 oracle 后端。
 
+原生 ABI 数据以 `src/native/abi/semantics.mjs` 作为统一门面，将各语义分表与版本映射
+拆分为 `src/native/abi/semantics/` 下的无环子模块，供 `src/native/abi/index.mjs` 与
+静态校验复用。静态类型检查采用零构建增量方案：`tsconfig.json` 开启 `noEmit: true`、
+`allowJs: true`、`checkJs: false` 与 `strict: true`，结合 `types/*.d.ts` 领域声明和
+模块级 `// @ts-check` JSDoc 在开发与 CI 阶段校验公共 API、宿主契约与核心模块；
+类型检查范围排除 `oracle/`，且 `tsconfig.json` 与 `types/` 均不进入 `dist/` 产物。
+
 原进程、Win32/Cpp 对象视图、PE/x86/Unicorn 和物理 checkpoint 消费位于 `oracle/`。
 研究工具或测试必须显式提供该 adapter；普通应用不提供它。它不替代普通 VM 内存、
 NativeBufferMemory、JS 数据句柄、配置、真实模块版本资源或媒体别名的所有权。
