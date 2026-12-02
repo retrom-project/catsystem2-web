@@ -30,6 +30,11 @@ JavaScript 实现组成；图像与界面由 `StageRenderer` 承接，音视频�
 静态校验复用。静态类型检查采用零构建增量方案：`tsconfig.json` 开启 `noEmit: true`、
 `allowJs: true`、`checkJs: false` 与 `strict: true`，结合 `types/*.d.ts` 领域声明和
 模块级 `// @ts-check` JSDoc 在开发与 CI 阶段校验公共 API、宿主契约与核心模块；
+`tests/type-contracts/*.ts` 的编译期正反例也由普通 `npm run typecheck`（及 `npm run check`）
+检查；这些模块不运行、不产出 JavaScript。NativeReply 区分结果与 void 控制码，KCS 的
+任务与 checkpoint 生产者使用同一组声明，资源句柄对已建模标签保留值类型、对未知资源和
+解码后的 codec payload 保留 `unknown`。FES 对象种类从实际 factory catalogue 派生，
+对象索引和引擎消费使用实际模型。仍未迁移的业务实现和扩展 payload 不能据此视为完全受检查。
 类型检查范围排除 `oracle/`，且 `tsconfig.json` 与 `types/` 均不进入 `dist/` 产物。
 
 原进程、Win32/Cpp 对象视图、PE/x86/Unicorn 和物理 checkpoint 消费位于 `oracle/`。

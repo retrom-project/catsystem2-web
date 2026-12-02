@@ -8,6 +8,12 @@ import { FES_M2_VERBS } from '../native/emote-fes.mjs';
 import { fesNarrowText } from './tokens.mjs';
 
 export class FESObject {
+  /**
+   * @param {import('../../types/world.d.ts').FESObjectType} type
+   * @param {string} baseName
+   * @param {number | null} index
+   * @param {number} handle
+   */
   constructor(type, baseName, index, handle) {
     if (!Object.hasOwn(FES_OBJECT_TYPES, type)) throw new Error(`Unknown FES object type ${type}`);
     Object.assign(this, {
@@ -72,6 +78,20 @@ export class FESObject {
       motionDelay: 0,
       slot: null,
     });
+    /** @type {import('../../types/world.d.ts').FESObjectType} */
+    this.type;
+    /** @type {number} */
+    this.nativeType;
+    /** @type {string} */
+    this.baseName;
+    /** @type {number | null} */
+    this.index;
+    /** @type {number} */
+    this.handle;
+    /** @type {string} */
+    this.key;
+    /** @type {string} */
+    this.text;
   }
   get currentID() {
     if (this.idIndex < 0) return this.idIndex;
@@ -100,6 +120,10 @@ export class FESObject {
       });
     return this.motionTarget;
   }
+  /**
+   * @param {number} frame
+   * @returns {number}
+   */
   reveal(frame) {
     return this.style.revealFrame
       ? Math.min(
