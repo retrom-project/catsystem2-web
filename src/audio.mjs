@@ -16,6 +16,37 @@ import {
 const isVoice = (channel) =>
   channel.group === 'voice' || (channel.group === 'native' && channel.nativeCategory === 'voice');
 const nativeCategories = new Set([null, 'bgm', 'se', 'voice', 'sysvoice']);
+// Keep the existing browser Vorbis waveform. Its signed-16 projection owns the
+// native byte/queue accounting; it is not a native Vorbis decoder claim.
+const browserVorbisPCM = (metadata, pcm, buffer) => {
+  if (
+    !(
+      metadata?.codec === 'ogg' &&
+      pcm?.precision === 'browser-decoder' &&
+      metadata.bitsPerSample === 16 &&
+      [1, 2].includes(metadata.channels) &&
+      metadata.channels === buffer.numberOfChannels &&
+      metadata.channels === pcm.channels &&
+      metadata.sampleRate === buffer.sampleRate &&
+      metadata.sampleRate === pcm.sampleRate &&
+      Number.isSafeInteger(metadata.sampleFrames) &&
+      metadata.sampleFrames > 0 &&
+      metadata.sampleFrames <= buffer.length &&
+      buffer.length - metadata.sampleFrames <= 8192 &&
+      metadata.pcmBytes === metadata.sampleFrames * metadata.channels * 2 &&
+      pcm.pcm.length === buffer.length * metadata.channels * 2
+    )
+  )
+    return false;
+  // Vorbis I blocks are at most 8192 frames. Admit only a silent decoded tail
+  // beyond the container granule; missing frames and nonzero excess stay guarded.
+  return Array.from({ length: metadata.channels }, (_, c) =>
+    buffer
+      .getChannelData(c)
+      .subarray(metadata.sampleFrames)
+      .every((sample) => sample === 0),
+  ).every(Boolean);
+};
 const validNativeCompletion = (channel) =>
   channel.nativeCompleted === undefined ||
   (channel.nativeCompleted === true &&
@@ -263,6 +294,20 @@ export class AudioMixer {
     return buffer ? { buffer, metadata: this.sourceMetadata.get(buffer) } : null;
   }
   createNativeDecoderBuffer(key, buffer, pcm, state, file) {
+    const sourceBuffer = buffer,
+      sourcePCMView = pcm,
+      metadata = this.sourceMetadata.get(buffer),
+      browserVorbis = browserVorbisPCM(metadata, pcm, buffer);
+    if (browserVorbis && buffer.length !== metadata.sampleFrames) {
+      buffer = this.context.createBuffer(pcm.channels, metadata.sampleFrames, pcm.sampleRate);
+      for (let c = 0; c < pcm.channels; c++)
+        buffer
+          .getChannelData(c)
+          .set(sourceBuffer.getChannelData(c).subarray(0, metadata.sampleFrames));
+      pcm = sourcePCM(new Uint8Array(), metadata, buffer, { lazy: true });
+      this.pcmSources.set(buffer, pcm);
+      this.sourceRates.set(buffer, pcm.sampleRate);
+    }
     const windows = new NativePCMWindows(pcm);
     let prepared = buffer;
     if (state.mode === 'stream') {
@@ -290,11 +335,17 @@ export class AudioMixer {
       const view = new DataView(data.buffer);
       for (let c = 0; c < pcm.channels; c++) {
         const plane = prepared.getChannelData(c);
-        for (let i = 0; i < frames; i++)
-          plane[i] =
-            pcm.bitsPerSample === 8
-              ? (data[i * stride + c] - 128) / 128
-              : view.getInt16(i * stride + c * 2, true) / 32768;
+        if (browserVorbis)
+          plane.set(
+            buffer.getChannelData(c).subarray(0, frames - prefix / stride),
+            prefix / stride,
+          );
+        else
+          for (let i = 0; i < frames; i++)
+            plane[i] =
+              pcm.bitsPerSample === 8
+                ? (data[i * stride + c] - 128) / 128
+                : view.getInt16(i * stride + c * 2, true) / 32768;
       }
       const projected = { ...pcm, pcm: data };
       this.pcmSources.set(prepared, projected);
@@ -304,7 +355,8 @@ export class AudioMixer {
       state.activity = windows.snapshot();
     }
     this.nativeDecoderBuffers.set(key, {
-      sourceBuffer: buffer,
+      sourceBuffer,
+      sourcePCMView,
       pcm,
       buffer: prepared,
       state,
@@ -340,7 +392,8 @@ export class AudioMixer {
           metadata.formatTag === 1 &&
           [8, 16].includes(metadata.bitsPerSample) &&
           pcm.precision === 'source-pcm') ||
-        (this.nativeMSADPCM && metadata.nativeMSADPCM && pcm.precision === 'native-ms-adpcm')
+        (this.nativeMSADPCM && metadata.nativeMSADPCM && pcm.precision === 'native-ms-adpcm') ||
+        browserVorbisPCM(metadata, pcm, buffer)
       )
     )
       throw new Error('Native decoder option requires its owning codec implementation');
@@ -379,7 +432,7 @@ export class AudioMixer {
     return this.createNativeDecoderBuffer(
       key,
       record.sourceBuffer,
-      record.pcm,
+      record.sourcePCMView,
       {
         mode: state.mode,
         capacity: state.capacity,
