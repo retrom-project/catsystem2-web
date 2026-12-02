@@ -282,10 +282,9 @@ function soundLevels(base) {
 
 /** @param {ContractReader} reader */
 function voiceSelector(reader) {
-  const receiver = reader.inspection.rawFromVA(reader.roles.get('m2Receiver') ?? 0);
   if (
     !reader.match(reader.inspection.slotOffset(961), code.main961) ||
-    reader.find(code.m2ExtendedDispatch, receiver, receiver + 4096) < 0
+    !reader.callee('m2ExtendedDispatch', code.m2ExtendedDispatch)
   )
     return false;
   const cases = reader.inspection.rawFromVA(reader.roles.get('m2ExtendedCases') ?? 0),
@@ -475,7 +474,9 @@ function modelCommands(base) {
         !reader.match(receiver + 2636, code.emoteReceiverReturn)
       )
         continue;
-      if (reader.find(code.m2ExtendedDispatch, receiver, receiver + 4096) < 0) continue;
+      // The receiver's actual range branch owns this dispatch. A matching
+      // block elsewhere in the scan window cannot replace a broken live switch.
+      if (!reader.callee('m2ExtendedDispatch', code.m2ExtendedDispatch)) continue;
       const table = reader.inspection.rawFromVA(reader.roles.get('m2ExtendedCases') ?? 0),
         at = table + (message - 487) * 4;
       if (

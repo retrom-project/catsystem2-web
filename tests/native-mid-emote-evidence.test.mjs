@@ -128,6 +128,30 @@ test(
   },
 );
 
+test(
+  'dead code cannot replace the receiver’s actual extended-dispatch branch',
+  { skip: !root },
+  async () => {
+    const data = await original(68),
+      pe = readPE(data),
+      receiver = pe.offset(0x4f6750),
+      dispatch = pe.offset(0x4f6b3f),
+      block = data.subarray(dispatch, dispatch + 22);
+    const broken = field(data, 0x4f6b47, 22, 0);
+    for (const delta of [2800, 3000, 3200, 3400, 3600, 3800]) {
+      const copy = Buffer.from(broken);
+      block.copy(copy, receiver + delta);
+      const evidence = proof(copy);
+      assert.equal(evidence.driver, true);
+      assert.equal(evidence.soundLevels, true);
+      assert.equal(evidence.voiceSelector, false);
+      for (const id of modelSlots)
+        assert.equal(evidence.mainSlots.includes(id), false, `decoy ${delta} slot ${id}`);
+      for (const id of globalSlots) assert.equal(evidence.mainSlots.includes(id), true);
+    }
+  },
+);
+
 test('model ability proof does not select a version-resource label', { skip: !root }, async () => {
   const data = await original(68),
     copy = Buffer.from(data),
