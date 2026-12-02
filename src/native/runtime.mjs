@@ -69,6 +69,7 @@ export class NativeRuntime {
       abiObservation ?? runtimeNativeABIObservation(profile),
       services.diagnostic,
     );
+    this.observeABI = Boolean(this.abiObservations.origin);
     this.tables = new Map(
       Object.keys(abi.tables).map((table) => [table, nativeCatalog(profile, table)]),
     );
@@ -100,6 +101,7 @@ export class NativeRuntime {
     });
     this.services.imageDataBuffers = () => this.imageDataBuffers;
     this.scheduler = new KCSScheduler({
+      nativeCallSites: this.observeABI,
       shared,
       budget,
       load: async (name) => {
@@ -286,23 +288,32 @@ export class NativeRuntime {
     return true;
   }
   native(table, id, args, machine, task, scheduler, site) {
-    const entry = this.tables.get(table)?.[id],
-      canonicalID = entry?.canonicalID ?? id,
-      observation = this.abiObservations.begin(
-        table,
-        entry,
-        machine,
-        task,
-        scheduler,
-        site,
-        entry?.status === 'reserved' || entry?.status === 'constant-zero'
-          ? entry.status
-          : this.handlers.has(`${table}:${canonicalID}`)
-            ? 'registered-handler'
-            : 'builtin',
-      );
+    let observation;
+    if (this.observeABI && site) {
+      try {
+        const entry = this.tables.get(table)?.[id],
+          canonicalID = entry?.canonicalID ?? id;
+        observation = this.abiObservations.begin(
+          table,
+          entry,
+          machine,
+          task,
+          scheduler,
+          site,
+          entry?.status === 'unknown'
+            ? 'existing-unknown-guard'
+            : entry?.status === 'reserved' || entry?.status === 'constant-zero'
+              ? entry.status
+              : this.handlers.has(`${table}:${canonicalID}`)
+                ? 'registered-handler'
+                : 'builtin',
+        );
+      } catch {
+        // Observation must never become an admission or execution failure.
+      }
+    }
     const annotate = (error) => {
-      this.abiObservations.finish(observation, null, true);
+      if (observation) this.finishABIObservation(observation, null, true);
       error.details ??= {
         profile: this.profile,
         table,
@@ -317,8 +328,10 @@ export class NativeRuntime {
     };
     try {
       const reply = this.dispatchNative(table, id, args, machine, task, scheduler);
+      if (!observation)
+        return reply && typeof reply.then === 'function' ? reply.catch(annotate) : reply;
       const complete = (value) => {
-        this.abiObservations.finish(observation, value);
+        this.finishABIObservation(observation, value);
         return value;
       };
       return reply && typeof reply.then === 'function'
@@ -326,6 +339,13 @@ export class NativeRuntime {
         : complete(reply);
     } catch (error) {
       return annotate(error);
+    }
+  }
+  finishABIObservation(observation, reply, failed = false) {
+    try {
+      this.abiObservations.finish(observation, reply, failed);
+    } catch {
+      // Keep the original native result/error even if observation is broken.
     }
   }
   dispatchNative(table, id, args, machine, task, scheduler) {

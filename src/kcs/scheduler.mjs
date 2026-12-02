@@ -26,12 +26,14 @@ export class KCSScheduler {
     load,
     native,
     diagnostic,
+    nativeCallSites = false,
     shared = new Uint8Array(1024 * 1024),
     budget = 5000000 /* instruction budget  */,
   }) {
     this.load = load;
     this.dispatch = native;
     this.diagnostic = diagnostic;
+    this.nativeCallSites = nativeCallSites;
     this.shared = shared;
     this.budget = budget;
     this.programs = new Map();
@@ -73,6 +75,7 @@ export class KCSScheduler {
     task.machine = new KCSMachine(
       program,
       {
+        nativeCallSites: this.nativeCallSites,
         native: (nativeID, args, machine, site) => this.native(task, nativeID, args, machine, site),
         diagnostic: (detail) => this.diagnostic?.(detail, task),
       },
@@ -323,6 +326,7 @@ export class KCSScheduler {
         task.machine.bindShared(task.defaultSharedBinding);
       }
       task.machine.host = {
+        nativeCallSites: this.nativeCallSites,
         native: (id, args, machine, site) => this.native(task, id, args, machine, site),
         diagnostic: (detail) => this.diagnostic?.(detail, task),
       };

@@ -654,11 +654,9 @@ export class KCSMachine {
           args = new Array(argc);
         for (let i = 0; i < argc; i++) args[i] = this.load(this.sp + i * 4);
         if (!this.host?.native) throw new Error(`KCS native host absent for ${id.toString(16)}`);
-        const reply = this.host.native(id, args, this, {
-          id,
-          pc: instructionPC,
-          argumentWords: argc,
-        });
+        const reply = this.host.nativeCallSites
+          ? this.host.native(id, args, this, { id, pc: instructionPC, argumentWords: argc })
+          : this.host.native(id, args, this);
         next = this.completeNative(reply, instructionPC, next, count, { id, args });
         break;
       }

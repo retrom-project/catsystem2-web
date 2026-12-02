@@ -142,12 +142,13 @@ test('structural fallback preserves canonical aliases and observes actual inheri
   assert.equal(records[0].dispatch, 'registered-handler');
   assert.equal(records[0].semantic, abi.tables.main.entries[948].name);
   for (const record of records.slice(1)) {
-    assert.ok(record.reasons.includes('unverified-stub-semantics'));
+    assert.ok(record.lowConfidence.includes('unverified-stub-semantics'));
+    assert.equal(record.wouldBlock, false);
     assert.equal(record.dispatch, record.status);
   }
 });
 
-test('unexecuted branches and existing unknown-slot protection produce no would-block receipt', async () => {
+test('unexecuted branches produce no receipt and unknown protection stays separate from would-block', async () => {
   const runtime = await runtimeFor(structural(), [[59], [43, 156, 0]]);
   await runtime.spawn('unreached.kcs');
   await runtime.tick();
@@ -158,7 +159,110 @@ test('unexecuted branches and existing unknown-slot protection produce no would-
   const blocked = await runtimeFor(structural(), calls(unknown));
   await blocked.spawn('unknown.kcs');
   await assert.rejects(blocked.tick(), UnsupportedKCSNative);
-  assert.deepEqual(blocked.abiObservations.snapshot().records, []);
+  const snapshot = blocked.abiObservations.snapshot();
+  assert.equal(snapshot.observed.calls, 1);
+  assert.equal(snapshot.records[0].existingProtection, 'unknown-slot');
+  assert.equal(snapshot.wouldBlock.records.length, 0);
+});
+
+test('inherited stable contracts are sampled separately from proposed blocking conditions', async () => {
+  const runtime = await runtimeFor(structural(), calls(17));
+  runtime.register('main', 17, () => nativeReply(1, 19));
+  const task = await runtime.spawn('shared.kcs');
+  await runtime.tick();
+  const snapshot = runtime.abiObservations.snapshot();
+  assert.equal(task.machine.pop(), 19);
+  assert.equal(snapshot.observed.calls, 1);
+  assert.equal(snapshot.records[0].type, 'native-abi-observed');
+  assert.equal(
+    snapshot.records[0].evidence.inheritedDeclaration.reuse,
+    'registered-family-contract',
+  );
+  assert.equal(snapshot.wouldBlock.calls, 0);
+  assert.deepEqual(snapshot.wouldBlock.records, []);
+  assert.deepEqual(runtime.abiObservations.snapshot({ details: false }).records, []);
+});
+
+test('an inherited slot outside the actual shorter executable table is an explicit proposed gate', async () => {
+  const runtime = await runtimeFor(structural({ mainCount: 1003 }), calls(1006));
+  runtime.register('main', 1006, () => nativeReply(2));
+  await runtime.spawn('outside-source-table.kcs');
+  await runtime.tick();
+  const snapshot = runtime.abiObservations.snapshot();
+  assert.equal(snapshot.wouldBlock.calls, 1);
+  assert.ok(snapshot.wouldBlock.records[0].reasons.includes('outside-executable-table'));
+});
+
+test('broken begin, finish and diagnostic subscribers cannot change normal VM execution', async () => {
+  for (const broken of ['begin', 'finish', 'diagnostic', 'async-diagnostic']) {
+    const runtime = await runtimeFor(structural(), calls(156), {
+      diagnostic:
+        broken === 'async-diagnostic'
+          ? async () => {
+              throw new Error('observer only');
+            }
+          : () => {
+              if (broken === 'diagnostic') throw new Error('observer only');
+            },
+    });
+    if (broken === 'begin' || broken === 'finish')
+      runtime.abiObservations[broken] = () => {
+        throw new Error('observer only');
+      };
+    let reached = 0;
+    runtime.register('main', 156, async () => {
+      reached++;
+      return nativeReply(2);
+    });
+    const task = await runtime.spawn(`${broken}.kcs`);
+    await runtime.tick();
+    assert.equal(reached, 1);
+    assert.equal(task.status, 'finished');
+  }
+});
+
+test('exact profiles skip observation queries, call-site allocation and extra promise completion', async () => {
+  const runtime = new NativeRuntime({
+    profile: 'sdk-4.01-engine-2.6.1.74',
+    read: async () => kcsProgram(calls(156)),
+  });
+  assert.equal(runtime.scheduler.nativeCallSites, false);
+  runtime.abiObservations.begin = () => {
+    throw new Error('unexpected observation');
+  };
+  runtime.abiObservations.finish = () => {
+    throw new Error('unexpected completion');
+  };
+  runtime.register('main', 156, async () => nativeReply(2));
+  const task = await runtime.spawn('exact.kcs'),
+    hostNative = task.machine.host.native,
+    hostArgumentCounts = [];
+  task.machine.host.native = (...args) => {
+    hostArgumentCounts.push(args.length);
+    return hostNative(...args);
+  };
+  await runtime.tick();
+  assert.equal(task.status, 'finished');
+  assert.deepEqual(hostArgumentCounts, [3, 3]); // Async result resume keeps the old host contract.
+  runtime.tables.get = () => {
+    throw new Error('unexpected second table query');
+  };
+  const reply = nativeReply(2);
+  runtime.dispatchNative = () => reply;
+  assert.equal(runtime.native('main', 156, [], {}, {}, {}, { id: 156, pc: 0 }), reply);
+  let catches = 0;
+  const asyncReply = {
+    then() {
+      throw new Error('unexpected new Promise.then');
+    },
+    catch() {
+      catches++;
+      return this;
+    },
+  };
+  runtime.dispatchNative = () => asyncReply;
+  assert.equal(runtime.native('main', 156, [], {}, {}, {}, { id: 156, pc: 0 }), asyncReply);
+  assert.equal(catches, 1);
 });
 
 test('observation storage and diagnostic emission are bounded without changing native replies', async () => {

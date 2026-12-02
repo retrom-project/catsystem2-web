@@ -74,19 +74,26 @@ function slotAssessment(abi, origin, table, entry) {
       entry.id >= 1055,
     recognized =
       table === 'main' && entry.id === 1063 && origin.anchors?.hasUtf8FromCP932At1063 === true;
-  const reasons = [
-    origin.route === 'structural' ? 'unverified-structural-slot' : 'unverified-family-slot',
-  ];
+  const reasons = [],
+    lowConfidence = [
+      origin.route === 'structural' ? 'unverified-structural-slot' : 'unverified-family-slot',
+    ];
   if (modernTail && !recognized) reasons.push('table-length-semantic');
   if (entry.status === 'reserved' || entry.status === 'constant-zero')
-    reasons.push('unverified-stub-semantics');
+    lowConfidence.push('unverified-stub-semantics');
   if (localChecks.some((check) => check.status === 'missing')) reasons.push('missing-anchor');
   if (localChecks.some((check) => check.status === 'conflict')) reasons.push('conflicting-anchor');
+  if (origin.route === 'structural' && table === 'main' && entry.id >= origin.structure?.mainCount)
+    reasons.push('outside-executable-table');
+  if (entry.status === 'unknown') reasons.length = 0; // Already protected by the current dispatcher.
   return {
     canonicalID,
     semantic: entry.name,
     status: entry.status,
     reasons,
+    lowConfidence,
+    wouldBlock: reasons.length !== 0,
+    existingProtection: entry.status === 'unknown' ? 'unknown-slot' : null,
     evidence: {
       // This evidence belongs to the selected declaration, not the new EXE.
       inheritedDeclaration: {
@@ -94,6 +101,7 @@ function slotAssessment(abi, origin, table, entry) {
         evidence: entry.evidence ?? null,
         signatureReview: abi.tables[table].entries[entry.id].signature.review ?? null,
         provesCurrentBuild: false,
+        reuse: 'registered-family-contract',
       },
       mainCount: origin.anchors?.mainCount ?? origin.structure?.mainCount ?? null,
       structuralChecks: origin.structure ?? null,
@@ -134,6 +142,9 @@ const location = (task, machine, site) => ({
 export class NativeABIObservations {
   #records = new Map();
   #dropped = 0;
+  #calls = 0;
+  #wouldBlockCalls = 0;
+  #wouldBlockDropped = 0;
   constructor(abi, origin, diagnostic, limit = NATIVE_ABI_OBSERVATION_LIMIT) {
     if (!Number.isInteger(limit) || limit < 1 || limit > NATIVE_ABI_OBSERVATION_LIMIT)
       throw new Error('Invalid native ABI observation limit');
@@ -149,21 +160,25 @@ export class NativeABIObservations {
       site.pc !== machine.pc ||
       site.id !== entry?.id ||
       task.machine !== machine ||
-      scheduler.tasks.get(task.id) !== task ||
-      entry.status === 'unknown'
+      scheduler.tasks.get(task.id) !== task
     )
       return null;
     const key = `${table}:${entry.id}:${entry.canonicalID ?? entry.id}`,
       at = location(task, machine, site);
+    this.#calls++;
     let record = this.#records.get(key);
     if (!record) {
+      const assessment = slotAssessment(this.abi, this.origin, table, entry);
       if (this.#records.size === this.limit) {
         this.#dropped++;
+        if (assessment.wouldBlock) {
+          this.#wouldBlockCalls++;
+          this.#wouldBlockDropped++;
+        }
         return null;
       }
-      const assessment = slotAssessment(this.abi, this.origin, table, entry);
       record = {
-        type: 'native-abi-would-block',
+        type: assessment.wouldBlock ? 'native-abi-would-block' : 'native-abi-observed',
         mode: 'observe',
         blockingEnabled: false,
         route: this.origin.route,
@@ -178,6 +193,7 @@ export class NativeABIObservations {
         ...assessment,
         dispatch,
         confirmation: 'missing-evidence-only',
+        misdispatchConfirmed: false,
         first: at,
         last: at,
         calls: 0,
@@ -192,9 +208,17 @@ export class NativeABIObservations {
       // snapshot below remains available even without a diagnostic subscriber.
     }
     record.calls++;
+    if (record.wouldBlock) this.#wouldBlockCalls++;
     record.last = at;
     record.lastArgumentWords = site.argumentWords;
-    if (record.calls === 1) this.diagnostic?.(structuredClone(record));
+    if (record.calls === 1 && record.wouldBlock) {
+      try {
+        const pending = this.diagnostic?.(structuredClone(record));
+        if (pending && typeof pending.then === 'function') Promise.resolve(pending).catch(() => {});
+      } catch {
+        // A diagnostic subscriber cannot change VM behavior.
+      }
+    }
     return record;
   }
   finish(record, reply, error = false) {
@@ -202,14 +226,23 @@ export class NativeABIObservations {
     record.outcomes[error ? 'threw' : 'returned']++;
     if (!error) record.lastControl = reply.control;
   }
-  snapshot() {
+  snapshot({ details = true } = {}) {
+    const records = [...this.#records.values()],
+      wouldBlock = records.filter((record) => record.wouldBlock);
     return structuredClone({
       mode: 'observe',
       blockingEnabled: false,
       origin: this.origin,
       limit: this.limit,
       dropped: this.#dropped,
-      records: [...this.#records.values()],
+      observed: { calls: this.#calls, retainedSlots: records.length },
+      wouldBlock: {
+        calls: this.#wouldBlockCalls,
+        retainedSlots: wouldBlock.length,
+        dropped: this.#wouldBlockDropped,
+        records: wouldBlock,
+      },
+      records: details ? records : [],
     });
   }
 }
