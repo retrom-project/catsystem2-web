@@ -12,7 +12,7 @@
     "types": [],
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/**/*.mjs", "web/app.mjs", "types/**/*.d.ts"],
+  "include": ["src/**/*.mjs", "web/app.mjs", "types/**/*.d.ts", "tests/type-contracts/**/*.ts"],
   "exclude": [
     "dist",
     "node_modules",

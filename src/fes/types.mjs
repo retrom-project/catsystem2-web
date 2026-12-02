@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+// @ts-check
 // FES definition entries contain a u32 type and a 32-byte name.
 export const FES_OBJECT_TYPES = Object.freeze({
   CIMAGE: 1,
@@ -50,11 +51,13 @@ export const FES_OBJECT_DEFINITION_ORDER = Object.freeze([
 
 // Normal DEFINE compares the existing narrow names in the C locale. Keep the
 // factory catalogue authoritative; the declaration retains raw diagnostic text.
+/** @param {string} value */
 const asciiLower = (value) =>
     value.replace(/[A-Z]/g, (letter) => String.fromCharCode(letter.charCodeAt(0) + 32)),
   definitionNames = new Map(
     ['BASE', ...Object.keys(FES_OBJECT_TYPES)].map((name) => [asciiLower(name), name]),
   );
+/** @param {string} type */
 export function canonicalFESDefinitionType(type) {
   return definitionNames.get(asciiLower(type));
 }

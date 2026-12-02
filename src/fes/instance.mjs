@@ -105,8 +105,9 @@ export class FESInstance {
       dynamicDefinitions: [],
       declaredGroups: Object.create(null),
     });
+    /** @type {Map<string, FESObject>} */
     this.byKey = new Map();
-    /** @type {import('../../types/world.d.ts').FESObjectRecord[]} */
+    /** @type {FESObject[]} */
     this.objects;
     /** @type {number | null} */
     this.finished;

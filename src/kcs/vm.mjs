@@ -3,6 +3,9 @@
 // See docs/kcs-vm.md for addresses, the native oracle, and validation scope.
 import { encodeCP932 } from './strings.mjs';
 import { nativeDebugSymbol, nativeDebugValue } from './debug.mjs';
+import { nativeReply } from './native-reply.mjs';
+import { snapshotKCSMachine } from './checkpoint.mjs';
+export { nativeReply } from './native-reply.mjs';
 const operandCounts = new Uint8Array(69).fill(2);
 for (const op of [
   8, 12, 22, 23, 24, 25, 26, 37, 38, 39, 40, 41, 46, 47, 49, 50, 54, 55, 56, 57, 61, 66, 68,
@@ -25,19 +28,6 @@ export function floatBits(value) {
 export function bitsFloat(value) {
   view.setUint32(0, value, true);
   return view.getFloat32(0, true);
-}
-export function nativeReply(control, value, wait) {
-  if (!Number.isInteger(control) || control < 0 || control > 5)
-    throw new Error(`Invalid KCS native control ${control}`);
-  const returnsValue = control === 1 || control === 3;
-  if (returnsValue && !Number.isInteger(value))
-    throw new Error('A KCS result native must supply a 32-bit result');
-  if (!returnsValue && value !== undefined)
-    throw new Error('A void KCS native cannot supply a result');
-  const reply = { control };
-  if (returnsValue) reply.value = value >>> 0;
-  if (wait) reply.wait = wait;
-  return reply;
 }
 function arithmetic(op, a, b, left, right) {
   const floating = op >= 15 ? Boolean(left & 4) : Boolean((left | right) & 4);
@@ -176,6 +166,7 @@ export class KCSMachine {
     this.sharedBinding = binding;
     this.sharedStorage = null;
   }
+  /** @param {import('../../types/engine.d.ts').NativeVMHost | null | undefined} host */
   constructor(script, host, shared = new Uint8Array(1024 * 1024)) {
     this.script = script;
     this.host = host;
@@ -436,6 +427,7 @@ export class KCSMachine {
     }
     throw new Error('KCS unterminated string');
   }
+  /** @param {import('../../types/engine.d.ts').NativeReply} reply */
   completeNative(reply, instructionPC, next, count, call) {
     if (!reply || typeof reply !== 'object' || typeof reply.then === 'function')
       throw new Error(`KCS native ${call.id.toString(16)} must return an explicit control reply`);
@@ -842,29 +834,11 @@ export class KCSMachine {
       executed,
     };
   }
+  /** @returns {import('../../types/kcs.d.ts').KCSMachineCheckpoint} */
   snapshot() {
-    return {
-      memory: this.memory.slice(),
-      memoryID: this.memoryID,
-      blocks: this.blocks.map((block) => block.slice()),
-      blockIDs: this.blockIDs,
-      nextBlockID: this.nextBlockID,
-      pc: this.pc,
-      sp: this.sp,
-      floor: this.floor,
-      fp: this.fp,
-      depth: this.depth,
-      switchValue: this.switchValue,
-      halted: this.halted,
-      suspended: this.suspended,
-      waiting: structuredClone(this.waiting),
-      steps: this.steps,
-      debug: structuredClone(this.debug),
-      executionMode: this.executionMode,
-      debugBreakPC: this.debugBreakPC,
-      debugHook: this.debugHook,
-    };
+    return snapshotKCSMachine(this);
   }
+  /** @param {import('../../types/kcs.d.ts').KCSMachineCheckpoint} state */
   restore(state) {
     if (!(state.memory instanceof Uint8Array) || state.memory.length !== this.memory.length)
       throw new Error('KCS checkpoint memory does not match script');
