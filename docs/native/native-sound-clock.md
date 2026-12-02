@@ -44,12 +44,16 @@ The reader consumes that prefix before decoded samples, includes it in its total
 length, and does not replenish it when the compressed source rewinds.
 
 The browser Vorbis backend retains its `browser-decoder` precision. A prefix
-owner requires matching Vorbis container metadata, decoded source rate, mono or
-stereo layout, and matching frame/byte lengths. A decoded tail beyond the final
-granule is accepted only when it is entirely zero and no longer than one maximum
-[Vorbis I block](https://www.xiph.org/vorbis/doc/Vorbis_I_spec.html). That tail is
-removed before native capacity, loop, seek and completion accounting; a missing
-frame or nonzero tail remains guarded. Static playback copies the existing
+owner requires a complete single logical stream, valid page checksums and
+sequence, three ordered Vorbis headers, decoded source rate, mono or stereo
+layout, and matching frame/byte lengths. At least three packets on the first
+audio page exclude the separate initial-offset shape described by
+[Vorbis I encapsulation](https://www.xiph.org/vorbis/doc/Vorbis_I_spec.html).
+The final granule bounds the source even when decoded overlap after it is
+nonzero. Excess no longer than that stream's declared maximum block is removed
+before native capacity, loop, seek and completion accounting. Missing frames,
+chained streams and incomplete or ambiguous boundaries remain guarded.
+Static playback copies the existing
 floating-point waveform after the zeros; stream playback retains the source
 waveform through its final granule and uses the existing queue to delay its start. PCM byte projections still
 supply native activity and queue accounting. This adds no claim that browser

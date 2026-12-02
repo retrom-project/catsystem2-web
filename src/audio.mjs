@@ -3,7 +3,7 @@ import { Binary } from './binary.mjs';
 import { evaluate } from './fes/expression.mjs';
 import { readLoopPoints } from './native/loop-points.mjs';
 import { nativeSoundGain, nativeLoopFrames } from './native/sound-math.mjs';
-import { readAudioSource } from './native/audio-source.mjs';
+import { readAudioSource, readVorbisBoundary } from './native/audio-source.mjs';
 import { nativeSoundPanGains, nativeSoundPositionPan } from './native/sound-values.mjs';
 import { spatialPlaybackRate } from './native/audio-spatial.mjs';
 import {
@@ -18,9 +18,9 @@ const isVoice = (channel) =>
 const nativeCategories = new Set([null, 'bgm', 'se', 'voice', 'sysvoice']);
 // Keep the existing browser Vorbis waveform. Its signed-16 projection owns the
 // native byte/queue accounting; it is not a native Vorbis decoder claim.
-const browserVorbisPCM = (metadata, pcm, buffer) => {
-  if (
-    !(
+const browserVorbisPCM = (metadata, pcm, buffer, boundary) =>
+  Boolean(
+    boundary &&
       metadata?.codec === 'ogg' &&
       pcm?.precision === 'browser-decoder' &&
       metadata.bitsPerSample === 16 &&
@@ -31,22 +31,14 @@ const browserVorbisPCM = (metadata, pcm, buffer) => {
       metadata.sampleRate === pcm.sampleRate &&
       Number.isSafeInteger(metadata.sampleFrames) &&
       metadata.sampleFrames > 0 &&
+      metadata.sampleFrames === boundary.sampleFrames &&
+      metadata.sampleRate === boundary.sampleRate &&
+      metadata.channels === boundary.channels &&
       metadata.sampleFrames <= buffer.length &&
-      buffer.length - metadata.sampleFrames <= 8192 &&
+      buffer.length - metadata.sampleFrames <= boundary.maxBlockFrames &&
       metadata.pcmBytes === metadata.sampleFrames * metadata.channels * 2 &&
-      pcm.pcm.length === buffer.length * metadata.channels * 2
-    )
-  )
-    return false;
-  // Vorbis I blocks are at most 8192 frames. Admit only a silent decoded tail
-  // beyond the container granule; missing frames and nonzero excess stay guarded.
-  return Array.from({ length: metadata.channels }, (_, c) =>
-    buffer
-      .getChannelData(c)
-      .subarray(metadata.sampleFrames)
-      .every((sample) => sample === 0),
-  ).every(Boolean);
-};
+      pcm.pcm.length === buffer.length * metadata.channels * 2,
+  );
 const validNativeCompletion = (channel) =>
   channel.nativeCompleted === undefined ||
   (channel.nativeCompleted === true &&
@@ -159,6 +151,8 @@ export function sourceSampleRate(bytes) {
   return null;
 }
 export class AudioMixer {
+  #vorbisBoundaries = new WeakMap();
+
   constructor(game, context = new AudioContext(), { deferPlayback = false } = {}) {
     this.game = game;
     this.context = context;
@@ -247,6 +241,10 @@ export class AudioMixer {
     if (buffer.length * buffer.numberOfChannels > maxSamples) return null;
     this.sourceRates.set(buffer, sourceSampleRate(bytes) || buffer.sampleRate);
     this.sourceMetadata.set(buffer, readAudioSource(bytes, buffer));
+    if (this.sourceMetadata.get(buffer).codec === 'ogg') {
+      const boundary = readVorbisBoundary(bytes);
+      if (boundary) this.#vorbisBoundaries.set(buffer, boundary);
+    }
     const pcm = sourcePCM(bytes, this.sourceMetadata.get(buffer), buffer, { lazy: true });
     if (Number.isFinite(maxSamples)) {
       const windows = new NativePCMWindows(pcm);
@@ -297,7 +295,7 @@ export class AudioMixer {
     const sourceBuffer = buffer,
       sourcePCMView = pcm,
       metadata = this.sourceMetadata.get(buffer),
-      browserVorbis = browserVorbisPCM(metadata, pcm, buffer);
+      browserVorbis = browserVorbisPCM(metadata, pcm, buffer, this.#vorbisBoundaries.get(buffer));
     if (browserVorbis && buffer.length !== metadata.sampleFrames) {
       buffer = this.context.createBuffer(pcm.channels, metadata.sampleFrames, pcm.sampleRate);
       for (let c = 0; c < pcm.channels; c++)
@@ -393,7 +391,7 @@ export class AudioMixer {
           [8, 16].includes(metadata.bitsPerSample) &&
           pcm.precision === 'source-pcm') ||
         (this.nativeMSADPCM && metadata.nativeMSADPCM && pcm.precision === 'native-ms-adpcm') ||
-        browserVorbisPCM(metadata, pcm, buffer)
+        browserVorbisPCM(metadata, pcm, buffer, this.#vorbisBoundaries.get(buffer))
       )
     )
       throw new Error('Native decoder option requires its owning codec implementation');

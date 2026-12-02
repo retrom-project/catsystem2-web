@@ -3,9 +3,58 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NativePCMWindows, sourcePCM } from '../src/native/audio-pcm.mjs';
 import { AudioMixer } from '../src/audio.mjs';
+import { readVorbisBoundary } from '../src/native/audio-source.mjs';
 import { audioFixture, fixtureAudioBuffer } from './fixtures/audio-context.mjs';
 
-function browserVorbis(channels = 1, frames = 37, padding = 0) {
+// Authored container structure; the fixture decoder supplies its waveform.
+function sealOggPage(page) {
+  let crc = 0;
+  for (let i = 0; i < page.length; i++) {
+    crc ^= (i >= 22 && i < 26 ? 0 : page[i]) << 24;
+    for (let bit = 0; bit < 8; bit++) crc = (crc << 1) ^ (crc < 0 ? 0x04c11db7 : 0);
+  }
+  new DataView(page.buffer, page.byteOffset, page.byteLength).setUint32(22, crc >>> 0, true);
+  return page;
+}
+function vorbisContainer({ channels = 1, frames = 37, rate = 8000, firstPackets = 3 } = {}) {
+  const header = (type) => Uint8Array.of(type, ...new TextEncoder().encode('vorbis'));
+  const id = new Uint8Array(30);
+  id.set(header(1));
+  id[11] = channels;
+  new DataView(id.buffer).setUint32(12, rate, true);
+  id[28] = 0xb8;
+  id[29] = 1;
+  const page = (flags, sequence, granule, packets) => {
+    const size = 27 + packets.length + packets.reduce((n, p) => n + p.length, 0),
+      bytes = new Uint8Array(size),
+      view = new DataView(bytes.buffer);
+    bytes.set(new TextEncoder().encode('OggS'));
+    bytes[5] = flags;
+    view.setBigUint64(6, BigInt(granule), true);
+    view.setUint32(14, 4123, true);
+    view.setUint32(18, sequence, true);
+    bytes[26] = packets.length;
+    let at = 27 + packets.length;
+    for (let i = 0; i < packets.length; i++) {
+      bytes[27 + i] = packets[i].length;
+      bytes.set(packets[i], at);
+      at += packets[i].length;
+    }
+    return sealOggPage(bytes);
+  };
+  return new Uint8Array([
+    ...page(2, 0, 0, [id]),
+    ...page(0, 1, 0, [header(3), header(5)]),
+    ...page(
+      4,
+      2,
+      frames,
+      Array.from({ length: firstPackets }, () => Uint8Array.of(0, 12)),
+    ),
+  ]);
+}
+
+async function browserVorbis(channels = 1, frames = 37, padding = 0, options = {}) {
   const { mixer, context } = audioFixture(),
     buffer = fixtureAudioBuffer(channels, frames + padding, 8000),
     metadata = {
@@ -20,19 +69,61 @@ function browserVorbis(channels = 1, frames = 37, padding = 0) {
     buffer
       .getChannelData(c)
       .set(Float32Array.from({ length: frames }, (_, i) => ((i % 13) - 6) / (19 + c)));
-  const pcm = sourcePCM(new Uint8Array(), metadata, buffer, { lazy: true });
+  for (let c = 0; c < channels; c++) buffer.getChannelData(c).fill(0.25 + c / 10, frames);
+  const bytes = vorbisContainer({ channels, frames, ...options });
+  context.decodeAudioData = async () => buffer;
+  assert.equal(await mixer.decodeBuffer(bytes), buffer);
+  const pcm = mixer.pcmSources.get(buffer);
   mixer.rememberBuffer('owned.ogg', buffer);
   mixer.sourceMetadata.set(buffer, metadata);
-  mixer.pcmSources.set(buffer, pcm);
   return { mixer, context, buffer, metadata, pcm };
 }
+
+test('Vorbis boundary proof rejects incomplete, chained and nonzero-origin container shapes', () => {
+  const good = vorbisContainer();
+  assert.deepEqual(readVorbisBoundary(good), {
+    channels: 1,
+    sampleRate: 8000,
+    sampleFrames: 37,
+    maxBlockFrames: 2048,
+  });
+  for (const changed of [
+    good.subarray(0, good.length - 1),
+    new Uint8Array([...good, ...good]),
+    vorbisContainer({ firstPackets: 2 }),
+    vorbisContainer({ frames: 0 }),
+    vorbisContainer({ channels: 3 }),
+  ])
+    assert.equal(readVorbisBoundary(changed), null);
+  for (const [pageStart, offset, value] of [
+    [0, 56, 0xe8], // invalid block size
+    [0, 35, 1], // unsupported codec version
+    [0, 57, 0], // identification framing
+    [58, 18, 7], // missing page
+    [58, 14, 8], // another logical stream
+    [58, 6, 1], // header granule
+    [58, 30, 7], // wrong comment signature
+    [101, 5, 0], // no end-of-stream
+    [101, 5, 5], // unfinished continuation
+    [101, 30, 1], // non-audio packet after headers
+  ]) {
+    const changed = good.slice(),
+      end = pageStart === 0 ? 58 : pageStart === 58 ? 101 : good.length;
+    changed[pageStart + offset] = value;
+    sealOggPage(changed.subarray(pageStart, end));
+    assert.equal(readVorbisBoundary(changed), null, `${pageStart}+${offset}`);
+  }
+  const badCRC = good.slice();
+  badCRC[badCRC.length - 1] ^= 1;
+  assert.equal(readVorbisBoundary(badCRC), null);
+});
 
 test('Vorbis static prefix preserves the existing decoded waveform, precision and source ownership', async () => {
   for (const [channels, padding] of [
     [1, 0],
     [2, 8],
   ]) {
-    const { mixer, buffer, metadata, pcm } = browserVorbis(channels, 37, padding),
+    const { mixer, buffer, metadata, pcm } = await browserVorbis(channels, 37, padding),
       before = Array.from({ length: channels }, (_, c) => buffer.getChannelData(c).slice(0, 37)),
       state = await mixer.prepareNativeDecoderBuffer('native:1', 'owned.ogg', 'static', 3),
       prepared = mixer.nativeDecoderBuffers.get('native:1').buffer;
@@ -48,7 +139,7 @@ test('Vorbis static prefix preserves the existing decoded waveform, precision an
         buffer
           .getChannelData(c)
           .subarray(37)
-          .every((x) => x === 0),
+          .every((x) => x === Math.fround(0.25 + c / 10)),
         true,
       );
     }
@@ -84,7 +175,7 @@ test('Vorbis static prefix preserves the existing decoded waveform, precision an
 });
 
 test('Vorbis stream prefix uses the existing queue and delays the unmodified source only once', async () => {
-  const { mixer, context, buffer } = browserVorbis(2, 80000, 8),
+  const { mixer, context, buffer } = await browserVorbis(2, 80000, 8),
     state = await mixer.prepareNativeDecoderBuffer('native:2', 'owned.ogg', 'stream', 3),
     channel = await mixer.play({
       channel: 'native:2',
@@ -128,7 +219,7 @@ test('unowned, resampled, multichannel or length-mismatched browser decode resul
     { pcmBytes: 72 },
     { channels: 3 },
   ]) {
-    const { mixer, metadata } = browserVorbis();
+    const { mixer, metadata } = await browserVorbis();
     Object.assign(metadata, change);
     await assert.rejects(
       mixer.prepareNativeDecoderBuffer('native:3', 'owned.ogg', 'static', 3),
@@ -260,10 +351,15 @@ test('lazy sourcePCM matches eager quantization across slices and works with Aud
   }
 });
 
-test('Vorbis prefix cannot crop nonzero audio or a tail beyond one block', async () => {
-  for (const padding of [8, 8193]) {
-    const { mixer, buffer } = browserVorbis(1, 37, padding);
-    if (padding === 8) buffer.getChannelData(0)[37] = 0.25;
+test('Vorbis prefix retains the guard for missing boundaries and excess beyond the actual block', async () => {
+  for (const [padding, options] of [
+    [8, { firstPackets: 2 }],
+    [2049, {}],
+    [8, { channels: 2 }],
+    [8, { frames: 38 }],
+    [8, { rate: 16000 }],
+  ]) {
+    const { mixer } = await browserVorbis(1, 37, padding, options);
     await assert.rejects(
       mixer.prepareNativeDecoderBuffer('native:4', 'owned.ogg', 'static', 3),
       /owning codec implementation/,
@@ -272,10 +368,25 @@ test('Vorbis prefix cannot crop nonzero audio or a tail beyond one block', async
   }
 });
 
+test('copying Vorbis metadata cannot confer the source container proof on another owner', async () => {
+  const owned = await browserVorbis(1, 37, 8),
+    other = audioFixture();
+  other.mixer.rememberBuffer('owned.ogg', owned.buffer);
+  other.mixer.sourceMetadata.set(owned.buffer, owned.metadata);
+  other.mixer.pcmSources.set(owned.buffer, owned.pcm);
+  await assert.rejects(
+    other.mixer.prepareNativeDecoderBuffer('native:4', 'owned.ogg', 'static', 3),
+    /owning codec implementation/,
+  );
+  assert.equal(other.mixer.nativeDecoderBuffers.size, 0);
+  await owned.mixer.dispose();
+  await other.mixer.dispose();
+});
+
 test('a fresh Vorbis prefix owner restores native length and waveform without replaying a decode precision upgrade', async () => {
   for (const mode of ['static', 'stream']) {
-    const warm = browserVorbis(2, mode === 'stream' ? 80000 : 37, 8),
-      cold = browserVorbis(2, mode === 'stream' ? 80000 : 37, 8);
+    const warm = await browserVorbis(2, mode === 'stream' ? 80000 : 37, 8),
+      cold = await browserVorbis(2, mode === 'stream' ? 80000 : 37, 8);
     const state = await warm.mixer.prepareNativeDecoderBuffer('native:5', 'owned.ogg', mode, 3);
     await warm.mixer.play({
       channel: 'native:5',
