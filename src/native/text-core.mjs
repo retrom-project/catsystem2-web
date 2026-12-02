@@ -232,6 +232,11 @@ export class JSTextWriter {
     }
     return count;
   }
+  async complete() {
+    // Early STRING receivers inspect already parsed records without parsing
+    // pending source. A drawn record is complete once its draw flag is nonzero.
+    return this.parser.rows.every((r) => !textVisible(r) || r[15] !== 0);
+  }
   async speed(value) {
     value >>>= 0;
     let result = value;

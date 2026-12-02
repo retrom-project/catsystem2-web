@@ -1472,6 +1472,7 @@ function deriveEngine19ABI({
       resourceMessages: {
         ...engine23.text.resourceMessages,
         first: { cp932: textCp932First, nv: null, utf8: null },
+        cp932RemainingIsComplete: true,
       },
     },
     configuration: {
@@ -1655,6 +1656,17 @@ function deriveEngine19ABI({
       main: {
         ...sliced,
         signatures: filteredSignatures,
+        evidence: [
+          ...(sliced.evidence ?? []).flatMap((group) => {
+            const ids = group.ids.filter((id) => id !== 616);
+            return ids.length ? [{ ...group, ids }] : [];
+          }),
+          {
+            ids: [616],
+            value:
+              'Own 2.5.3.19 Main616 forwards kind47 raw395: the receiver negates its parsed pending-glyph count to a completion boolean, without parsing pending source. Empty/finished/cleared records return 1; undrawn records return 0.',
+          },
+        ],
       },
     },
   };

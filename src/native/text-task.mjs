@@ -432,6 +432,8 @@ export class NativeTextTask {
     }
     if (operation === 5 || operation === 17) {
       if (!writer) throw new Error('Native text remaining query requires an initialized writer');
+      if (operation === 5 && nativeCP932 && resourceMessages.cp932RemainingIsComplete)
+        return Number(await writer.complete());
       return writer.remaining(operation === 5 ? -1 : this.text.pageLimit);
     }
     if (operation === 18) {

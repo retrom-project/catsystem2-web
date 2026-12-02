@@ -421,6 +421,7 @@ export interface NativeABIText {
       readonly utf8: number | null;
     };
     readonly clearCategory?: boolean;
+    readonly cp932RemainingIsComplete?: boolean;
     readonly maxOperation?: number;
   };
   readonly [key: string]: unknown;
