@@ -54,6 +54,62 @@ function field(data, va, before, after) {
 }
 
 test(
+  'cold-load selector reuse requires its packet, dispatch table, controller and selector owner contracts',
+  { skip: !root },
+  async () => {
+    const data = await original(68),
+      pe = readPE(data),
+      wrongDispatch = Buffer.from(data);
+    wrongDispatch.writeUInt32LE(0x4f70f0, pe.offset(0x4f7234) + (509 - 487) * 4);
+    for (const copy of [
+      field(data, 0x4f8beb, 0xfd, 0xfc),
+      field(data, 0x44fecf + 2, 8, 4),
+      field(data, 0x44a235, 0xec, 0xe8),
+      field(data, 0x44a242, 0x20, 0x24),
+      wrongDispatch,
+    ]) {
+      const anchors = extractRuntimeNativeAnchors(copy);
+      assert.equal(anchors.midEmote.driver, true, 'the independent core M2 group remains proved');
+      assert.equal(anchors.midEmote.voiceSelector, false);
+      const derived = deriveRuntimeNativeABI({
+        engineVersion: '2.6.1.68',
+        executableSha256: createHash('sha256').update(copy).digest('hex'),
+        anchors,
+      });
+      assert.equal(derived.tables.main.entries[961].status, 'unknown');
+      assert.equal(derived.tables.main.entries[909].name, 'emote.message528');
+    }
+  },
+);
+
+test(
+  'last-path query requires the append count layout, getter subtraction and null sentinel',
+  { skip: !root },
+  async () => {
+    const data = await original(68);
+    for (const copy of [
+      field(data, 0x5a8962, 4, 8),
+      field(data, 0x5a896d, 4, 8),
+      field(data, 0x5a896e, 0x48, 0x90),
+      field(data, 0x5a8897, 4, 8),
+      field(data, 0x50c8fd, 0xff, 0),
+    ]) {
+      const anchors = extractRuntimeNativeAnchors(copy);
+      assert.equal(anchors.midEmote.pathIndex, false);
+      assert.equal(anchors.midEmote.driver, true);
+      assert.equal(anchors.midEmote.history, true);
+      const derived = deriveRuntimeNativeABI({
+        engineVersion: '2.6.1.68',
+        executableSha256: createHash('sha256').update(copy).digest('hex'),
+        anchors,
+      });
+      assert.equal(derived.tables.main.entries[971].status, 'unknown');
+      assert.equal(derived.tables.main.entries[969].name, 'scene.messageCount');
+    }
+  },
+);
+
+test(
   'busy and model lookup receivers must keep their actual member and traversal contracts',
   { skip: !root },
   async () => {
@@ -137,6 +193,8 @@ test(
     assert.deepEqual(anchors.midEmote, {
       driver: true,
       mainSlots: [906, 907, 908, 909, 921, 925],
+      voiceSelector: true,
+      pathIndex: true,
       soundQueries: true,
       history: true,
       activeFes: true,
@@ -149,7 +207,8 @@ test(
     assert.equal(derived.plugins.emoteDriver, 'native');
     assert.notEqual(derived.profile, profiles[68]);
     for (const id of [
-      906, 907, 908, 909, 921, 925, 938, 939, 942, 943, 944, 946, 949, 953, 954, 966, 967, 969,
+      906, 907, 908, 909, 921, 925, 938, 939, 942, 943, 944, 946, 949, 953, 954, 961, 966, 967, 969,
+      971,
     ]) {
       const expected = nativeABI(profiles[68]).tables.main.entries[id],
         got = derived.tables.main.entries[id];

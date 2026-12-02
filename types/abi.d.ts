@@ -685,6 +685,8 @@ export interface RuntimeNativeAnchors {
   readonly midEmote?: {
     readonly driver: boolean;
     readonly mainSlots: readonly number[];
+    readonly voiceSelector: boolean;
+    readonly pathIndex: boolean;
     readonly soundQueries: boolean;
     readonly history: boolean;
     readonly activeFes: boolean;

@@ -33,6 +33,14 @@ branches. Each World resolves these two newly registered common bindings from
 its executable bytes, so a same-version structural fallback without this proof
 keeps the previous pending behavior. Observation data never decides dispatch.
 
+Native save loading also reaches two separately qualified tail operations. The
+Main961 selector alias requires the four-word/64-byte-name packet, raw509 switch
+entry, controller-zero lookup, selector owner fields, empty/nonempty branches and
+owned string lifetime. Main971's last-path index requires its null `-1` result,
+the complete count-minus-one getter and the related path append/count layout.
+Neither qualification grants the other tail operations or expands the M2 driver
+proof; a conflict keeps that slot's existing unknown protection.
+
 The authored VM/model tests exercise argument order, result/control words,
 program ownership and model release. Optional original-PE regressions use
 `CATSYSTEM2_MID_EMOTE_FIXTURES` pointing to an ignored directory containing

@@ -169,6 +169,7 @@ function m2Driver(reader) {
     return false;
   const receiver = inspection.rawFromVA(view.getUint32(vtable + 28, true));
   if (!reader.match(receiver, code.m2Receiver)) return false;
+  reader.roles.set('m2Receiver', inspection.vaFromRaw(receiver));
   // Owner pointer, loaded state, packed color, depth and three tone words;
   // load/release/busy/body-variable packets and deletion all use this object.
   for (const pattern of [
@@ -196,6 +197,39 @@ function m2Driver(reader) {
   )
     return false;
   return true;
+}
+
+/** @param {ContractReader} reader */
+function voiceSelector(reader) {
+  const receiver = reader.inspection.rawFromVA(reader.roles.get('m2Receiver') ?? 0);
+  if (
+    !reader.match(reader.inspection.slotOffset(961), code.main961) ||
+    reader.find(code.m2ExtendedDispatch, receiver, receiver + 4096) < 0
+  )
+    return false;
+  const cases = reader.inspection.rawFromVA(reader.roles.get('m2ExtendedCases') ?? 0),
+    selector = cases + (509 - 487) * 4;
+  if (
+    cases < 0 ||
+    selector + 4 > reader.bytes.length ||
+    !reader.match(
+      reader.inspection.rawFromVA(reader.view.getUint32(selector, true)),
+      code.m2VoiceSelector,
+    )
+  )
+    return false;
+  // Controller zero lives in a 12-byte entry, then the selector owner at +0xec.
+  // Empty names disable it; nonempty names own/release the temporary string and
+  // select the program before enabling the same +0x20 word.
+  return [
+    'getController',
+    'controllerLookup',
+    'setVoiceSelector',
+    'enableVoiceSelector',
+    'selectVoice',
+    'ownedSelectorString',
+    'releaseSelectorString',
+  ].every((role) => reader.callee(role, code[role]));
 }
 
 /** @param {ContractReader} reader */
@@ -301,7 +335,21 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
         'setPathExtra',
         'messageCount',
       ].every((role) => scene.callee(role, code[role]));
-    return { driver, mainSlots, soundQueries, history, activeFes: activeFes(make()) };
+    const path = make(),
+      pathIndex =
+        [329, 971].every((slot) => path.match(inspection.slotOffset(slot), code[`main${slot}`])) &&
+        ['appendScenePath', 'appendScenePathNode', 'allocateScenePathNode', 'scenePathIndex'].every(
+          (role) => path.callee(role, code[role]),
+        );
+    return {
+      driver,
+      mainSlots,
+      voiceSelector: driver && voiceSelector(m2),
+      pathIndex,
+      soundQueries,
+      history,
+      activeFes: activeFes(make()),
+    };
   } catch {
     return null;
   }

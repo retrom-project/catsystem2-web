@@ -8,6 +8,7 @@ import { dataWorld } from './fixtures/data-world.mjs';
 import { emoteM2SequenceFiles, emoteM2Programs } from './fixtures/emote-m2-sequences.mjs';
 import { kcsProgram } from './helpers.mjs';
 import { nativeFESCommonHeadsForExecutable } from '../src/native/profile.mjs';
+import { NativeSceneData } from '../src/native/scene-data.mjs';
 
 const bytes = (text) => new TextEncoder().encode(text);
 
@@ -36,6 +37,8 @@ const derive = (evidence) =>
 const proved = {
   driver: true,
   mainSlots: [906, 907, 908, 909, 921, 925],
+  voiceSelector: true,
+  pathIndex: true,
   soundQueries: true,
   history: true,
   activeFes: true,
@@ -47,7 +50,8 @@ test('independent mid-era contracts promote only proved slots and keep unrelated
   assert.equal(abi.plugins.emoteDriver, 'native');
   assert.equal(abi.startup.applicationServices.includes('m2'), true);
   for (const id of [
-    906, 907, 908, 909, 921, 925, 938, 939, 942, 943, 944, 946, 949, 953, 954, 966, 967, 969,
+    906, 907, 908, 909, 921, 925, 938, 939, 942, 943, 944, 946, 949, 953, 954, 961, 966, 967, 969,
+    971,
   ]) {
     const got = abi.tables.main.entries[id],
       expected = exact.tables.main.entries[id];
@@ -57,7 +61,7 @@ test('independent mid-era contracts promote only proved slots and keep unrelated
   }
   const fallback = derive(null);
   for (const id of [
-    910, 911, 922, 923, 926, 927, 928, 933, 940, 941, 945, 947, 948, 950, 961, 962, 968, 970, 971,
+    910, 911, 922, 923, 926, 927, 928, 933, 940, 941, 945, 947, 948, 950, 962, 968, 970,
   ]) {
     assert.deepEqual(
       abi.tables.main.entries[id],
@@ -68,6 +72,12 @@ test('independent mid-era contracts promote only proved slots and keep unrelated
   assert.equal(fallback.plugins.emoteDriver, null);
   assert.equal(fallback.tables.main.entries[925].status, 'constant-zero');
   assert.equal(fallback.tables.main.entries[969].status, 'unknown');
+  assert.equal(derive({ ...proved, pathIndex: false }).tables.main.entries[971].status, 'unknown');
+  for (const evidence of [
+    { ...proved, voiceSelector: false },
+    { ...proved, driver: false },
+  ])
+    assert.equal(derive(evidence).tables.main.entries[961].status, 'unknown');
   const onlySound = derive({
     ...proved,
     driver: false,
@@ -101,6 +111,17 @@ test('a derived kind54 owns the existing model lifecycle and exposes its proved 
           [38, 72],
           [59],
         ]),
+        'voice.kcs': kcsProgram([
+          [37, 0x12345678],
+          [37, [0x13, 68]],
+          [37, [0x13, 64]],
+          [37, 7],
+          [37, 9],
+          [43, 961, 16],
+          [38, 72],
+          [59],
+        ]),
+        'path-index.kcs': kcsProgram([[37, [0x13, 64]], [43, 971, 4], [38, 72], [59]]),
       },
       { initialize: false },
     );
@@ -133,6 +154,17 @@ test('a derived kind54 owns the existing model lifecycle and exposes its proved 
     );
     assert.equal(task.model.pose.model, 'authored');
     assert.equal(world.m2.tasks.get(id), task);
+    const selector = await world.spawnScript('voice.kcs');
+    selector.machine.store(64, 128);
+    selector.machine.store(68, world.nativeTaskID(id));
+    selector.machine.writeString('authored-selector', 128);
+    await world.runtime.scheduler.execute(selector);
+    assert.equal(selector.machine.load(72), 0x12345678);
+    assert.equal(selector.machine.halted, true);
+    selector.machine.writeString('changed after the selector call', 128);
+    assert.equal(task.m2.voiceName, 'authored-selector');
+    assert.equal(task.m2.voiceBank, 7);
+    assert.equal(task.m2.voiceFlags, 9);
     const program = await world.spawnScript('probe.kcs');
     await world.runtime.scheduler.execute(program);
     assert.equal(program.machine.load(64), 1);
@@ -146,6 +178,19 @@ test('a derived kind54 owns the existing model lifecycle and exposes its proved 
       'the real time/skip wrapper reaches the existing model finish operation',
     );
     assert.equal(task.model.busy, false);
+    for (const count of [0, 1, 3]) {
+      const scene = new NativeSceneData(),
+        query = await world.spawnScript('path-index.kcs');
+      for (let i = 0; i < count; i++) scene.history.appendPath(`scene-${i}`, i);
+      query.machine.store(64, world.runtime.handles.add('scene-data', scene));
+      await world.runtime.scheduler.execute(query);
+      assert.equal(query.machine.load(72) | 0, count - 1);
+      assert.equal(query.machine.halted, true);
+    }
+    const nullQuery = await world.spawnScript('path-index.kcs');
+    nullQuery.machine.store(64, 0);
+    await world.runtime.scheduler.execute(nullQuery);
+    assert.equal(nullQuery.machine.load(72) | 0, -1);
     task.unloadModel();
     assert.equal(task.model, null);
     assert.equal(world.m2.documents.size, 0);
@@ -159,6 +204,33 @@ test('a derived kind54 owns the existing model lifecycle and exposes its proved 
     await fallback.close({ flushFiles: false });
   }
   assert.equal(nativeABI('sdk-4.01-engine-2.6.1.74').plugins.emoteDriver, 'placeholder');
+});
+
+test('VM calls to either unproved cold-load tail retain the existing unknown-slot protection', async () => {
+  for (const [id, words, missing] of [
+    [961, 4, 'voiceSelector'],
+    [971, 1, 'pathIndex'],
+  ]) {
+    const abi = derive({ ...proved, [missing]: false }),
+      world = await dataWorld(
+        abi.profile,
+        {
+          'unproved.kcs': kcsProgram([
+            ...Array.from({ length: words }, () => [37, 0]),
+            [43, id, words * 4],
+            [59],
+          ]),
+        },
+        { initialize: false },
+      );
+    try {
+      await world.initialize('case.kcs');
+      const task = await world.spawnScript('unproved.kcs');
+      await assert.rejects(world.runtime.scheduler.execute(task), /Unsupported.*native/i);
+    } finally {
+      await world.close({ flushFiles: false });
+    }
+  }
 });
 
 test('reviewed mid-era active records reuse the existing signed lock and null reference handlers', () => {

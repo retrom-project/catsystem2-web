@@ -89,9 +89,11 @@ const midContracts = new Map([
   [949, ['soundQueries', 'sound.type.volume']],
   [953, ['soundQueries', 'sound.type.voicevol']],
   [954, ['soundQueries', 'sound.type.mute']],
+  [961, ['voiceSelector', 'emote.message547']],
   [966, ['history', 'displayLog.appendPath']],
   [967, ['history', 'scene.setPathExtra']],
   [969, ['history', 'scene.messageCount']],
+  [971, ['pathIndex', 'scene.lastPathIndex']],
 ]);
 
 function slotAssessment(abi, origin, table, entry) {
