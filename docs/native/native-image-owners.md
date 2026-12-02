@@ -91,6 +91,11 @@ built in JS; the D6 receiver materializes its logical owner only at consumption.
 Single static output aliases its layer. Layer colors/alpha mark a compound
 output dirty without eager recomposition. Rotation/mirror/resize rebuild it;
 ANM cached container extents remain distinct from transformed frame extents.
+Resize targets describe the virtual canvas. Its ratio scales each cropped
+layer's physical width and height; the allocation ceiling applies to those
+resulting backing dimensions. A large virtual extent alone does not allocate
+an equally large raster. Invalid dimensions and oversized physical allocations
+retain their guards.
 Blur preserves its separate output-expansion sequence. Program bytes and all
 frame pixels belong to JS; the remaining D6 ANM VM owns its timeline.
 

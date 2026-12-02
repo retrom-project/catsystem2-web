@@ -139,14 +139,18 @@ export function nativePublicationPixels(bytes) {
     bitmapBlendWords(bytes) !== null
   );
 }
-const size = (width, height, empty = false) => {
+const dimensions = (width, height, empty = false) => {
   if (
     !Number.isSafeInteger(width) ||
     !Number.isSafeInteger(height) ||
     width < (empty ? 0 : 1) ||
-    height < (empty ? 0 : 1) ||
-    width * height > 64 * 1024 * 1024
+    height < (empty ? 0 : 1)
   )
+    throw new Error(`Invalid native bitmap size ${width}×${height}`);
+};
+const size = (width, height, empty = false) => {
+  dimensions(width, height, empty);
+  if (width * height > 64 * 1024 * 1024)
     throw new Error(`Invalid native bitmap size ${width}×${height}`);
 };
 const intersect = (a, b) => {
@@ -622,7 +626,9 @@ export class NativeBitmap {
     )
       return;
     if (legacyCells && old.bpp === 1) return;
-    size(width, height, legacyCells);
+    // The target describes the virtual canvas. Only the cropped backing
+    // computed below consumes pixels and is subject to the allocation limit.
+    dimensions(width, height, legacyCells);
     const ratioX = f(
         f(width) / f(legacyCells ? old.canvasWidth >>> 0 : old.canvasWidth || old.width),
       ),
