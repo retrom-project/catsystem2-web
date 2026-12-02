@@ -53,6 +53,12 @@ The final granule bounds the source even when decoded overlap after it is
 nonzero. Excess no longer than that stream's declared maximum block is removed
 before native capacity, loop, seek and completion accounting. Missing frames,
 chained streams and incomplete or ambiguous boundaries remain guarded.
+Full boundary and checksum validation runs only when a decoder-option owner
+needs it, and caches its result on that decoded buffer. Ordinary decoding and
+voice preparation do not run this second scan or retain compressed bytes for
+it. A later prefix request decodes a fresh owner from the same bytes as its
+boundary proof, including during cold reconstruction. Changed source bytes
+cannot qualify a previously decoded waveform.
 Static playback copies the existing
 floating-point waveform after the zeros; stream playback retains the source
 waveform through its final granule and uses the existing queue to delay its start. PCM byte projections still

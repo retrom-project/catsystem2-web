@@ -72,6 +72,7 @@ async function browserVorbis(channels = 1, frames = 37, padding = 0, options = {
   for (let c = 0; c < channels; c++) buffer.getChannelData(c).fill(0.25 + c / 10, frames);
   const bytes = vorbisContainer({ channels, frames, ...options });
   context.decodeAudioData = async () => buffer;
+  mixer.game.require = async () => bytes;
   assert.equal(await mixer.decodeBuffer(bytes), buffer);
   const pcm = mixer.pcmSources.get(buffer);
   mixer.rememberBuffer('owned.ogg', buffer);
@@ -118,12 +119,76 @@ test('Vorbis boundary proof rejects incomplete, chained and nonzero-origin conta
   assert.equal(readVorbisBoundary(badCRC), null);
 });
 
+test('ordinary Vorbis decoding defers full boundary scanning until a prefix owner and caches its result', async () => {
+  for (const valid of [true, false]) {
+    const { mixer, context } = audioFixture(),
+      raw = vorbisContainer(),
+      reads = new Map(),
+      bytes = new Proxy(raw, {
+        get(target, key) {
+          if (/^\d+$/.test(String(key))) reads.set(key, (reads.get(key) ?? 0) + 1);
+          const value = Reflect.get(target, key, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      }),
+      buffer = fixtureAudioBuffer(1, 45, 8000);
+    if (!valid) raw[raw.length - 1] ^= 1;
+    context.decodeAudioData = async () => buffer;
+    mixer.game.require = async () => bytes;
+    assert.equal((await mixer.preload('owned.ogg')).buffer, buffer);
+    assert.equal(
+      reads.has(String(raw.length - 1)),
+      false,
+      'ordinary preload does not scan payload CRC',
+    );
+    reads.clear();
+    const prepare = () => mixer.prepareNativeDecoderBuffer('native:1', 'owned.ogg', 'static', 3);
+    if (valid) await prepare();
+    else await assert.rejects(prepare(), /owning codec implementation/);
+    assert.equal(
+      reads.get(String(raw.length - 1)),
+      1,
+      'first prefix checks the complete container',
+    );
+    reads.clear();
+    if (valid) await prepare();
+    else await assert.rejects(prepare(), /owning codec implementation/);
+    assert.equal(reads.size, 0, 'both positive and negative boundary results are cached by owner');
+    await mixer.dispose();
+  }
+});
+
+test('a later Vorbis prefix decodes a fresh owner before qualifying changed mounted bytes', async () => {
+  const { mixer, context, buffer } = await browserVorbis(1, 37, 8),
+    replacement = fixtureAudioBuffer(1, 61, 8000),
+    replacementBytes = vorbisContainer({ frames: 53 });
+  let decodes = 0;
+  replacement.getChannelData(0).fill(0.125);
+  context.decodeAudioData = async () => {
+    decodes++;
+    return replacement;
+  };
+  mixer.game.require = async () => replacementBytes;
+  const state = await mixer.prepareNativeDecoderBuffer('native:1', 'owned.ogg', 'static', 3),
+    owner = mixer.nativeDecoderBuffers.get('native:1');
+  assert.equal(decodes, 1);
+  assert.equal(owner.sourceBuffer, replacement);
+  assert.notEqual(owner.sourceBuffer, buffer);
+  assert.equal(mixer.buffers.get('owned.ogg'), replacement);
+  assert.equal(state.capacity, (53 + 24) * 2);
+  assert.deepEqual(
+    owner.buffer.getChannelData(0).subarray(24),
+    replacement.getChannelData(0).subarray(0, 53),
+  );
+  await mixer.dispose();
+});
+
 test('Vorbis static prefix preserves the existing decoded waveform, precision and source ownership', async () => {
   for (const [channels, padding] of [
     [1, 0],
     [2, 8],
   ]) {
-    const { mixer, buffer, metadata, pcm } = await browserVorbis(channels, 37, padding),
+    const { mixer, buffer, metadata } = await browserVorbis(channels, 37, padding),
       before = Array.from({ length: channels }, (_, c) => buffer.getChannelData(c).slice(0, 37)),
       state = await mixer.prepareNativeDecoderBuffer('native:1', 'owned.ogg', 'static', 3),
       prepared = mixer.nativeDecoderBuffers.get('native:1').buffer;
@@ -144,7 +209,10 @@ test('Vorbis static prefix preserves the existing decoded waveform, precision an
       );
     }
     assert.equal(metadata.pcmBytes, 37 * channels * 2);
-    assert.equal(mixer.nativeDecoderBuffers.get('native:1').sourcePCMView, pcm);
+    assert.equal(
+      mixer.nativeDecoderBuffers.get('native:1').sourcePCMView,
+      mixer.pcmSources.get(buffer),
+    );
     assert.equal(mixer.nativeDecoderBuffers.get('native:1').pcm.pcm.length, metadata.pcmBytes);
     const channel = await mixer.play({
       channel: 'native:1',
@@ -219,13 +287,14 @@ test('unowned, resampled, multichannel or length-mismatched browser decode resul
     { pcmBytes: 72 },
     { channels: 3 },
   ]) {
-    const { mixer, metadata } = await browserVorbis();
-    Object.assign(metadata, change);
+    const { mixer, buffer } = await browserVorbis();
+    await mixer.prepareNativeDecoderBuffer('qualified', 'owned.ogg', 'static', 3);
+    mixer.sourceMetadata.set(buffer, { ...mixer.sourceMetadata.get(buffer), ...change });
     await assert.rejects(
       mixer.prepareNativeDecoderBuffer('native:3', 'owned.ogg', 'static', 3),
       /owning codec implementation/,
     );
-    assert.equal(mixer.nativeDecoderBuffers.size, 0);
+    assert.equal(mixer.nativeDecoderBuffers.size, 1);
     await mixer.dispose();
   }
 });
@@ -356,7 +425,7 @@ test('Vorbis prefix retains the guard for missing boundaries and excess beyond t
     [8, { firstPackets: 2 }],
     [2049, {}],
     [8, { channels: 2 }],
-    [8, { frames: 38 }],
+    [8, { frames: 100 }],
     [8, { rate: 16000 }],
   ]) {
     const { mixer } = await browserVorbis(1, 37, padding, options);

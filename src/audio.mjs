@@ -152,6 +152,7 @@ export function sourceSampleRate(bytes) {
 }
 export class AudioMixer {
   #vorbisBoundaries = new WeakMap();
+  #vorbisDecoded = new WeakSet();
 
   constructor(game, context = new AudioContext(), { deferPlayback = false } = {}) {
     this.game = game;
@@ -241,10 +242,7 @@ export class AudioMixer {
     if (buffer.length * buffer.numberOfChannels > maxSamples) return null;
     this.sourceRates.set(buffer, sourceSampleRate(bytes) || buffer.sampleRate);
     this.sourceMetadata.set(buffer, readAudioSource(bytes, buffer));
-    if (this.sourceMetadata.get(buffer).codec === 'ogg') {
-      const boundary = readVorbisBoundary(bytes);
-      if (boundary) this.#vorbisBoundaries.set(buffer, boundary);
-    }
+    if (this.sourceMetadata.get(buffer).codec === 'ogg') this.#vorbisDecoded.add(buffer);
     const pcm = sourcePCM(bytes, this.sourceMetadata.get(buffer), buffer, { lazy: true });
     if (Number.isFinite(maxSamples)) {
       const windows = new NativePCMWindows(pcm);
@@ -259,6 +257,25 @@ export class AudioMixer {
     while (this.buffers.size > 8) this.buffers.delete(this.buffers.keys().next().value);
     return buffer;
   }
+  async #decodeFile(name, prefixOwner = false) {
+    const file = this.game.resolveCategory
+      ? this.game.resolveCategory(name, 'sound')
+      : this.game.resolve(name, ['ogg', 'wav', 'mp3']);
+    if (!file) {
+      this.warnings.add(`Missing audio ${name}`);
+      return null;
+    }
+    const bytes = this.game.requireCategory
+      ? await this.game.requireCategory(name, 'sound')
+      : await this.game.require(file);
+    // Check and begin decoding the same bytes before yielding. Ordinary decode
+    // retains no packed copy; a later prefix cannot qualify an older waveform
+    // with changed mounted bytes or a mutable caller's former input.
+    const boundary = prefixOwner ? readVorbisBoundary(bytes) : null,
+      buffer = await this.decodeBuffer(bytes);
+    if (prefixOwner) this.#vorbisBoundaries.set(buffer, boundary);
+    return buffer;
+  }
   async buffer(name) {
     name = name.toLowerCase();
     if (this.buffers.has(name)) {
@@ -271,18 +288,8 @@ export class AudioMixer {
       this.pending.set(
         name,
         (async () => {
-          const file = this.game.resolveCategory
-            ? this.game.resolveCategory(name, 'sound')
-            : this.game.resolve(name, ['ogg', 'wav', 'mp3']);
-          if (!file) {
-            this.warnings.add(`Missing audio ${name}`);
-            return null;
-          }
-          const bytes = this.game.requireCategory
-            ? await this.game.requireCategory(name, 'sound')
-            : await this.game.require(file);
-          const buffer = await this.decodeBuffer(bytes);
-          return this.rememberBuffer(name, buffer);
+          const buffer = await this.#decodeFile(name);
+          return buffer ? this.rememberBuffer(name, buffer) : null;
         })().finally(() => this.pending.delete(name)),
       );
     return this.pending.get(name);
@@ -379,9 +386,14 @@ export class AudioMixer {
       })
     )
       throw new Error('Invalid native decoder buffer checkpoint');
-    const owner = this.nativeDecoderBuffers.get(key),
-      buffer = owner?.file === file.toLowerCase() ? owner.sourceBuffer : await this.buffer(file);
+    const owner = this.nativeDecoderBuffers.get(key);
+    let buffer = owner?.file === file.toLowerCase() ? owner.sourceBuffer : await this.buffer(file);
     if (!buffer) return null;
+    if (this.#vorbisDecoded.has(buffer) && !this.#vorbisBoundaries.has(buffer)) {
+      buffer = await this.#decodeFile(file, true);
+      if (!buffer) return null;
+      this.rememberBuffer(file.toLowerCase(), buffer);
+    }
     const metadata = this.sourceMetadata.get(buffer),
       pcm = this.pcmSources.get(buffer);
     if (
