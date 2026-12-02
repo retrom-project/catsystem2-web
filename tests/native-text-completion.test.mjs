@@ -3,6 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dataWorld } from './fixtures/data-world.mjs';
 import { textConfig, packTextConfiguration } from '../src/native/text-config.mjs';
+import { nativeABI, clearDynamicABIs } from '../src/native/abi/index.mjs';
+import { selectNativeProfile } from '../src/native/profile.mjs';
+import { structuredTestPE } from './fixtures/structured-native-pe.mjs';
 
 const profile = 'utatemeguri-engine-2.5.3.19',
   glyphs = {
@@ -74,4 +77,38 @@ test('early STRING completion queries stay read-only across pending, draw, finis
   await query(world, 1);
   await call(615, [id]);
   await query(world, 1);
+});
+
+test('completion booleans require reviewed receiver evidence rather than a legacy family shape', async () => {
+  assert.equal(nativeABI(profile).text.resourceMessages.cp932RemainingIsComplete, true);
+  const bytes = structuredTestPE({
+    version: '2.5.3.15',
+    mainCount: 704,
+    blockSizes: [2856, 52, 28],
+    systemVoiceRows: 32,
+    scriptNotify570: 383,
+    slotImmediates: {
+      156: 165,
+      262: 257,
+      272: 278,
+      520: 323,
+      571: 386,
+      572: 385,
+      611: 390,
+      690: 403,
+    },
+  });
+  try {
+    const selected = await selectNativeProfile({
+        names: () => ['engine.exe'],
+        require: async () => bytes,
+      }),
+      derived = nativeABI(selected.profile);
+    assert.match(selected.profile, /^dynamic-engine-2\.5\.3\.15-/);
+    assert.equal(derived.text.cp932TaskKind, 47);
+    assert.equal(derived.text.resourceMessages.cp932RemainingIsComplete, undefined);
+    assert.doesNotMatch(derived.tables.main.entries[616].evidence, /completion boolean/);
+  } finally {
+    clearDynamicABIs();
+  }
 });

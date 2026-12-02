@@ -1326,6 +1326,7 @@ function deriveEngine19ABI({
   screenMosaicOffset = -104,
   scriptNotifications = { 570: 383, 571: 386, 572: 385 },
   textCp932First = 390,
+  cp932RemainingIsComplete = false,
 } = {}) {
   const toMessage = (min, offset = 0) => ({ min, max: min, offset });
   const controlOffset = screenPrimaryOffset + 12;
@@ -1472,7 +1473,7 @@ function deriveEngine19ABI({
       resourceMessages: {
         ...engine23.text.resourceMessages,
         first: { cp932: textCp932First, nv: null, utf8: null },
-        cp932RemainingIsComplete: true,
+        ...(cp932RemainingIsComplete ? { cp932RemainingIsComplete: true } : {}),
       },
     },
     configuration: {
@@ -1656,17 +1657,21 @@ function deriveEngine19ABI({
       main: {
         ...sliced,
         signatures: filteredSignatures,
-        evidence: [
-          ...(sliced.evidence ?? []).flatMap((group) => {
-            const ids = group.ids.filter((id) => id !== 616);
-            return ids.length ? [{ ...group, ids }] : [];
-          }),
-          {
-            ids: [616],
-            value:
-              'Own 2.5.3.19 Main616 forwards kind47 raw395: the receiver negates its parsed pending-glyph count to a completion boolean, without parsing pending source. Empty/finished/cleared records return 1; undrawn records return 0.',
-          },
-        ],
+        ...(cp932RemainingIsComplete
+          ? {
+              evidence: [
+                ...(sliced.evidence ?? []).flatMap((group) => {
+                  const ids = group.ids.filter((id) => id !== 616);
+                  return ids.length ? [{ ...group, ids }] : [];
+                }),
+                {
+                  ids: [616],
+                  value:
+                    'Own 2.5.3.19 Main616 forwards kind47 raw395: the receiver negates its parsed pending-glyph count to a completion boolean, without parsing pending source. Empty/finished/cleared records return 1; undrawn records return 0.',
+                },
+              ],
+            }
+          : {}),
       },
     },
   };
@@ -1686,7 +1691,11 @@ const rawABISpecs = [
   [engine39.profile, engine39.engineVersion, () => engine39],
   [engine37.profile, engine37.engineVersion, () => engine37],
   [engine23.profile, engine23.engineVersion, () => engine23],
-  ['utatemeguri-engine-2.5.3.19', '2.5.3.19', () => deriveEngine19ABI()],
+  [
+    'utatemeguri-engine-2.5.3.19',
+    '2.5.3.19',
+    () => deriveEngine19ABI({ cp932RemainingIsComplete: true }),
+  ],
 ];
 
 const resolvedABICache = new Map(),
