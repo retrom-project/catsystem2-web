@@ -1,11 +1,23 @@
 // SPDX-License-Identifier: MPL-2.0
+// @ts-check
 // Reviewed metadata only. These records never coerce VM words or infer missing types.
+
+/** @typedef {import('../../../types/abi.d.ts').NativeIgnoredParameters} NativeIgnoredParameters */
+/** @typedef {import('../../../types/abi.d.ts').NativeSignature} NativeSignature */
+/** @typedef {import('../../../types/abi.d.ts').NativeSignatureContract} NativeSignatureContract */
+/** @typedef {import('../../../types/abi.d.ts').NativeSignatureContractField} NativeSignatureContractField */
+
 const directions = new Set(['in', 'out', 'inout', 'unknown']);
 const spaces = new Set(['vm', 'native', 'pe', 'unknown']);
 const encodings = new Set(['unknown', 'bytes', 'CP932', 'UTF-8']);
 
-function validType(type) {
-  if (!type || typeof type !== 'object' || Array.isArray(type)) return false;
+/**
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function validType(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const type = /** @type {Record<string, unknown>} */ (value);
   if (type.description !== undefined && typeof type.description !== 'string') return false;
   if (type.meaning !== undefined && typeof type.meaning !== 'string') return false;
   switch (type.kind) {
@@ -18,7 +30,11 @@ function validType(type) {
         (type.initialization === undefined || type.initialization === 'uninitialized')
       );
     case 'integer':
-      return [8, 16, 32].includes(type.bits) && typeof type.signed === 'boolean';
+      return (
+        typeof type.bits === 'number' &&
+        [8, 16, 32].includes(type.bits) &&
+        typeof type.signed === 'boolean'
+      );
     case 'float':
       return type.bits === 32;
     case 'boolean':
@@ -27,25 +43,32 @@ function validType(type) {
       return type.completion === undefined || type.completion === 'suspend';
     case 'pointer':
       return (
-        spaces.has(type.addressSpace) && directions.has(type.direction) && validType(type.target)
+        typeof type.addressSpace === 'string' &&
+        spaces.has(type.addressSpace) &&
+        typeof type.direction === 'string' &&
+        directions.has(type.direction) &&
+        validType(type.target)
       );
     case 'character':
-      return type.bits === 8 && encodings.has(type.encoding);
+      return type.bits === 8 && typeof type.encoding === 'string' && encodings.has(type.encoding);
     case 'format-string':
-      return encodings.has(type.encoding);
+      return typeof type.encoding === 'string' && encodings.has(type.encoding);
     case 'record':
       return typeof type.name === 'string' && type.name.length > 0;
     case 'handle':
       return (
         typeof type.handleKind === 'string' &&
         type.handleKind.length > 0 &&
+        typeof type.ownership === 'string' &&
         ['unknown', 'borrowed', 'owned'].includes(type.ownership)
       );
     case 'object-id':
       return typeof type.objectKind === 'string' && type.objectKind.length > 0;
     case 'variadic':
       return (
-        ['format-arguments', 'ignored-arguments'].includes(type.role) && validType(type.elementType)
+        typeof type.role === 'string' &&
+        ['format-arguments', 'ignored-arguments'].includes(type.role) &&
+        validType(type.elementType)
       );
     case 'union':
       return (
@@ -58,6 +81,10 @@ function validType(type) {
   }
 }
 
+/**
+ * @param {NativeSignature} signature
+ * @returns {NativeSignature}
+ */
 export function validateNativeSignature(signature) {
   if (!signature || typeof signature !== 'object' || Array.isArray(signature))
     throw new Error('Invalid native signature record');
@@ -76,11 +103,11 @@ export function validateNativeSignature(signature) {
         !validType(parameter.type)
       )
         throw new Error('Invalid structured native parameter');
-  } else if (
-    parameters !== null &&
-    (!parameters || parameters.kind !== 'ignored' || typeof parameters.description !== 'string')
-  ) {
-    throw new Error('Invalid native parameter state');
+  } else if (parameters !== null) {
+    const ignored = /** @type {NativeIgnoredParameters} */ (parameters);
+    if (!ignored || ignored.kind !== 'ignored' || typeof ignored.description !== 'string') {
+      throw new Error('Invalid native parameter state');
+    }
   }
   if (!Array.isArray(parameters) && argumentWords !== null)
     throw new Error('Unknown or ignored parameters cannot declare a fixed word count');
@@ -95,34 +122,45 @@ export function validateNativeSignature(signature) {
   return signature;
 }
 
+/**
+ * @param {unknown} value
+ * @returns {unknown}
+ */
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === 'object')
+  if (value && typeof value === 'object') {
+    const record = /** @type {Record<string, unknown>} */ (value);
     return Object.fromEntries(
-      Object.keys(value)
+      Object.keys(record)
         .filter((key) => key !== 'description')
         .sort()
-        .map((key) => [key, canonical(value[key])]),
+        .map((key) => [key, canonical(record[key])]),
     );
+  }
   return value;
 }
 
+/** @type {readonly NativeSignatureContractField[]} */
+const contractFields = ['argumentWords', 'parameters', 'result', 'controlCodes', 'resultWritten'];
+
+/**
+ * @param {NativeSignature} signature
+ * @returns {NativeSignatureContract}
+ */
 export function nativeSignatureContract(signature) {
   validateNativeSignature(signature);
-  return canonical(
-    Object.fromEntries(
-      ['argumentWords', 'parameters', 'result', 'controlCodes', 'resultWritten'].map((key) => [
-        key,
-        signature[key],
-      ]),
-    ),
+  return /** @type {NativeSignatureContract} */ (
+    canonical(Object.fromEntries(contractFields.map((key) => [key, signature[key]])))
   );
 }
 
+/**
+ * @param {NativeSignature} left
+ * @param {NativeSignature} right
+ * @returns {NativeSignatureContractField[]}
+ */
 export function nativeSignatureDifferences(left, right) {
   const before = nativeSignatureContract(left),
     after = nativeSignatureContract(right);
-  return Object.keys(before).filter(
-    (key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]),
-  );
+  return contractFields.filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
 }

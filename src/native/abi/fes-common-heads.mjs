@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
+// @ts-check
 // Reviewed native FES common membership. Name crossrefs are navigation only;
 // they do not establish semantic equivalence or bind a handler.
 import { engine23CommonHeads } from './2.6.1.23.mjs';
 import engine63 from './2.6.1.63.mjs';
 import engine67 from './2.6.1.67.mjs';
+
+/** @typedef {import('../../../types/abi.d.ts').FESCommonHeadBindingReview} FESCommonHeadBindingReview */
+/** @typedef {import('../../../types/abi.d.ts').FESCommonHeadDispatchBinding} FESCommonHeadDispatchBinding */
+/** @typedef {import('../../../types/abi.d.ts').FESCommonHeadEntry} FESCommonHeadEntry */
+/** @typedef {import('../../../types/abi.d.ts').FESCommonHeadLookupResult} FESCommonHeadLookupResult */
+/** @typedef {import('../../../types/abi.d.ts').FESCommonHeadRegistration} FESCommonHeadRegistration */
+/** @typedef {import('../../../types/abi.d.ts').FESCommonHeadWaitReview} FESCommonHeadWaitReview */
 const shared = {
   _redirect: [],
   _redirect_clear: [],
@@ -147,6 +155,11 @@ const sdkOnly = {
   execjs: ['fes.reference.cn.execjs'],
 };
 
+/**
+ * @template T
+ * @param {T} value
+ * @returns {T}
+ */
 function freeze(value) {
   if (value && typeof value === 'object') {
     Object.values(value).forEach(freeze);
@@ -155,16 +168,17 @@ function freeze(value) {
   return value;
 }
 
+/** @type {Readonly<Record<string, FESCommonHeadEntry>>} */
 export const FES_COMMON_HEAD_CATALOGUE = freeze(
   Object.fromEntries(
     Object.entries({ ...shared, ...gameOnly, ...sdkOnly }).map(([keyword, references]) => [
       keyword,
-      {
+      /** @type {FESCommonHeadEntry} */ ({
         keyword,
         semanticLink: null,
         dispatchBinding: null,
         nameCrossrefs: references.map((contractId) => ({ contractId, kind: 'name-crossref-only' })),
-      },
+      }),
     ]),
   ),
 );
@@ -194,84 +208,90 @@ const sdkResetReview = 'sdk74-common-resetactive-null',
   engine23WaitReview = 'engine23-common-wait-frame-reference',
   engine63WaitReview = 'engine63-common-wait-owned-parameters',
   engine67WaitReview = 'engine67-common-wait-owned-parameters';
-export const FES_COMMON_HEAD_BINDING_REVIEWS = freeze({
-  [engine23WaitReview]: {
-    binding: 'native-wait',
-    selectors: ['frame'],
-    operandBytes: 260,
-    referenceDefaultIndex: -1,
-  },
-  [engine63WaitReview]: {
-    binding: 'native-wait',
-    selectors: ['frame', 'tag'],
-    tagRecordCode: 32,
-    tagBytes: 32,
-    referenceDefaultIndex: -1,
-  },
-  [engine67WaitReview]: {
-    binding: 'native-wait',
-    selectors: ['frame', 'tag'],
-    tagRecordCode: 32,
-    tagBytes: 32,
-    referenceDefaultIndex: -1,
-  },
-  [sdkWaitReview]: {
-    binding: 'native-wait',
-    selectors: ['frame', 'tag'],
-    tagRecordCode: 35,
-    tagBytes: 32,
-    referenceDefaultIndex: -1,
-  },
-  [gameWaitReview]: {
-    binding: 'native-wait',
-    selectors: ['frame', 'tag', 'string', 'privateflag'],
-    tagRecordCode: 32,
-    tagBytes: 32,
-    referenceDefaultIndex: -1,
-  },
-  [sdkResetReview]: {
-    binding: 'active-reference-null',
-    operandGetters: 0,
-    returnWord: 0,
-    recordCode: 14,
-    referenceBytes: 36,
-    reference: 'null',
-  },
-  [gameResetReview]: {
-    binding: 'active-reference-null',
-    operandGetters: 0,
-    returnWord: 0,
-    recordCode: 11,
-    referenceBytes: 36,
-    reference: 'null',
-  },
-  [sdkLockReview]: {
-    binding: 'active-lock-int32',
-    operandGetters: 1,
-    returnWord: -3,
-    recordCode: 25,
-    scalar: 'signed-int32',
-    defaultValue: 0,
-  },
-  [gameLockReview]: {
-    binding: 'active-lock-int32',
-    operandGetters: 1,
-    returnWord: -3,
-    recordCode: 22,
-    scalar: 'signed-int32',
-    defaultValue: 0,
-  },
-});
+/** @type {Readonly<Record<string, FESCommonHeadBindingReview>>} */
+export const FES_COMMON_HEAD_BINDING_REVIEWS = freeze(
+  /** @type {Readonly<Record<string, FESCommonHeadBindingReview>>} */ ({
+    [engine23WaitReview]: {
+      binding: 'native-wait',
+      selectors: ['frame'],
+      operandBytes: 260,
+      referenceDefaultIndex: -1,
+    },
+    [engine63WaitReview]: {
+      binding: 'native-wait',
+      selectors: ['frame', 'tag'],
+      tagRecordCode: 32,
+      tagBytes: 32,
+      referenceDefaultIndex: -1,
+    },
+    [engine67WaitReview]: {
+      binding: 'native-wait',
+      selectors: ['frame', 'tag'],
+      tagRecordCode: 32,
+      tagBytes: 32,
+      referenceDefaultIndex: -1,
+    },
+    [sdkWaitReview]: {
+      binding: 'native-wait',
+      selectors: ['frame', 'tag'],
+      tagRecordCode: 35,
+      tagBytes: 32,
+      referenceDefaultIndex: -1,
+    },
+    [gameWaitReview]: {
+      binding: 'native-wait',
+      selectors: ['frame', 'tag', 'string', 'privateflag'],
+      tagRecordCode: 32,
+      tagBytes: 32,
+      referenceDefaultIndex: -1,
+    },
+    [sdkResetReview]: {
+      binding: 'active-reference-null',
+      operandGetters: 0,
+      returnWord: 0,
+      recordCode: 14,
+      referenceBytes: 36,
+      reference: 'null',
+    },
+    [gameResetReview]: {
+      binding: 'active-reference-null',
+      operandGetters: 0,
+      returnWord: 0,
+      recordCode: 11,
+      referenceBytes: 36,
+      reference: 'null',
+    },
+    [sdkLockReview]: {
+      binding: 'active-lock-int32',
+      operandGetters: 1,
+      returnWord: -3,
+      recordCode: 25,
+      scalar: 'signed-int32',
+      defaultValue: 0,
+    },
+    [gameLockReview]: {
+      binding: 'active-lock-int32',
+      operandGetters: 1,
+      returnWord: -3,
+      recordCode: 22,
+      scalar: 'signed-int32',
+      defaultValue: 0,
+    },
+  }),
+);
+/** @type {Readonly<Record<FESCommonHeadDispatchBinding, FESCommonHeadEntry>>} */
 const boundEntries = freeze(
-  Object.fromEntries(
-    Object.entries(commonBindings).map(([id, binding]) => [
-      id,
-      {
-        ...FES_COMMON_HEAD_CATALOGUE[binding.keyword],
-        semanticLink: binding.semanticLink,
-        dispatchBinding: id,
-      },
-    ]),
+  /** @type {Readonly<Record<FESCommonHeadDispatchBinding, FESCommonHeadEntry>>} */ (
+    Object.fromEntries(
+      Object.entries(commonBindings).map(([id, binding]) => [
+        id,
+        {
+          ...FES_COMMON_HEAD_CATALOGUE[binding.keyword],
+          semanticLink: binding.semanticLink,
+          dispatchBinding: /** @type {FESCommonHeadDispatchBinding} */ (id),
+        },
+      ]),
+    )
   ),
 );
 const engine19ExcludedHeads = new Set([
@@ -335,25 +355,31 @@ const reviewRegistrations = freeze([
   },
 ]);
 
+/** @type {Readonly<{ sdk: FESCommonHeadRegistration; game: FESCommonHeadRegistration }>} */
 export const FES_COMMON_HEAD_REGISTRATIONS = freeze({
-  sdk: {
+  sdk: /** @type {FESCommonHeadRegistration} */ ({
     shared: sharedNames,
     additions: sdkAdditions,
     count: 122,
     complete: true,
     comparison: 'byte-exact-cstring',
     reviewedBindings: [sdkResetReview, sdkLockReview, sdkWaitReview],
-  },
-  game: {
+  }),
+  game: /** @type {FESCommonHeadRegistration} */ ({
     shared: sharedNames,
     additions: gameAdditions,
     count: 131,
     complete: true,
     comparison: 'byte-exact-cstring',
     reviewedBindings: [gameResetReview, gameLockReview, gameWaitReview],
-  },
+  }),
 });
 
+/**
+ * @param {unknown} left
+ * @param {readonly string[]} right
+ * @returns {boolean}
+ */
 function sameNames(left, right) {
   return (
     Array.isArray(left) &&
@@ -362,6 +388,11 @@ function sameNames(left, right) {
   );
 }
 
+/**
+ * @param {unknown} names
+ * @param {readonly string[]} allowed
+ * @returns {boolean}
+ */
 function validNames(names, allowed) {
   return (
     Array.isArray(names) &&
@@ -380,6 +411,10 @@ const registrationFields = new Set([
   'reviewedBindings',
 ]);
 
+/**
+ * @param {FESCommonHeadRegistration} registration
+ * @returns {FESCommonHeadRegistration}
+ */
 export function validateFESCommonHeads(registration) {
   const coverage = reviewRegistrations.find(
     (group) =>
@@ -391,7 +426,7 @@ export function validateFESCommonHeads(registration) {
     Object.getPrototypeOf(registration) !== Object.prototype ||
     Object.keys(registration).length !== registrationFields.size ||
     Object.keys(registration).some((key) => !registrationFields.has(key)) ||
-    registration.complete !== (coverage?.complete ?? true) ||
+    registration.complete !== true ||
     registration.comparison !== 'byte-exact-cstring' ||
     !validNames(registration.shared, sharedNames) ||
     !validNames(registration.additions, additionNames) ||
@@ -408,11 +443,18 @@ export function validateFESCommonHeads(registration) {
   return registration;
 }
 
-const absent = freeze({ kind: 'absent' }),
-  unreviewed = freeze({ kind: 'unreviewed' });
+/** @type {FESCommonHeadLookupResult} */
+const absent = freeze(/** @type {FESCommonHeadLookupResult} */ ({ kind: 'absent' }));
+/** @type {FESCommonHeadLookupResult} */
+const unreviewed = freeze(/** @type {FESCommonHeadLookupResult} */ ({ kind: 'unreviewed' }));
 
 // The ABI entry point supplies a registered profile. This helper only queries
 // its reviewed membership; it never expands a head or decides execution.
+/**
+ * @param {FESCommonHeadRegistration} registration
+ * @param {Uint8Array} bytes
+ * @returns {FESCommonHeadLookupResult}
+ */
 export function lookupFESCommonHead(registration, bytes) {
   validateFESCommonHeads(registration);
   if (!(bytes instanceof Uint8Array))
@@ -431,8 +473,16 @@ export function lookupFESCommonHead(registration, bytes) {
       .map((id) => FES_COMMON_HEAD_BINDING_REVIEWS[id])
       .find((item) => boundEntries[item.binding].keyword === keyword),
     qualified = review && boundEntries[review.binding],
-    entry = review?.binding === 'native-wait' ? { ...qualified, waitPolicy: review } : qualified;
-  return freeze({ kind: 'present', entry: entry ?? FES_COMMON_HEAD_CATALOGUE[keyword] });
+    entry =
+      review?.binding === 'native-wait' && qualified
+        ? { ...qualified, waitPolicy: /** @type {FESCommonHeadWaitReview} */ (review) }
+        : qualified;
+  return freeze(
+    /** @type {FESCommonHeadLookupResult} */ ({
+      kind: 'present',
+      entry: entry ?? FES_COMMON_HEAD_CATALOGUE[keyword],
+    }),
+  );
 }
 
 // Check the shared data without deriving execution support from a contract's

@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: MPL-2.0
+
+import type { GameFiles } from '../src/files.mjs';
+import type { CatSystem2Checkpoint, NativeGameSaveFile } from './checkpoint.d.ts';
+
+export type NarrowEncoding = 'cp932' | 'gbk' | 'big5';
+export type NarrowPairPolicy = 'standard' | 'wide';
+
+export interface NarrowPunctuation {
+  readonly space: number;
+  readonly period: number;
+  readonly quoteOpen: number;
+}
+
+export type EngineMode = 'loading' | 'running' | 'title' | 'story' | 'closed';
+
+export interface FrameSource {
+  now(): number;
+}
+
+export interface ReclaimStorageRequest {
+  targetBytes: number;
+}
+
+export type ReclaimStorageCallback = (request: ReclaimStorageRequest) => Promise<unknown>;
+
+export type SceneWorkerKind = 'model' | 'image';
+
+export interface SceneWorkerLease {
+  send(data: unknown, transfer: Transferable[], signal?: AbortSignal): Promise<unknown>;
+  release(): void;
+}
+
+export interface SceneWorkerPool {
+  enabled(kind: SceneWorkerKind): boolean;
+  acquire(kind: SceneWorkerKind): SceneWorkerLease | null;
+  close(): void;
+}
+
+export interface PrepareBrowserModulesOptions {
+  signal?: AbortSignal;
+  profile?: string | null;
+  prepareSceneWorkers?: boolean;
+}
+
+export interface EngineGamepadButton {
+  readonly pressed: boolean;
+}
+
+export interface EngineGamepad {
+  readonly connected: boolean;
+  readonly axes: readonly number[];
+  readonly buttons: readonly (EngineGamepadButton | undefined)[];
+}
+
+export type KeyboardSample = Pick<KeyboardEvent, 'code' | 'keyCode' | 'isComposing' | 'repeat'>;
+
+export type TouchContactPhase = 'down' | 'move' | 'up';
+
+export type InputCategory = 'keyboard' | 'mouse' | 'joypad' | 'touch';
+
+export interface NativeInputBindingsContract {
+  readonly configuration: { readonly keys: { readonly enableJoypad: number } };
+  gamepad(pads: Iterable<EngineGamepad | null> | ArrayLike<EngineGamepad | null>): void;
+  acceptsKeyboard(event: KeyboardSample): boolean;
+  keyboard(event: KeyboardSample, down: boolean): void;
+  wheel(up: boolean): void;
+  releasePointer(): void;
+  releaseAll(): void;
+}
+
+export interface NativeModuleMetadata {
+  name: string;
+  resource: Uint8Array;
+}
+
+export interface NativeExecutableBytes {
+  name: string;
+  bytes: Uint8Array;
+}
+
+export interface SelectedNativeProfile {
+  profile: string;
+  narrowEncoding?: NarrowEncoding;
+  module: NativeModuleMetadata | null;
+  executable: NativeExecutableBytes | null;
+}
+
+export interface VerifiedExecutableStructure {
+  mainCount: number;
+  blockSizes: number[];
+}
+
+export interface SteamProvider {
+  initialize?(): boolean | number | Promise<boolean | number>;
+  statsReady?: boolean;
+  achievements?: Map<string, boolean | number>;
+  achievement?(name: string): void | Promise<void>;
+  resetAllStats?(flag: number): void | Promise<void>;
+  enableScreenshot?(word: number): void;
+  isBroadcasting?(): void | Promise<void>;
+  shutdown?(): void | Promise<void>;
+}
+
+export interface TransitionalExeAdapter {
+  ownsWorld?(world: unknown): boolean;
+  worldOperation?(world: unknown, operation: string, args: unknown[]): unknown;
+  worldState?(world: unknown, name: string, args: unknown[]): unknown;
+  hasWorldCheckpoint?(state: unknown): boolean;
+  restoreWorld?(...args: unknown[]): unknown;
+  checkpointLimit?(profile: string): number;
+  checkpointBytes?(state: unknown, profile?: string): number;
+  [key: string]: unknown;
+}
+
+export interface LanguageEntry {
+  code: string;
+  name: string;
+}
+
+export interface EngineError extends Error {
+  details?: unknown;
+  kcs?: unknown;
+  nativeFault?: unknown;
+}
+
+export interface CatSystem2Options {
+  game: GameFiles;
+  canvas: HTMLCanvasElement;
+  audioContext: AudioContext;
+  video?: HTMLVideoElement | null;
+  nativeProfile?: string;
+  uiLanguage?: number;
+  steam?: SteamProvider | null;
+  randomSeed?: number;
+  storageNamespace?: string;
+  reclaimStorage?: ReclaimStorageCallback | null;
+  prepareSceneWorkers?: boolean;
+  sceneWorkers?: SceneWorkerPool | null;
+  transitionalExe?: TransitionalExeAdapter | null;
+  frameSource?: FrameSource | null;
+  onState?: (status: CatSystem2Status) => void;
+  onClosed?: () => void;
+}
+
+export interface CatSystem2InitializeOptions {
+  checkpoint?: CatSystem2Checkpoint;
+  gameSave?: readonly NativeGameSaveFile[] | null;
+  signal?: AbortSignal;
+}
+
+export interface CatSystem2RestoreOptions {
+  preserveInput?: boolean;
+}
+
+export interface CatSystem2ExportGameSaveOptions {
+  signal?: AbortSignal;
+}
+
+export interface NativeTaskSummary {
+  id: number;
+  kind: number;
+  parent: number | null;
+  name: string;
+  exitCode: number | null;
+}
+
+export interface NativeScriptSummary {
+  id: number;
+  name: string;
+  status: string;
+  pc: number;
+  steps: number;
+  error: unknown;
+}
+
+export interface StoryMessageState {
+  scene: string;
+  index: number;
+  text: string;
+  speaker?: string | null;
+  original?: string;
+  originalSpeaker?: string | null;
+  sequence?: number;
+  continues?: boolean;
+  nameID?: number;
+  runs?: unknown[];
+}
+
+export interface CatSystem2Status {
+  mode: EngineMode;
+  sourceIdentity: string | undefined;
+  profile?: string;
+  frame?: number;
+  stack: string[];
+  tasks?: NativeTaskSummary[];
+  scripts?: NativeScriptSummary[];
+  nativeCalls?: Record<string, number>;
+  story?: unknown;
+  message?: StoryMessageState | null;
+  waiting?: string;
+  actors?: number;
+  unsupported: string[];
+  audio: AudioContextState;
+  resources?: number;
+}
+
+export type FrameWaitLease = Readonly<Record<string, never>>;
+
+export interface NativeVMMachine {
+  load(address: number, size?: number): number;
+  store(address: number, value: number, size?: number): void;
+  bytes(address: number, size: number): Uint8Array;
+  region(address: number, size?: number): [Uint8Array, number];
+  nativeArgument(index: number): number;
+}
+
+export interface NativeVMFormatServices {
+  format(address: number, machine: NativeVMMachine): string;
+  formatBytes?(address: number, machine: NativeVMMachine): Uint8Array;
+}
+
+export interface NativeReply {
+  control: number;
+  value?: number;
+  wait?: unknown;
+}
+
+declare global {
+  var catSystem2: import('../src/engine.mjs').CatSystem2 | undefined;
+}

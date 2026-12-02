@@ -162,6 +162,20 @@ export class ScenePlayer {
       autoFace: false,
     });
     this.stage = new Stage(game.width, game.height, (text) => this.value(text));
+    /** @type {string} */
+    this.language;
+    /** @type {import('../types/world.d.ts').SceneStackFrame[]} */
+    this.stack;
+    /** @type {Map<string, import('../types/world.d.ts').SceneScriptRecord>} */
+    this.scripts;
+    /** @type {import('../types/world.d.ts').SceneLogEntry[]} */
+    this.log;
+    /** @type {number} */
+    this.replayFlagBase;
+    /** @type {Set<string>} */
+    this.unsupported;
+    /** @type {unknown[]} */
+    this.trace;
   }
   global(n) {
     if (!Number.isInteger(n) || n < 0) throw new Error(`Invalid scene variable index ${n}`);

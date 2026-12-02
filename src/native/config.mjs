@@ -93,6 +93,7 @@ function mapped(machine, address) {
 }
 
 export class NativeConfiguration {
+  /** @param {import('../../types/world.d.ts').NativeConfigurationOptions} [options] */
   constructor({
     profile,
     startup,
@@ -146,6 +147,14 @@ export class NativeConfiguration {
       narrowEncoding,
     });
     for (const family of ['font', 'language', 'screen', 'keys']) this[family] = this.fields[family];
+    /** @type {typeof this.fields.font} */
+    this.font;
+    /** @type {typeof this.fields.language} */
+    this.language;
+    /** @type {typeof this.fields.screen} */
+    this.screen;
+    /** @type {typeof this.fields.keys} */
+    this.keys;
     const [voice, message, effect, window] = this.blocks,
       defaults = nativeABIBehavior(profile, 'configuration.defaults'),
       records = defaults.voiceRecords;

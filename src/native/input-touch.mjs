@@ -1,9 +1,24 @@
 // SPDX-License-Identifier: MPL-2.0
+// @ts-check
 // Window-owned WM_TOUCH contact slots and the five registered recognizers.
 // Coordinates retain the original hundredth-pixel signed DWORD representation.
 import { nativeRectangleUnion } from './windows-rectangles.mjs';
+/** @typedef {import('../../types/engine.d.ts').TouchContactPhase} TouchContactPhase */
 
+/**
+ * @typedef {{ available: number; result: number; armed: boolean }} TouchRecognizer
+ * @typedef {TouchRecognizer & { start: [number, number]; end: [number, number]; bounds: [number, number, number, number] }} TouchStrokeRecognizer
+ * @typedef {{ points: [number, number, number][]; three: TouchRecognizer; unused: TouchRecognizer; two: TouchRecognizer; stroke: TouchStrokeRecognizer; one: TouchRecognizer }} NativeTouchManager
+ * @typedef {{ slots: Map<number, number>; manager: NativeTouchManager | null }} NativeTouchState
+ * @typedef {{ id: number; x: number; y: number; phase: TouchContactPhase }} NativeTouchEvent
+ */
+
+/** @returns {TouchRecognizer} */
 const recognizer = () => ({ available: 1, result: 0, armed: false });
+/**
+ * @param {number | boolean} enabled
+ * @returns {NativeTouchState}
+ */
 export function createNativeTouchState(enabled) {
   return {
     slots: new Map(),
@@ -19,9 +34,14 @@ export function createNativeTouchState(enabled) {
       : null,
   };
 }
+/**
+ * @param {NativeTouchManager} manager
+ * @returns {TouchRecognizer[]}
+ */
 function ordered(manager) {
   return [manager.three, manager.unused, manager.two, manager.stroke, manager.one];
 }
+/** @param {NativeTouchManager} manager */
 function reset(manager) {
   for (const point of manager.points) point.fill(0);
   for (const item of ordered(manager)) {
@@ -32,6 +52,11 @@ function reset(manager) {
   }
   manager.stroke.bounds.fill(0);
 }
+/**
+ * @param {TouchRecognizer} item
+ * @param {[number, number, number][]} points
+ * @param {number} count
+ */
 function tap(item, points, count) {
   if (points.length < count) return;
   if (item.armed) {
@@ -41,11 +66,19 @@ function tap(item, points, count) {
     item.available = 0;
   }
 }
+/**
+ * @param {TouchStrokeRecognizer} item
+ * @returns {number}
+ */
 function direction(item) {
   const [left, top, right, bottom] = item.bounds,
     width = (right - left) | 0,
-    height = (bottom - top) | 0,
-    band = (value, third) => (value < third ? 0 : value < ((third * 2) | 0) ? 1 : 2);
+    height = (bottom - top) | 0;
+  /**
+   * @param {number} value
+   * @param {number} third
+   */
+  const band = (value, third) => (value < third ? 0 : value < ((third * 2) | 0) ? 1 : 2);
   let first, last;
   if (width > Math.trunc(height / 3)) {
     const third = Math.trunc(width / 3);
@@ -68,13 +101,19 @@ function direction(item) {
   }
   return 15;
 }
+/**
+ * @param {TouchStrokeRecognizer} item
+ * @param {[number, number, number][]} points
+ */
 function stroke(item, points) {
   if (!points.length) return;
   const [pressed, x, y] = points[0],
     pointRect = [x, y, (x + 1) | 0, (y + 1) | 0];
   if (item.armed) {
     item.end = [x, y];
-    item.bounds = nativeRectangleUnion(pointRect, item.bounds);
+    item.bounds = /** @type {[number, number, number, number]} */ (
+      nativeRectangleUnion(pointRect, item.bounds)
+    );
     if (!pressed) {
       if (!item.available) item.result = direction(item);
       else item.bounds.fill(0);
@@ -88,22 +127,32 @@ function stroke(item, points) {
   } else if (pressed) {
     item.armed = true;
     item.start = [x, y];
-    item.bounds = nativeRectangleUnion(pointRect, item.bounds);
+    item.bounds = /** @type {[number, number, number, number]} */ (
+      nativeRectangleUnion(pointRect, item.bounds)
+    );
   }
 }
+/** @param {NativeTouchManager} manager */
 function update(manager) {
   tap(manager.three, manager.points, 3);
   tap(manager.two, manager.points, 2);
   stroke(manager.stroke, manager.points);
   tap(manager.one, manager.points, 1);
 }
+/**
+ * @param {NativeTouchState} state
+ * @param {NativeTouchEvent[]} events
+ * @param {number | boolean} enabled
+ * @returns {{ activation: boolean; code: number }}
+ */
 export function pollNativeTouch(state, events, enabled) {
   const manager = state.manager;
   let activation = false;
   while (events.length) {
     const event = events.shift();
-    if (!enabled || !manager) continue;
+    if (!event || !enabled || !manager) continue;
     const id = event.id >>> 0,
+      /** @type {[number, number, number]} */
       point = [
         Number(event.phase !== 'up'),
         Math.trunc(event.x * 100) | 0,

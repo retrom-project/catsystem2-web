@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+// @ts-check
 import { decodeText } from './binary.mjs';
 import { ImageStore } from './formats/hg3.mjs';
 import { FESPlayer } from './fes/player.mjs';
@@ -32,7 +33,31 @@ import { prepareSceneWorkerPool } from './native/scene-workers.mjs';
 import { browserWindowsLanguageID } from './native/windows-language-ids.mjs';
 import { NativeSteam } from './native/steam.mjs';
 import { requireCheckpointRestoreOwner } from './native/original-adapter.mjs';
+/** @typedef {import('./files.mjs').GameFiles} GameFiles */
+/** @typedef {import('../types/files.d.ts').MovieSource} MovieSource */
+/** @typedef {import('../types/checkpoint.d.ts').CatSystem2Checkpoint} CatSystem2Checkpoint */
+/** @typedef {import('../types/checkpoint.d.ts').NativeGameSaveStatus} NativeGameSaveStatus */
+/** @typedef {import('../types/checkpoint.d.ts').NativeGameSaveExport} NativeGameSaveExport */
+/** @typedef {import('../types/engine.d.ts').NarrowEncoding} NarrowEncoding */
+/** @typedef {import('../types/engine.d.ts').EngineMode} EngineMode */
+/** @typedef {import('../types/engine.d.ts').FrameWaitLease} FrameWaitLease */
+/** @typedef {import('../types/engine.d.ts').LanguageEntry} LanguageEntry */
+/** @typedef {import('../types/engine.d.ts').NativeModuleMetadata} NativeModuleMetadata */
+/** @typedef {import('../types/engine.d.ts').NativeExecutableBytes} NativeExecutableBytes */
+/** @typedef {import('../types/engine.d.ts').PrepareBrowserModulesOptions} PrepareBrowserModulesOptions */
+/** @typedef {import('../types/engine.d.ts').SceneWorkerPool} SceneWorkerPool */
+/** @typedef {import('../types/engine.d.ts').CatSystem2Options} CatSystem2Options */
+/** @typedef {import('../types/engine.d.ts').CatSystem2InitializeOptions} CatSystem2InitializeOptions */
+/** @typedef {import('../types/engine.d.ts').CatSystem2RestoreOptions} CatSystem2RestoreOptions */
+/** @typedef {import('../types/engine.d.ts').CatSystem2ExportGameSaveOptions} CatSystem2ExportGameSaveOptions */
+/** @typedef {import('../types/engine.d.ts').CatSystem2Status} CatSystem2Status */
+/** @typedef {import('../types/engine.d.ts').StoryMessageState} StoryMessageState */
+/** @typedef {import('../types/engine.d.ts').TouchContactPhase} TouchContactPhase */
 
+/**
+ * @param {PrepareBrowserModulesOptions} [options]
+ * @returns {Promise<SceneWorkerPool | undefined>}
+ */
 export async function prepareBrowserModules({
   signal,
   profile = null,
@@ -49,8 +74,9 @@ export async function prepareBrowserModules({
   if (!signal) await prepared;
   else {
     // A launch can stop waiting while the immutable module state remains shared.
-    let onAbort;
-    const aborted = new Promise((resolve, reject) => {
+    /** @type {() => void} */
+    let onAbort = () => {};
+    const aborted = new Promise((_resolve, reject) => {
       onAbort = () => reject(signal.reason);
       signal.addEventListener('abort', onAbort, { once: true });
     });
@@ -64,10 +90,15 @@ export async function prepareBrowserModules({
   if (prepareSceneWorkers) return await prepareSceneWorkerPool(signal);
 }
 
+/**
+ * @param {GameFiles} game
+ * @returns {Promise<NarrowEncoding>}
+ */
 async function detectGameNarrowEncoding(game) {
   if (typeof game?.names !== 'function') return 'cp932';
   const csts = game.names('cst');
   if (!csts.length) return 'cp932';
+  /** @type {Uint8Array[]} */
   const chunks = [];
   let total = 0,
     checked = 0;
@@ -114,10 +145,14 @@ async function detectGameNarrowEncoding(game) {
 }
 
 export class CatSystem2 {
+  /** @type {string | undefined} */
   #storageNamespace;
+  /** @type {string | null} */
   #importedGameSaveRevision = null;
+  /** @type {{ world: NativeWorld; wait: unknown; lease: FrameWaitLease } | null} */
   #hostFrameWait = null;
 
+  /** @param {CatSystem2Options} options */
   constructor({
     game,
     canvas,
@@ -139,43 +174,54 @@ export class CatSystem2 {
     if (storageNamespace != null && (typeof storageNamespace !== 'string' || !storageNamespace))
       throw new TypeError('CatSystem2 storage namespace requires a nonempty string');
     this.#storageNamespace = storageNamespace;
-    Object.assign(this, {
-      game,
-      canvas,
-      video,
-      onState,
-      onClosed,
-      requestedNativeProfile: nativeProfile,
-      requestedUILanguage: uiLanguage,
-      randomSeed,
-      reclaimStorage,
-      prepareSceneWorkers,
-      sceneWorkers,
-      transitionalExe,
-      frameSource,
-      steam,
-      globals: {},
-      strings: {},
-      unsupported: new Set(),
-      story: null,
-      modal: null,
-      windowFES: null,
-      titleFES: null,
-      skip: false,
-      auto: false,
-      skipAllowed: true,
-      settings: {},
-      pendingTitle: false,
-      pendingLoad: null,
-      sceneHidden: false,
-      themeName: null,
-      mode: 'loading',
-      vmEvidence: [],
-      disposed: false,
-      lastWait: false,
-      frame: 0,
-    });
+    this.game = game;
+    this.canvas = canvas;
+    this.video = video ?? null;
+    this.onState = onState;
+    this.onClosed = onClosed;
+    this.requestedNativeProfile = nativeProfile;
+    this.requestedUILanguage = uiLanguage;
+    this.randomSeed = randomSeed;
+    this.reclaimStorage = reclaimStorage;
+    this.prepareSceneWorkers = prepareSceneWorkers;
+    this.sceneWorkers = sceneWorkers;
+    this.transitionalExe = transitionalExe;
+    this.frameSource = frameSource;
+    /** @type {Record<number, number>} */
+    this.globals = {};
+    /** @type {Record<number, string>} */
+    this.strings = {};
+    /** @type {Set<string>} */
+    this.unsupported = new Set();
+    /** @type {ScenePlayer | null} */
+    this.story = null;
+    /** @type {{ name: string; player: FESPlayer; thumbnail: string | null } | null} */
+    this.modal = null;
+    /** @type {FESPlayer | null} */
+    this.windowFES = null;
+    /** @type {FESPlayer | null} */
+    this.titleFES = null;
+    this.skip = false;
+    this.auto = false;
+    this.skipAllowed = true;
+    /** @type {Record<string, unknown>} */
+    this.settings = {};
+    this.pendingTitle = false;
+    /** @type {CatSystem2Checkpoint | null} */
+    this.pendingLoad = null;
+    this.sceneHidden = false;
+    /** @type {string | null} */
+    this.themeName = null;
+    /** @type {EngineMode} */
+    this.mode = 'loading';
+    /** @type {unknown[]} */
+    this.vmEvidence = [];
+    this.disposed = false;
+    this.lastWait = false;
+    this.frame = 0;
+    /** @type {NativeSteam | null} */
     this.steam = steam ? (steam instanceof NativeSteam ? steam : new NativeSteam(steam)) : null;
+    /** @type {Map<number, { scene: { stack: { name: string }[]; log: unknown[]; [key: string]: unknown }; globals: Record<number, number>; strings: Record<number, string>; themeName: string | null; audio: unknown }>} */
     this.history = new Map();
     canvas.width = game.width;
     canvas.hidden = false;
@@ -185,6 +231,96 @@ export class CatSystem2 {
     this.audio = new AudioMixer(game, audioContext);
     this.host = new EngineHost(this);
     this.random = new ParticleRandom(randomSeed);
+
+    // Populated during initialize() / runtime lifecycle (declarations only, no runtime mutation).
+    /** @type {NativeInputBindings} */
+    this.inputBindings;
+    /** @type {NativeWorld | undefined} */
+    this.world;
+    /** @type {string | undefined} */
+    this.nativeProfile;
+    /** @type {NativeModuleMetadata | null | undefined} */
+    this.nativeModule;
+    /** @type {NativeExecutableBytes | null | undefined} */
+    this.nativeExecutable;
+    /** @type {NarrowEncoding | undefined} */
+    this.narrowEncoding;
+    /** @type {MotionLibrary | undefined} */
+    this.motionLibrary;
+    /** @type {XMLNode | undefined} */
+    this.startup;
+    /** @type {XMLNode | undefined} */
+    this.adv;
+    /** @type {XMLNode | undefined} */
+    this.vram;
+    /** @type {EmoteProfiles | null | undefined} */
+    this.profiles;
+    /** @type {EmoteRuntime | null | undefined} */
+    this.emote;
+    /** @type {LanguageEntry[] | undefined} */
+    this.languages;
+    /** @type {string | undefined} */
+    this.identity;
+    /** @type {SaveStore | undefined} */
+    this.saves;
+    /** @type {number | undefined} */
+    this.quickSaveStart;
+    /** @type {number | undefined} */
+    this.temporarySaveStart;
+    /** @type {Map<string, number> | undefined} */
+    this.names;
+    /** @type {{ startup: unknown; gamedef: unknown } | undefined} */
+    this.nativeDocuments;
+    /** @type {NativeFileStorage | undefined} */
+    this.nativeStorage;
+    /** @type {Map<number, FESPlayer> | undefined} */
+    this.nativeFES;
+    /** @type {NativeWorld['runtime'] | undefined} */
+    this.nativeRuntime;
+    /** @type {NativeConfiguration | undefined} */
+    this.nativeConfiguration;
+    /** @type {NativeWorld['soundConfiguration'] | undefined} */
+    this.nativeSoundConfiguration;
+    /** @type {NativeWorld['stageRenderer'] | undefined} */
+    this.stageRenderer;
+    /** @type {FESPlayer | null | undefined} */
+    this.extraFES;
+    /** @type {Particles | null | undefined} */
+    this.particles;
+    /** @type {XMLNode | null | undefined} */
+    this.theme;
+    /** @type {boolean | undefined} */
+    this.touchEnabled;
+    /** @type {number | null | undefined} */
+    this.lastTouchAvailable;
+    /** @type {boolean | undefined} */
+    this.pendingTouchEnter;
+    /** @type {number | undefined} */
+    this.lastAdvance;
+    /** @type {number | undefined} */
+    this.historyMessage;
+    /** @type {Transition | null | undefined} */
+    this.transitionState;
+    /** @type {MovieSource | null | undefined} */
+    this.legacyMovieSource;
+    /** @type {string | undefined} */
+    this.flowName;
+    /** @type {((error: unknown) => void) | undefined} */
+    this.onError;
+    /** @type {((id: number, enabled: boolean) => void) | undefined} */
+    this.onNativeMenuChanged;
+    /** @type {((id: number, checked: boolean) => void) | undefined} */
+    this.onNativeMenuChecked;
+    /** @type {((message: unknown, world: NativeWorld) => void) | undefined} */
+    this.onNativeWindowMessage;
+    /** @type {((request: unknown) => void) | undefined} */
+    this.onImageLoaded;
+    /** @type {string[] | undefined} */
+    this.nativeLog;
+    /** @type {unknown[] | undefined} */
+    this.nativeDiagnostics;
+    /** @type {boolean | undefined} */
+    this.systemButtons;
   }
   get storageNamespace() {
     return this.#storageNamespace;
@@ -192,6 +328,10 @@ export class CatSystem2 {
   get importedGameSaveRevision() {
     return this.#importedGameSaveRevision;
   }
+  /**
+   * @param {CatSystem2InitializeOptions} [options]
+   * @returns {Promise<void>}
+   */
   async initialize({ checkpoint, gameSave, signal } = {}) {
     signal?.throwIfAborted();
     if (checkpoint && gameSave !== undefined)
@@ -233,6 +373,7 @@ export class CatSystem2 {
       profile: this.nativeProfile,
       random: this.random,
     });
+    /** @param {string} name */
     const xml = async (name) => {
       const bytes = await this.game.read(name);
       return bytes ? parseXML(decodeText(bytes)) : new XMLNode('document');
@@ -285,6 +426,7 @@ export class CatSystem2 {
     this.mode = 'running';
     this.onState(this.status());
   }
+  /** @returns {string[]} */
   textGlyphFallbackFamilies() {
     if (this.narrowEncoding && this.narrowEncoding !== 'cp932') {
       const bundled = this.renderer?.defaultFont ? [this.renderer.defaultFont] : [];
@@ -294,24 +436,38 @@ export class CatSystem2 {
       return [FIXED_TEXT_FAMILY, ...CJK_TEXT_FALLBACKS.gbk];
     return [];
   }
+  /** @returns {NativeGameSaveStatus} */
   gameSaveStatus() {
     return (
       this.nativeStorage?.gameSaveStatus() ?? { progress: false, revision: '0', slotRevision: '0' }
     );
   }
+  /**
+   * @param {CatSystem2ExportGameSaveOptions} [options]
+   * @returns {Promise<NativeGameSaveExport | null>}
+   */
   async exportGameSave({ signal } = {}) {
     signal?.throwIfAborted();
     return this.nativeStorage?.exportGameSave({ signal }) ?? null;
   }
+  /**
+   * @param {{ audio?: AudioMixer; nativeModule?: NativeModuleMetadata | null; executable?: NativeExecutableBytes | null }} [options]
+   * @returns {NativeWorld}
+   */
   createNativeWorld({
     audio = this.audio,
     nativeModule = this.nativeModule,
     executable = this.nativeExecutable,
   } = {}) {
-    const { startup, gamedef } = this.nativeDocuments,
+    const { startup, gamedef } = /** @type {{ startup: unknown; gamedef: unknown }} */ (
+        this.nativeDocuments
+      ),
       game = Object.create(this.game),
       uiLanguage = this.requestedUILanguage ?? browserWindowsLanguageID(),
-      random = new ParticleRandom(this.randomSeed);
+      random = new ParticleRandom(this.randomSeed),
+      profile = /** @type {string} */ (this.nativeProfile),
+      storage = this.nativeStorage;
+    if (!storage) throw new Error('Native storage is not initialized');
     if (this.game.nativeResources) game.nativeResources = Object.create(this.game.nativeResources);
     audio.game = game;
     const world = new NativeWorld({
@@ -322,36 +478,39 @@ export class CatSystem2 {
       images: this.images,
       host: this.host,
       frameSource: this.frameSource,
-      profile: this.nativeProfile,
+      profile,
       narrowEncoding: this.narrowEncoding,
       startupDocument: startup,
       nativeModule,
       bootstrapOwner: {
         executable,
         executableResources: true,
-        embeddedJavaScript: nativeABI(this.nativeProfile).capabilities.embeddedJavaScript,
+        embeddedJavaScript: nativeABI(profile).capabilities.embeddedJavaScript,
         seedFromClock: this.randomSeed === undefined,
         explicitSeed: this.randomSeed,
         glyphs: new CanvasTextGlyphs({
+          /** @param {string} name */
           family: (name) => this.renderer.fonts.get(name.toLowerCase()),
           fallbackFamilies: () => this.textGlyphFallbackFamilies(),
+          /** @param {string} name */
           ensureFamily: (name) => this.renderer.ensureFontLoaded(name),
         }),
         fontFamilies: () => this.renderer.nativeFontFamilies(uiLanguage),
       },
       configuration: new NativeConfiguration({
-        profile: this.nativeProfile,
+        profile,
         startup,
         gamedef,
+        /** @param {string} name */
         fontAvailability: (name) => this.renderer.fontAvailable(name),
         uiLanguage,
         narrowEncoding: this.narrowEncoding,
       }),
-      storage: this.nativeStorage,
+      storage,
       audio,
       random,
-      motionLibrary: new MotionLibrary(game, { profile: this.nativeProfile, random }),
-      sceneLanguages: this.languages.map((language) => language.code),
+      motionLibrary: new MotionLibrary(game, { profile, random }),
+      sceneLanguages: (this.languages ?? []).map((language) => language.code),
       steam: this.steam,
     });
     world.stageRenderer.attach(this.renderer, this.emote);
@@ -359,21 +518,22 @@ export class CatSystem2 {
     return world;
   }
   bindNativeBanks() {
-    this.nativeModule = this.world.nativeModule;
-    this.world.refreshTitle();
-    this.world.graphics.cursor.changed();
-    this.world.movies.activate();
-    this.nativeRuntime = this.world.runtime;
-    this.nativeConfiguration = this.world.configuration;
-    this.nativeSoundConfiguration = this.world.soundConfiguration;
-    this.motionLibrary = this.world.motionLibrary;
-    this.random = this.world.random;
-    this.audio = this.world.audio;
-    this.stageRenderer = this.world.stageRenderer;
-    this.inputBindings = this.world.inputBindings;
-    if (nativeABI(this.world.profile).startup.applicationServices.includes('global-strings'))
-      this.world.window.refreshLanguageMenu();
-    const task = this.world.main;
+    const world = /** @type {NativeWorld} */ (this.world);
+    this.nativeModule = world.nativeModule;
+    world.refreshTitle();
+    world.graphics.cursor.changed();
+    world.movies.activate();
+    this.nativeRuntime = world.runtime;
+    this.nativeConfiguration = world.configuration;
+    this.nativeSoundConfiguration = world.soundConfiguration;
+    this.motionLibrary = world.motionLibrary;
+    this.random = world.random;
+    if (world.audio) this.audio = world.audio;
+    this.stageRenderer = world.stageRenderer;
+    if (world.inputBindings) this.inputBindings = world.inputBindings;
+    if (nativeABI(world.profile).startup.applicationServices.includes('global-strings'))
+      world.window.refreshLanguageMenu();
+    const task = world.main;
     if (!task) return;
     const bank = this.nativeRuntime.variableBank(task, false);
     this.nativeRuntime.stringBank(task);
@@ -400,8 +560,13 @@ export class CatSystem2 {
     p.motionLibrary = this.motionLibrary;
     return p;
   }
+  /**
+   * @param {string} setting
+   * @returns {string}
+   */
   language(setting) {
-    return this.languages[this.host.config(setting)]?.code || this.languages[0].code;
+    const languages = /** @type {LanguageEntry[]} */ (this.languages);
+    return languages[this.host.config(setting)]?.code || languages[0].code;
   }
   updateLanguage() {
     for (const p of [this.titleFES, this.windowFES, this.extraFES, this.modal?.player])
@@ -410,11 +575,13 @@ export class CatSystem2 {
         p.languageMain = this.language('lang_text_main');
       }
     if (this.story) {
-      this.story.language = this.language('lang_text_main');
+      const story = this.story;
+      story.language = this.language('lang_text_main');
+      /** @param {StoryMessageState} entry */
       const translated = (entry) => {
-        const script = this.story.scripts.get(entry.scene);
+        const script = story.scripts.get(entry.scene);
         if (!script) return null;
-        const text = script.translation?.[this.story.language]?.[entry.index];
+        const text = script.translation?.[story.language]?.[entry.index];
         const parsed = parseMessage(text?.text ?? entry.original);
         return {
           text: parsed.text.trim(),
@@ -422,13 +589,14 @@ export class CatSystem2 {
           speaker: text?.speaker || entry.originalSpeaker || null,
         };
       };
-      for (const entry of this.story.log) {
+      for (const entry of story.log) {
         const text = translated(entry);
         if (text) Object.assign(entry, text);
       }
-      const message = this.story.currentMessage,
+      const message = story.currentMessage,
         text = message ? translated(message) : null;
       if (
+        message &&
         text &&
         (message.text !== text.text ||
           message.speaker !== text.speaker ||
@@ -436,7 +604,8 @@ export class CatSystem2 {
       ) {
         Object.assign(message, text);
         this.message(message);
-        if (this.story.log.length) Object.assign(this.story.log.at(-1), message);
+        const lastLog = story.log.at(-1);
+        if (lastLog) Object.assign(lastLog, message);
       }
     }
   }
@@ -444,12 +613,20 @@ export class CatSystem2 {
     const storageNamespace = this.#storageNamespace ?? this.identity;
     localStorage.setItem(`catsystem2:${storageNamespace}:settings`, JSON.stringify(this.settings));
   }
+  /**
+   * @param {string} name
+   * @param {number} value
+   */
   setFlag(name, value) {
-    const n = Number(this.adv.value('sysflag', name));
-    if (Number.isInteger(n) && this.adv.value('sysflag', name)) this.globals[n] = value;
+    const n = Number(this.adv?.value('sysflag', name));
+    if (Number.isInteger(n) && this.adv?.value('sysflag', name)) this.globals[n] = value;
   }
+  /**
+   * @param {string} name
+   * @returns {number}
+   */
   flag(name) {
-    const n = Number(this.adv.value('sysflag', name));
+    const n = Number(this.adv?.value('sysflag', name));
     return this.globals[n] || 0;
   }
   async startTitle() {
@@ -482,6 +659,7 @@ export class CatSystem2 {
     );
     return this.emote;
   }
+  /** @param {string} name */
   async startStory(name) {
     await this.ensureLegacyEmote();
     await this.particles?.close();
@@ -496,8 +674,9 @@ export class CatSystem2 {
     this.story = new ScenePlayer(this.game, this.host, this.globals, this.strings);
     this.story.stage.configureVRAM(this.vram);
     this.story.stage.motionLibrary = this.motionLibrary;
+    /** @param {unknown} request */
     this.story.stage.imageLoaded = (request) => this.host.imageLoaded(request);
-    const replayBase = this.adv.value('sysflag', 'kaisou');
+    const replayBase = this.adv?.value('sysflag', 'kaisou') ?? '';
     if (replayBase !== '') this.story.replayFlagBase = Number(replayBase);
     this.story.language = this.language('lang_text_main');
     this.particles = new Particles(this.story.stage, {
@@ -511,6 +690,10 @@ export class CatSystem2 {
     this.history.clear();
     this.historyMessage = -1;
   }
+  /**
+   * @param {boolean} shown
+   * @param {string} [name]
+   */
   async setView(shown, name = 'default') {
     if (!shown) {
       this.host.showWindow(false);
@@ -520,10 +703,10 @@ export class CatSystem2 {
       this.host.showWindow(true);
       return;
     }
-    const themeFile = this.adv.value('etc', 'defwnd') || this.strings[800];
+    const themeFile = this.adv?.value('etc', 'defwnd') || this.strings[800];
     if (!themeFile) throw new Error('No message window theme configured');
     const xml = parseXML(decodeText(await this.game.require(themeFile)));
-    this.theme = xml.node(name) || xml.node('default');
+    this.theme = xml.node(name) || xml.node('default') || null;
     if (!this.theme) throw new Error(`Missing message window theme ${name}`);
     for (let i = 0; i < 4; i++) {
       this.strings[900 + i] = this.theme.value('mes', `img0${i}`).replace(/\.hg3$/i, '');
@@ -533,9 +716,12 @@ export class CatSystem2 {
     this.windowFES.transparent = true;
     await this.windowFES.start(this.theme.value('mes', 'script'));
     for (let i = 0; i < 6; i++) await this.windowFES.step();
-    this.windowFES.root.invoke('MES_SETSTATE', Array(12).fill(1));
-    this.windowFES.root.invoke('MES_SHIFT', [0]);
-    this.windowFES.root.invoke('MES_SHOW', [1]);
+    const windowRoot = this.windowFES.root;
+    if (windowRoot) {
+      windowRoot.invoke('MES_SETSTATE', Array(12).fill(1));
+      windowRoot.invoke('MES_SHIFT', [0]);
+      windowRoot.invoke('MES_SHOW', [1]);
+    }
     this.extraFES = null;
     this.lastTouchAvailable = null;
     const extra = this.theme.value('ex0', 'script');
@@ -547,18 +733,21 @@ export class CatSystem2 {
     }
     this.themeName = name;
   }
+  /** @param {StoryMessageState} message */
   message(message) {
     const p = this.windowFES,
       root = p?.root;
-    message.nameID = this.names.get(message.originalSpeaker) ?? -1;
-    if (this.story.log.at(-1)) this.story.log.at(-1).nameID = message.nameID;
+    message.nameID = this.names?.get(message.originalSpeaker ?? '') ?? -1;
+    const lastLog = this.story?.log.at(-1);
+    if (lastLog) lastLog.nameID = message.nameID;
     if (!root) return;
     root.invoke('MES_CLEAR');
     this.strings[1000] = message.text;
     this.strings[1001] = message.speaker || '';
-    const secondary = this.languages[this.host.config('lang_text_sub')]?.code;
+    const secondary = this.languages?.[this.host.config('lang_text_sub')]?.code;
     this.strings[1002] = secondary
-      ? this.story.scripts.get(message.scene)?.translation?.[secondary]?.[message.index]?.text || ''
+      ? this.story?.scripts.get(message.scene)?.translation?.[secondary]?.[message.index]?.text ||
+        ''
       : '';
     root.invoke('MES_SETNAME', [message.nameID]);
     root.invoke('MES_SETSTRING');
@@ -566,32 +755,47 @@ export class CatSystem2 {
     root.invoke('MES_WAITINPUT', [Number(!message.continues)]);
     this.lastWait = !message.continues;
   }
+  /**
+   * @param {string} name
+   * @param {readonly unknown[]} [parameters]
+   */
   async openModal(name, parameters = []) {
     if (this.modal) return;
     const thumbnail = this.story ? this.host.captureThumbnail() : null;
     const player = this.fes();
     player.transparent = true;
     await player.start(name);
-    parameters.forEach((v, i) => player.root.setLocal(i, Number(v) || 0));
+    parameters.forEach((v, i) => player.root?.setLocal(i, Number(v) || 0));
     this.modal = { name: name.toLowerCase().replace(/\.fes$/, ''), player, thumbnail };
   }
+  /** @returns {FESPlayer | null} */
   activeFES() {
-    if (this.world) return [...this.nativeFES.values()].at(-1) ?? null;
+    if (this.world) return [...(this.nativeFES?.values() ?? [])].at(-1) ?? null;
     return (
       this.modal?.player ||
       (this.touchEnabled ? this.extraFES : null) ||
       this.windowFES ||
-      this.titleFES
+      this.titleFES ||
+      null
     );
   }
+  /** @returns {FESPlayer[]} */
   pointerPlayers() {
-    if (this.world) return [...this.nativeFES.values()].reverse();
+    if (this.world) return [...(this.nativeFES?.values() ?? [])].reverse();
     return this.modal
       ? [this.modal.player]
       : this.touchEnabled
-        ? [this.extraFES]
-        : [this.titleFES, this.windowFES, this.extraFES].filter(Boolean).reverse();
+        ? this.extraFES
+          ? [this.extraFES]
+          : []
+        : /** @type {FESPlayer[]} */ (
+            [this.titleFES, this.windowFES, this.extraFES].filter(Boolean)
+          ).reverse();
   }
+  /**
+   * @param {number | null} x
+   * @param {number | null} y
+   */
   hover(x, y) {
     if (this.world) {
       this.world.input.pointer(x === null ? -2147483648 : x, y === null ? -2147483648 : y);
@@ -601,6 +805,11 @@ export class CatSystem2 {
       hit = x === null ? null : players.find((p) => p.hit(x, y));
     for (const p of players) p.hover(p === hit ? x : null, p === hit ? y : null);
   }
+  /**
+   * @param {number} x
+   * @param {number} y
+   * @returns {boolean}
+   */
   beginDrag(x, y) {
     if (this.world) {
       this.pointerButton(x, y, 0, true);
@@ -616,16 +825,19 @@ export class CatSystem2 {
     }
     for (const p of this.pointerPlayers()) p.endDrag();
   }
+  /** @returns {boolean} */
   get dragging() {
     if (this.world) return this.world.input.dragging;
     return this.pointerPlayers().some((p) => p.dragging);
   }
+  /** @returns {FrameWaitLease | null} */
   beginFrameWait() {
     if (this.#hostFrameWait?.world !== this.world) this.#hostFrameWait = null;
     if (this.#hostFrameWait) throw new Error('A browser frame wait is already active');
     const world = this.world,
       wait = world?.beginHostFrameWait();
-    if (!wait) return null;
+    if (!world || !wait) return null;
+    /** @type {FrameWaitLease} */
     const lease = Object.freeze({});
     this.#hostFrameWait = { world, wait, lease };
     return lease;
@@ -634,12 +846,22 @@ export class CatSystem2 {
     this.world?.suspendHostFrames();
     this.#hostFrameWait = null;
   }
+  /**
+   * @param {object} frameWait
+   * @returns {number | null}
+   */
   frameWaitTime(frameWait) {
     const pending = this.#hostFrameWait;
     if (!pending || pending.lease !== frameWait)
       throw new Error('Native timer sampling requires its actual browser wait');
     return pending.world === this.world ? pending.world.clock.tickCount() : null;
   }
+  /**
+   * @param {number} [count]
+   * @param {object | null} [frameWait]
+   * @param {number | null} [frameTimer]
+   * @returns {Promise<void>}
+   */
   async step(count = 1, frameWait = null, frameTimer = null) {
     if (this.#hostFrameWait && this.#hostFrameWait.world !== this.world) {
       this.#hostFrameWait = null;
@@ -650,7 +872,12 @@ export class CatSystem2 {
         world = this.world;
       if (!pending || pending.lease !== frameWait)
         throw new Error('Native browser update requires its actual frame wait');
-      if (!Number.isInteger(frameTimer) || frameTimer < 0 || frameTimer > 0xffffffff)
+      if (
+        typeof frameTimer !== 'number' ||
+        !Number.isInteger(frameTimer) ||
+        frameTimer < 0 ||
+        frameTimer > 0xffffffff
+      )
         throw new Error('Native browser update requires its wait-return timer sample');
       this.#hostFrameWait = null;
       const updated = await world.resumeHostFrameWait(
@@ -721,7 +948,7 @@ export class CatSystem2 {
               Object.values(this.story.stage.actors).some((c) => c.model && c.touch),
           );
           if (enabled !== this.lastTouchAvailable) {
-            this.extraFES.root.invoke('MES_TOUCH_ENABLE', [enabled]);
+            this.extraFES.root?.invoke('MES_TOUCH_ENABLE', [enabled]);
             this.lastTouchAvailable = enabled;
           }
         }
@@ -735,14 +962,14 @@ export class CatSystem2 {
       if (this.modal) {
         const modal = this.modal;
         await modal.player.step();
-        if (modal.player.root.finished !== null) {
+        if (modal.player.root && modal.player.root.finished !== null) {
           const code = modal.player.root.finished;
           this.modal = null;
           this.sceneHidden = false;
           if (modal.name === 'saveload' && code >= 0) {
-            const saved = this.saves.get(code);
+            const saved = this.saves?.get(code);
             if (!saved) throw new Error(`Save ${code} is missing`);
-            this.pendingLoad = saved.data;
+            this.pendingLoad = /** @type {CatSystem2Checkpoint} */ (saved.data);
           } else if (modal.name.startsWith('hist') && code === -2)
             this.rollback(this.flag('logret_pathindex'));
         }
@@ -752,7 +979,7 @@ export class CatSystem2 {
         this.pendingLoad = null;
         await this.restore(saved);
       }
-      if (this.particles && !this.modal && !this.host.movieActive())
+      if (this.particles && this.story && !this.modal && !this.host.movieActive())
         await this.particles.update(this.story.stage.frame);
       if (this.pendingTitle) {
         this.pendingTitle = false;
@@ -772,7 +999,7 @@ export class CatSystem2 {
       try {
         if (this.world.movies.renderGate) this.renderer.begin(targetContext);
         else
-          await this.stageRenderer.render(
+          await this.stageRenderer?.render(
             this.world.graphics.stage,
             this.audio.voiceInfo(),
             this.world.particles.drawItems(),
@@ -789,10 +1016,10 @@ export class CatSystem2 {
     for (const p of [this.titleFES, this.windowFES, this.extraFES, this.modal?.player])
       if (p) await p.flush();
     if (this.story && !this.sceneHidden) {
-      await this.stageRenderer.render(
+      await this.stageRenderer?.render(
         this.story.stage,
         this.audio.voiceInfo(),
-        this.particles.drawItems(),
+        this.particles?.drawItems(),
       );
       if (this.windowFES && this.story.view) await this.renderer.fes(this.windowFES, true);
       if (this.extraFES && this.story.view) await this.renderer.fes(this.extraFES, true);
@@ -805,6 +1032,11 @@ export class CatSystem2 {
     this.renderer.present();
     this.onState(this.status());
   }
+  /**
+   * @param {number} frames
+   * @param {string} kind
+   * @param {string} [mask]
+   */
   setTransition(frames, kind, mask) {
     const pixels = kind === 'rwipe' && mask ? this.images.frame(mask) : null;
     this.transitionState = new Transition(this.canvas, frames, this.frame, kind, pixels);
@@ -815,9 +1047,17 @@ export class CatSystem2 {
       return;
     }
     if (!this.story || this.modal || this.touchEnabled) return;
-    const text = this.windowFES?.root?.objects.find((o) => o.type === 'STRING8' && o.key === 'str');
-    if (text && text.reveal(this.windowFES.frameCount) < text.text.length)
-      this.windowFES.root.invoke('MES_SKIP');
+    /** @param {{ type: string; key: string }} o */
+    const isMainString = (o) => o.type === 'STRING8' && o.key === 'str';
+    const windowRoot = this.windowFES?.root;
+    const text = windowRoot?.objects.find(isMainString);
+    if (
+      text &&
+      windowRoot &&
+      this.windowFES &&
+      text.reveal(this.windowFES.frameCount) < text.text.length
+    )
+      windowRoot.invoke('MES_SKIP');
     else {
       this.story.advance();
       this.lastAdvance = this.frame;
@@ -843,6 +1083,10 @@ export class CatSystem2 {
     } else if (this.touchEnabled || this.modal || !this.story) this.activeFES()?.rightClick();
     else this.host.systemAction(23).catch((e) => this.onError?.(e));
   }
+  /**
+   * @param {number} x
+   * @param {number} y
+   */
   click(x, y) {
     if (this.world) {
       this.pointerButton(x, y, 0, true);
@@ -856,56 +1100,78 @@ export class CatSystem2 {
       this.advance();
     }
   }
+  /**
+   * @param {number} x
+   * @param {number} y
+   * @param {number} button
+   * @param {boolean} down
+   */
   pointerButton(x, y, button, down) {
     if (!Number.isInteger(button) || button < 0 || button > 4) return;
-    this.world.input.pointer(x, y);
+    /** @type {NativeWorld} */ (this.world).input.pointer(x, y);
     this.inputBindings.mouse(button, down);
   }
+  /**
+   * @param {number} id
+   * @param {number} x
+   * @param {number} y
+   * @param {TouchContactPhase} phase
+   */
   touchContact(id, x, y, phase) {
-    this.world.input.pointer(x, y);
+    /** @type {NativeWorld} */ (this.world).input.pointer(x, y);
     this.inputBindings.contact(id, x, y, phase);
   }
+  /** @param {string} name */
   async playMovie(name) {
     if (!this.video) throw new Error('Movie playback needs a video element');
     this.audio.stop('voice');
+    const video = this.video;
     const file =
         this.game.resolveCategory?.(name, 'movie') ?? this.game.resolve(name, ['mp4', 'webm']),
-      source = file
-        ? await this.game.movieSource(file, (type) => this.video.canPlayType(type))
-        : null;
+      source = file ? await this.game.movieSource(file, (type) => video.canPlayType(type)) : null;
     if (!source)
       throw new Error(
         `Movie ${name} needs browser-compatible media; run npm run prepare:media -- <game-directory>`,
       );
     this.legacyMovieSource?.release?.();
     this.legacyMovieSource = source;
-    this.video.src = source.url;
-    this.video.hidden = false;
-    this.video.onended = () => {
-      this.video.hidden = true;
+    video.src = source.url;
+    video.hidden = false;
+    video.onended = () => {
+      video.hidden = true;
       this.legacyMovieSource?.release?.();
       this.legacyMovieSource = null;
     };
-    await this.video.play();
+    await video.play();
   }
+  /** @returns {number} */
   get checkpointLimit() {
     return this.nativeProfile && this.transitionalExe?.checkpointLimit
       ? this.transitionalExe.checkpointLimit(this.nativeProfile)
       : CHECKPOINT_LIMIT;
   }
+  /**
+   * @param {unknown} state
+   * @returns {number}
+   */
   checkpointSize(state) {
     return this.transitionalExe?.checkpointBytes
       ? this.transitionalExe.checkpointBytes(state, this.nativeProfile)
       : checkpointBytes(state);
   }
+  /**
+   * @param {boolean} [includeUI]
+   * @returns {Promise<CatSystem2Checkpoint>}
+   */
   async snapshot(includeUI = true) {
     if (this.world) {
       await this.world.resourceCache.settle();
       await this.world.movies.settle();
       const audioTime = this.audio.context.currentTime;
+      /** @type {CatSystem2Checkpoint} */
       const state = {
         format: 'catsystem2-web',
-        sourceIdentity: this.identity,
+        sourceIdentity: /** @type {string} */ (this.identity),
         world: this.world.snapshot(audioTime),
         audio: this.audio.snapshot(audioTime),
         emote: this.emote ? this.emote.snapshot() : { states: {}, randomState: 0x12345678 },
@@ -918,15 +1184,15 @@ export class CatSystem2 {
     if (this.story.currentMessage?.sequence !== this.historyMessage) this.recordHistory();
     return {
       format: 'catsystem2-web',
-      sourceIdentity: this.identity,
+      sourceIdentity: /** @type {string} */ (this.identity),
       globals: { ...this.globals },
       strings: { ...this.strings },
       settings: { ...this.settings },
       history: [...this.history],
       scene: this.story.snapshot(),
-      emote: this.emote.snapshot(),
+      emote: this.emote?.snapshot(),
       audio: this.audio.snapshot(),
-      particles: this.particles.snapshot(),
+      particles: this.particles?.snapshot(),
       random: this.random.snapshot(),
       themeName: this.themeName,
       ui: includeUI
@@ -945,6 +1211,11 @@ export class CatSystem2 {
         : null,
     };
   }
+  /**
+   * @param {CatSystem2Checkpoint} saved
+   * @param {CatSystem2RestoreOptions} [options]
+   * @returns {Promise<void>}
+   */
   async restore(saved, { preserveInput = true } = {}) {
     if (this.world) {
       if (
@@ -978,7 +1249,8 @@ export class CatSystem2 {
         try {
           await next.close({ flushFiles: false });
         } catch (cleanup) {
-          this.host.nativeDiagnostic?.({ type: 'checkpoint-cleanup', message: cleanup.message });
+          const message = cleanup instanceof Error ? cleanup.message : String(cleanup);
+          this.host.nativeDiagnostic?.({ type: 'checkpoint-cleanup', message });
         } finally {
           audio.stopAll();
         }
@@ -987,14 +1259,16 @@ export class CatSystem2 {
       try {
         await previous.close({ flushFiles: false });
       } catch (cleanup) {
-        this.host.nativeDiagnostic?.({ type: 'checkpoint-cleanup', message: cleanup.message });
+        const message = cleanup instanceof Error ? cleanup.message : String(cleanup);
+        this.host.nativeDiagnostic?.({ type: 'checkpoint-cleanup', message });
       }
       previousAudio.stopAll();
       this.world = next;
       this.nativeExecutable = selected.executable;
-      if (preserveInput) next.inputBindings.adopt(previous.inputBindings);
+      if (preserveInput && next.inputBindings && previous.inputBindings)
+        next.inputBindings.adopt(previous.inputBindings);
       this.nativeRuntime = next.runtime;
-      this.nativeFES.clear();
+      this.nativeFES?.clear();
       for (const record of next.objects.objects.values())
         if (record.kind === 34 && record.implementation.player)
           this.host.nativeFESLoaded(record, record.implementation.player, next);
@@ -1010,6 +1284,7 @@ export class CatSystem2 {
       !saved ||
       saved.format !== 'catsystem2-web' ||
       saved.sourceIdentity !== this.identity ||
+      saved.world ||
       !saved.scene?.stack?.length
     )
       throw new Error('Checkpoint does not match the current game or format');
@@ -1018,64 +1293,79 @@ export class CatSystem2 {
     this.strings = { ...saved.strings };
     this.settings = { ...saved.settings };
     await this.startStory(saved.scene.stack[0].name);
-    await this.story.restore(saved.scene);
-    await this.particles.restore(saved.particles);
+    const story = /** @type {ScenePlayer} */ (this.story);
+    await story.restore(saved.scene);
+    await this.particles?.restore(saved.particles);
     this.random.restore(saved.random);
-    this.emote.restore(saved.emote);
-    await this.emote.prepare(this.story.stage);
+    this.emote?.restore(saved.emote);
+    await this.emote?.prepare(story.stage);
     this.updateLanguage();
-    this.history = new Map(saved.history);
-    this.historyMessage = this.story.currentMessage?.sequence;
+    this.history = new Map(/** @type {never} */ (saved.history));
+    this.historyMessage = story.currentMessage?.sequence;
     await this.setView(true, saved.themeName || 'default');
-    if (saved.ui?.window) await this.windowFES.restore(saved.ui.window);
-    else if (this.story.currentMessage) this.message(this.story.currentMessage);
+    if (saved.ui?.window && this.windowFES) await this.windowFES.restore(saved.ui.window);
+    else if (story.currentMessage) this.message(story.currentMessage);
     if (saved.ui?.extra && this.extraFES) await this.extraFES.restore(saved.ui.extra);
     this.touchEnabled = !!saved.ui?.touchEnabled;
     if (saved.ui?.modal) {
       await this.openModal(saved.ui.modal.name);
-      await this.modal.player.restore(saved.ui.modal.state);
-      this.modal.thumbnail = saved.ui.modal.thumbnail;
+      if (this.modal) {
+        await this.modal.player.restore(saved.ui.modal.state);
+        this.modal.thumbnail = saved.ui.modal.thumbnail;
+      }
     }
     await this.audio.restore(saved.audio);
-    if (this.story.voice) await this.emote.levels(this.story.voice);
+    if (story.voice) await this.emote?.levels(story.voice);
     this.renderer.clearBase();
     this.transitionState = null;
     this.sceneHidden = false;
     this.mode = 'story';
   }
   recordHistory() {
-    const message = this.story.currentMessage;
-    if (!message) return;
+    const message = this.story?.currentMessage;
+    if (!this.story || !message) return;
     const scene = this.story.snapshot();
     scene.log = [];
+    const audio = this.audio.snapshot();
     this.history.set(message.sequence, {
       scene,
       globals: { ...this.globals },
       strings: { ...this.strings },
       themeName: this.themeName,
-      audio: this.audio
-        .snapshot()
-        .filter((c) => c.channel === 'voice' || c.channel === 'bgm' || /^se\d+$/.test(c.channel)),
+      audio: {
+        ...audio,
+        channels: audio.channels.filter(
+          (c) => c.channel === 'voice' || c.channel === 'bgm' || /^se\d+$/.test(c.channel),
+        ),
+      },
     });
     this.historyMessage = message.sequence;
-    while (this.history.size > 200) this.history.delete(this.history.keys().next().value);
+    while (this.history.size > 200) {
+      const oldest = this.history.keys().next().value;
+      if (oldest === undefined) break;
+      this.history.delete(oldest);
+    }
   }
+  /** @param {number} index */
   rollback(index) {
-    const entry = this.story.log[index],
-      saved = this.history.get(entry?.sequence);
-    if (!saved)
+    const entry = this.story?.log[index],
+      saved = entry ? this.history.get(entry.sequence) : undefined;
+    if (!this.story || !entry || !saved)
       throw new Error('This backlog entry is outside the retained rollback window (200 messages)');
     this.pendingLoad = {
       ...saved,
       scene: { ...saved.scene, log: this.story.log.slice(0, index + 1) },
       format: 'catsystem2-web',
-      sourceIdentity: this.identity,
+      sourceIdentity: /** @type {string} */ (this.identity),
       settings: { ...this.settings },
       history: [...this.history].filter(([sequence]) => sequence <= entry.sequence),
-      emote: { states: {}, randomState: this.emote.randomState },
+      emote: { states: {}, randomState: this.emote?.randomState },
+      particles: null,
+      random: null,
       ui: null,
     };
   }
+  /** @returns {CatSystem2Status} */
   status() {
     if (this.world)
       return {
@@ -1083,7 +1373,7 @@ export class CatSystem2 {
         sourceIdentity: this.identity,
         profile: this.nativeProfile,
         frame: this.world.frame,
-        stack: [...this.nativeFES.values()].flatMap((player) => player.stack),
+        stack: [...(this.nativeFES?.values() ?? [])].flatMap((player) => player.stack),
         tasks: [...this.world.objects.objects.values()].map(
           ({ id, kind, parent, name, exitCode }) => ({ id, kind, parent, name, exitCode }),
         ),
@@ -1098,7 +1388,9 @@ export class CatSystem2 {
         nativeCalls: Object.fromEntries(this.world.runtime.calls),
         unsupported: [
           ...this.unsupported,
-          ...[...this.nativeFES.values()].flatMap((player) => [...player.unsupportedCommands]),
+          ...[...(this.nativeFES?.values() ?? [])].flatMap((player) => [
+            ...player.unsupportedCommands,
+          ]),
         ],
         audio: this.audio.context.state,
         resources: this.game.index.size,
@@ -1127,24 +1419,18 @@ export class CatSystem2 {
     };
   }
   diagnostics() {
+    const activePlayers = /** @type {FESPlayer[]} */ (
+      [this.titleFES, this.windowFES, this.extraFES, this.modal?.player].filter(Boolean)
+    );
     return {
       ...this.status(),
       warnings: [
         ...new Set(
-          [this.titleFES, this.windowFES, this.extraFES, this.modal?.player]
-            .filter(Boolean)
-            .flatMap((p) => [...p.unresolvedTargets])
-            .concat([...this.audio.warnings]),
+          activePlayers.flatMap((p) => [...p.unresolvedTargets]).concat([...this.audio.warnings]),
         ),
       ],
       nativeCalls: this.vmEvidence,
-      hostHints: [
-        ...new Set(
-          [this.titleFES, this.windowFES, this.extraFES, this.modal?.player]
-            .filter(Boolean)
-            .flatMap((p) => [...p.hints]),
-        ),
-      ],
+      hostHints: [...new Set(activePlayers.flatMap((p) => [...p.hints]))],
       trace: this.story?.trace || [],
       bootHost:
         'Boot-only native services; story and system screen services execute in the browser host',
@@ -1159,14 +1445,16 @@ export class CatSystem2 {
     if (this.disposed) return;
     this.disposed = true;
     if (this.world) this.world.disposalRequested = true;
-    const errors = [],
-      attempt = async (operation) => {
-        try {
-          await operation();
-        } catch (error) {
-          errors.push(error);
-        }
-      };
+    /** @type {unknown[]} */
+    const errors = [];
+    /** @param {() => unknown} operation */
+    const attempt = async (operation) => {
+      try {
+        await operation();
+      } catch (error) {
+        errors.push(error);
+      }
+    };
     if (this.video) {
       this.video.pause();
       this.video.removeAttribute('src');
@@ -1174,7 +1462,7 @@ export class CatSystem2 {
     }
     this.legacyMovieSource?.release?.();
     await attempt(() => this.host.nativeDispose?.());
-    if (this.world?.frameSettled) await attempt(() => this.world.frameSettled);
+    if (this.world?.frameSettled) await attempt(() => this.world?.frameSettled);
     await attempt(() => this.world?.close());
     await attempt(() => this.sceneWorkers?.close());
     await attempt(() => this.steam?.close());

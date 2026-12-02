@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+// @ts-check
 import { SaveStore } from '../saves.mjs';
 import { nativeReply } from '../kcs/vm.mjs';
 import { nativeABI } from './abi/index.mjs';
@@ -14,14 +15,56 @@ import {
   NativeGameSaveView,
   selectedGameSave,
 } from './game-save.mjs';
+/** @typedef {import('../../types/files.d.ts').FileHit} FileHit */
+/** @typedef {import('../../types/checkpoint.d.ts').NativeGameSaveFile} NativeGameSaveFile */
+/** @typedef {import('../../types/checkpoint.d.ts').NativeGameSaveStatus} NativeGameSaveStatus */
+/** @typedef {import('../../types/checkpoint.d.ts').NativeGameSaveExport} NativeGameSaveExport */
+/** @typedef {import('../../types/checkpoint.d.ts').NativeGameSaveFileMetadata} NativeGameSaveFileMetadata */
+/** @typedef {import('../../types/checkpoint.d.ts').NativeFileMetadata} NativeFileMetadata */
+/** @typedef {import('../../types/checkpoint.d.ts').NativeFileTimes} NativeFileTimes */
+/** @typedef {import('../../types/checkpoint.d.ts').NativeFileRecordData} NativeFileRecordData */
+/** @typedef {import('../../types/checkpoint.d.ts').NativeFileRecord} NativeFileRecord */
+/** @typedef {import('../../types/checkpoint.d.ts').NativeFileListEntry} NativeFileListEntry */
+/** @typedef {import('../../types/checkpoint.d.ts').NativeDiskSpace} NativeDiskSpace */
+/** @typedef {import('../../types/checkpoint.d.ts').SaveCompanion} SaveCompanion */
+/** @typedef {import('../../types/checkpoint.d.ts').SaveRecord} SaveRecord */
+/** @typedef {import('../../types/checkpoint.d.ts').ToolbarQuickSaveRequest} ToolbarQuickSaveRequest */
+/** @typedef {import('../../types/engine.d.ts').ReclaimStorageCallback} ReclaimStorageCallback */
+/** @typedef {import('../../types/engine.d.ts').NativeVMMachine} NativeVMMachine */
+/** @typedef {import('../../types/engine.d.ts').NativeVMFormatServices} NativeVMFormatServices */
+/** @typedef {import('../../types/engine.d.ts').NativeReply} NativeReply */
+/** @typedef {import('../files.mjs').GameFiles} GameFiles */
+
+/**
+ * @typedef {{
+ *   name: string;
+ *   bytes: Uint8Array;
+ *   position: number;
+ *   readable: boolean;
+ *   writable: boolean;
+ *   dirty: boolean;
+ * }} NativeOpenFile
+ * @typedef {{
+ *   records: Map<number, { type: string; value: NativeOpenFile }>;
+ *   add(type: 'file', value: NativeOpenFile): number;
+ *   get(id: number, type: 'file'): NativeOpenFile;
+ *   release(id: number, type: 'file'): void;
+ * }} NativeFileHandles
+ * @typedef {Partial<NativeVMFormatServices> & { files?: NativeFileAccess; profile?: string }} NativeFileServices
+ */
 
 const toolbarQuickSaveSlot = 'toolbar-quick-save';
 
+/**
+ * @param {string} name
+ * @returns {string}
+ */
 function path(name) {
   if (typeof name !== 'string' || name.includes('\0')) throw new Error('Invalid native file name');
   const normalized = name.replaceAll('\\', '/').replace(/^c:\/catsystem2-web(?:\/|$)/i, '');
   if (normalized.startsWith('/') || /^[a-z]:/i.test(normalized))
     throw new Error('Native file path escapes the virtual game directory');
+  /** @type {string[]} */
   const parts = [];
   for (const part of normalized.split('/')) {
     if (!part || part === '.') continue;
@@ -33,23 +76,38 @@ function path(name) {
   return parts.join('/').toLowerCase();
 }
 
+/** @param {unknown} error */
 const isQuotaError = (error) =>
-  Boolean(error && typeof error === 'object' && error.name === 'QuotaExceededError');
+  Boolean(
+    error && typeof error === 'object' && 'name' in error && error.name === 'QuotaExceededError',
+  );
 
 // Native writes have their own per-game namespace in the browser's persistent
 // store. Mounted SDK/game inputs remain read-only.
 export class NativeFileStorage {
+  /** @type {ToolbarQuickSaveRequest | null} */
   #quickSave = null;
+  /** @type {NativeGameSaveProgress | null} */
   #gameSave = null;
+  /** @type {NativeGameSaveView | null} */
   #selectedSave = null;
   #preparingGameSave = false;
   #gameSaveWrites = 0;
+  /** @type {ReclaimStorageCallback | null} */
   #reclaimStorage = null;
 
+  /**
+   * @param {GameFiles} game
+   * @param {string} namespace
+   * @param {string} [database]
+   * @param {{ reclaimStorage?: ReclaimStorageCallback | null }} [options]
+   */
   constructor(game, namespace, database, { reclaimStorage = null } = {}) {
     this.game = game;
     this.#reclaimStorage = typeof reclaimStorage === 'function' ? reclaimStorage : null;
+    /** @type {SaveStore<NativeFileRecordData>} */
     this.store = new SaveStore(`${namespace}:native-files`, database);
+    /** @type {SaveStore<{ bytes: Uint8Array }>} */
     this.platformStore = new SaveStore(`${namespace}:native-platform`, database);
   }
   async open() {
@@ -60,6 +118,10 @@ export class NativeFileStorage {
       throw failed.reason;
     }
   }
+  /**
+   * @param {readonly NativeGameSaveFile[] | null} files
+   * @param {{ signal?: AbortSignal }} [options]
+   */
   async prepareGameSave(files, { signal } = {}) {
     signal?.throwIfAborted();
     if (this.#preparingGameSave || this.#gameSave)
@@ -81,7 +143,9 @@ export class NativeFileStorage {
   get gameSaveEnabled() {
     return this.#gameSave !== null;
   }
+  /** @returns {NativeGameSaveStatus} */
   gameSaveStatus() {
+    /** @type {NativeGameSaveStatus} */
     const status = this.#gameSave?.status() ?? {
       progress: false,
       revision: '0',
@@ -90,10 +154,21 @@ export class NativeFileStorage {
     if (this.#gameSaveWrites || this.#preparingGameSave) status.busy = true;
     return status;
   }
+  /**
+   * @template T
+   * @param {readonly string[]} names
+   * @param {() => Promise<T>} write
+   * @returns {Promise<T>}
+   */
   withGameSaveWrite(names, write) {
     if (!this.#gameSave || !names.some((name) => this.#tracks(path(name)))) return write();
     return this.#pendingGameSaveWrite(write);
   }
+  /**
+   * @template T
+   * @param {() => Promise<T>} write
+   * @returns {Promise<T>}
+   */
   async #pendingGameSaveWrite(write) {
     this.#gameSaveWrites++;
     try {
@@ -102,20 +177,39 @@ export class NativeFileStorage {
       this.#gameSaveWrites--;
     }
   }
+  /**
+   * @param {{ signal?: AbortSignal }} [options]
+   * @returns {NativeGameSaveExport | null}
+   */
   exportGameSave({ signal } = {}) {
     signal?.throwIfAborted();
     if (this.#gameSaveWrites || this.#preparingGameSave)
       throw new Error('Native game save files are still being committed');
     return this.#gameSave?.export(signal) ?? null;
   }
+  /**
+   * @param {string} name
+   * @returns {SaveStore<NativeFileRecordData> | NativeGameSaveView}
+   */
   #files(name) {
     return this.#selectedSave && gameSaveFileKind(name) ? this.#selectedSave : this.store;
   }
+  /**
+   * @param {string} name
+   * @returns {boolean}
+   */
   #tracks(name) {
     if (!this.#gameSave) return false;
     const kind = gameSaveFileKind(name);
     return kind === 'slot' || kind === 'index';
   }
+  /**
+   * @template T
+   * @param {SaveStore<NativeFileRecordData> | SaveStore<{ bytes: Uint8Array }> | NativeGameSaveView} files
+   * @param {number | undefined} byteLength
+   * @param {() => Promise<T> | T} action
+   * @returns {Promise<T>}
+   */
   async #withQuotaReclaim(files, byteLength, action) {
     try {
       return await action();
@@ -135,54 +229,107 @@ export class NativeFileStorage {
       return await action();
     }
   }
+  /**
+   * @param {SaveStore<NativeFileRecordData> | NativeGameSaveView} files
+   * @param {string} name
+   * @param {NativeFileRecordData} data
+   * @param {NativeGameSaveFileMetadata} info
+   * @param {SaveCompanion} [companion]
+   * @returns {Promise<NativeFileRecord>}
+   */
   async #putRecord(files, name, data, info, companion) {
-    return this.#withQuotaReclaim(files, data?.bytes?.length, () =>
-      files.put(name, data, info, companion),
+    return this.#withQuotaReclaim(
+      files,
+      data?.bytes?.length,
+      async () =>
+        /** @type {NativeFileRecord} */ (
+          files instanceof NativeGameSaveView
+            ? files.put(name, data, info)
+            : await files.put(name, data, info, companion)
+        ),
     );
   }
+  /**
+   * @param {string} name
+   * @param {NativeFileRecordData} data
+   * @param {NativeGameSaveFileMetadata} info
+   * @param {SaveCompanion} [companion]
+   * @param {boolean} [ignoreAutomaticTime]
+   * @returns {Promise<NativeFileRecord>}
+   */
   async #put(name, data, info, companion, ignoreAutomaticTime = false) {
     const files = this.#files(name);
     if (!this.#tracks(name)) return this.#putRecord(files, name, data, info, companion);
+    const gameSave = /** @type {NativeGameSaveProgress} */ (this.#gameSave);
     this.#gameSaveWrites++;
     try {
       const record = await this.#putRecord(files, name, data, info, companion);
-      const valid = await this.#gameSave.accepts(name, data.bytes);
+      const valid = await gameSave.accepts(name, data.bytes);
       if (files.get(name) === record)
-        this.#gameSave.committed([[name, valid ? record : null]], ignoreAutomaticTime);
+        gameSave.committed([[name, valid ? record : null]], ignoreAutomaticTime);
       return record;
     } finally {
       this.#gameSaveWrites--;
     }
   }
+  /** @returns {Generator<[string, NativeFileRecord]>} */
   *savedEntries() {
     for (const [name, record] of this.store.records)
-      if (this.#files(name) === this.store) yield [name, record];
+      if (typeof name === 'string' && this.#files(name) === this.store)
+        yield [name, /** @type {NativeFileRecord} */ (record)];
     if (this.#selectedSave) yield* this.#selectedSave.records;
   }
+  /**
+   * @param {string} name
+   * @returns {boolean}
+   */
   hasSaved(name) {
     const key = path(name);
     return !!this.#files(key).get(key);
   }
+  /**
+   * @param {string} name
+   * @returns {string}
+   */
   platformKey(name) {
     if (typeof name !== 'string' || !/^[a-z][a-z0-9-]*$/.test(name))
       throw new TypeError('Native platform state requires a component key');
     return name;
   }
+  /**
+   * @param {string} name
+   * @returns {Promise<Uint8Array | null>}
+   */
   async readPlatform(name) {
     const record = this.platformStore.get(this.platformKey(name));
     return record ? record.data.bytes.slice() : null;
   }
+  /**
+   * @param {string} name
+   * @param {Uint8Array} bytes
+   * @returns {Promise<boolean>}
+   */
   async writePlatform(name, bytes) {
     if (!(bytes instanceof Uint8Array)) throw new TypeError('Native platform state requires bytes');
-    await this.#putRecord(this.platformStore, this.platformKey(name), { bytes: bytes.slice() }, {});
+    await this.#withQuotaReclaim(this.platformStore, bytes.length, () =>
+      this.platformStore.put(this.platformKey(name), { bytes: bytes.slice() }, {}),
+    );
     return true;
   }
+  /**
+   * @param {string} name
+   * @returns {boolean}
+   */
   has(name) {
     // Same saved-file / mounted-input namespace as read(), without reading
     // file contents or mistaking a missing timestamp for file absence.
     const key = path(name);
     return !!this.#files(key).get(key) || !!this.game.lookup(key);
   }
+  /**
+   * @param {string} name
+   * @returns {number | null}
+   */
   size(name) {
     // Same saved-first lookup as read/has. A missing timestamp says nothing
     // about existence; null alone represents an absent file.
@@ -190,22 +337,35 @@ export class NativeFileStorage {
       saved = this.#files(key).get(key),
       hit = saved ? null : this.game.lookup(key);
     if (!saved && !hit) return null;
-    const size = saved ? saved.data.bytes.length : hit.size;
+    const size = saved ? saved.data.bytes.length : /** @type {FileHit} */ (hit).size;
     if (!Number.isSafeInteger(size) || size < 0)
       throw new Error('Native file metadata has an invalid length');
     return size;
   }
+  /**
+   * @param {string} name
+   * @param {(hit: FileHit) => Promise<Uint8Array | null>} [readHit]
+   * @returns {Promise<Uint8Array | null>}
+   */
   async read(name, readHit) {
     const key = path(name),
       saved = this.#files(key).get(key);
     if (saved) return saved.data.bytes.slice();
     return readHit ? this.game.read(key, readHit) : this.game.read(key);
   }
+  /**
+   * @param {string} name
+   * @returns {FileHit | null | undefined}
+   */
   mountedHit(name) {
     const key = path(name);
     // A saved file wins the same path and is never a preparation source.
     return this.#files(key).get(key) ? undefined : (this.game.lookup(key) ?? null);
   }
+  /**
+   * @param {string} name
+   * @returns {Promise<Uint8Array | null>}
+   */
   async readSaved(name) {
     const key = path(name),
       saved = this.#files(key).get(key);
@@ -217,13 +377,22 @@ export class NativeFileStorage {
   pruneToolbarQuickSave() {
     if (this.#quickSave && !this.#quickSave.stillAtStoryPoint()) this.#quickSave = null;
   }
+  /**
+   * @param {ToolbarQuickSaveRequest} request
+   * @returns {() => void}
+   */
   armToolbarQuickSave(request) {
     this.#quickSave = request;
     return () => {
       if (this.#quickSave === request) this.#quickSave = null;
     };
   }
+  /**
+   * @param {SaveStore} saves
+   * @returns {Promise<Uint8Array | null>}
+   */
   async readToolbarQuickSave(saves) {
+    /** @type {Uint8Array | null} */
     let checkpoint = null;
     await saves.request('readonly', (store) => {
       const owner = store.get(`${saves.namespace}:${toolbarQuickSaveSlot}`);
@@ -249,13 +418,23 @@ export class NativeFileStorage {
     });
     return checkpoint;
   }
+  /**
+   * @param {string} name
+   * @param {Uint8Array} bytes
+   * @param {{ updateModified?: boolean }} [options]
+   * @param {object | null} [nativeSaveWriter]
+   * @returns {Promise<boolean>}
+   */
   async write(name, bytes, { updateModified = true } = {}, nativeSaveWriter = null) {
     const key = path(name),
       files = this.#files(key),
       previous = files.get(key),
       now = Date.now();
     const pending = this.#quickSave;
-    let companion, revision;
+    /** @type {SaveCompanion | undefined} */
+    let companion;
+    /** @type {string | undefined} */
+    let revision;
     if (pending && files === this.store && nativeSaveWriter === pending.writer && updateModified) {
       const match = /(?:^|\/)save(\d+)\.dat$/.exec(key),
         slot = match && Number(match[1]);
@@ -271,45 +450,57 @@ export class NativeFileStorage {
         };
       }
     }
-    if (previous?.attributes & 1) return false;
+    if ((previous?.attributes ?? 0) & 1) return false;
+    /** @type {NativeFileRecordData} */
     const data = { bytes: bytes.slice() },
+      /** @type {NativeGameSaveFileMetadata} */
       info = {
         createdMs: previous?.createdMs ?? now,
         accessedMs: previous?.accessedMs ?? now,
-        modifiedMs: updateModified || !previous ? now : previous.modifiedMs,
+        modifiedMs: updateModified || !previous ? now : (previous.modifiedMs ?? now),
         attributes: previous?.attributes ?? 0x80,
       };
     if (companion) data.quickSaveRevision = revision;
     try {
       await this.#put(key, data, info, companion, true);
     } catch (error) {
-      if (!companion) throw error;
+      if (!companion || !pending) throw error;
       pending.failed(error);
       return false;
     }
     return true;
   }
+  /**
+   * @param {string} name
+   * @returns {Promise<boolean>}
+   */
   async remove(name) {
     const key = path(name);
     const files = this.#files(key),
       record = files.get(key);
-    if (!record || record.attributes & 1) return false;
+    if (!record || (record.attributes ?? 0) & 1) return false;
     const tracked = this.#tracks(key);
     if (tracked) this.#gameSaveWrites++;
     try {
       await files.delete(key);
-      if (tracked && !files.get(key)) this.#gameSave.committed([[key, null]]);
+      if (tracked && !files.get(key)) this.#gameSave?.committed([[key, null]]);
       return true;
     } finally {
       if (tracked) this.#gameSaveWrites--;
     }
   }
+  /**
+   * @param {string} from
+   * @param {string} to
+   * @param {boolean} [failIfExists]
+   * @returns {Promise<boolean>}
+   */
   async copy(from, to, failIfExists = true) {
     return this.withGameSaveWrite([to], async () => {
       const input = await this.read(from);
       if (input === null || (failIfExists && (await this.read(to)) !== null)) return false;
       const key = path(to);
-      if (this.#files(key).get(key)?.attributes & 1) return false;
+      if ((this.#files(key).get(key)?.attributes ?? 0) & 1) return false;
       const info = await this.stat(from),
         now = Date.now();
       await this.#put(
@@ -325,6 +516,11 @@ export class NativeFileStorage {
       return true;
     });
   }
+  /**
+   * @param {string} from
+   * @param {string} to
+   * @returns {Promise<boolean>}
+   */
   async move(from, to) {
     const a = path(from),
       b = path(to),
@@ -338,20 +534,29 @@ export class NativeFileStorage {
         moved = () => this.#withQuotaReclaim(files, moveBytes, () => files.move(a, b));
       if (!trackFrom && !trackTo) return moved();
       if (!(await moved())) return false;
-      const record = files.get(b),
-        valid = trackTo && record && (await this.#gameSave.accepts(b, record.data.bytes));
+      const gameSave = /** @type {NativeGameSaveProgress} */ (this.#gameSave);
+      const record = /** @type {NativeFileRecord | undefined} */ (files.get(b)),
+        valid = trackTo && record && (await gameSave.accepts(b, record.data.bytes));
+      /** @type {[string, NativeFileRecord | null][]} */
       const changes = [];
       if (trackFrom && !files.get(a)) changes.push([a, null]);
       if (trackTo && files.get(b) === record) changes.push([b, valid ? record : null]);
-      if (changes.length) this.#gameSave.committed(changes);
+      if (changes.length) gameSave.committed(changes);
       return true;
     });
   }
+  /** @returns {Promise<NativeDiskSpace | null>} */
   async diskSpace() {
     if (typeof navigator === 'undefined' || !navigator.storage?.estimate) return null;
     try {
       const { quota, usage } = await navigator.storage.estimate();
-      if (!Number.isFinite(quota) || !Number.isFinite(usage)) return null;
+      if (
+        typeof quota !== 'number' ||
+        typeof usage !== 'number' ||
+        !Number.isFinite(quota) ||
+        !Number.isFinite(usage)
+      )
+        return null;
       const totalBytes = Math.floor(quota),
         freeBytes = Math.max(0, Math.floor(quota - usage));
       return { availableBytes: freeBytes, totalBytes, freeBytes, estimated: true };
@@ -359,7 +564,9 @@ export class NativeFileStorage {
       return null;
     }
   }
+  /** @returns {Promise<NativeFileListEntry[]>} */
   async list() {
+    /** @type {Map<string, NativeFileListEntry>} */
     const entries = new Map();
     for (const [name, record] of this.savedEntries())
       entries.set(name, {
@@ -375,6 +582,10 @@ export class NativeFileStorage {
         entries.set(name, { name, size: file.size, modifiedMs: file.modifiedMs });
     return [...entries.values()];
   }
+  /**
+   * @param {string} name
+   * @returns {Promise<NativeFileMetadata | null>}
+   */
   async stat(name) {
     const key = path(name),
       saved = this.#files(key).get(key);
@@ -382,12 +593,17 @@ export class NativeFileStorage {
       return {
         createdMs: saved.createdMs,
         accessedMs: saved.accessedMs,
-        modifiedMs: saved.modifiedMs,
+        modifiedMs: /** @type {number} */ (saved.modifiedMs),
         attributes: saved.attributes,
       };
     const hit = this.game.lookup(key);
     return hit?.file.modifiedMs === undefined ? null : { modifiedMs: hit.file.modifiedMs };
   }
+  /**
+   * @param {string} name
+   * @param {NativeFileTimes} times
+   * @returns {Promise<boolean>}
+   */
   async setTimes(name, times) {
     const key = path(name),
       saved = this.#files(key).get(key);
@@ -399,22 +615,27 @@ export class NativeFileStorage {
       )
         throw new Error('Invalid native file timestamp');
     await this.#put(key, saved.data, {
-      createdMs: saved.createdMs,
-      accessedMs: saved.accessedMs,
-      modifiedMs: saved.modifiedMs,
-      attributes: saved.attributes,
+      createdMs: /** @type {number} */ (saved.createdMs),
+      accessedMs: /** @type {number} */ (saved.accessedMs),
+      modifiedMs: /** @type {number} */ (saved.modifiedMs),
+      attributes: /** @type {number} */ (saved.attributes),
       ...times,
     });
     return true;
   }
+  /**
+   * @param {string} name
+   * @param {number} attributes
+   * @returns {Promise<boolean>}
+   */
   async setAttributes(name, attributes) {
     const key = path(name),
       saved = this.#files(key).get(key);
     if (!saved) return false;
     await this.#put(key, saved.data, {
-      createdMs: saved.createdMs,
-      accessedMs: saved.accessedMs,
-      modifiedMs: saved.modifiedMs,
+      createdMs: /** @type {number} */ (saved.createdMs),
+      accessedMs: /** @type {number} */ (saved.accessedMs),
+      modifiedMs: /** @type {number} */ (saved.modifiedMs),
       attributes: attributes >>> 0,
     });
     return true;
@@ -427,10 +648,20 @@ export class NativeFileStorage {
 }
 
 export class NativeFileAccess {
+  /**
+   * @param {NativeFileStorage} storage
+   * @param {() => NativeFileHandles} handles
+   */
   constructor(storage, handles) {
     this.storage = storage;
     this.handles = handles;
   }
+  /**
+   * @param {string} name
+   * @param {string | Uint8Array} mode
+   * @param {{ defaultReadOnly?: boolean }} [options]
+   * @returns {Promise<number>}
+   */
   async open(name, mode, { defaultReadOnly = false } = {}) {
     // Native 0x1D scans for the first lowercase r/w; '+' and 'a' do not
     // implement CRT fopen modes. The ABI selects the access for other modes.
@@ -451,6 +682,12 @@ export class NativeFileAccess {
       dirty: first === 'w',
     });
   }
+  /**
+   * @param {number} handle
+   * @param {number} count
+   * @param {(bytes: Uint8Array) => void} [consume]
+   * @returns {Uint8Array | null}
+   */
   read(handle, count, consume) {
     if (!handle) return null;
     const file = this.handles().get(handle, 'file');
@@ -460,6 +697,11 @@ export class NativeFileAccess {
     file.position += bytes.length;
     return bytes;
   }
+  /**
+   * @param {number} handle
+   * @param {Uint8Array} bytes
+   * @returns {number}
+   */
   write(handle, bytes) {
     if (!handle) return -1;
     const file = this.handles().get(handle, 'file');
@@ -472,6 +714,7 @@ export class NativeFileAccess {
     file.dirty = true;
     return bytes.length;
   }
+  /** @param {number} handle */
   async close(handle) {
     if (!handle) return;
     const file = this.handles().get(handle, 'file');
@@ -487,7 +730,9 @@ export class NativeFileAccess {
       file.dirty = false;
     }
   }
+  /** @param {{ flush?: boolean }} [options] */
   async closeAll({ flush = true } = {}) {
+    /** @type {unknown[]} */
     const errors = [];
     for (const [id, record] of [...this.handles().records])
       if (record.type === 'file') {
@@ -502,10 +747,17 @@ export class NativeFileAccess {
   }
 }
 
+/**
+ * @param {number} id
+ * @param {readonly number[]} args
+ * @param {NativeVMMachine} machine
+ * @param {NativeFileServices} [services]
+ * @returns {NativeReply | Promise<NativeReply> | undefined}
+ */
 export function nativeFiles(id, args, machine, services = {}) {
   const { files, profile } = services;
   if (!(files instanceof NativeFileAccess) || id < 0x1d || id > 0x20) return undefined;
-  const behavior = profile && nativeABI(profile).fileIO;
+  const behavior = profile ? nativeABI(profile).fileIO : undefined;
   if (!behavior?.rawModeAndBoundedBuffer && id !== 0x1d && id !== 0x20) return undefined;
   const count = [2, 4, 4, 1][id - 0x1d];
   if (args.length !== count)
@@ -524,23 +776,38 @@ export function nativeFiles(id, args, machine, services = {}) {
     return nativeReply(1, Math.max(0, files.write(handle, machine.bytes(address, size))));
   }
   if (!services.format) return undefined;
-  const name = services.format(args[0], machine),
+  const formatServices = /** @type {NativeVMFormatServices} */ (services);
+  const name = formatServices.format(args[0], machine),
     mode = behavior?.rawModeAndBoundedBuffer
-      ? nativeDataFormat(args, machine, services, 1)
-      : services.format(args[1], machine);
+      ? nativeDataFormat(args, machine, formatServices, 1)
+      : formatServices.format(args[1], machine);
   if (mode === null) return nativeReply(1, 0);
   return files
     .open(name, mode, { defaultReadOnly: behavior?.defaultReadOnly })
     .then((handle) => nativeReply(1, handle));
 }
 
+/**
+ * @param {{
+ *   storage: NativeFileStorage;
+ *   runtime: {
+ *     services: NativeVMFormatServices;
+ *     register(
+ *       table: string,
+ *       id: number,
+ *       handler: (args: readonly number[], machine: NativeVMMachine) => Promise<NativeReply>,
+ *     ): void;
+ *   };
+ * }} world
+ */
 export function installNativeFormattedFileOutput(world) {
   world.runtime.register('main', 0x237, async (args, machine) => {
     const bytes = nativeDataCString(machine, nativeDataArgument(args, machine, 0)),
       formatted = nativeDataFormat(args, machine, world.runtime.services, 1);
     if (formatted === null) throw new Error('Native file output reads an unmapped format');
     const filename = new TextDecoder('shift_jis').decode(bytes);
-    if (!filename || (await world.storage.stat?.(filename))?.attributes & 1) return nativeReply(2);
+    if (!filename || ((await world.storage.stat?.(filename))?.attributes ?? 0) & 1)
+      return nativeReply(2);
     const previous = (await world.storage.read(filename)) ?? new Uint8Array(),
       offset = Math.max(0, previous.length - 1),
       output = new Uint8Array(offset + formatted.length + 2);

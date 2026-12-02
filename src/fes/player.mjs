@@ -46,6 +46,22 @@ export class FESPlayer {
     this.metadata = new Map();
     this.unresolvedTargets = new Set();
     this.localSources = new NativeFESSourceArena();
+    /** @type {FESInstance | null} */
+    this.root;
+    /** @type {number} */
+    this.frameCount;
+    /** @type {string} */
+    this.language;
+    /** @type {string | undefined} */
+    this.languageMain;
+    /** @type {boolean} */
+    this.transparent;
+    /** @type {Set<string>} */
+    this.unsupportedCommands;
+    /** @type {Set<string>} */
+    this.hints;
+    /** @type {import('../motion/library.mjs').MotionLibrary | null | undefined} */
+    this.motionLibrary;
   }
   get focused() {
     return this.nativeInput ? this.nativeInput.focused : this.focusTarget;

@@ -1,11 +1,47 @@
 // SPDX-License-Identifier: MPL-2.0
+// @ts-check
 // Browser devices feed the four binding slots of each native logical key.
 // KEYCUSTOMIZE/KEY owns the actual bindings; names and menu labels do not.
 import { nativeABI } from './abi/index.mjs';
 import { createNativeTouchState, pollNativeTouch } from './input-touch.mjs';
+/** @typedef {import('../../types/engine.d.ts').EngineGamepad} EngineGamepad */
+/** @typedef {import('../../types/engine.d.ts').KeyboardSample} KeyboardSample */
+/** @typedef {import('../../types/engine.d.ts').TouchContactPhase} TouchContactPhase */
+/** @typedef {import('../../types/engine.d.ts').InputCategory} InputCategory */
+/** @typedef {import('./input-touch.mjs').NativeTouchEvent} NativeTouchEvent */
 
+/**
+ * @typedef {{
+ *   enabled: number | boolean;
+ *   keyboard: Uint8Array | readonly number[];
+ *   mouse: Uint8Array | readonly number[];
+ *   joypad: Uint8Array | readonly number[];
+ *   touch?: Uint8Array | readonly number[];
+ *   rep_keyboard: Uint8Array | readonly number[];
+ *   rep_mouse: Uint8Array | readonly number[];
+ *   rep_joypad: Uint8Array | readonly number[];
+ *   rep_touch?: Uint8Array | readonly number[];
+ * }} InputKeyBindingRow
+ * @typedef {{
+ *   profile?: string;
+ *   authorMode?: number | boolean;
+ *   keys: { enableJoypad: number; rows: readonly InputKeyBindingRow[] };
+ *   getField?(path: string): number;
+ * }} InputBindingsConfiguration
+ * @typedef {{
+ *   keyCount: number;
+ *   repeatEnabled: Uint8Array | Uint32Array | number[];
+ *   key(index: number, down: boolean, source: number, slot: number): void;
+ * }} InputTarget
+ * @typedef {{ category: InputCategory; code: number; down: boolean }} DeviceBindingEvent
+ * @typedef {DeviceBindingEvent | { category: 'wheel'; code: number; down: boolean } | { category: 'reset' }} NativeDeviceEvent
+ * @typedef {{ index: number; down: boolean }} LogicalKeyEvent
+ */
+
+/** @type {readonly InputCategory[]} */
 const categories = ['keyboard', 'mouse', 'joypad', 'touch'];
 const sources = [1, 2, 4, 8];
+/** @type {Record<string, number>} */
 const keyCodes = {
   Enter: 13,
   NumpadEnter: 13,
@@ -49,6 +85,19 @@ const keyCodes = {
   NumpadDecimal: 110,
   NumpadDivide: 111,
 };
+/** @type {Record<string, number>} */
+const modifierCodes = {
+  ShiftLeft: 160,
+  ShiftRight: 161,
+  ControlLeft: 162,
+  ControlRight: 163,
+  AltLeft: 164,
+  AltRight: 165,
+};
+/**
+ * @param {KeyboardSample} event
+ * @returns {number}
+ */
 export function browserVirtualKey(event) {
   if (event.isComposing || event.keyCode === 229) return 0;
   if (event.keyCode > 0 && event.keyCode < 256) return event.keyCode;
@@ -61,18 +110,34 @@ export function browserVirtualKey(event) {
 }
 
 export class NativeInputBindings {
+  /**
+   * @param {InputTarget} input
+   * @param {InputBindingsConfiguration} configuration
+   */
   constructor(input, configuration) {
     const keyCount = input.keyCount;
-    Object.assign(this, { input, configuration });
-    this.down = Object.fromEntries(categories.map((name) => [name, new Set()]));
+    this.input = input;
+    this.configuration = configuration;
+    /** @type {Record<InputCategory, Set<number>>} */
+    this.down = /** @type {Record<InputCategory, Set<number>>} */ (
+      Object.fromEntries(categories.map((name) => [name, new Set()]))
+    );
+    /** @type {DeviceBindingEvent[]} */
     this.events = [];
     this.nativeMode = false;
+    /** @type {NativeDeviceEvent[]} */
     this.nativeEvents = [];
+    /** @type {NativeTouchEvent[]} */
     this.touchEvents = [];
+    /** @type {Map<number, { x: number; y: number }>} */
     this.contacts = new Map();
+    /** @type {number[]} */
     this.pulses = [];
+    /** @type {Map<string, number>} */
     this.browserKeys = new Map();
+    /** @type {LogicalKeyEvent[]} */
     this.logical = [];
+    /** @type {Set<number>} */
     this.logicalDown = new Set();
     this.live = new Uint32Array(keyCount * 4);
     this.sampled = new Uint32Array(keyCount * 4);
@@ -91,6 +156,11 @@ export class NativeInputBindings {
   get keyCount() {
     return this.repeat.length;
   }
+  /**
+   * @param {InputCategory} category
+   * @param {number} code
+   * @param {boolean} down
+   */
   key(category, code, down) {
     if (!categories.includes(category) || !Number.isInteger(code) || code < 1 || code > 255)
       throw new Error('Invalid native device binding');
@@ -101,22 +171,23 @@ export class NativeInputBindings {
       this.mouseState[at] = down ? this.mouseState[at] | mask : this.mouseState[at] & ~mask;
     }
   }
+  /**
+   * @param {KeyboardSample} event
+   * @param {boolean} down
+   */
   keyboard(event, down) {
     const code = browserVirtualKey(event);
     if (!code || (event.repeat && this.browserKeys.has(event.code))) return;
     if (down) this.browserKeys.set(event.code, code);
     else this.browserKeys.delete(event.code);
     this.key('keyboard', code, down || [...this.browserKeys.values()].includes(code));
-    const modifier = {
-      ShiftLeft: 160,
-      ShiftRight: 161,
-      ControlLeft: 162,
-      ControlRight: 163,
-      AltLeft: 164,
-      AltRight: 165,
-    }[event.code];
+    const modifier = modifierCodes[event.code];
     if (modifier) this.key('keyboard', modifier, down);
   }
+  /**
+   * @param {number} button
+   * @param {boolean} down
+   */
   mouse(button, down) {
     const nativeButton = [1, 2, 3, 4, 5][button];
     if (!nativeButton)
@@ -134,7 +205,7 @@ export class NativeInputBindings {
       for (const code of held) this.key('mouse', code, false);
       for (const id of this.contacts.keys()) {
         const point = this.contacts.get(id);
-        this.contact(id, point.x, point.y, 'up');
+        if (point) this.contact(id, point.x, point.y, 'up');
       }
       return;
     }
@@ -144,6 +215,12 @@ export class NativeInputBindings {
     this.pulses = [];
     this.mouseState[0] &= ~0x3e;
   }
+  /**
+   * @param {number} id
+   * @param {number} x
+   * @param {number} y
+   * @param {TouchContactPhase} phase
+   */
   contact(id, x, y, phase) {
     if (
       !Number.isInteger(id) ||
@@ -159,14 +236,20 @@ export class NativeInputBindings {
     else this.contacts.set(id, { x, y });
     this.touchActive = this.contacts.size > 0;
   }
+  /** @param {boolean} up */
   wheel(up) {
     this.pulses.push(up ? 6 : 7);
   }
+  /** @param {number} index */
   tap(index) {
     if (!Number.isInteger(index) || index < 0 || index >= this.keyCount)
       throw new Error('Invalid native logical key');
     this.logical.push({ index, down: true }, { index, down: false });
   }
+  /**
+   * @param {KeyboardSample} event
+   * @returns {boolean}
+   */
   acceptsKeyboard(event) {
     const code = browserVirtualKey(event),
       limit = this.configuration.authorMode ? this.configuration.keys.rows.length : 32;
@@ -177,8 +260,10 @@ export class NativeInputBindings {
         .some((row) => row.enabled && row.keyboard.includes(code))
     );
   }
+  /** @param {Iterable<EngineGamepad | null> | ArrayLike<EngineGamepad | null>} pads */
   gamepad(pads) {
     const pad = Array.from(pads).find((p) => p?.connected),
+      /** @type {Set<number>} */
       next = new Set();
     if (pad && this.configuration.keys.enableJoypad && this.joypadEnabled) {
       if (pad.axes[1] < -0.5 || pad.buttons[12]?.pressed) next.add(1);
@@ -196,6 +281,13 @@ export class NativeInputBindings {
   // Device events update sampled-on-press and live-on-both-edge
   // masks. The repeat word belongs to the logical key, shared by four slots.
   // Mouse and touch callbacks test both maps, preferring a touch-map match.
+  /**
+   * @param {InputCategory} category
+   * @param {number} code
+   * @param {boolean} down
+   * @param {number} [sourceOverride]
+   * @param {{ preserveSampled?: boolean }} [options]
+   */
   apply(category, code, down, sourceOverride, { preserveSampled = false } = {}) {
     const source = sourceOverride ?? sources[categories.indexOf(category)],
       limit = this.configuration.authorMode ? this.configuration.keys.rows.length : 32;
@@ -203,6 +295,7 @@ export class NativeInputBindings {
       const row = this.configuration.keys.rows[index];
       if (!row.enabled) continue;
       for (let slot = 0; slot < 4; slot++) {
+        /** @type {InputCategory | null} */
         let selected = category;
         if (category === 'mouse' || category === 'touch')
           selected =
@@ -227,7 +320,15 @@ export class NativeInputBindings {
           )
             this.sampled[at] &= ~source;
         }
-        this.repeat[index] = row[`rep_${selected}`][slot] >>> 0;
+        const repeatRow =
+          selected === 'keyboard'
+            ? row.rep_keyboard
+            : selected === 'mouse'
+              ? row.rep_mouse
+              : selected === 'joypad'
+                ? row.rep_joypad
+                : row.rep_touch;
+        this.repeat[index] = (repeatRow?.[slot] ?? 0) >>> 0;
       }
     }
   }
@@ -274,8 +375,9 @@ export class NativeInputBindings {
     this.touchState.slots.clear();
     this.touchActive = false;
   }
+  /** @param {number | boolean} enabled */
   touchHold(enabled) {
-    this.touchHoldEnabled = enabled ? this.configuration.getField('application.touch') : 0;
+    this.touchHoldEnabled = enabled ? (this.configuration.getField?.('application.touch') ?? 0) : 0;
   }
   pollTouch() {
     const { activation, code } = pollNativeTouch(
@@ -291,16 +393,26 @@ export class NativeInputBindings {
       this.apply('mouse', key, true, 2);
     }
   }
+  /** @param {number} enabled */
   setJoypad(enabled) {
     this.joypadEnabled = enabled >>> 0;
     if (!enabled)
       for (const code of this.down.joypad)
         this.events.push({ category: 'joypad', code, down: false });
   }
+  /**
+   * @param {number} index
+   * @param {number} count
+   */
   setPulse(index, count) {
     if (index >= this.keyCount) throw new RangeError('Input pulse index crosses the key table');
     this.injected[index] = count;
   }
+  /**
+   * @param {number} index
+   * @param {number} slot
+   * @returns {number}
+   */
   query(index, slot) {
     if (this.injected[index]) {
       this.injected[index]--;
@@ -317,6 +429,7 @@ export class NativeInputBindings {
     this.sampled.set(this.live);
     this.sync();
   }
+  /** @param {InputTarget} [input] */
   sync(input = this.input) {
     for (let index = 0; index < this.keyCount; index++)
       for (let slot = 0; slot < 4; slot++) {
@@ -330,12 +443,18 @@ export class NativeInputBindings {
     if (this.nativeMode) {
       this.nativeEvents.push(...this.events.splice(0));
       this.nativeEvents.push(
-        ...this.pulses.splice(0).map((code) => ({ category: 'wheel', code, down: true })),
+        ...this.pulses.splice(0).map((code) => ({
+          category: /** @type {'wheel'} */ ('wheel'),
+          code,
+          down: true,
+        })),
       );
     }
+    /** @type {Set<number>} */
     const mousePressed = new Set();
     while (this.events.length) {
       const event = this.events.shift();
+      if (!event) break;
       if (event.down) {
         this.down[event.category].add(event.code);
         if (event.category === 'mouse') mousePressed.add(event.code);
@@ -349,9 +468,11 @@ export class NativeInputBindings {
       this.apply('mouse', pulse, true, 16);
       this.apply('mouse', pulse, false, 16, { preserveSampled: true });
     }
+    /** @type {Set<number>} */
     const logicalSeen = new Set();
     while (this.logical.length && !logicalSeen.has(this.logical[0].index)) {
       const event = this.logical.shift();
+      if (!event) break;
       logicalSeen.add(event.index);
       if (event.down) this.logicalDown.add(event.index);
       else this.logicalDown.delete(event.index);
@@ -361,6 +482,7 @@ export class NativeInputBindings {
     }
     this.sync();
   }
+  /** @returns {Record<string, unknown>} */
   snapshot() {
     return structuredClone(
       Object.fromEntries(
@@ -368,19 +490,23 @@ export class NativeInputBindings {
       ),
     );
   }
+  /** @param {Record<string, unknown>} state */
   restore(state) {
     const count = this.input.keyCount;
-    for (const [key, size] of [
+    for (const [key, size] of /** @type {const} */ ([
       ['live', count * 4],
       ['sampled', count * 4],
       ['repeat', count],
       ['injected', count],
-    ])
-      if (!(state[key] instanceof Uint32Array) || state[key].length !== size)
+    ])) {
+      const table = state[key];
+      if (!(table instanceof Uint32Array) || table.length !== size)
         throw new Error('Native input bindings checkpoint key table does not match its Input');
+    }
     Object.assign(this, structuredClone(state));
     this.sync();
   }
+  /** @param {NativeInputBindings} other */
   adopt(other) {
     this.restore(other.snapshot());
   }

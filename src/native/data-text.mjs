@@ -1,9 +1,26 @@
 // SPDX-License-Identifier: MPL-2.0
+// @ts-check
 import { encodeCP932 } from '../kcs/strings.mjs';
+/** @typedef {import('../../types/engine.d.ts').NarrowEncoding} NarrowEncoding */
+/** @typedef {import('../../types/engine.d.ts').NarrowPairPolicy} NarrowPairPolicy */
+/** @typedef {import('../../types/engine.d.ts').NarrowPunctuation} NarrowPunctuation */
+/** @typedef {import('../../types/engine.d.ts').NativeVMMachine} NativeVMMachine */
+/** @typedef {import('../../types/engine.d.ts').NativeVMFormatServices} NativeVMFormatServices */
 
+/**
+ * @param {readonly number[]} args
+ * @param {NativeVMMachine} machine
+ * @param {number} index
+ * @returns {number}
+ */
 export function nativeDataArgument(args, machine, index) {
   return index < args.length ? args[index] : machine.nativeArgument(index);
 }
+/**
+ * @param {NativeVMMachine} machine
+ * @param {number} address
+ * @returns {boolean}
+ */
 export function nativeDataMapped(machine, address) {
   try {
     machine.region(address >>> 0, 1);
@@ -12,13 +29,28 @@ export function nativeDataMapped(machine, address) {
     return false;
   }
 }
+/**
+ * @param {Uint8Array} bytes
+ * @returns {Uint8Array}
+ */
 export function nativeDataString(bytes) {
   const end = bytes.indexOf(0);
   return end < 0 ? bytes : bytes.subarray(0, end);
 }
+/**
+ * @param {Uint8Array} bytes
+ * @returns {string}
+ */
 export function nativeDataKey(bytes) {
   return Array.from(nativeDataString(bytes), (byte) => String.fromCharCode(byte)).join('');
 }
+/**
+ * @param {readonly number[]} args
+ * @param {NativeVMMachine} machine
+ * @param {NativeVMFormatServices} services
+ * @param {number} index
+ * @returns {Uint8Array | null}
+ */
 export function nativeDataFormat(args, machine, services, index) {
   const address = nativeDataArgument(args, machine, index);
   if (!nativeDataMapped(machine, address)) return null;
@@ -29,9 +61,17 @@ export function nativeDataFormat(args, machine, services, index) {
   );
 }
 
+/**
+ * @param {string} text
+ * @returns {Uint8Array<ArrayBuffer>}
+ */
 export function nativeDataBytes(text) {
   return Uint8Array.from(text, (character) => character.charCodeAt(0));
 }
+/**
+ * @param {Uint8Array} bytes
+ * @returns {Uint8Array<ArrayBuffer>[]}
+ */
 export function nativeDataLines(bytes) {
   const lines = nativeDataKey(bytes).split(/\r\n|\r|\n/),
     result = [];
@@ -56,6 +96,12 @@ export function nativeDataLines(bytes) {
   return result;
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @param {number} at
+ * @param {NarrowPairPolicy} [policy]
+ * @returns {boolean}
+ */
 export function nativeDataPair(bytes, at, policy = 'standard') {
   const first = bytes[at],
     second = bytes[at + 1];
@@ -67,26 +113,39 @@ export function nativeDataPair(bytes, at, policy = 'standard') {
   );
 }
 
+/** @type {Readonly<Record<NarrowEncoding, string>>} */
 const NARROW_DECODER_LABELS = Object.freeze({
   cp932: 'shift_jis',
   gbk: 'gbk',
   big5: 'big5',
 });
+/** @type {Readonly<Record<NarrowEncoding, NarrowPunctuation>>} */
 const NARROW_PUNCTUATION = Object.freeze({
   cp932: Object.freeze({ space: 0x8140, period: 0x8142, quoteOpen: 0x8175 }),
   gbk: Object.freeze({ space: 0xa1a1, period: 0xa1a3, quoteOpen: 0xa1b8 }),
   big5: Object.freeze({ space: 0xa140, period: 0xa143, quoteOpen: 0xa175 }),
 });
+/** @type {Map<NarrowEncoding, TextDecoder>} */
 const narrowDecoders = new Map();
+/** @type {Map<NarrowEncoding, Map<string, [number, number]>>} */
 const narrowEncoders = new Map();
 
+/**
+ * @param {string | null | undefined} [encoding]
+ * @returns {NarrowEncoding}
+ */
 export function normalizeNarrowEncoding(encoding = 'cp932') {
   const key = encoding == null ? 'cp932' : String(encoding).toLowerCase();
   if (!Object.hasOwn(NARROW_DECODER_LABELS, key))
     throw new Error(`Unsupported narrow text encoding: ${encoding}`);
-  return key;
+  return /** @type {NarrowEncoding} */ (key);
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @param {string | null | undefined} [encoding]
+ * @returns {string}
+ */
 export function decodeNarrowBytes(bytes, encoding = 'cp932') {
   const key = normalizeNarrowEncoding(encoding);
   let decoder = narrowDecoders.get(key);
@@ -97,6 +156,10 @@ export function decodeNarrowBytes(bytes, encoding = 'cp932') {
   return decoder.decode(bytes);
 }
 
+/**
+ * @param {NarrowEncoding} encoding
+ * @returns {Map<string, [number, number]>}
+ */
 function narrowEncoderTable(encoding) {
   let table = narrowEncoders.get(encoding);
   if (table) return table;
@@ -116,10 +179,16 @@ function narrowEncoderTable(encoding) {
   return table;
 }
 
+/**
+ * @param {string | null | undefined} text
+ * @param {string | null | undefined} [encoding]
+ * @returns {Uint8Array}
+ */
 export function encodeNarrowBytes(text, encoding = 'cp932') {
   const key = normalizeNarrowEncoding(encoding);
   if (key === 'cp932') return encodeCP932(text);
   const table = narrowEncoderTable(key),
+    /** @type {number[]} */
     out = [];
   for (const ch of String(text ?? '')) {
     const code = ch.charCodeAt(0);
@@ -133,6 +202,11 @@ export function encodeNarrowBytes(text, encoding = 'cp932') {
   return Uint8Array.from(out);
 }
 
+/**
+ * @param {number} code
+ * @param {string | null | undefined} [encoding]
+ * @returns {string}
+ */
 export function decodeNarrowUnit(code, encoding = 'cp932') {
   return decodeNarrowBytes(
     Uint8Array.from(code > 255 ? [(code >>> 8) & 255, code & 255] : [code & 255]),
@@ -140,15 +214,28 @@ export function decodeNarrowUnit(code, encoding = 'cp932') {
   );
 }
 
+/**
+ * @param {string | null | undefined} [encoding]
+ * @param {NarrowPairPolicy} [abiPolicy]
+ * @returns {NarrowPairPolicy}
+ */
 export function narrowPairPolicy(encoding = 'cp932', abiPolicy = 'standard') {
   const key = normalizeNarrowEncoding(encoding);
   return key === 'cp932' ? abiPolicy : 'wide';
 }
 
+/**
+ * @param {string | null | undefined} [encoding]
+ * @returns {NarrowPunctuation}
+ */
 export function narrowPunctuation(encoding = 'cp932') {
   return NARROW_PUNCTUATION[normalizeNarrowEncoding(encoding)];
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @returns {NarrowEncoding}
+ */
 export function detectNarrowEncodingFromBytes(bytes) {
   if (!(bytes instanceof Uint8Array) || !bytes.length) return 'cp932';
   let gbkHanzi = 0,
@@ -193,6 +280,10 @@ export function detectNarrowEncodingFromBytes(bytes) {
   if (gbkHanzi >= sjisKana * 4 && sjisHalfwidth >= 20) return 'gbk';
   return 'cp932';
 }
+/**
+ * @param {Uint8Array} bytes
+ * @returns {NarrowEncoding}
+ */
 export function detectShortNarrowEncoding(bytes) {
   if (!(bytes instanceof Uint8Array) || !bytes.length) return 'cp932';
   let gbkHanzi = 0,
@@ -244,7 +335,14 @@ export function detectShortNarrowEncoding(bytes) {
   }
   return sjisKana === 0 && sjisSuspect >= 2 ? 'gbk' : 'cp932';
 }
+/**
+ * @param {NativeVMMachine} machine
+ * @param {number} address
+ * @param {number} [capacity]
+ * @returns {Uint8Array<ArrayBuffer>}
+ */
 export function nativeDataCString(machine, address, capacity = 0x10000000) {
+  /** @type {number[]} */
   const bytes = [];
   for (let at = 0; at < capacity; at++) {
     const byte = machine.load((address + at) >>> 0, 1);
@@ -253,12 +351,19 @@ export function nativeDataCString(machine, address, capacity = 0x10000000) {
   }
   throw new RangeError('Native data string exceeds its destination capacity');
 }
+/**
+ * @param {Uint8Array} bytes
+ * @returns {Uint8Array<ArrayBuffer>[][]}
+ */
 export function nativeDataTSV(bytes) {
+  /** @type {Uint8Array<ArrayBuffer>[][]} */
   const rows = [];
   let at = 0;
   while (at < bytes.length) {
+    /** @type {Uint8Array<ArrayBuffer>[]} */
     const fields = [];
     while (at < bytes.length && bytes[at] !== 13 && bytes[at] !== 10) {
+      /** @type {number[]} */
       const field = [],
         quoted = bytes[at] === 34;
       if (quoted) at++;

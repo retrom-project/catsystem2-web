@@ -1,8 +1,43 @@
 // SPDX-License-Identifier: MPL-2.0
+// @ts-check
 import { nativeABI, nativeABIByVersion, deriveRuntimeNativeABI } from './abi/index.mjs';
 import { Binary } from '../binary.mjs';
 import { binaryIdentity } from '../identity.mjs';
+/** @typedef {import('../../types/abi.d.ts').NativeABI} NativeABI */
+/** @typedef {import('../../types/abi.d.ts').RuntimeNativeAnchors} RuntimeNativeAnchors */
+/** @typedef {import('../../types/engine.d.ts').NarrowEncoding} NarrowEncoding */
+/** @typedef {import('../../types/engine.d.ts').NativeModuleMetadata} NativeModuleMetadata */
+/** @typedef {import('../../types/engine.d.ts').SelectedNativeProfile} SelectedNativeProfile */
+/** @typedef {import('../../types/engine.d.ts').VerifiedExecutableStructure} VerifiedExecutableStructure */
+/** @typedef {import('../../types/checkpoint.d.ts').NativeWorldCheckpoint} NativeWorldCheckpoint */
 
+/**
+ * @typedef {{
+ *   readonly profile: string;
+ *   readonly narrowEncoding?: NarrowEncoding;
+ *   readonly localized?: boolean;
+ * }} ReviewedBuildEntry
+ * @typedef {{
+ *   names?(extension: string): string[];
+ *   lookup?(name: string): { path: string } | undefined;
+ *   takeCachedExe?(name: string): Uint8Array | null;
+ *   clearExeCache?(): void;
+ *   require(name: string): Promise<Uint8Array | ArrayLike<number>>;
+ * }} ProfileGameSource
+ * @typedef {{
+ *   profile: string;
+ *   narrowEncoding: NarrowEncoding;
+ *   localized: boolean;
+ *   bytes: Uint8Array;
+ *   name: string;
+ *   depth: number;
+ * }} ProfileCandidate
+ */
+
+/**
+ * @param {Uint8Array} bytes
+ * @returns {Uint8Array | null}
+ */
 export function readPEVersionResource(bytes) {
   const b = new Binary(bytes, 'PE version');
   if (!b.magic('MZ')) return null;
@@ -21,6 +56,11 @@ export function readPEVersionResource(bytes) {
     const at = optional + optionalSize + i * 40;
     return { rva: b.u32(at + 12), size: b.u32(at + 16), offset: b.u32(at + 20) };
   });
+  /**
+   * @param {number} rva
+   * @param {number} length
+   * @returns {number}
+   */
   const map = (rva, length) => {
     const section = headers.find((s) => rva >= s.rva && rva + length <= s.rva + s.size);
     if (!section) throw new Error('PE resource RVA exceeds file sections');
@@ -58,12 +98,20 @@ export function readPEVersionResource(bytes) {
   return b.range(map(b.u32(dataAt), size), size);
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @returns {string | null}
+ */
 export function readEngineVersion(bytes) {
   const resource = readPEVersionResource(bytes);
   if (!resource) return null;
   return readResourceEngineVersion(resource);
 }
 
+/**
+ * @param {Uint8Array} resource
+ * @returns {string}
+ */
 function readResourceEngineVersion(resource) {
   const value = new Binary(resource, 'VS_VERSION_INFO');
   const length = value.u16(0),
@@ -85,6 +133,11 @@ function readResourceEngineVersion(resource) {
 
 // Only version-resource data crosses into an ordinary World, never executable
 // mappings, a process or its heap. Each World owns its immutable metadata copy.
+/**
+ * @param {string} profile
+ * @param {{ name?: unknown; resource?: unknown } | null | undefined} module
+ * @returns {NativeModuleMetadata | null}
+ */
 export function nativeModuleMetadata(profile, module) {
   if (module === null) return null;
   if (
@@ -101,6 +154,7 @@ export function nativeModuleMetadata(profile, module) {
 
 // Only exact, independently reviewed executable bytes enable these tables.
 // Content metadata and caller options cannot extend this registry.
+/** @type {Readonly<Record<string, string | ReviewedBuildEntry>>} */
 const reviewedBuilds = Object.freeze({
   d64ab86658427268e892baddc0a1bd14b25aefc209c7b0b0652e37d1f0f1f35d: Object.freeze({
     profile: 'amakano-engine-2.6.1.73',
@@ -156,6 +210,11 @@ const reviewedBuilds = Object.freeze({
 const wrapperSectionPattern = /^(\.bind|\.enigma\d*|\.vmp\d*|upx\d*|\.adata)$/i;
 const localizedExecutablePattern = /(?:_chs|_cn|_zh|_sc|_tc|chs\.exe|cn\.exe|汉化|中文)/i;
 
+/**
+ * @param {Uint8Array} bytes
+ * @param {string} marker
+ * @returns {boolean}
+ */
 function hasAsciiMarker(bytes, marker) {
   const len = marker.length;
   if (!len || bytes.length < len) return false;
@@ -171,8 +230,15 @@ function hasAsciiMarker(bytes, marker) {
   return false;
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @param {number} offset
+ * @param {number} [limit]
+ * @returns {number[]}
+ */
 function scanHandlerPushImmediates(bytes, offset, limit = 160) {
   const end = Math.min(bytes.length, offset + limit),
+    /** @type {number[]} */
     values = [];
   for (let i = offset; i < end; ) {
     const op = bytes[i];
@@ -195,12 +261,23 @@ function scanHandlerPushImmediates(bytes, offset, limit = 160) {
   return values;
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @param {number} offset
+ * @returns {number}
+ */
 function readInt32LE(bytes, offset) {
   return (
     bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)
   );
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @param {number} offset
+ * @param {number} [limit]
+ * @returns {number | null}
+ */
 function extractSysVoiceRows(bytes, offset, limit = 160) {
   const end = Math.min(bytes.length, offset + limit);
   for (let i = offset; i + 2 < end; i++) {
@@ -216,6 +293,12 @@ function extractSysVoiceRows(bytes, offset, limit = 160) {
   return null;
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @param {number} offset
+ * @param {number} [limit]
+ * @returns {number | null}
+ */
 function extractScaledDisp32(bytes, offset, limit = 96) {
   const end = Math.min(bytes.length, offset + limit);
   for (let i = offset; i + 6 < end; i++) {
@@ -228,8 +311,15 @@ function extractScaledDisp32(bytes, offset, limit = 96) {
   return null;
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @param {number} offset
+ * @param {number} [limit]
+ * @returns {number | null}
+ */
 function extractFieldDisp32(bytes, offset, limit = 128) {
   const end = Math.min(bytes.length, offset + limit);
+  /** @type {number[]} */
   const found = [];
   for (let i = offset; i + 5 < end; i++) {
     if (bytes[i] === 0xc3 || (bytes[i] === 0xc2 && bytes[i + 2] === 0)) break;
@@ -241,6 +331,11 @@ function extractFieldDisp32(bytes, offset, limit = 128) {
   return found.length >= 2 && found[1] === found[0] + 4 ? found[0] : (found[0] ?? null);
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @param {number} offset
+ * @returns {boolean}
+ */
 function isUtf8FromCP932Stub(bytes, offset) {
   if (offset < 0 || offset + 48 > bytes.length) return false;
   const imms = scanHandlerPushImmediates(bytes, offset, 80);
@@ -253,11 +348,17 @@ function isUtf8FromCP932Stub(bytes, offset) {
   );
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @param {{ genericCount?: number; particleV1Count?: number; particleV2Count?: number }} [options]
+ * @returns {{ main: { va: number; rawOffset: number; count: number }; slotOffset(slot: number): number } | null}
+ */
 function inspectNativePE(
   bytes,
   { genericCount = 45, particleV1Count = 44, particleV2Count = 51 } = {},
 ) {
   if (!(bytes instanceof Uint8Array) || bytes.length < 256) return null;
+  /** @type {{ b: Binary; sections: { name: string; va: number; virtualSize: number; rawOffset: number; rawSize: number; executable: boolean; writable: boolean }[] }} */
   let pe;
   try {
     const b = new Binary(bytes, 'PE structure');
@@ -299,8 +400,10 @@ function inspectNativePE(
   }
   const executableSections = pe.sections.filter((s) => s.executable);
   if (!executableSections.length) return null;
+  /** @param {number} va */
   const isCodeVA = (va) =>
     executableSections.some((s) => va >= s.va && va < s.va + Math.min(s.virtualSize, s.rawSize));
+  /** @param {number} va */
   const vaToOffset = (va) => {
     for (const s of pe.sections) {
       const span = Math.min(s.virtualSize, s.rawSize);
@@ -308,6 +411,7 @@ function inspectNativePE(
     }
     return -1;
   };
+  /** @type {{ va: number; rawOffset: number; count: number }[]} */
   const candidates = [];
   for (const section of pe.sections) {
     if (section.executable || !section.writable) continue;
@@ -344,11 +448,17 @@ function inspectNativePE(
   )
     return null;
   const main = mains[0];
+  /** @param {number} slot */
   const slotOffset = (slot) =>
     slot >= 0 && slot < main.count ? vaToOffset(pe.b.u32(main.rawOffset + slot * 4)) : -1;
   return { main, slotOffset };
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @param {NativeABI} abi
+ * @returns {VerifiedExecutableStructure | null}
+ */
 export function verifyNativeExecutableStructure(bytes, abi) {
   const inspected = inspectNativePE(bytes, {
     genericCount: abi.tables.generic.count,
@@ -359,6 +469,7 @@ export function verifyNativeExecutableStructure(bytes, abi) {
   const { main, slotOffset } = inspected;
   if (Math.abs(main.count - abi.tables.main.count) > 32) return null;
   if (hasAsciiMarker(bytes, 'STRING8') !== Boolean(abi.capabilities.utf8Text)) return null;
+  /** @param {number} slot */
   const readSlotImmediates = (slot) => {
     const handlerOffset = slotOffset(slot);
     return handlerOffset >= 0 ? scanHandlerPushImmediates(bytes, handlerOffset) : null;
@@ -382,11 +493,19 @@ export function verifyNativeExecutableStructure(bytes, abi) {
   };
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @returns {RuntimeNativeAnchors | null}
+ */
 export function extractRuntimeNativeAnchors(bytes) {
   const inspected = inspectNativePE(bytes);
   if (!inspected) return null;
   const { main, slotOffset } = inspected;
   if (main.count < 600) return null;
+  /**
+   * @param {number} slot
+   * @param {number} [minValue]
+   */
   const singleImm = (slot, minValue = 128) => {
     const off = slotOffset(slot);
     if (off < 0) return null;
@@ -438,6 +557,10 @@ export function extractRuntimeNativeAnchors(bytes) {
   };
 }
 
+/**
+ * @param {string} sha256
+ * @returns {{ profile: string; narrowEncoding: NarrowEncoding; localized: boolean } | null}
+ */
 function reviewedBuildRecord(sha256) {
   if (!Object.hasOwn(reviewedBuilds, sha256)) return null;
   const entry = reviewedBuilds[sha256];
@@ -450,12 +573,22 @@ function reviewedBuildRecord(sha256) {
       };
 }
 
+/**
+ * @param {ProfileGameSource} game
+ * @param {string} name
+ * @returns {number}
+ */
 function executableDepth(game, name) {
   const path = typeof game.lookup === 'function' ? game.lookup(name)?.path : null;
   if (typeof path !== 'string') return 0;
   return path.replaceAll('\\', '/').split('/').length - 1;
 }
 
+/**
+ * @param {ProfileGameSource} game
+ * @param {string} [explicit]
+ * @returns {Promise<SelectedNativeProfile>}
+ */
 export async function selectNativeProfile(game, explicit) {
   try {
     return await selectNativeProfileInner(game, explicit);
@@ -464,17 +597,28 @@ export async function selectNativeProfile(game, explicit) {
   }
 }
 
+/**
+ * @param {ProfileGameSource} game
+ * @param {string} [explicit]
+ * @returns {Promise<SelectedNativeProfile>}
+ */
 async function selectNativeProfileInner(game, explicit) {
   const requested = explicit ? nativeABI(explicit).profile : null,
     names = typeof game.names === 'function' ? game.names('exe') : [];
   // Explicit executable-free authoring is a separate low-level boundary.
   // Production automatic content loading always requires a reviewed PE.
   if (requested && !names.length) return { profile: requested, module: null, executable: null };
+  /** @type {ProfileCandidate[]} */
   const found = [],
+    /** @type {ProfileCandidate[]} */
     fallback = [],
+    /** @type {ProfileCandidate[]} */
     dynamic = [],
+    /** @type {{ name: string; version: string | null; sha256: string; reason: string }[]} */
     observed = [],
+    /** @type {{ name: string; version: string | null; sha256: string }[]} */
     unreviewedKnown = [];
+  /** @type {Error | null} */
   let unreadableError = null;
   for (const name of names) {
     const raw =
@@ -482,12 +626,14 @@ async function selectNativeProfileInner(game, explicit) {
         (await game.require(name)),
       bytes = raw instanceof Uint8Array ? raw : Uint8Array.from(raw),
       sha256 = await binaryIdentity(bytes);
+    /** @type {string | null} */
     let version;
     try {
       version = readEngineVersion(bytes);
     } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : String(cause);
       unreadableError ??= new Error(
-        `Native executable ${name}: version unreadable, SHA-256 ${sha256}: ${cause.message}`,
+        `Native executable ${name}: version unreadable, SHA-256 ${sha256}: ${detail}`,
         { cause },
       );
       observed.push({ name, version: null, sha256, reason: 'version unreadable' });
@@ -495,8 +641,8 @@ async function selectNativeProfileInner(game, explicit) {
     }
     const build = reviewedBuildRecord(sha256),
       profile = build?.profile ?? null,
-      abi = profile && nativeABI(profile);
-    if (profile) {
+      abi = profile ? nativeABI(profile) : null;
+    if (build && profile && abi) {
       observed.push({ name, version, sha256, reason: 'reviewed build' });
       if (version !== abi.engineVersion || (requested && requested !== profile))
         throw new Error(
@@ -512,9 +658,9 @@ async function selectNativeProfileInner(game, explicit) {
       });
       continue;
     }
-    const versionABI = nativeABIByVersion(version);
+    const versionABI = version ? nativeABIByVersion(version) : null;
     const verified = versionABI ? verifyNativeExecutableStructure(bytes, versionABI) : null;
-    if (verified && verified.mainCount <= versionABI.tables.main.count) {
+    if (versionABI && verified && verified.mainCount <= versionABI.tables.main.count) {
       observed.push({ name, version, sha256, reason: 'verified version structure fallback' });
       if (requested && requested !== versionABI.profile)
         throw new Error(
@@ -593,6 +739,10 @@ async function selectNativeProfileInner(game, explicit) {
   };
 }
 
+/**
+ * @param {unknown} profile
+ * @returns {NativeABI | null}
+ */
 function tryNativeABI(profile) {
   try {
     return typeof profile === 'string' ? nativeABI(profile) : null;
@@ -601,12 +751,19 @@ function tryNativeABI(profile) {
   }
 }
 
+/**
+ * @param {ProfileGameSource} game
+ * @param {NativeWorldCheckpoint} state
+ * @param {string} [explicit]
+ * @returns {Promise<SelectedNativeProfile>}
+ */
 export async function selectNativeCheckpointProfile(game, state, explicit) {
   const savedProfileName = state.configuration?.profile;
   const coldDynamic =
     typeof savedProfileName === 'string' &&
     savedProfileName.startsWith('dynamic-engine-') &&
     !tryNativeABI(savedProfileName);
+  /** @type {SelectedNativeProfile | null} */
   let selected = null;
   if (coldDynamic) {
     const coldExplicit =
@@ -617,7 +774,7 @@ export async function selectNativeCheckpointProfile(game, state, explicit) {
         : explicit;
     selected = await selectNativeProfile(game, coldExplicit);
   }
-  const profile = nativeABI(savedProfileName).profile;
+  const profile = nativeABI(/** @type {string} */ (savedProfileName)).profile;
   if (explicit && nativeABI(explicit).profile !== profile)
     throw new Error('Checkpoint does not match the requested native profile');
   if (!selected) selected = await selectNativeProfile(game, explicit);
@@ -628,6 +785,7 @@ export async function selectNativeCheckpointProfile(game, state, explicit) {
   if (
     Boolean(saved) !== Boolean(current) ||
     (saved &&
+      current &&
       (saved.name !== current.name ||
         saved.resource.length !== current.resource.length ||
         saved.resource.some((byte, i) => byte !== current.resource[i])))

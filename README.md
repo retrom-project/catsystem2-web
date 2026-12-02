@@ -34,7 +34,8 @@ npm run dev -- --game /path/to/game --port 4101
 ## 常用验证与构建
 
 ```sh
-npm run check         # 边界检查、测试分组校验、ESLint 与 Prettier
+npm run typecheck     # TypeScript 增量静态类型检查（tsc --noEmit）
+npm run check         # 边界检查、测试分组校验、类型检查、ESLint 与 Prettier
 npm run test:js       # 纯 JS / golden 单元测试（不依赖私有游戏资源）
 npm run test:browser  # 公共 Playwright 浏览器测试
 npm run build         # 依据普通入口 ESM 图构建静态产物 dist/

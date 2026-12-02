@@ -106,6 +106,10 @@ export class FESInstance {
       declaredGroups: Object.create(null),
     });
     this.byKey = new Map();
+    /** @type {import('../../types/world.d.ts').FESObjectRecord[]} */
+    this.objects;
+    /** @type {number | null} */
+    this.finished;
     this.macros = new Map(macros);
     if (!macros)
       for (const [name, value] of program.macros) {

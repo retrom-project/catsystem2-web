@@ -492,6 +492,7 @@ function checkRevision(revision, version) {
       revision,
       '--',
       source,
+      'src/native/abi/semantics',
       ...['index', 'tables', 'semantics', 'signature', 'fes-common-heads', 'messages'].map(
         (name) => `src/native/abi/${name}.mjs`,
       ),

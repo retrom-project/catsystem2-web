@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ESNext", "DOM", "DOM.Iterable", "WebWorker"],
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strict": true,
+    "skipDefaultLibCheck": true,
+    "types": [],
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src/**/*.mjs", "web/app.mjs", "types/**/*.d.ts"],
+  "exclude": [
+    "dist",
+    "node_modules",
+    ".local",
+    "oracle",
+    "web/transitional-entry.mjs",
+    "src/native/engine-startup-sound.mjs"
+  ]
+}
