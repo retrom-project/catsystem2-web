@@ -15,6 +15,7 @@ export async function dataWorld(
     startup,
     soundConfiguration,
     frameSource,
+    bootstrapOwner,
   } = {},
 ) {
   const game = memoryGame({
@@ -31,6 +32,7 @@ export async function dataWorld(
       configuration: new NativeConfiguration({ profile, startup }),
       soundConfiguration,
       frameSource,
+      bootstrapOwner,
       motionLibrary: new MotionLibrary(game, { profile, random }),
       storage,
     });

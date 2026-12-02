@@ -28,6 +28,12 @@ const publicationSinks = new WeakMap(),
 export class NativeTextService {
   constructor(world, { glyphs = new CanvasTextGlyphs() } = {}) {
     this.world = world;
+    const abi = nativeABI(world.profile),
+      executable = world.bootstrapOwner?.executable;
+    this.remainingIsComplete = Boolean(
+      abi.text.resourceMessages.cp932RemainingIsComplete &&
+        (!executable || executable.sha256 === abi.executableSha256),
+    );
     this.core = new NativeTextRuntime({ profile: world.profile }, { world, glyphs });
     this.fes = null;
     this.log = null;
@@ -432,7 +438,7 @@ export class NativeTextTask {
     }
     if (operation === 5 || operation === 17) {
       if (!writer) throw new Error('Native text remaining query requires an initialized writer');
-      if (operation === 5 && nativeCP932 && resourceMessages.cp932RemainingIsComplete)
+      if (operation === 5 && nativeCP932 && this.service.remainingIsComplete)
         return Number(await writer.complete());
       return writer.remaining(operation === 5 ? -1 : this.text.pageLimit);
     }

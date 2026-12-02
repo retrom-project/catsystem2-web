@@ -35,6 +35,7 @@ import { nativeWrapperEvidence } from './abi/wrapper-evidence.mjs';
  *   narrowEncoding: NarrowEncoding;
  *   localized: boolean;
  *   bytes: Uint8Array;
+ *   sha256: string;
  *   name: string;
  *   depth: number;
  *   abiObservation?: import('../../types/abi.d.ts').NativeABIObservationOrigin;
@@ -671,6 +672,7 @@ async function selectNativeProfileInner(game, explicit) {
         narrowEncoding: build.narrowEncoding,
         localized: build.localized,
         bytes,
+        sha256,
         name,
         depth: executableDepth(game, name),
       });
@@ -689,6 +691,7 @@ async function selectNativeProfileInner(game, explicit) {
         narrowEncoding: 'cp932',
         localized: localizedExecutablePattern.test(name),
         bytes,
+        sha256,
         name,
         depth: executableDepth(game, name),
         abiObservation: {
@@ -719,6 +722,7 @@ async function selectNativeProfileInner(game, explicit) {
           narrowEncoding: 'cp932',
           localized: localizedExecutablePattern.test(name),
           bytes,
+          sha256,
           name,
           depth: executableDepth(game, name),
           abiObservation: runtimeNativeABIObservation(derived.profile) ?? undefined,
@@ -755,7 +759,7 @@ async function selectNativeProfileInner(game, explicit) {
     throw new Error(
       `A unique reviewed CatSystem2 executable fingerprint is required. Found ${JSON.stringify(observed)}.`,
     );
-  const { profile, narrowEncoding, name, bytes, abiObservation } = selected[0];
+  const { profile, narrowEncoding, name, bytes, sha256, abiObservation } = selected[0];
   return {
     profile,
     ...(narrowEncoding !== 'cp932' ? { narrowEncoding } : {}),
@@ -763,6 +767,7 @@ async function selectNativeProfileInner(game, explicit) {
     executable: {
       name,
       bytes,
+      sha256,
       ...(abiObservation ? { abiObservation: { ...abiObservation, name } } : {}),
     },
   };

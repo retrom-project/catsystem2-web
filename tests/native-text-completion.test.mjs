@@ -112,3 +112,47 @@ test('completion booleans require reviewed receiver evidence rather than a legac
     clearDynamicABIs();
   }
 });
+
+test('same-version structural admission keeps the count contract for an unreviewed executable identity', async (t) => {
+  const bytes = structuredTestPE({
+      version: '2.5.3.19',
+      mainCount: 704,
+      blockSizes: [2856, 52, 28],
+      scriptNotify570: 383,
+    }),
+    selected = await selectNativeProfile({
+      names: () => ['engine.exe'],
+      require: async () => bytes,
+    });
+  assert.equal(selected.profile, profile);
+  assert.equal(selected.executable.abiObservation.route, 'structural');
+  assert.match(selected.executable.sha256, /^[0-9a-f]{64}$/);
+  assert.notEqual(selected.executable.sha256, nativeABI(profile).executableSha256);
+  const world = await dataWorld(
+    profile,
+    {},
+    {
+      glyphs,
+      bootstrapOwner: selected,
+      storage: { size: async () => null, read: async () => null, write: async () => true },
+    },
+  );
+  t.after(() => world.close({ flushFiles: false }));
+  const id = await world.objects.create({ kind: 47, parent: world.main.id }),
+    runtime = await world.text.runtime(),
+    config = textConfig(profile, 'cp932', world.configuration),
+    packet = packTextConfiguration(runtime.bindings('cp932'), config),
+    m = world.main.machine;
+  m.bytes(128, packet.length).set(packet);
+  await world.runtime.native('main', 612, [id, 128], m, world.main);
+  assert.deepEqual(await world.runtime.native('main', 616, [id], m, world.main), {
+    control: 1,
+    value: 0,
+  });
+  m.writeString('ABC', 512);
+  await world.runtime.native('main', 614, [id, 512], m, world.main);
+  assert.deepEqual(await world.runtime.native('main', 616, [id], m, world.main), {
+    control: 1,
+    value: 0xffffffff,
+  });
+});
