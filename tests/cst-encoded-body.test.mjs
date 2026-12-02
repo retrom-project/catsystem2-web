@@ -16,8 +16,8 @@ function sceneBody(padding = 0) {
   return body;
 }
 
-function scene(body, { encoded = false, packed = true } = {}) {
-  const payload = packed ? deflateSync(body, { level: 0 }) : body,
+function scene(body, { encoded = false, packed = true, level = 0 } = {}) {
+  const payload = packed ? deflateSync(body, { level }) : body,
     file = new Uint8Array(16 + payload.length),
     view = new DataView(file.buffer);
   file.set(new TextEncoder().encode('CatScene'));
@@ -30,7 +30,10 @@ function scene(body, { encoded = false, packed = true } = {}) {
       step = view.getUint32(stateAt + 4, true);
     let key = view.getUint32(stateAt, true) ^ step;
     for (let at = 16; at < blocks * 16 - 12; at += 4) {
-      if (at === stateAt || at === stateAt + 4) continue;
+      if (at === stateAt) {
+        at += 4;
+        continue;
+      }
       view.setUint32(at, view.getUint32(at, true) ^ key, true);
       key = (key + step) >>> 0;
     }
@@ -70,6 +73,37 @@ test('both CST readers decode the self-keyed DWORD body without changing source 
 
 test('ordinary compressed and uncompressed CST members retain their normal path', async () => {
   for (const packed of [true, false]) await assertBoth(scene(sceneBody(), { packed }));
+});
+
+test('short encoded CST recovers the overwritten state only through a verified fixed-Huffman prefix', async () => {
+  const flags = new Set();
+  for (const level of [1, 2, 6, 9])
+    for (let padding = 0; padding < 16; padding++) {
+      const body = sceneBody(padding),
+        plain = scene(body, { level }),
+        file = scene(body, { encoded: true, level }),
+        snapshot = file.slice();
+      assert.equal(Math.floor(file.length / 16), 4);
+      flags.add(plain[17]);
+      assert.equal(new DataView(file.buffer).getUint32(16, true), body.length);
+      await assertBoth(file, padding);
+      assert.deepEqual(file, snapshot);
+      if (padding === 0) {
+        const source = Buffer.concat([Buffer.alloc(5), file]),
+          member = source.subarray(5),
+          before = Buffer.from(source);
+        await assertBoth(member, padding);
+        await assertBoth(member, padding);
+        assert.deepEqual(source, before);
+      }
+      file[file.length - 1] ^= 1;
+      await assert.rejects(readScene(file));
+      await assert.rejects(new NativeSceneReader().load(file));
+    }
+  assert.deepEqual(
+    [...flags].sort((a, b) => a - b),
+    [0x01, 0x5e, 0x9c, 0xda],
+  );
 });
 
 test('encoded CST rejection checks inflation and every table, block and line', async () => {

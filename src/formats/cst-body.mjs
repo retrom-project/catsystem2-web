@@ -3,22 +3,50 @@ import { Binary, boundedCount, inflate } from '../binary.mjs';
 
 // Some distributed CST members additionally mask the compressed bytes with a
 // self-keyed DWORD stream. The two state words and a tail derived from the
-// complete 16-byte block count remain clear. Recognize this representation by a complete, bounded
-// zlib stream and a valid CST body, never by an archive or executable name.
-function unmask(bytes) {
+// complete 16-byte block count remain clear. Recognize this representation by
+// a complete, bounded zlib stream and a valid CST body, never by a file name.
+function unmask(bytes, restoredStep) {
   const blocks = Math.floor(bytes.length / 16),
     stateAt = blocks * 4 - 4;
   if (stateAt < 8 || stateAt + 8 > bytes.length) return null;
   const output = new Uint8Array(bytes),
     view = new DataView(output.buffer, output.byteOffset, output.byteLength),
-    step = view.getUint32(stateAt + 4, true);
+    step = restoredStep ?? view.getUint32(stateAt + 4, true);
   let key = view.getUint32(stateAt, true) ^ step;
   for (let at = 16; at < blocks * 16 - 12; at += 4) {
-    if (at === stateAt || at === stateAt + 4) continue;
+    if (at === stateAt) {
+      at += 4;
+      continue;
+    }
     view.setUint32(at, view.getUint32(at, true) ^ key, true);
     key = (key + step) >>> 0;
   }
   return output;
+}
+
+function shortMaskSteps(size) {
+  // In a 64..79 byte member, the state pair starts in the outer header and
+  // masking overwrites its second word, the first compressed DWORD. A fixed
+  // Huffman block's first 16 bits follow from the known first body DWORD
+  // (size - 16). Try only its two BFINAL values and four standard zlib flags.
+  let bits = 2,
+    count = 3,
+    value = size - 16;
+  while (count < 16) {
+    const byte = value & 255,
+      length = byte < 144 ? 8 : 9;
+    let code = byte < 144 ? byte + 0x30 : byte - 144 + 0x190,
+      reversed = 0;
+    for (let bit = 0; bit < length; bit++, code >>>= 1) reversed = (reversed << 1) | (code & 1);
+    bits |= reversed << count;
+    count += length;
+    value >>>= 8;
+  }
+  return [0, 1].flatMap((final) =>
+    [0x01, 0x5e, 0x9c, 0xda].map(
+      (flags) => (0x78 | (flags << 8) | (((bits | final) & 0xffff) << 16)) >>> 0,
+    ),
+  );
 }
 
 function validateEncodedBody(bytes) {
@@ -60,14 +88,25 @@ export async function readSceneBody(bytes) {
     // Keep the normal decoder's error, including size-limit failures. A
     // fallback may neither reinterpret a partial member nor relax its limit.
     if (bytes.length !== 16 + packed || size > 256 * 1024 * 1024) throw error;
-    const decoded = unmask(bytes);
-    if (!decoded) throw error;
-    try {
-      const body = await inflate(decoded.subarray(16), size);
-      validateEncodedBody(body);
-      return body;
-    } catch {
-      throw error;
+    const steps =
+      Math.floor(bytes.length / 16) === 4 && size >= 16 && file.u32(16) === size
+        ? shortMaskSteps(size)
+        : [undefined];
+    let result = null;
+    for (const step of steps) {
+      const decoded = unmask(bytes, step);
+      if (!decoded) continue;
+      let body;
+      try {
+        body = await inflate(decoded.subarray(16), size);
+        validateEncodedBody(body);
+      } catch {
+        continue;
+      }
+      if (result) throw error;
+      result = body;
     }
+    if (result) return result;
+    throw error;
   }
 }
