@@ -74,6 +74,11 @@ function nativeDrawValueGate(bytes, inspection, rawMessage) {
         done = branch + 34 + view.getInt32(branch + 30, true);
       if (zero < receiver || zero >= receiver + 4096 || done < receiver || done >= receiver + 4096)
         continue;
+      if (
+        !/^33c0e9[0-9a-f]{8}$/.test(hex(bytes, zero, 7)) ||
+        zero + 7 + view.getInt32(zero + 3, true) !== done
+      )
+        continue;
       return true;
     }
   }

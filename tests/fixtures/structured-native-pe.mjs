@@ -172,9 +172,12 @@ export function structuredTestPE({
     u32(receiver + 25, codeVA(table));
     putHex(branch, '89b38000000089737c85f60f8400000000c783900000000100000033c0e900000000');
     i32(branch + 13, zero - branch - 17);
-    i32(branch + 30, zero - branch - 34);
     if (drawValueReceiver === 'wrong-field') bytes[branch + 20] = 0x94;
-    putHex(zero, '33c0c21800');
+    putHex(zero, '33c0e900000000');
+    if (drawValueReceiver === 'wrong-zero-branch') bytes[zero] = 0x90;
+    i32(zero + 3, 0x20 - 7);
+    i32(branch + 30, zero + 0x20 - branch - 34);
+    putHex(zero + 0x20, 'c21800');
     for (let i = 0; i < 34; i++) u32(table + i * 4, codeVA(i === 6 ? branch : zero));
   }
   u32(dataRaw + mainCount * 4, 0);

@@ -200,19 +200,21 @@ test('verified native Draw value gate and camera wrapper group reuse canonical s
 test('a similar Draw wrapper without its matching receiver retains the conflict and incomplete camera groups retain length warning', async () => {
   clearDynamicABIs();
   try {
-    const runtime = await runtimeFor(
-      modern({
-        nativeSendWrappers: { 262: [292, 2], 1066: [592, 2] },
-        drawValueReceiver: 'wrong-field',
-      }),
-      calls(262, 1066),
-    );
-    for (const id of [262, 1066]) runtime.register('main', id, () => nativeReply(2));
-    await runtime.spawn('unproved-subcontract.kcs');
-    await runtime.tick();
-    const records = runtime.abiObservations.snapshot().wouldBlock.records;
-    assert.ok(records.find((r) => r.id === 262).reasons.includes('conflicting-anchor'));
-    assert.ok(records.find((r) => r.id === 1066).reasons.includes('table-length-semantic'));
+    for (const receiver of ['wrong-field', 'wrong-zero-branch']) {
+      const runtime = await runtimeFor(
+        modern({
+          nativeSendWrappers: { 262: [292, 2], 1066: [592, 2] },
+          drawValueReceiver: receiver,
+        }),
+        calls(262, 1066),
+      );
+      for (const id of [262, 1066]) runtime.register('main', id, () => nativeReply(2));
+      await runtime.spawn('unproved-subcontract.kcs');
+      await runtime.tick();
+      const records = runtime.abiObservations.snapshot().wouldBlock.records;
+      assert.ok(records.find((r) => r.id === 262).reasons.includes('conflicting-anchor'));
+      assert.ok(records.find((r) => r.id === 1066).reasons.includes('table-length-semantic'));
+    }
   } finally {
     clearDynamicABIs();
   }
