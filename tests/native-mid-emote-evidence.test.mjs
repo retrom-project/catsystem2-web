@@ -60,6 +60,7 @@ test(
       [0x49a314 + 2, 0x80, 0x84],
       [0x4998ba + 2, 0x50, 0x4f],
       [0x4f66d2 + 2, 0x98, 0x94],
+      [0x7114df, 0x41, 0x40],
     ]) {
       const copy = field(data, va, before, after),
         evidence = proof(copy);
