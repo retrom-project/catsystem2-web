@@ -9,7 +9,7 @@ function unmask(bytes) {
   const blocks = Math.floor(bytes.length / 16),
     stateAt = blocks * 4 - 4;
   if (stateAt < 8 || stateAt + 8 > bytes.length) return null;
-  const output = bytes.slice(),
+  const output = new Uint8Array(bytes),
     view = new DataView(output.buffer, output.byteOffset, output.byteLength),
     step = view.getUint32(stateAt + 4, true);
   let key = view.getUint32(stateAt, true) ^ step;

@@ -58,6 +58,13 @@ test('both CST readers decode the self-keyed DWORD body without changing source 
     const storage = new Uint8Array(file.length + 9);
     storage.set(file, 5);
     await assertBoth(storage.subarray(5, 5 + file.length), padding);
+    const buffer = Buffer.alloc(file.length + 13);
+    buffer.set(file, 7);
+    const member = buffer.subarray(7, 7 + file.length),
+      before = Buffer.from(buffer);
+    await assertBoth(member, padding);
+    await assertBoth(member, padding);
+    assert.deepEqual(buffer, before);
   }
 });
 
