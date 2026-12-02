@@ -34,6 +34,17 @@ service (`engine.nativeDiagnostics` in the browser host); use the runtime
 snapshot for final counts and outcomes. A new World, including cold restore,
 owns a fresh collector. Observations are not checkpoint state.
 
+Raw native message IDs are not compared directly to internal JavaScript
+canonical IDs when a recognized subcontract establishes the mapping. The Draw
+value-gate recognizer requires the whole two-word/control2 wrapper, an RTTI-bound
+ImageList receiver, its bounded message jump-table entry and the local
+pending/enabled/dirty write branch. It keeps native raw292 and internal
+canonical286 distinct. Similar wrappers without that receiver proof retain the
+conflict. Five camera wrappers supply their actual argument roles, control2
+replies and reset/attach/detach message group; matching selected messages is
+separate from a declaration inferred only from table length. These recognizers
+correct observations and do not change admission, dispatch or owner layouts.
+
 Every record identifies the selected profile, executable SHA-256, version,
 structural/dynamic route, table slot, actual canonical ID, selected semantic and
 dispatch branch. `lowConfidence` keeps inherited declarations without
@@ -62,6 +73,12 @@ GCALL observations do not claim to cover direct FES/common-object or engine
 message paths that bypass the VM native entry. Their ordinary errors and route
 receipts remain separate evidence. In particular a missing E-mote driver can
 fail before any differing native slot executes.
+
+At the existing missing-M2 `definition.applySpecial` failure, a separate bounded
+`native-abi-existing-fes-failure` diagnostic and `existingFESFailures` snapshot
+list identify the profile/route, unavailable driver, FES script, stack, object
+and record index. Collection occurs only at that actual failing entry and
+preserves its original error; it is neither a GCALL nor a new proposed gate.
 
 This phase has no enforcement switch. A later change may enable only a narrow
 gate after returning an exact, real-game execution receipt that proves the

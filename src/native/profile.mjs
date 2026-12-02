@@ -8,6 +8,7 @@ import {
 } from './abi/index.mjs';
 import { Binary } from '../binary.mjs';
 import { binaryIdentity } from '../identity.mjs';
+import { nativeWrapperEvidence } from './abi/wrapper-evidence.mjs';
 /** @typedef {import('../../types/abi.d.ts').NativeABI} NativeABI */
 /** @typedef {import('../../types/abi.d.ts').RuntimeNativeAnchors} RuntimeNativeAnchors */
 /** @typedef {import('../../types/engine.d.ts').NarrowEncoding} NarrowEncoding */
@@ -357,7 +358,7 @@ function isUtf8FromCP932Stub(bytes, offset) {
 /**
  * @param {Uint8Array} bytes
  * @param {{ genericCount?: number; particleV1Count?: number; particleV2Count?: number }} [options]
- * @returns {{ main: { va: number; rawOffset: number; count: number }; slotOffset(slot: number): number } | null}
+ * @returns {import('../../types/engine.d.ts').NativePEInspection | null}
  */
 function inspectNativePE(
   bytes,
@@ -457,7 +458,16 @@ function inspectNativePE(
   /** @param {number} slot */
   const slotOffset = (slot) =>
     slot >= 0 && slot < main.count ? vaToOffset(pe.b.u32(main.rawOffset + slot * 4)) : -1;
-  return { main, slotOffset };
+  return {
+    main,
+    slotOffset,
+    rawFromVA: vaToOffset,
+    vaFromRaw: (raw) => {
+      const section = pe.sections.find((s) => raw >= s.rawOffset && raw < s.rawOffset + s.rawSize);
+      return section ? section.va + raw - section.rawOffset : -1;
+    },
+    isCodeVA,
+  };
 }
 
 /**
@@ -561,6 +571,7 @@ export function extractRuntimeNativeAnchors(bytes) {
     textCp932First: singleImm(611),
     screenMosaicFirst: singleImm(690),
     hasUtf8FromCP932At1063: main.count > 1063 && isUtf8FromCP932Stub(bytes, slotOffset(1063)),
+    wrapperEvidence: nativeWrapperEvidence(bytes, inspected),
   };
 }
 

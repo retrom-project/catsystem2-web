@@ -681,6 +681,21 @@ export interface RuntimeNativeAnchors {
   readonly textCp932First: number | null;
   readonly screenMosaicFirst: number | null;
   readonly hasUtf8FromCP932At1063: boolean;
+  readonly wrapperEvidence?: {
+    readonly drawRasterGate: {
+      readonly rawMessage: number;
+      readonly canonicalMessage: number;
+      readonly contract: string;
+      readonly wrapper: string;
+      readonly receiver: string;
+    } | null;
+    readonly camera: {
+      readonly reset: number;
+      readonly attach: number;
+      readonly detach: number;
+      readonly contract: string;
+    } | null;
+  };
 }
 
 export interface DeriveRuntimeNativeABIInput {

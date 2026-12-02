@@ -348,6 +348,13 @@ export class NativeRuntime {
       // Keep the original native result/error even if observation is broken.
     }
   }
+  observeExistingFESFailure(detail) {
+    try {
+      this.abiObservations.existingFESFailure(detail);
+    } catch {
+      // This is context for an existing failure, never a replacement failure.
+    }
+  }
   dispatchNative(table, id, args, machine, task, scheduler) {
     const entry = this.tables.get(table)?.[id];
     if (!Number.isInteger(id) || id < 0 || !entry)

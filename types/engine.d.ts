@@ -92,6 +92,14 @@ export interface VerifiedExecutableStructure {
   blockSizes: number[];
 }
 
+export interface NativePEInspection {
+  readonly main: { readonly va: number; readonly rawOffset: number; readonly count: number };
+  slotOffset(slot: number): number;
+  rawFromVA(va: number): number;
+  vaFromRaw(raw: number): number;
+  isCodeVA(va: number): boolean;
+}
+
 export interface SteamProvider {
   initialize?(): boolean | number | Promise<boolean | number>;
   statsReady?: boolean;

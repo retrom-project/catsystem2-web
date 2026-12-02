@@ -706,7 +706,23 @@ export class FESCoordinator {
         await this.world.dataFES.loadStringTable(this.instance, object, fields.get('FILE'));
       return true;
     }
-    if (type === 33) return this.world.m2FES.applyDefinition(this.instance, object, record, index);
+    if (type === 33) {
+      if (!this.world.m2FES) {
+        try {
+          this.world.runtime?.observeExistingFESFailure({
+            script: this.instance.name ?? '',
+            entry: 'definition.applySpecial',
+            stack: [...(this.instance.player.stack ?? [])],
+            type,
+            object: object.key ?? object.name ?? '',
+            index,
+          });
+        } catch {
+          // Keep the original missing-driver failure at this exact FES entry.
+        }
+      }
+      return this.world.m2FES.applyDefinition(this.instance, object, record, index);
+    }
     return false;
   }
   get closed() {

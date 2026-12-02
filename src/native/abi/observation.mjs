@@ -15,6 +15,8 @@ function anchorChecks(abi, anchors) {
   };
   const notification = (id) =>
     anchors?.observedScriptNotifications?.[id] ?? anchors?.scriptNotifications?.[id] ?? null;
+  const drawProof = anchors?.wrapperEvidence?.drawRasterGate,
+    recognizedDraw = drawProof && abi.graphics.drawEnablePendingPolicy === 'value';
   return [
     ['blockSizes', anchors?.blockSizes ?? null, abi.configuration.blockSizes, 360],
     ['systemVoiceRows', anchors?.systemVoiceRows ?? null, abi.configuration.systemVoiceRows, 583],
@@ -25,7 +27,12 @@ function anchorChecks(abi, anchors) {
       589,
     ],
     ['soundFirst', anchors?.soundFirst ?? null, abi.sound.firstMessage + 2, 156],
-    ['drawEnable', anchors?.drawEnable ?? null, shifted(mapped('area', 257, 26), 29), 262],
+    [
+      'drawEnable',
+      anchors?.drawEnable ?? null,
+      recognizedDraw ? drawProof.rawMessage : shifted(mapped('area', 257, 26), 29),
+      262,
+    ],
     [
       'particleTaskMessageStart',
       anchors?.particleTaskMessageStart ?? null,
@@ -57,7 +64,10 @@ function anchorChecks(abi, anchors) {
         : JSON.stringify(observed) === JSON.stringify(expected)
           ? 'match'
           : 'conflict',
-    scope: 'wrapper-anchor-only',
+    scope:
+      name === 'drawEnable' && recognizedDraw
+        ? 'recognized-wrapper-and-receiver-subcontract'
+        : 'wrapper-anchor-only',
   }));
 }
 
@@ -74,11 +84,21 @@ function slotAssessment(abi, origin, table, entry) {
       entry.id >= 1055,
     recognized =
       table === 'main' && entry.id === 1063 && origin.anchors?.hasUtf8FromCP932At1063 === true;
+  const camera = origin.anchors?.wrapperEvidence?.camera,
+    cameraMessages = abi.graphics.cameraMessages,
+    cameraMatches =
+      camera &&
+      cameraMessages &&
+      ['reset', 'attach', 'detach'].every((field) => camera[field] === cameraMessages[field]),
+    cameraSlot = table === 'main' && entry.id >= 1065 && entry.id <= 1069;
   const reasons = [],
     lowConfidence = [
       origin.route === 'structural' ? 'unverified-structural-slot' : 'unverified-family-slot',
     ];
-  if (modernTail && !recognized) reasons.push('table-length-semantic');
+  if (modernTail && !recognized && !(cameraSlot && cameraMatches))
+    reasons.push('table-length-semantic');
+  if (cameraSlot && camera && cameraMessages && !cameraMatches)
+    reasons.push('conflicting-camera-wrapper-messages');
   if (entry.status === 'reserved' || entry.status === 'constant-zero')
     lowConfidence.push('unverified-stub-semantics');
   if (localChecks.some((check) => check.status === 'missing')) reasons.push('missing-anchor');
@@ -106,6 +126,7 @@ function slotAssessment(abi, origin, table, entry) {
       mainCount: origin.anchors?.mainCount ?? origin.structure?.mainCount ?? null,
       structuralChecks: origin.structure ?? null,
       features: origin.anchors?.features ?? null,
+      wrapperSubcontracts: origin.anchors?.wrapperEvidence ?? null,
       anchors: checks,
       recognizedMapping: recognized
         ? {
@@ -117,8 +138,11 @@ function slotAssessment(abi, origin, table, entry) {
         : null,
       canonicalAlias: canonicalID !== entry.id ? { id: entry.id, canonicalID } : null,
       cameraMessages:
-        modernTail && entry.id >= 1065 && entry.id <= 1069
-          ? { value: abi.graphics.cameraMessages ?? null, basis: 'table-length' }
+        modernTail && cameraSlot
+          ? {
+              value: cameraMessages ?? null,
+              basis: cameraMatches ? 'recognized-wrapper-group' : 'table-length',
+            }
           : null,
     },
     missingEvidence: ['current-build-slot-semantics'],
@@ -145,6 +169,7 @@ export class NativeABIObservations {
   #calls = 0;
   #wouldBlockCalls = 0;
   #wouldBlockDropped = 0;
+  #failures = new Map();
   constructor(abi, origin, diagnostic, limit = NATIVE_ABI_OBSERVATION_LIMIT) {
     if (!Number.isInteger(limit) || limit < 1 || limit > NATIVE_ABI_OBSERVATION_LIMIT)
       throw new Error('Invalid native ABI observation limit');
@@ -169,7 +194,7 @@ export class NativeABIObservations {
     let record = this.#records.get(key);
     if (!record) {
       const assessment = slotAssessment(this.abi, this.origin, table, entry);
-      if (this.#records.size === this.limit) {
+      if (this.#records.size + this.#failures.size >= this.limit) {
         this.#dropped++;
         if (assessment.wouldBlock) {
           this.#wouldBlockCalls++;
@@ -226,6 +251,42 @@ export class NativeABIObservations {
     record.outcomes[error ? 'threw' : 'returned']++;
     if (!error) record.lastControl = reply.control;
   }
+  existingFESFailure(detail) {
+    const key = `${detail.script}:${detail.entry}:${detail.index}`;
+    let failure = this.#failures.get(key);
+    if (!failure) {
+      if (this.#records.size + this.#failures.size >= this.limit) return;
+      failure = {
+        type: 'native-abi-existing-fes-failure',
+        mode: 'observe',
+        blockingEnabled: false,
+        route: this.origin?.route ?? 'reviewed-profile',
+        build: {
+          profile: this.abi.profile,
+          engineVersion: this.abi.engineVersion,
+          executableSha256: this.origin?.executableSha256 ?? null,
+          executable: this.origin?.name ?? null,
+        },
+        missing: 'native-m2-fes-driver',
+        behavior: 'plugins.emoteDriver',
+        configuredDriver: this.abi.plugins.emoteDriver,
+        unreviewedReason: this.abi.unreviewed?.['plugins.emoteDriver'] ?? null,
+        fes: structuredClone(detail),
+        calls: 0,
+        originalFailurePreserved: true,
+      };
+      this.#failures.set(key, failure);
+    }
+    failure.calls++;
+    if (failure.calls === 1) {
+      try {
+        const pending = this.diagnostic?.(structuredClone(failure));
+        if (pending && typeof pending.then === 'function') Promise.resolve(pending).catch(() => {});
+      } catch {
+        // Preserve the original FES failure even if its observer fails.
+      }
+    }
+  }
   snapshot({ details = true } = {}) {
     const records = [...this.#records.values()],
       wouldBlock = records.filter((record) => record.wouldBlock);
@@ -243,6 +304,7 @@ export class NativeABIObservations {
         records: wouldBlock,
       },
       records: details ? records : [],
+      existingFESFailures: [...this.#failures.values()],
     });
   }
 }

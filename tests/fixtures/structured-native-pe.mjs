@@ -13,6 +13,8 @@ export function structuredTestPE({
   sysplayDisp = null,
   queryDisp = null,
   utf8FromCP932At1063 = false,
+  nativeSendWrappers = {},
+  drawValueReceiver = false,
 } = {}) {
   const imageBase = 0x100000,
     textRva = 0x1000,
@@ -135,6 +137,45 @@ export function structuredTestPE({
       bytes.set([0xc2, 0x10, 0x00], at + 9);
       return at + 52;
     });
+  }
+  const putHex = (at, text) =>
+    bytes.set(
+      Uint8Array.from(text.match(/../g), (word) => parseInt(word, 16)),
+      at,
+    );
+  for (const [slotText, [message, words]] of Object.entries(nativeSendWrappers)) {
+    emitSlot(Number(slotText), (at) => {
+      const prefix =
+        '8b4c24088d442408508b4424106a008b11' + (words === 2 ? 'ff70046a00' : '6a006a00') + '68';
+      putHex(at, prefix);
+      u32(at + prefix.length / 2, message);
+      putHex(at + prefix.length / 2 + 4, 'ff30ff7104ff5210b802000000c21000');
+      return at + prefix.length / 2 + 4 + 16;
+    });
+  }
+  if (drawValueReceiver) {
+    const type = dataRaw + 0x1d00,
+      locator = dataRaw + 0x1d40,
+      vtable = dataRaw + 0x1d60,
+      receiver = textRaw + 0x400,
+      branch = textRaw + 0x500,
+      zero = textRaw + 0x550,
+      table = textRaw + 0x600,
+      dataVA = (raw) => imageBase + dataRva + raw - dataRaw,
+      codeVA = (raw) => imageBase + textRva + raw - textRaw;
+    ascii(type + 8, '.?AVkcTaskImageList@@\0');
+    u32(locator + 12, dataVA(type));
+    u32(vtable, dataVA(locator));
+    for (let i = 0; i < 8; i++)
+      u32(vtable + 4 + i * 4, i === 7 ? codeVA(receiver) : defaultHandlerVA);
+    putHex(receiver, '8bd98b75148b450c05e2feffff83f8210f8700000000ff2485');
+    u32(receiver + 25, codeVA(table));
+    putHex(branch, '89b38000000089737c85f60f8400000000c783900000000100000033c0e900000000');
+    i32(branch + 13, zero - branch - 17);
+    i32(branch + 30, zero - branch - 34);
+    if (drawValueReceiver === 'wrong-field') bytes[branch + 20] = 0x94;
+    putHex(zero, '33c0c21800');
+    for (let i = 0; i < 34; i++) u32(table + i * 4, codeVA(i === 6 ? branch : zero));
   }
   u32(dataRaw + mainCount * 4, 0);
   for (let i = 0; i < 45; i++) u32(dataRaw + 0x1200 + i * 4, defaultHandlerVA);

@@ -8,6 +8,9 @@ import { nativeABI, clearDynamicABIs } from '../src/native/abi/index.mjs';
 import { nativeReply } from '../src/kcs.mjs';
 import { kcsProgram } from './helpers.mjs';
 import { structuredTestPE } from './fixtures/structured-native-pe.mjs';
+import { NativeDrawTask, nativeDraw } from '../src/native/draw-task.mjs';
+import { nativeCamera } from '../src/native/graphics.mjs';
+import { FESCoordinator } from '../src/native/fes-coordinator.mjs';
 
 const structural = (extra = {}) => structuredTestPE({ mainCount: 1009, ...extra });
 const source = (bytes) => ({ names: () => ['engine.exe'], require: async () => bytes });
@@ -110,6 +113,106 @@ test('a recognized UTF-8 wrapper retains its dispatch and is distinguished from 
     assert.equal(record.evidence.recognizedMapping.provesCompleteSemantics, false);
     assert.ok(!record.reasons.includes('table-length-semantic'));
     assert.equal(record.semantic, 'utf8.fromCP932');
+  } finally {
+    clearDynamicABIs();
+  }
+});
+
+test('verified native Draw value gate and camera wrapper group reuse canonical semantics without false conflicts', async () => {
+  clearDynamicABIs();
+  try {
+    const runtime = await runtimeFor(
+      modern({
+        nativeSendWrappers: {
+          262: [292, 2],
+          1065: [591, 1],
+          1066: [592, 2],
+          1067: [593, 1],
+          1068: [592, 2],
+          1069: [593, 1],
+        },
+        drawValueReceiver: true,
+      }),
+      [
+        [37, 42],
+        [37, 0],
+        [43, 262, 8],
+        [37, 42],
+        [37, 1],
+        [43, 262, 8],
+        [37, 42],
+        [37, 51],
+        [43, 1066, 8],
+        [59],
+      ],
+    );
+    const world = { profile: runtime.profile, base: () => ({}) },
+      packets = [],
+      graphics = {
+        world,
+        send: async (target, sender, message, w, l) => {
+          packets.push({ target, sender, message, w, l });
+          await draw.message([sender, message, w, l]);
+        },
+        cameraMessages: nativeABI(runtime.profile).graphics.cameraMessages,
+      },
+      draw = new NativeDrawTask(graphics, { id: 42 });
+    world.graphics = graphics;
+    world.sendNativeEngine = async (target, sender, message, w, l) => {
+      packets.push({ target, sender, message, w, l });
+      if (message === 286) await draw.message([sender, message, w, l]);
+      return 0;
+    };
+    draw.state.dirty = false;
+    runtime.register('main', 262, async (args, machine, task) => {
+      const result = await nativeDraw(262, args, machine, task, world);
+      assert.equal(draw.state.pending, args[1]);
+      assert.equal(draw.state.enabled, args[1]);
+      assert.equal(draw.state.dirty, Boolean(args[1]));
+      return result;
+    });
+    runtime.register('main', 1066, (args, machine, task) =>
+      nativeCamera(1066, args, machine, task, world),
+    );
+    await runtime.spawn('native-subcontract.kcs');
+    await runtime.tick();
+    const snapshot = runtime.abiObservations.snapshot();
+    assert.equal(snapshot.wouldBlock.calls, 0);
+    assert.deepEqual(
+      packets.map((p) => [p.message, p.l]),
+      [
+        [286, 0],
+        [286, 1],
+        [592, 51],
+      ],
+    );
+    assert.equal(snapshot.records[0].evidence.wrapperSubcontracts.drawRasterGate.rawMessage, 292);
+    assert.equal(
+      snapshot.records[0].evidence.anchors.find((a) => a.name === 'drawEnable').status,
+      'match',
+    );
+    assert.equal(snapshot.records[1].evidence.cameraMessages.basis, 'recognized-wrapper-group');
+  } finally {
+    clearDynamicABIs();
+  }
+});
+
+test('a similar Draw wrapper without its matching receiver retains the conflict and incomplete camera groups retain length warning', async () => {
+  clearDynamicABIs();
+  try {
+    const runtime = await runtimeFor(
+      modern({
+        nativeSendWrappers: { 262: [292, 2], 1066: [592, 2] },
+        drawValueReceiver: 'wrong-field',
+      }),
+      calls(262, 1066),
+    );
+    for (const id of [262, 1066]) runtime.register('main', id, () => nativeReply(2));
+    await runtime.spawn('unproved-subcontract.kcs');
+    await runtime.tick();
+    const records = runtime.abiObservations.snapshot().wouldBlock.records;
+    assert.ok(records.find((r) => r.id === 262).reasons.includes('conflicting-anchor'));
+    assert.ok(records.find((r) => r.id === 1066).reasons.includes('table-length-semantic'));
   } finally {
     clearDynamicABIs();
   }
@@ -263,6 +366,41 @@ test('exact profiles skip observation queries, call-site allocation and extra pr
   runtime.dispatchNative = () => asyncReply;
   assert.equal(runtime.native('main', 156, [], {}, {}, {}, { id: 156, pc: 0 }), asyncReply);
   assert.equal(catches, 1);
+});
+
+test('missing M2 driver diagnostic occurs only at the existing FES failure and preserves that error', async () => {
+  const runtime = await runtimeFor(structural(), calls(17)),
+    coordinator = {
+      world: { runtime },
+      instance: { name: 'authored.fes', player: { stack: ['flow#MODEL'] } },
+      strings: { supports: () => false },
+      logs: { supports: () => false },
+    },
+    record = { fields: new Map() },
+    apply = (type) =>
+      FESCoordinator.prototype.applySpecial.call(
+        coordinator,
+        { nativeType: type, key: 'model' },
+        record,
+        3,
+      );
+  assert.equal(await apply(0), false);
+  assert.deepEqual(runtime.abiObservations.snapshot().existingFESFailures, []);
+  for (let i = 0; i < 2; i++)
+    await assert.rejects(
+      apply(33),
+      (error) => error instanceof TypeError && /applyDefinition/.test(error.message),
+    );
+  const snapshot = runtime.abiObservations.snapshot();
+  assert.equal(snapshot.observed.calls, 0);
+  assert.equal(snapshot.wouldBlock.calls, 0);
+  assert.equal(snapshot.existingFESFailures.length, 1);
+  assert.equal(snapshot.existingFESFailures[0].calls, 2);
+  assert.deepEqual(snapshot.existingFESFailures[0].fes.stack, ['flow#MODEL']);
+  assert.equal(snapshot.existingFESFailures[0].originalFailurePreserved, true);
+  coordinator.world.m2FES = { applyDefinition: () => 'unchanged-success' };
+  assert.equal(await apply(33), 'unchanged-success');
+  assert.equal(runtime.abiObservations.snapshot().existingFESFailures[0].calls, 2);
 });
 
 test('observation storage and diagnostic emission are bounded without changing native replies', async () => {
