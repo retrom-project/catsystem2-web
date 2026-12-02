@@ -793,7 +793,7 @@ export function nativeFiles(id, args, machine, services = {}) {
  *   runtime: {
  *     services: NativeVMFormatServices;
  *     register(
- *       table: string,
+ *       table: import('../../types/abi.d.ts').NativeTableName,
  *       id: number,
  *       handler: (args: readonly number[], machine: NativeVMMachine) => Promise<NativeReply>,
  *     ): void;

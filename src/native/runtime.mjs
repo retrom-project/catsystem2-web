@@ -264,6 +264,11 @@ export class NativeRuntime {
   // Registered handlers own their World/services through their installer and
   // receive (args, machine, task, scheduler). Only built-in fallbacks prepare
   // the per-call service object below.
+  /**
+   * @param {import('../../types/abi.d.ts').NativeTableName} table
+   * @param {number} id
+   * @param {import('../../types/engine.d.ts').NativeHandler} handler
+   */
   register(table, id, handler) {
     const entries = this.tables.get(table);
     if (

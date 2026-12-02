@@ -2,6 +2,9 @@
 
 import type { GameFiles } from '../src/files.mjs';
 import type { CatSystem2Checkpoint, NativeGameSaveFile } from './checkpoint.d.ts';
+import type { NativeControlCode, NativeTableName } from './abi.d.ts';
+import type { KCSMachine } from '../src/kcs/vm.mjs';
+import type { KCSScheduler } from '../src/kcs/scheduler.mjs';
 
 export type NarrowEncoding = 'cp932' | 'gbk' | 'big5';
 export type NarrowPairPolicy = 'standard' | 'wide';
@@ -231,11 +234,52 @@ export interface NativeVMFormatServices {
   formatBytes?(address: number, machine: NativeVMMachine): Uint8Array;
 }
 
-export interface NativeReply {
-  control: number;
-  value?: number;
+export interface NativeResultReply {
+  control: Extract<NativeControlCode, 1 | 3>;
+  value: number;
   wait?: unknown;
 }
+
+export interface NativeVoidReply {
+  control: Exclude<NativeControlCode, 1 | 3>;
+  value?: undefined;
+  wait?: unknown;
+}
+
+export type NativeReply = NativeResultReply | NativeVoidReply;
+
+export interface NativeVMCallSite {
+  id: number;
+  pc: number;
+  argumentWords: number;
+}
+
+export interface NativeVMHost {
+  nativeCallSites?: boolean;
+  native?(
+    id: number,
+    args: readonly number[],
+    machine: KCSMachine,
+    site?: NativeVMCallSite,
+  ): NativeReply;
+  diagnostic?(detail: { type: 'native-result-sentinel'; id: number; pc: number }): void;
+}
+
+export interface NativeVMTask {
+  readonly id: number;
+  readonly name: string;
+  readonly parent: number | null;
+  readonly machine: KCSMachine;
+  readonly abi: NativeTableName;
+  context: Record<string, unknown>;
+}
+
+export type NativeHandler = (
+  args: readonly number[],
+  machine: KCSMachine,
+  task: NativeVMTask,
+  scheduler: KCSScheduler,
+) => NativeReply | Promise<NativeReply>;
 
 declare global {
   var catSystem2: import('../src/engine.mjs').CatSystem2 | undefined;
