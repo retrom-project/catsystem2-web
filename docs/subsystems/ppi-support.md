@@ -1,6 +1,6 @@
 # PPI support boundary
 
-The JS registry implements the twelve [reviewed names](ppi-js.md#reviewed-implementations).
+The JS registry implements the thirteen [reviewed names](ppi-js.md#reviewed-implementations).
 A different version or digest with one of these names warns once and continues
 with that implementation. This is the approved diagnostic policy, rather than
 a certification of another build's behavior. Missing JS implementations fail

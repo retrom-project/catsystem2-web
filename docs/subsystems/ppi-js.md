@@ -67,7 +67,7 @@ probe is used by the public host differential.
 
 ## Reviewed implementations
 
-The default JS registry now contains all twelve reviewed NEKOPARA plugin names.
+The default JS registry now contains the twelve reviewed NEKOPARA plugin names and happy 2.1.
 Selection uses only the plugin basename; this is an implementation registry,
 not a game allowlist. Unknown versions continue under the warning policy.
 
@@ -81,6 +81,7 @@ not a game allowlist. Unknown versions continue under the warning policy.
 | em_note                     | Random Hermite paths and activation                                                            |
 | em_question / em_question_a | Distinct state machines, including the A build's permanent state3                              |
 | em_sweat                    | Hermite motion and fading trails                                                               |
+| happy                       | Random activation, directed velocity, angular drift and absolute-frame fade phases             |
 | filmnoise                   | Flicker, scratch and noise record groups                                                       |
 | rain                        | Atlas selection, warm start, emission, velocity and lifetime                                   |
 | steam                       | Random emission line/path, warm start and alpha phases                                         |
@@ -114,3 +115,45 @@ The recorder uses the existing public DLL lifecycle oracle and host-side read-on
 patch or injected probe. Input and recorder hashes prevent stale frozen inputs.
 The shipped DLL hashes in the small verified list identify the reviewed builds;
 the default Node differential itself needs no private binary.
+
+## Happy 2.1
+
+`happy` uses the existing 2.1 host and owned 148-byte particle records. Its first
+eight registers are X/Y, scale percent, speed percent, initial displacement,
+fade-in end, hold end and fade-out end. The phase boundaries use absolute private
+particle age; they are not three relative durations. Movement advances once per
+Exec, while age advances by the unsigned frame difference converted by the
+native float/integer path. Equal-frame callbacks still move particles.
+
+Init resets the private 28-byte-equivalent state and preselects every particle's
+velocity/spin, but starts with no active particles. One in fifteen integer RNG
+results activates another particle. Direction selection normalizes a random XY
+vector and tries at most ten samples; the last sample remains valid even if it
+misses the preferred cone. Float and integer RNG streams stay independent.
+The original yellow-white `0xffffeb` tint, texture quad/UVs and random Z depth are
+preserved. This implementation does not use attachment offsets or modify blend,
+sampler or render states. It consumes the ordinary texture and geometry owner.
+
+Only the live first register controls suppression: values below -9000 stop
+respawning completed particles, while existing particles finish their fade.
+The remaining settings are captured by Init. Stop itself leaves particle bytes
+unchanged; the host still stops the bank. Restart retains the public buffer and
+runs Init again. Private arrays belong to the instance and survive fresh
+checkpoints without a DLL or callback in saved data.
+
+The original happy DLL's bytes are identical in two surveyed packages; this is
+a shared plugin implementation, with no game selector. Its small verified entry
+records PPI 2.1 and SHA-256. Unknown happy versions/hashes retain the registry's
+existing warn-and-continue policy; other unimplemented names still fail.
+
+The [authored lifecycle scenarios](../../tests/fixtures/ppi-happy-scenarios.mjs)
+and [frozen public records](../../tests/fixtures/ppi-happy-golden.json) cover
+emission/respawn, irregular and equal-frame calls, suppression, restarts, zero
+particles and unsigned deltas. Records, private states and both RNG streams
+match the existing original-DLL oracle exactly at 62 captured boundaries with
+control word 0x007f. The tests also continue from a fresh JS checkpoint, change
+irrelevant attachment input and prohibit new typed arrays during Exec.
+The generator `scripts/record-ppi-happy-oracle.mjs --plugin /private/happy.ppi
+--output tests/fixtures/ppi-happy-golden.json` uses authored parameters and the
+public DLL lifecycle host; raw reverse-engineering data and game textures stay
+outside Git.

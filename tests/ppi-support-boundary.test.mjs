@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { PPIRegistry } from '../src/ppi/plugin-identity.mjs';
 import { PPI_IMPLEMENTATIONS } from '../src/ppi/plugins/index.mjs';
 import { nativeParticleFixture } from './fixtures/ppi-native-fixture.mjs';
+import { JSPluginRuntime } from '../src/ppi/js-runtime.mjs';
+import { VERIFIED_PPI_VERSIONS } from '../src/ppi/verified-versions.mjs';
 const legacy = {
   name: 'sample_rain',
   path: 'ptclpi/sample_rain.ppi',
@@ -54,5 +56,62 @@ test('deferred names and OpenJTalk/TTS have no implementation or silent substitu
         return true;
       },
     );
+  }
+});
+
+test('happy uses its proved definition and existing diagnostic identity policy without admitting other names', () => {
+  const registry = new PPIRegistry({ implementations: PPI_IMPLEMENTATIONS }),
+    warnings = [],
+    known = VERIFIED_PPI_VERSIONS.find((entry) => entry.name === 'happy');
+  const exact = registry.select({ ...known, path: 'ptclpi/happy.ppi' }, (message) =>
+    warnings.push(message),
+  );
+  assert.equal(exact.implementation.name, 'happy-js');
+  assert.equal(warnings.length, 0);
+  const unfamiliar = { ...known, path: 'happy.ppi', version: 0x20009, sha256: '01'.repeat(32) };
+  for (let i = 0; i < 2; i++)
+    assert.equal(
+      registry.select(unfamiliar, (message) => warnings.push(message)).implementation,
+      exact.implementation,
+    );
+  assert.equal(warnings.length, 1);
+  assert.throws(
+    () => registry.select({ ...known, name: 'renamed_happy', path: 'renamed_happy.ppi' }),
+    /no JavaScript implementation/,
+  );
+});
+
+test('an unstarted happy bank does not invent native private state or consume RNG', async () => {
+  const runtime = new JSPluginRuntime({ warn: () => {} });
+  try {
+    const instance = await runtime.create(Uint8Array.of(1), {
+        name: 'happy.ppi',
+        count: 2,
+        width: 32,
+        height: 64,
+        screenWidth: 1280,
+        screenHeight: 720,
+        autoStart: false,
+      }),
+      before = structuredClone(runtime.random.snapshot()),
+      records = instance.records().slice();
+    instance.active = true;
+    instance.update(7);
+    assert.deepEqual(runtime.random.snapshot(), before);
+    assert.deepEqual(instance.records(), records);
+    instance.start();
+    assert.equal(instance.state.particles.length, 2);
+    const started = instance.records().slice();
+    instance.stop();
+    assert.deepEqual(
+      instance.records(),
+      started,
+      'the original Stop callback does not clear records',
+    );
+    instance.close();
+    assert.equal(runtime.instances.size, 0);
+    assert.equal(runtime.modules.size, 0);
+  } finally {
+    runtime.close();
   }
 });

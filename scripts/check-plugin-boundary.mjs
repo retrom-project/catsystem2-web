@@ -152,6 +152,7 @@ const PLUGIN_MODULES = Object.freeze([
   'src/ppi/plugins/emote-sweat.mjs',
   'src/ppi/plugins/emote-symbols.mjs',
   'src/ppi/plugins/filmnoise.mjs',
+  'src/ppi/plugins/happy.mjs',
   'src/ppi/plugins/index.mjs',
   'src/ppi/plugins/rain.mjs',
   'src/ppi/plugins/spline.mjs',
