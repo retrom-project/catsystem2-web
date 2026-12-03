@@ -10,8 +10,8 @@ const opacity = (particle, value) => {
 };
 function position(particle, state, host) {
   particle.pos.set([
-    f(host.sin(state.angle) * state.radiusX + 640),
-    f(host.cos(state.angle) * state.radiusY + 360),
+    f(f(host.sin(state.angle) * state.radiusX) + 640),
+    f(f(host.cos(state.angle) * state.radiusY) + 360),
     0,
   ]);
 }
@@ -32,7 +32,7 @@ export const modify = {
       throw new RangeError('PPI modify leader count exceeds its native colour table');
     state.wait = integer(values[1]);
     state.transition = integer(values[2]);
-    state.nodes = Array.from({ length: instance.count }, () => ({
+    state.particles = Array.from({ length: instance.count }, () => ({
       tick: 0,
       mark: 0,
       angle: 0,
@@ -45,7 +45,7 @@ export const modify = {
     let cursor = heads;
     for (let n = 0; n < heads; n++) {
       const head = instance.particle(n),
-        node = state.nodes[n],
+        node = state.particles[n],
         tails = [];
       Object.assign(node, { angle: phases[n], radiusX: 350, radiusY: 175, life: 30 });
       head.base.x = f(parameters.width * 0.5);
@@ -61,7 +61,7 @@ export const modify = {
         tail.pos.set(head.pos);
         tail.scale.set(head.scale);
         for (const vertex of tail.vertices) vertex.color = palette[n];
-        state.nodes[cursor].life = size - 2;
+        state.particles[cursor].life = size - 2;
       }
       state.groups.push({ head: n, tails });
     }
@@ -70,7 +70,7 @@ export const modify = {
     const { state, host } = instance,
       step = delta(instance);
     for (const group of state.groups) {
-      const node = state.nodes[group.head],
+      const node = state.particles[group.head],
         head = instance.particle(group.head);
       if (node.phase === 0) {
         angle(node, 1);
@@ -98,16 +98,16 @@ export const modify = {
         position(head, node, host);
       }
       if (node.phase !== 2) {
-        const index = group.tails.find((n) => !state.nodes[n].phase);
+        const index = group.tails.find((n) => !state.particles[n].phase);
         if (index !== undefined) {
           const tail = instance.particle(index);
           tail.pos.set(head.pos);
           tail.scale.set([f(head.scale.x * 0.5), f(head.scale.y * 0.5), 0]);
-          state.nodes[index].phase = 1;
+          state.particles[index].phase = 1;
         }
       }
       for (const index of group.tails) {
-        const tailState = state.nodes[index];
+        const tailState = state.particles[index];
         if (!tailState.phase) continue;
         const tail = instance.particle(index);
         tail.scale.x = f(tail.scale.x * f(0.97));
