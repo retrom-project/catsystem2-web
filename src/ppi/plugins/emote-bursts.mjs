@@ -28,7 +28,7 @@ function resetSweatBurst(instance, index) {
     y = f(f(f(f(h.frand()) * rangeY) - f(rangeY * 0.5)) + 0),
     norm = f(Math.sqrt(f(f(f(x * x) + f(y * y)) + 0))),
     normalized = norm > 0 ? [f(x / norm), f(y / norm), f(0 / norm)] : [x, y, 0],
-    distance = f(h.frand() * state.distance + state.distance);
+    distance = f(f(h.frand() * state.distance) + state.distance);
   phase.pos = normalized.map((value, n) => f(f(value * distance) + (n < 2 ? state.anchor[n] : 0)));
   phase.tick = 0;
   phase.mark = 0;
@@ -98,7 +98,7 @@ function resetOko(instance, index) {
   p.scale.z = 1;
   v.durations = s.durations.map((d) => integer(f(f(f(f(h.frand()) * f(d)) * 0.5) + f(f(d) * 0.5))));
   const direction = index % 2 === 0 ? -1 : 1,
-    angle = f((h.frand() * 0.5 + 0.5) * direction),
+    angle = f(f(f(h.frand() * 0.5) + 0.5) * direction),
     x = f(f(f(f(f(h.frand()) * 200) + 350) * s.size) * s.factor),
     y = f(f(f(f(f(h.frand()) * 130) + 120) * s.size) * s.factor);
   p.pos.set([f(s.anchor[0] + x * direction), f(s.anchor[1] - y), 0]);
@@ -195,7 +195,7 @@ function resetWarukira(instance, index) {
     y = f(f(f(f(h.frand()) * rangeY) - f(rangeY * 0.5)) + 0),
     norm = f(Math.sqrt(f(f(f(x * x) + f(y * y)) + 0))),
     normalized = norm > 0 ? [f(x / norm), f(y / norm), f(0 / norm)] : [x, y, 0],
-    distance = f(h.frand() * s.distance + s.distance);
+    distance = f(f(h.frand() * s.distance) + s.distance);
   clearSpline(v.path);
   addPoint(v.path, [...s.anchor, 0]);
   addPoint(
@@ -236,8 +236,8 @@ export const warukira = {
       if (v.mode < 3) {
         p.pos.set(sampleSpline(v.path, f(v.tick)));
         if (v.mode !== 0) {
-          p.scale.x = f(h.TriWave(f(v.tick), 30) / 5 + v.size);
-          p.scale.y = f(v.size - h.TriWave(f(v.tick), 30) / 10);
+          p.scale.x = f(f(h.TriWave(f(v.tick), 30) / 5) + v.size);
+          p.scale.y = f(v.size - f(h.TriWave(f(v.tick), 30) / 10));
           p.scale.z = 1;
           const a =
             integer(

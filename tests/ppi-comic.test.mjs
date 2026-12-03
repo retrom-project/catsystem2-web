@@ -11,7 +11,7 @@ const golden = JSON.parse(
   hash = (x) => createHash('sha256').update(x).digest('hex');
 for (const plugin of golden.plugins)
   for (const schedule of plugin.schedules)
-    test(`comic PPI original output ${plugin.name}/${schedule.name}`, async () => {
+    test(`comic PPI original CW0x${plugin.floatingPointControl.toString(16)} output ${plugin.name}/${schedule.name}`, async () => {
       const runtime = new JSPluginRuntime({ warn: () => {} });
       try {
         const p = await runtime.create(nativeParticleFixture(), {

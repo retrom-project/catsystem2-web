@@ -9,7 +9,7 @@ import { dash } from './dash.mjs';
 import { em_note } from './emote-note.mjs';
 import { em_notice, em_common, em_suprise, em_dis, em_exclamation } from './emote-comic.mjs';
 import { asease, em_oko, warukira } from './emote-bursts.mjs';
-import { em_down } from './emote-streaks.mjs';
+import { em_down, em_silent } from './emote-streaks.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
   rain,
@@ -17,6 +17,7 @@ const definitions = {
   em_oko,
   warukira,
   em_down,
+  em_silent,
   filmnoise,
   em_note,
   em_notice,
