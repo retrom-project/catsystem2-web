@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { f, integer, delta, opacity, uv } from './common.mjs';
 import { spline, clearSpline, addPoint, prepareSpline, sampleSpline } from './spline.mjs';
-import { identity } from '../../motion/matrix.mjs';
-import { rotate } from './mesh-math.mjs';
+import { normalize, turnZ } from './mesh-math.mjs';
 const colors = [
   [240, 240, 240],
   [10, 255, 255],
@@ -12,19 +11,6 @@ const colors = [
   [10, 255, 10],
   [255, 10, 10],
 ];
-function norm(v) {
-  const length = f(Math.sqrt(f(f(f(v[1] * v[1]) + f(v[0] * v[0])) + f(v[2] * v[2]))));
-  return length > 0 ? v.map((x) => f(x / length)) : v;
-}
-function turn(v, angle) {
-  const m = rotate(identity(), 'z', angle),
-    [x, y, z] = v;
-  return [
-    f(f(f(f(m[8] * z) + f(m[0] * x)) + f(m[4] * y)) + m[12]),
-    f(f(f(f(m[5] * y) + f(m[1] * x)) + f(m[9] * z)) + m[13]),
-    f(f(f(f(x * m[2]) + f(y * m[6])) + f(z * m[10])) + m[14]),
-  ];
-}
 const sample = (path, time) => sampleSpline(path, f(time), path.output);
 export const o_150102 = {
   name: 'o-150102-js',
@@ -63,7 +49,7 @@ export const o_150102 = {
           100,
           f(f(n) * f(16.66666603088379)),
         ),
-        direction = norm(turn(vector, angle));
+        direction = normalize(turnZ(vector, angle));
       opacity(p, 0);
       p.pos.set(s.start);
       v.previous = [...s.start];
@@ -141,10 +127,10 @@ export const o_150102 = {
             b = Array.from(sample(v.path, (node.tick + 1) | 0));
           direction = b.map((x, k) => f(x - a[k]));
         }
-        direction = norm(direction);
+        direction = normalize(direction);
         const angleLimit = h.Deg2Rad(30),
           angle = h.LinearInt(f(-angleLimit), angleLimit, 0, 100, f(h.frand() * 100)),
-          rotated = norm(turn(direction, angle)),
+          rotated = normalize(turnZ(direction, angle)),
           distance = f(f(h.frand() * 50) + 50);
         addPoint(
           node.path,
