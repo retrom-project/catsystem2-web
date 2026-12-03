@@ -61,13 +61,44 @@ The additional sixteen WC identities found only in self-referencing sample
 scripts are outside this implementation set. Their presence in an archive or
 sample script does not establish normal story reachability or equivalence.
 
+## Numbered kernels
+
+The numbered basenames also select reviewed algorithms, not a generic visual
+approximation. They share only helpers proved to have the same arithmetic.
+
+| Names               | Recovered behavior                                                                                      |
+| ------------------- | ------------------------------------------------------------------------------------------------------- |
+| s_080103 / s_080102 | Rotating atlas planes; separate depth ordering, activation and fade contracts                           |
+| s_040102            | Random endpoint Hermite paths, shrinking particles and independent warm ages                            |
+| o_150102            | Seven colored path controllers and independently emitted/reused trails                                  |
+| s_040101 / erase    | Two source envelopes and bounded random wander; only the former selects random atlas cells              |
+| s_040103            | Grouped fan paths, fading controllers and one reusable trail emission per callback                      |
+| s_080107 / s_020402 | Staggered random wander, flicker and absolute hold timing; the latter has its own fixed source envelope |
+| a_080102 / a_080101 | Radial color emission; separate vertical flame and quantized ring-direction kernels                     |
+| o_150101            | Three moving six-face boxes, per-face lighting and view-dependent backface opacity                      |
+
+The original o_150101 callback always visits eighteen face records. Tests use
+its real eighteen-record script shape and larger buffers; smaller nonempty
+native buffers have an out-of-bounds lifecycle and are not certified. Records
+beyond the eighteen faces retain their initialized values. Movement and
+rotation advance once per callback, while fades use the native elapsed clock.
+The fan implementation preserves the original head-spin write during trail
+emission rather than transferring it to each tail. Module-owned activation
+state, public record edits, terminal phases and fresh checkpoint restoration
+remain separate from each effect's random-reset behavior.
+
 ## Verification and evidence boundaries
 
 The public [expression](../../tests/fixtures/ppi-comic-golden.json),
 [older expression](../../tests/fixtures/ppi-comic-v21-golden.json) and
-[spell](../../tests/fixtures/ppi-spell-golden.json) fixtures contain authored
+[spell](../../tests/fixtures/ppi-spell-golden.json) and
+[numbered](../../tests/fixtures/ppi-numeric-golden.json) fixtures contain authored
 parameters and hashes of original output records and both RNG streams. They
-were captured with the normal script thread's x87 control word **0x007f**.
+were captured with selected x87 control word **0x007f**. Exact source EXE
+D3D9 initialization evidence for the reviewed happiness2, Yakusoku and Witch
+builds shows device flags 0x44/0x24 without FPU_PRESERVE. Independent original
+D3D9/Wine probes support the resulting 0x007f environment; this is not a direct
+sample of those games' later script-thread registers.
 The independent DLL host's default 0x037f is supplemental evidence, not the
 selected game contract. Tests require exact bytes, active/blend flags and RNG
 state; no float tolerance is substituted. Schedules include public record
@@ -81,7 +112,10 @@ node scripts/record-ppi-comic-oracle.mjs \
   --output /private/refreshed-spell-golden.json
 ```
 
-The recorder verifies each original SHA before execution. Private DLLs,
+The recorder verifies each original SHA before execution and executes the
+original ordinal3 version getter. Registered original versions are checked
+against those independent captures; a JS definition's host API version is a
+separate field and is never used as the original binary version. Private DLLs,
 decompilation, original CST and texture bytes, and screenshots remain outside
 Git. Effect-level browser evidence executes actual non-sample CST commands
 with original textures through ScenePlayer, native texture upload, projection
