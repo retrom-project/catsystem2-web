@@ -26,7 +26,12 @@ export function ppiProbeFingerprint(state) {
 }
 export function ppiProbeAction(instance, action) {
   if (action.registers) instance.setRegisters(action.registers);
-  if (action.attachment) instance.options.attachment = () => action.attachment;
+  if (action.attachment) {
+    const provider = () => action.attachment;
+    instance.options.attachment = provider;
+    // The original oracle caches its external provider at construction.
+    if (typeof instance.attachment === 'function') instance.attachment = provider;
+  }
   if (action.stop) instance.stop();
   else if (action.start) instance.start();
   else instance.update(action.frame);

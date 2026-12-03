@@ -10,6 +10,7 @@ import { paper } from '../../src/ppi/plugins/paper.mjs';
 import { sakura } from '../../src/ppi/plugins/sakura.mjs';
 import { fall_spark } from '../../src/ppi/plugins/fall-spark.mjs';
 import { dust } from '../../src/ppi/plugins/dust.mjs';
+import { matrix_rain, matrix_snow } from '../../src/ppi/plugins/matrix-precipitation.mjs';
 import { nativeParticleFixture } from '../fixtures/ppi-native-fixture.mjs';
 import {
   PPI_ENVIRONMENT_SCENARIOS,
@@ -28,7 +29,7 @@ const golden = JSON.parse(
     await readFile(new URL('../fixtures/ppi-environment-golden.json', import.meta.url)),
   ),
   carrier = nativeParticleFixture(),
-  definitions = { paper, sakura, fall_spark, dust },
+  definitions = { paper, sakura, fall_spark, dust, matrix_rain, matrix_snow },
   root = process.env.CATSYSTEM2_PPI_ENVIRONMENT_FIXTURES;
 const runtimeOptions = () => ({
   registry: new PPIRegistry({ implementations: definitions, verified: [] }),
@@ -43,6 +44,7 @@ for (const [index, scenario] of PPI_ENVIRONMENT_SCENARIOS.entries()) {
     readPrivate = environmentPrivateState[scenario.name];
   test(`${scenario.name}: ${scenario.label}, frozen complete-state fingerprints and cold resume`, async () => {
     let runtime = new JSPluginRuntime(runtimeOptions());
+    let attachment = scenario.attachment;
     try {
       let instance = await runtime.create(carrier, environmentPPIOptions(scenario));
       const capture = (entry, n) =>
@@ -55,10 +57,14 @@ for (const [index, scenario] of PPI_ENVIRONMENT_SCENARIOS.entries()) {
       assert.equal(scenario.pluginSHA256, expected.pluginSHA256);
       capture('Init', 0);
       for (const [n, action] of scenario.actions.entries()) {
+        if (action.attachment) attachment = action.attachment;
         capture(ppiProbeAction(instance, action), n + 1);
         if (n === 4) {
           const saved = runtime.snapshot();
-          const fresh = await JSPluginRuntime.fromSnapshot(saved, runtimeOptions());
+          const fresh = await JSPluginRuntime.fromSnapshot(saved, {
+            ...runtimeOptions(),
+            instanceOptions: () => (attachment ? { attachment: () => attachment } : {}),
+          });
           runtime.close();
           runtime = fresh;
           instance = [...runtime.instances.values()][0];

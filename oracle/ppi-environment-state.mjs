@@ -149,3 +149,66 @@ export function dustOwnedState(instance) {
     }),
   };
 }
+
+function matrixPrecipitationOwnedState(instance, snow) {
+  const stride = snow ? 196 : 192;
+  if (instance.process) {
+    const p = instance.process;
+    return {
+      matrix: Array.from({ length: 16 }, (_, k) => p.load(instance.instance + 64 + 4 * k)),
+      cache: [
+        128, 132, 136, 140, 144, 148, 152, 156, 160, 164, 180, 184, 188, 192, 196, 200, 204, 208,
+        228, 232, 236,
+      ].map((offset) => p.load(instance.instance + offset)),
+      records: instance.count
+        ? Buffer.from(p.read(p.load(instance.instance + 60), stride * instance.count)).toString(
+            'hex',
+          )
+        : '',
+    };
+  }
+  const state = instance.state,
+    bytes = new Uint8Array(stride * instance.count),
+    view = new DataView(bytes.buffer);
+  state.particles.forEach((node, n) => {
+    const at = n * stride;
+    for (const [offset, value] of [
+      [0, node.tick],
+      [4, node.mark],
+      [8, node.phase],
+    ])
+      view.setInt32(at + offset, value, true);
+    node.matrix.forEach((value, k) => view.setFloat32(at + 12 + 4 * k, value, true));
+    node.quad.flat().forEach((value, k) => view.setFloat32(at + 76 + 4 * k, value, true));
+    view.setUint32(at + 124, node.tint, true);
+    for (const [offset, values] of [
+      [128, node.pos],
+      [140, node.rot],
+      [152, node.scale],
+      [164, node.velocity],
+    ])
+      values.forEach((value, k) => view.setFloat32(at + offset + 4 * k, value, true));
+    if (snow) view.setFloat32(at + 176, node.spin, true);
+  });
+  return {
+    matrix: state.matrix.map(floatBits),
+    cache: [
+      ...state.anchor,
+      ...state.globalScale,
+      ...state.globalRot,
+      state.elapsed,
+      state.speed,
+      state.speedRange,
+      ...state.range,
+    ]
+      .map(floatBits)
+      .concat(
+        [state.active >>> 0, state.warm >>> 0],
+        state.offset.slice(0, 2).map(floatBits),
+        state.half.map(floatBits),
+      ),
+    records: Buffer.from(bytes).toString('hex'),
+  };
+}
+export const matrixRainOwnedState = (instance) => matrixPrecipitationOwnedState(instance, false);
+export const matrixSnowOwnedState = (instance) => matrixPrecipitationOwnedState(instance, true);

@@ -1,11 +1,78 @@
 // SPDX-License-Identifier: MPL-2.0
 const frames = (count) => Array.from({ length: count }, (_, frame) => ({ frame }));
 export const PPI_ENVIRONMENT_SCENARIOS = [
+  ...[
+    [
+      'matrix_rain',
+      '095b70ad5875f48643e40cf718d8f829efc32aae7756d82541c6baa2a615e2d7',
+      500,
+      256,
+      [640, 360, 100, 20, 40, 10, 1000, 500, 0, 0, 0, 0, 0],
+    ],
+    [
+      'matrix_snow',
+      '4b5308a407ab2db7a318226c7e796138bd45993efc66698bf22132fd95492c68',
+      400,
+      512,
+      [640, 360, 10, 10, 4, 2, 2000, 2000, 0, 0, 0, 0, 0],
+    ],
+  ].flatMap(([name, pluginSHA256, count, cell, registers]) => [
+    {
+      name,
+      pluginSHA256,
+      label: 'resolved scene parameters and original cell dimensions',
+      options: { count, width: cell, height: cell, registers },
+      actions: [
+        { frame: 0 },
+        { frame: 1 },
+        { frame: 30 },
+        { frame: 60 },
+        { frame: 100 },
+        { frame: 200 },
+        { stop: true },
+      ],
+    },
+    {
+      name,
+      pluginSHA256,
+      label: 'warm moving matrices, repeated frames, cached settings and respawn',
+      options: {
+        count: 6,
+        width: 31,
+        height: 81,
+        registers: [640, 360, 25, 30, 500, 5, 900, 500, 10, -20, 30, 1, 1],
+        attachPlane: 5,
+      },
+      attachment: { base: [0, 0, 0], pos: [640, 360, 0], disp: 1 },
+      actions: [
+        { frame: 0 },
+        { frame: 1 },
+        { frame: 1 },
+        { frame: 10, attachment: { base: [0, 0, 0], pos: [700, 400, 0], disp: 1 } },
+        { frame: 11, registers: [100, 200, 1, 1, 1, 1, 1, 1, 80, 80, 80, 0, 0] },
+        { frame: 12 },
+        { frame: 13 },
+        { stop: true },
+        { start: true },
+        { frame: 0 },
+        { frame: 0xffffffff },
+        { frame: 0 },
+        { stop: true },
+      ],
+    },
+    {
+      name,
+      pluginSHA256,
+      label: 'zero-count cache and matrix updates do not consume RNG',
+      options: { count: 0, width: 0, height: 0, registers },
+      actions: [{ frame: 0 }, { frame: 1 }, { stop: true }],
+    },
+  ]),
   ...[30, 10].map((count) => ({
     name: 'dust',
     label: `scene command shape with ${count} independently launched records`,
     pluginSHA256: '8e0528946bc29332879a636eb169b07370e08e1739ba1f60bb6a3543e0e6bec9',
-    options: { count, width: 64, height: 64, registers: [640, 360, 30, 100] },
+    options: { count, width: 512, height: 512, registers: [640, 360, 30, 100] },
     actions: [
       { frame: 0 },
       { frame: 1 },
@@ -203,4 +270,5 @@ export const environmentPPIOptions = (scenario) => ({
   screenWidth: 1280,
   screenHeight: 720,
   ...scenario.options,
+  ...(scenario.attachment ? { attachment: () => scenario.attachment } : {}),
 });

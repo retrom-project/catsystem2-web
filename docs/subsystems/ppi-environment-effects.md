@@ -44,6 +44,19 @@ restart and zero records. A different same-name sample identity remains
 uncertified: it receives the existing warning/default behavior rather than a
 dedicated variant or a claim of algorithm equivalence.
 
+`matrix_rain` and `matrix_snow` share their proved2.2 matrix/quad pipeline.
+They move depth layers toward the camera, retain different atlas ordering,
+opacity regions, entry depths and reset boundaries, and give snow its original
+lateral drift and spin. The first two registers remain live origins; scaling,
+angles, speeds, emission ranges, warm start and optional additive blending are
+Init-cached. Motion and emission advance once per callback, including repeated
+frames. Attachment changes feed the global origin through the ordinary host.
+The scalar float32 matrix arithmetic is shared with the reviewed round meshes.
+Frozen/live differentials include all192/196-byte per-particle state, the global
+matrix and meaningful owner cache, real500/400-particle shapes, real256/512-cell
+dimensions, moving attachments, warm/cold phases, respawn, restart, zero count
+and unsigned frame wrap. Dust's two original cells are also tested at512×512.
+
 The shared `oracle/ppi-probe.mjs` drives existing public DLL lifecycle callbacks
 under the real engine's `0x007f` floating-point control word. Environment scenarios
 retain only complete-state frame fingerprints in Git. Each fingerprint covers

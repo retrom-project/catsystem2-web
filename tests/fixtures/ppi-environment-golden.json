@@ -3,6 +3,314 @@
   "seeds": [1, 2],
   "cases": [
     {
+      "name": "matrix_rain",
+      "label": "resolved scene parameters and original cell dimensions",
+      "pluginSHA256": "095b70ad5875f48643e40cf718d8f829efc32aae7756d82541c6baa2a615e2d7",
+      "version": 131074,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "2bf395912f303730167407221ecda334f68fe4a711e43d215ef143f73b90348e"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "c7eb1f0b6e29c429f3da062b2f7797fc718b9036e76593b1e809d0f28f345dbd"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "ab5c455936ea7f607c814378e736650b2e2f0b0a537527ed2f61b55089e5b662"
+        },
+        {
+          "entry": "Exec",
+          "frame": 30,
+          "stateSHA256": "ca2174381853a1775792ce59b02173c03e62cf4489591498a81c8c80c6b89321"
+        },
+        {
+          "entry": "Exec",
+          "frame": 60,
+          "stateSHA256": "7097f5de9a824dd236480583935f0bb8d771e0fe170d3a26e37469d9dbbfe1d7"
+        },
+        {
+          "entry": "Exec",
+          "frame": 100,
+          "stateSHA256": "316407dd8109c977db4c12de8a8c7047b0352097936d4c26bb8cfbe889674b52"
+        },
+        {
+          "entry": "Exec",
+          "frame": 200,
+          "stateSHA256": "cad0629f5ed807b806ea7622389d3af32c9b94a5674ad64a810d578839641cd9"
+        },
+        {
+          "entry": "Stop",
+          "frame": 200,
+          "stateSHA256": "f7f62676c8e4eb323bc2b52a11a9f8314c34621cfa25fe974b61a5e8c2ba3dda"
+        }
+      ]
+    },
+    {
+      "name": "matrix_rain",
+      "label": "warm moving matrices, repeated frames, cached settings and respawn",
+      "pluginSHA256": "095b70ad5875f48643e40cf718d8f829efc32aae7756d82541c6baa2a615e2d7",
+      "version": 131074,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "e3ac098c6eaa7be78bdc2ece66891e771952ca08f4341189e465b0ac5ab5068f"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "bcf1a2fac8a714ca537530cd87e4333c2e923a4965fb51ee3758a7d9e1fae191"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "109b78620c99890d9b23d526f8cca11d3b43292c463d74ab6bca329f5c50e092"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "82a37c10dc5c8159b13a5e7229b505c8edcf61aefb48b16ae6b8df399b80cb9f"
+        },
+        {
+          "entry": "Exec",
+          "frame": 10,
+          "stateSHA256": "89170387d896b5992fa0ef4c63cf2a104bce6b6322a0f6c173c5f95b1a212ce0"
+        },
+        {
+          "entry": "Exec",
+          "frame": 11,
+          "stateSHA256": "3db4f9d115e92bef1783e36aa69ba4b1dd7896fdc74f97a6c7c9efc3986f99cf"
+        },
+        {
+          "entry": "Exec",
+          "frame": 12,
+          "stateSHA256": "54ddbb27fafe96e739e9397ed12e032ee99901423582c0932c4e5b828de5f603"
+        },
+        {
+          "entry": "Exec",
+          "frame": 13,
+          "stateSHA256": "e5d20783a3bd0d537fb407c0dfca0e1d00cfe9d62bb924bc43a47cfc65105fdb"
+        },
+        {
+          "entry": "Stop",
+          "frame": 13,
+          "stateSHA256": "e79328923c1324c01e3aca0124156563f4c1b4504bf79d14fa113ec6e89e7264"
+        },
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "9f1177c481f5a1e395574cfdb658059bb8d0728b25f3777c793701b63cced98c"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "deb3b8d2b468e91195c15a3c3b7bb860d587c83af6b7c4ad58d5ef0f79094a81"
+        },
+        {
+          "entry": "Exec",
+          "frame": 4294967295,
+          "stateSHA256": "513e5feab19788927ae25c443e52b5bfc7b85cdadb3fa7e71213d04272334f20"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "3de02c5e93d887850df2bfd10000c79cde0e5a508aa8028459635e8c033e445e"
+        },
+        {
+          "entry": "Stop",
+          "frame": 0,
+          "stateSHA256": "c603a3b722acf2960d74fb1c1f3044a11cab5bae5cc690b52cc92efa8c026e8a"
+        }
+      ]
+    },
+    {
+      "name": "matrix_rain",
+      "label": "zero-count cache and matrix updates do not consume RNG",
+      "pluginSHA256": "095b70ad5875f48643e40cf718d8f829efc32aae7756d82541c6baa2a615e2d7",
+      "version": 131074,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "0687a7e619a354a0900d525908f3fe82a656efa1d25d499acc9952756ee86c1e"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "1e483a520d66d993d7c627f2323f5f1136ef67fb2fa7eb4ac0a3ba2e2ab3f6bd"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "88416a236678280a7b68bff44bfc4f6f3d3c80860029d7e37d24ed0b29cac020"
+        },
+        {
+          "entry": "Stop",
+          "frame": 1,
+          "stateSHA256": "3e5bd33e2c647b254e1eba831a77e7646287136fc458fa13fb381e82a4ca140f"
+        }
+      ]
+    },
+    {
+      "name": "matrix_snow",
+      "label": "resolved scene parameters and original cell dimensions",
+      "pluginSHA256": "4b5308a407ab2db7a318226c7e796138bd45993efc66698bf22132fd95492c68",
+      "version": 131074,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "9acdd69828dddac44d697ddd9aa6536a210f2647418dd7f3022995fb5fd35a1b"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "8dea30b82e8e16fdb7c26e7e9f327a852dde713066d7eab316595c900fc875b5"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "6c362bdf75eea041c5d04c48be958700c229d5ffe82ecc0056fa201544deca67"
+        },
+        {
+          "entry": "Exec",
+          "frame": 30,
+          "stateSHA256": "d454acf4d2aba5c32b2cd93bd4dfcef12e85eb2584ebc787fc1c438c0cdf55a1"
+        },
+        {
+          "entry": "Exec",
+          "frame": 60,
+          "stateSHA256": "520e2ea692c14108f033604fa88ddc292407d3de99f685c08b7c228dcfa74d80"
+        },
+        {
+          "entry": "Exec",
+          "frame": 100,
+          "stateSHA256": "e77f1756531ff3e4ac2310836d10a4d45edd0245183f2f737d61e8881f3c0dbf"
+        },
+        {
+          "entry": "Exec",
+          "frame": 200,
+          "stateSHA256": "79fafce1629d69788633009a61e77eb90b248cfece03d737a83c036cb471fe0c"
+        },
+        {
+          "entry": "Stop",
+          "frame": 200,
+          "stateSHA256": "4aa4b4cccca7f53a94b2bdf8b1979f7af5aff114fa5dddb8226b8fbd2cbfc3ff"
+        }
+      ]
+    },
+    {
+      "name": "matrix_snow",
+      "label": "warm moving matrices, repeated frames, cached settings and respawn",
+      "pluginSHA256": "4b5308a407ab2db7a318226c7e796138bd45993efc66698bf22132fd95492c68",
+      "version": 131074,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "e5e35ea1b5bc7fc6461e2eb9a58326b9331e90b8bdcddd206cae3c706643279d"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "b2519dd33fb403451a15ff8c3ee680024f0a1c5814394804db088e5793d9458f"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "5c3a184e6e030fe8c7b7b0e3a7a0ef39df352f7aca98f96b1ad3ff46e2d50923"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "5dc0eb2ebb3e25a3d455b3d03350cc3b3d69bb6bd61700486e59f23343504d5b"
+        },
+        {
+          "entry": "Exec",
+          "frame": 10,
+          "stateSHA256": "9b23aa0b743676d16086e3ec57acc3dd96db2819f2b6d9084724523037d9b74d"
+        },
+        {
+          "entry": "Exec",
+          "frame": 11,
+          "stateSHA256": "cbdb5360ba8c5cbdb2e6d012db105f34c2396e8e0cc9ed78bf30d3e834cf298f"
+        },
+        {
+          "entry": "Exec",
+          "frame": 12,
+          "stateSHA256": "82467c62b8bfd64b7d4bc61314faf2d9f624b7d8c1164c1780a8edcb9593ebc7"
+        },
+        {
+          "entry": "Exec",
+          "frame": 13,
+          "stateSHA256": "1f3742748e15495b98dc6ec0e9ea6d824cfa01a8dbd93802f54aad2d82450b3b"
+        },
+        {
+          "entry": "Stop",
+          "frame": 13,
+          "stateSHA256": "2b3c67a04cb00700ba1da83015bf390c1f7d2dd4b4c6f2f40dbfc7fe2a675da3"
+        },
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "6e6d7932fe1e9fc59fc2cc41cc5e9967e1908b41a4f7c508c12286f7495ceffa"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "81ad09e2a8ef278fd2916396778302c14e0de3e10b2465aae0bd2cf284aa9268"
+        },
+        {
+          "entry": "Exec",
+          "frame": 4294967295,
+          "stateSHA256": "cbf1f4f2a3e5e90924265c939b9a8205d6fab5a41b73a9c98795388b31bb9bc4"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "247673fed43eb340182073bf96f145dba79b8e8299676800149efe571863b057"
+        },
+        {
+          "entry": "Stop",
+          "frame": 0,
+          "stateSHA256": "f6451268b5c0cd7901af69727f257ff41692b8a32b2c8604f2a5bab9aa25e94e"
+        }
+      ]
+    },
+    {
+      "name": "matrix_snow",
+      "label": "zero-count cache and matrix updates do not consume RNG",
+      "pluginSHA256": "4b5308a407ab2db7a318226c7e796138bd45993efc66698bf22132fd95492c68",
+      "version": 131074,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "e01eb4ffb5d86bed8047010db570e6fc450e8c12e9cffd272d3c8b4181f9d217"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "0744201b30f76b98efaa24eddfd60f9a85698961034319cc3943ae5a747dfb71"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "3a084bd0c668b2a9d1ccb964bd6633d93e126983633c3f6f05382176fd2312a3"
+        },
+        {
+          "entry": "Stop",
+          "frame": 1,
+          "stateSHA256": "ee89340d40bb189736c154ab217b96a6624f21c7d6ee85404c7549c6d3390e3b"
+        }
+      ]
+    },
+    {
       "name": "dust",
       "label": "scene command shape with 30 independently launched records",
       "pluginSHA256": "8e0528946bc29332879a636eb169b07370e08e1739ba1f60bb6a3543e0e6bec9",
@@ -11,52 +319,52 @@
         {
           "entry": "Init",
           "frame": 0,
-          "stateSHA256": "04b13c50967d4937837039de71b42573b8c0344b308c888a3679cb2c7b1d96c8"
+          "stateSHA256": "e71bf80cffbb50e796a05e6d543aa08b60abe56f7293dc362e7fe753f2cadc31"
         },
         {
           "entry": "Exec",
           "frame": 0,
-          "stateSHA256": "e7b2c3bdc99d2e12f7de222baa2824c203d181c291e6170db3275813f2640c83"
+          "stateSHA256": "043517961e33e6b8fe9d70e5623ea660d3a5c0dbe810c0fb2eb59d512b19f36b"
         },
         {
           "entry": "Exec",
           "frame": 1,
-          "stateSHA256": "03eacd00503353d66730f7a40081b9be3cc3a7a91684ff8c5cf18b40a7ff45ca"
+          "stateSHA256": "2377f3a5181baf4ada9aed89e4bccbd4d76de1b9b4d678f5cb4a707993b4f2a1"
         },
         {
           "entry": "Exec",
           "frame": 40,
-          "stateSHA256": "5f7a2e7a91d9741c60631c2f3507fc82aed592bc9b460e09e0fbb3642ff5275c"
+          "stateSHA256": "13e5c1925dd1018c0563f2c6fb806472a3b31165ab2e788d561dfc3aa375969e"
         },
         {
           "entry": "Exec",
           "frame": 100,
-          "stateSHA256": "0a7d0ebadc5a03fd962656d9c6a3127716371e766e3976e5c1d5902bf1152559"
+          "stateSHA256": "6573592bfe94947a14066ddcc6af4d2fd20aa3e75a7d3aa739343afaf68d3b0d"
         },
         {
           "entry": "Exec",
           "frame": 160,
-          "stateSHA256": "dc2a2041ac0768f9e83c251d61c05a28acffb1eac496d718be11868f0626ebde"
+          "stateSHA256": "97b24a9fed3b2d5035369ead9f98e81865c4a3ef9de6ded6e00ae9dafc37dac7"
         },
         {
           "entry": "Exec",
           "frame": 161,
-          "stateSHA256": "8a58fec133040df0bc03ec96a078f857a93c74419a713770e256faf76f09c552"
+          "stateSHA256": "2377fc603651b2ca6be00faef2d495f8b80d182e2b42dba9b33ee1af504b967b"
         },
         {
           "entry": "Exec",
           "frame": 1000,
-          "stateSHA256": "b1fe0a34aaed4c9d7a8e8b8c106f954432193b7d3a94ea3125338a4fb5b0df71"
+          "stateSHA256": "968e893c83fb189130f3aa3673b234299a13810535ebff602fe6ef06c72274b6"
         },
         {
           "entry": "Exec",
           "frame": 1001,
-          "stateSHA256": "ea1bada8b2ae44a2c0e9cca5241d4cac307f05218b41b328a442bfedb4576b37"
+          "stateSHA256": "a45cd38f28e091e922b8a5e32b9ff9a749be6cb144c50d203d61f43a1b9d5b60"
         },
         {
           "entry": "Stop",
           "frame": 1001,
-          "stateSHA256": "821b4d7dbddbc234f877919f01ffbf41badd5a46857a4518c4da1161ee49fcb5"
+          "stateSHA256": "91263fa919abe08edeb75b3871092cd3e66b723db09f2592143898c146b70a5f"
         }
       ]
     },
@@ -69,52 +377,52 @@
         {
           "entry": "Init",
           "frame": 0,
-          "stateSHA256": "ad952e6c842b9869061c79a264cfd81adacf286b09c0c383229bb4a7df9695d0"
+          "stateSHA256": "137ebfccb1382d66b5606c3e37c2f7816266ffc6ad706dd656dc1125df298204"
         },
         {
           "entry": "Exec",
           "frame": 0,
-          "stateSHA256": "636bc515563140b505b60a200b54e783392f8774e5a4d46e7db781e580d0beaf"
+          "stateSHA256": "912dcdcbb25824bcc31b5ab640b07fcb77d13d239bb6429d15ba02e0caccd6b5"
         },
         {
           "entry": "Exec",
           "frame": 1,
-          "stateSHA256": "635d59aef1e2ab8ff20f67b30a12f6b729158c589d280e2a79ac04db248878b8"
+          "stateSHA256": "badde2ee312b10727ea2d404678f82c15e9f28189013a05d0b11c70ba0f3499e"
         },
         {
           "entry": "Exec",
           "frame": 40,
-          "stateSHA256": "980e26256a40bbd343159362e25792e2ec00a313c34e8b99f6dcddb4d6c35f6b"
+          "stateSHA256": "698c9ee43fe9124e91fb21927622e40e526529bd584796cf3e6fe659162478b3"
         },
         {
           "entry": "Exec",
           "frame": 100,
-          "stateSHA256": "a1bebdcc81028b00fbd2ae93dfe16c7c8b078a251b436fc611c26272049a7c02"
+          "stateSHA256": "64424caf4b3e858419971771fbc9c19b0647b5129fbafb628248741b4ef1ff9c"
         },
         {
           "entry": "Exec",
           "frame": 160,
-          "stateSHA256": "0bc49bd73ec432f4786327016285bae7b8e7bc7f6c3066b87e50cd7f4a3d6b33"
+          "stateSHA256": "8b6378e711457014c18639dfdd238f942f4fa6e1f0d6643b57396df6696219a8"
         },
         {
           "entry": "Exec",
           "frame": 161,
-          "stateSHA256": "a88a2b277023599abb3a15ad89519fdb988ea63dcdb6b7b27093cef7e50c70ae"
+          "stateSHA256": "cfb5a75fe38016bbef5d8aff3f350d6a5b13a0d40515ec8860d939a28d0ed41b"
         },
         {
           "entry": "Exec",
           "frame": 1000,
-          "stateSHA256": "e60e7c841447a103649f8346eb7603c0fa9396c7f47560116b8f7bb493bb0e57"
+          "stateSHA256": "d7249a9860b6bec1951287c2af0788f79e4f00a08da343c6c758d938c86f7e41"
         },
         {
           "entry": "Exec",
           "frame": 1001,
-          "stateSHA256": "469bac634cb5446804e63391054b6ae544b013e5cea6fd1fd84b0c3ab49d0f1e"
+          "stateSHA256": "083851dc3d7dfbbd1ad23f368de1ba9fd59ade2a6f755d4b38dc28d9ccfc55f2"
         },
         {
           "entry": "Stop",
           "frame": 1001,
-          "stateSHA256": "4b30e00bae72e1b078665a134d43c1f53702a421a23041b1d7da75e1d4766ff5"
+          "stateSHA256": "aca44be8a680987783ac477cfee9603e83d6878a3c998c3824c4c630d5b591e2"
         }
       ]
     },

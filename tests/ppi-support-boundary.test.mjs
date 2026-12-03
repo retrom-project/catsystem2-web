@@ -38,7 +38,7 @@ test('the support boundary is implementation name, so an unverified rain version
 });
 test('deferred names and OpenJTalk/TTS have no implementation or silent substitute', () => {
   const registry = new PPIRegistry({ implementations: PPI_IMPLEMENTATIONS });
-  for (const name of ['matrix_rain', 'matrix_snow', 'sample', 'OpenJTalk.dll', 'tts']) {
+  for (const name of ['sample', 'OpenJTalk.dll', 'tts']) {
     assert.throws(
       () => registry.select({ ...legacy, name, path: name, version: null }),
       (error) => {
