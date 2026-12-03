@@ -9,6 +9,14 @@ import { ParticleRandom } from '../../src/ppi/random.mjs';
 import { sceneOracle } from './ppi-scene-original.mjs';
 
 const valueAt = (object, key) => key.split('.').reduce((value, part) => value[part], object);
+function writeField(data, at, type, value) {
+  if (type === 'vector' || type === 'f32-array')
+    for (let k = 0; k < (type === 'vector' ? 3 : value.length); k++)
+      data.setFloat32(at + k * 4, value[k], true);
+  else if (type === 'f32') data.setFloat32(at, value, true);
+  else if (type === 'i32') data.setInt32(at, value, true);
+  else throw new Error('Unknown owned particle field ' + type);
+}
 export function curveOwnedLayout(stride, extraFields = []) {
   return {
     pointerOffset: 60,
@@ -34,13 +42,7 @@ export function compareOwnedState(instance, native, layout, label) {
   for (const [n, node] of instance.state.particles.entries()) {
     const base = n * layout.stride;
     for (const [type, at, key] of layout.fields) {
-      const value = valueAt(node, key);
-      if (type === 'vector' || type === 'f32-array')
-        for (let k = 0; k < (type === 'vector' ? 3 : value.length); k++)
-          data.setFloat32(base + at + k * 4, value[k], true);
-      else if (type === 'f32') data.setFloat32(base + at, value, true);
-      else if (type === 'i32') data.setInt32(base + at, value, true);
-      else throw new Error('Unknown owned particle field ' + type);
+      writeField(data, base + at, type, valueAt(node, key));
     }
     if (layout.spline)
       for (let k = 0; k < 20; k++) {
@@ -81,6 +83,7 @@ export async function runPPIDifferential({
   scenario,
   owned,
   moduleWords = [],
+  instanceFields = [],
 }) {
   const bytes = new Uint8Array(await readFile(join(fixtureRoot, sha256 + '.ppi')));
   assert.equal(createHash('sha256').update(bytes).digest('hex'), sha256);
@@ -119,6 +122,18 @@ export async function runPPIDifferential({
         native.process.load(native.module.base + rva),
         label + ' shared ' + key,
       );
+    for (const [type, at, key] of instanceFields) {
+      const value = valueAt(instance.state, key),
+        bytes = new Uint8Array(
+          4 * (type === 'vector' ? 3 : type === 'f32-array' ? value.length : 1),
+        );
+      writeField(new DataView(bytes.buffer), 0, type, value);
+      assert.deepEqual(
+        bytes,
+        Uint8Array.from(native.process.read(native.instance + at, bytes.length)),
+        label + ' instance ' + key,
+      );
+    }
     for (const particle of instance.state.particles ?? []) phases.add(particle.phase);
   };
   try {

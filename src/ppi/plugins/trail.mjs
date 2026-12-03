@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 import { spline } from './spline.mjs';
-import { integer } from './common.mjs';
+import { f, integer } from './common.mjs';
+
+export function rotateTrailDirection(host, direction, degrees) {
+  return [
+    f(
+      f(host.cos(host.Deg2Rad(degrees)) * direction[0]) -
+        f(host.sin(host.Deg2Rad(degrees)) * direction[1]),
+    ),
+    f(
+      f(host.cos(host.Deg2Rad(degrees)) * direction[1]) +
+        f(host.sin(host.Deg2Rad(degrees)) * direction[0]),
+    ),
+  ];
+}
 
 export function trailGroups(instance, size) {
   const heads = size ? Math.floor(instance.count / size) : instance.count;
