@@ -191,3 +191,31 @@ test('a decoder failure with an empty message remains an explicit inventory erro
   assert.equal(report.errors.length, 1);
   assert.match(report.errors[0].reason, /Decoder failed without a message \(Error\)/);
 });
+
+test('a custom physical KCS container uses its unique startup mount role', async () => {
+  const provider = memoryGame({ 'loader.kcs': kcsProgram([[59]]) });
+  provider.lookup = () => ({ path: 'SCRIPT.INT', offset: 0, size: 0 });
+  provider.nativeResources = {
+    entries: [{ name: 'kcs', archive: 'script.int', directory: 'script' }],
+  };
+  const report = await surveyPPIUsage(provider, { profile, implementations: {} });
+  assert.equal(report.scripts[0].table, 'main');
+  assert.equal(report.scripts[0].tableBasis, 'unique-startup-mount-role');
+  assert.deepEqual(report.unresolved, []);
+});
+
+test('ambiguous mounts and global update archives cannot establish a KCS namespace', async () => {
+  for (const path of ['script.int', 'UPDATE04.INT']) {
+    const provider = memoryGame({ 'loader.kcs': kcsProgram([[59]]) });
+    provider.lookup = () => ({ path, offset: 0, size: 0 });
+    provider.nativeResources = {
+      entries: [
+        { name: 'kcs', archive: 'script.int', directory: 'script' },
+        { name: 'mot', archive: 'script.int', directory: 'mot' },
+      ],
+    };
+    const report = await surveyPPIUsage(provider, { profile, implementations: {} });
+    assert.equal(report.scripts[0].table, 'needs-review');
+    assert.equal(report.unresolved[0].reason, 'KCS table namespace needs review');
+  }
+});

@@ -189,6 +189,24 @@ export function inspectParticleCST(lines, source) {
 function hitInfo(hit) {
   return hit ? { path: hit.path, offset: hit.offset, size: hit.size } : null;
 }
+function kcsContainer(game, path) {
+  const normalize = (value) => value.replaceAll('\\', '/').toLowerCase(),
+    source = normalize(path),
+    roles = new Set();
+  for (const entry of game.nativeResources?.entries ?? []) {
+    if (!['kcs', 'mot', 'ptcl'].includes(entry.name.toLowerCase())) continue;
+    const archive = normalize(entry.archive),
+      directory = normalize(entry.directory);
+    if ((archive && source === archive) || (directory && source.startsWith(`${directory}/`)))
+      roles.add(entry.name.toLowerCase());
+  }
+  if (roles.size === 1)
+    return { container: `${[...roles][0]}.int`, basis: 'unique-startup-mount-role' };
+  // A global update archive can replace all three namespaces. Its physical
+  // filename does not identify the caller, even when it contains main scripts.
+  if (roles.size > 1) return { container: '', basis: 'ambiguous-startup-mount-role' };
+  return { container: path, basis: 'physical-container-name' };
+}
 async function resource(game, name, kind) {
   if (kind === 'ppi' && game.nativeResources && game.readLoose) {
     const path = game.nativeResources.resolveLoose(name, 'ptclpi');
@@ -281,7 +299,8 @@ export async function surveyPPIUsage(
         } else if (kind === 'fes' || kind === 'h')
           texts.set(name.toLowerCase(), await readFES(loaded.bytes));
         else {
-          const inspection = await inspectKCS(loaded.bytes, loaded.source?.path ?? name),
+          const namespace = kcsContainer(game, loaded.source?.path ?? name),
+            inspection = await inspectKCS(loaded.bytes, namespace.container),
             table = inspection.table;
           for (const call of inspection.calls) {
             const semantic = abi.tables[table]?.entries[call.id]?.name;
@@ -310,6 +329,7 @@ export async function surveyPPIUsage(
               calls: inspection.calls.length,
             });
           script.table = table;
+          script.tableBasis = namespace.basis;
         }
       } catch (error) {
         result.errors.push({ source: name, reason: errorReason(error) });
