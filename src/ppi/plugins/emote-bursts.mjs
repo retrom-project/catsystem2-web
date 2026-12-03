@@ -2,6 +2,22 @@
 import { f, integer, delta, alpha, anchorOffset } from './common.mjs';
 import { spline, clearSpline, addPoint, prepareSpline, sampleSpline } from './spline.mjs';
 
+export function randomWedge(h, angle, direction) {
+  const theta = h.Deg2Rad(angle),
+    minus = h.Deg2Rad(f(-angle)),
+    leftX = f(h.cos(minus) * direction),
+    leftY = f(h.sin(minus) * direction),
+    rightX = f(h.cos(theta) * direction),
+    rightY = f(h.sin(theta) * direction),
+    rangeX = h.sqrt(h.pow(f(rightX - leftX), 2)),
+    rangeY = h.sqrt(h.pow(f(rightY - leftY), 2)),
+    x = f(f(f(f(h.frand()) * rangeX) - f(rangeX * 0.5)) + direction),
+    y = f(f(f(f(h.frand()) * rangeY) - f(rangeY * 0.5)) + 0),
+    norm = f(Math.sqrt(f(f(f(x * x) + f(y * y)) + 0))),
+    normalized = norm > 0 ? [f(x / norm), f(y / norm), f(0 / norm)] : [x, y, 0];
+  return normalized;
+}
+
 function resetSweatBurst(instance, index) {
   const state = instance.state,
     phase = state.particles[index],
@@ -15,19 +31,7 @@ function resetSweatBurst(instance, index) {
   for (const duration of state.durations)
     integer(f(f(f(f(h.frand()) * duration) * 0.5) + f(duration * 0.5)));
   alpha(p, 0);
-  const direction = index % 2 === 0 ? 1 : -1,
-    theta = h.Deg2Rad(state.angle),
-    minus = h.Deg2Rad(f(-state.angle)),
-    leftX = f(h.cos(minus) * direction),
-    leftY = f(h.sin(minus) * direction),
-    rightX = f(h.cos(theta) * direction),
-    rightY = f(h.sin(theta) * direction),
-    rangeX = h.sqrt(h.pow(f(rightX - leftX), 2)),
-    rangeY = h.sqrt(h.pow(f(rightY - leftY), 2)),
-    x = f(f(f(f(h.frand()) * rangeX) - f(rangeX * 0.5)) + direction),
-    y = f(f(f(f(h.frand()) * rangeY) - f(rangeY * 0.5)) + 0),
-    norm = f(Math.sqrt(f(f(f(x * x) + f(y * y)) + 0))),
-    normalized = norm > 0 ? [f(x / norm), f(y / norm), f(0 / norm)] : [x, y, 0],
+  const normalized = randomWedge(h, state.angle, index % 2 === 0 ? 1 : -1),
     distance = f(f(h.frand() * state.distance) + state.distance);
   phase.pos = normalized.map((value, n) => f(f(value * distance) + (n < 2 ? state.anchor[n] : 0)));
   phase.tick = 0;
@@ -182,19 +186,7 @@ function resetWarukira(instance, index) {
   v.size = f(f(f(f(h.frand()) * s.size) * 0.5) + f(s.size * 0.5));
   p.scale.set([v.size, v.size, 1]);
   alpha(p, 0);
-  const direction = index % 2 === 0 ? 1 : -1,
-    theta = h.Deg2Rad(s.angle),
-    minus = h.Deg2Rad(f(-s.angle)),
-    leftX = f(h.cos(minus) * direction),
-    leftY = f(h.sin(minus) * direction),
-    rightX = f(h.cos(theta) * direction),
-    rightY = f(h.sin(theta) * direction),
-    rangeX = h.sqrt(h.pow(f(rightX - leftX), 2)),
-    rangeY = h.sqrt(h.pow(f(rightY - leftY), 2)),
-    x = f(f(f(f(h.frand()) * rangeX) - f(rangeX * 0.5)) + direction),
-    y = f(f(f(f(h.frand()) * rangeY) - f(rangeY * 0.5)) + 0),
-    norm = f(Math.sqrt(f(f(f(x * x) + f(y * y)) + 0))),
-    normalized = norm > 0 ? [f(x / norm), f(y / norm), f(0 / norm)] : [x, y, 0],
+  const normalized = randomWedge(h, s.angle, index % 2 === 0 ? 1 : -1),
     distance = f(f(h.frand() * s.distance) + s.distance);
   clearSpline(v.path);
   addPoint(v.path, [...s.anchor, 0]);

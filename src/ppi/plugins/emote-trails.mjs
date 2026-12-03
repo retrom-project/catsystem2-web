@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { f, integer, delta, alpha, anchorOffset } from './common.mjs';
-import { spline, addPoint, prepareSpline, sampleSpline } from './spline.mjs';
+import { spline, clearSpline, addPoint, prepareSpline, sampleSpline } from './spline.mjs';
+import { randomWedge } from './emote-bursts.mjs';
 function opacity(p, value) {
   const a = integer(value) & 255;
   for (const vertex of p.vertices) vertex.color = ((vertex.color & 0xffffff) | (a << 24)) >>> 0;
@@ -234,5 +235,119 @@ export const em_kyupin = {
     p.pos.x = f(p.pos.x + offset[0]);
     p.pos.y = f(p.pos.y + offset[1]);
     v.tick = (v.tick + step) | 0;
+  },
+};
+
+function resetKirakira(instance, index) {
+  const s = instance.state,
+    h = instance.host,
+    v = s.particles[index],
+    p = instance.particle(index);
+  p.base.x = f(instance.parameters.width * 0.5);
+  p.base.y = f(instance.parameters.height * 0.5);
+  halfAtlas(p, 0, false);
+  for (const vertex of p.vertices) vertex.v = f(vertex.v + 0.5);
+  p.pos.set([...s.anchor, 0]);
+  v.size = f(f(h.frand() * s.size) + f(s.size * f(0.01)));
+  p.scale.set([v.size, v.size, 1]);
+  alpha(p, 0);
+  const direction = randomWedge(h, s.angle, h.rand() & 1 ? -1 : 1),
+    distance = f(f(h.frand() * s.distance) + s.distance);
+  clearSpline(v.path);
+  addPoint(v.path, [...s.anchor, 0]);
+  addPoint(
+    v.path,
+    direction.map((value, n) => f(f(value * distance) + (n < 2 ? s.anchor[n] : 0))),
+  );
+  prepareSpline(v.path, f((s.durations[0] + s.durations[1] + s.durations[2]) | 0), 1);
+  const tail = instance.particle(s.heads + index),
+    phase = s.particles[s.heads + index];
+  phase.tick = 0;
+  phase.mode = 0;
+  tail.pos.set(p.pos);
+  tail.pos.z = f(tail.pos.z + 1);
+  alpha(tail, 0);
+  v.tick = s.durations[0];
+  v.mark = 0;
+  v.mode = 0;
+}
+export const kirakira = {
+  name: 'kirakira-js',
+  apiVersion: 0x20001,
+  init(instance) {
+    const s = instance.state,
+      r = instance.parameters.values;
+    s.anchor = [r[0], r[1]];
+    s.size = Math.max(f(0.001), f(r[2] / 100));
+    s.distance = r[3];
+    s.angle = r[4];
+    s.durations = [r[5], r[6], r[7]].map((x) => Math.max(0, integer(x)));
+    s.heads = instance.count >>> 1;
+    s.active = 1;
+    instance.blendMode = 1;
+    s.particles = Array.from({ length: instance.count }, () => ({
+      tick: 0,
+      mark: 0,
+      mode: 0,
+      path: spline(),
+    }));
+    for (let n = 0; n < s.heads; n++) resetKirakira(instance, n);
+  },
+  exec(instance) {
+    const s = instance.state,
+      h = instance.host,
+      step = delta(instance),
+      offset = anchorOffset(instance);
+    if (h.rand() % 2 === 0) s.active++;
+    s.active = Math.min(s.active, s.heads);
+    for (let n = 0; n < s.active; n++) {
+      const p = instance.particle(n),
+        v = s.particles[n],
+        e = (v.tick - v.mark) | 0;
+      if (v.mode < 3) {
+        p.pos.set(sampleSpline(v.path, f(v.tick)));
+        if (v.mode !== 0) {
+          p.scale.x = f(f(h.TriWave(f(v.tick), 30) / 20) + v.size);
+          p.scale.y = f(v.size - f(h.TriWave(f(v.tick), 30) / 40));
+          p.scale.z = 1;
+          opacity(
+            p,
+            h.LinearInt(
+              v.mode === 1 ? 0 : 255,
+              v.mode === 1 ? 255 : 0,
+              0,
+              f(s.durations[v.mode]),
+              f(e),
+            ),
+          );
+        }
+        if ((v.mode === 0 ? v.tick : e) > s.durations[v.mode]) {
+          v.mode++;
+          v.mark = v.tick;
+        }
+      } else resetKirakira(instance, n);
+      const tail = instance.particle(s.heads + n),
+        phase = s.particles[s.heads + n];
+      if (phase.mode === 0) {
+        tail.base.set(p.base);
+        tail.pos.x = p.pos.x;
+        tail.pos.y = p.pos.y;
+        opacity(tail, 0);
+        halfAtlas(tail, 0.5, false);
+        tail.scale.set(p.scale);
+        phase.mode = 1;
+      }
+      tail.pos.x = p.pos.x;
+      tail.pos.y = p.pos.y;
+      opacity(tail, (p.vertices[0].color >>> 24) >>> 1);
+      tail.scale.set(p.scale);
+      phase.tick = (phase.tick + 1) | 0;
+      if (v.mode === 1) opacity(tail, p.vertices[3].color >>> 24);
+      tail.pos.x = f(tail.pos.x + offset[0]);
+      tail.pos.y = f(tail.pos.y + offset[1]);
+      p.pos.x = f(p.pos.x + offset[0]);
+      p.pos.y = f(p.pos.y + offset[1]);
+      v.tick = (v.tick + step) | 0;
+    }
   },
 };
