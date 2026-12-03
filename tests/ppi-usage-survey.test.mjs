@@ -11,6 +11,42 @@ import { nativeParticleFixture } from './fixtures/ppi-native-fixture.mjs';
 const profile = 'sdk-4.01-engine-2.6.1.74';
 const bytes = (text) => new TextEncoder().encode(text);
 const commands = (rows) => catScene(rows.map((text) => [0x30, text]));
+
+test('offline capability status requires the raw version and reviewed variant definition', async () => {
+  const original = nativeParticleFixture({ version: 0x20001 }),
+    sha256 = createHash('sha256').update(original).digest('hex'),
+    game = () =>
+      memoryGame({ 'start.cst': commands(['particle3 0 fx tex 2 3 0']), 'fx.ppi': original });
+  const missingVariant = await surveyPPIUsage(game(), {
+    profile,
+    implementations: { fx: { name: 'default-body' } },
+    verified: [{ name: 'fx', version: 0x20001, sha256, variant: 'other-body' }],
+  });
+  assert.equal(missingVariant.plugins[0].verified, true);
+  assert.equal(missingVariant.plugins[0].implemented, false);
+  assert.equal(missingVariant.plugins[0].variant, 'other-body');
+  assert.deepEqual(missingVariant.summary.missingImplementations, [{ name: 'fx', sha256 }]);
+  const availableVariant = await surveyPPIUsage(game(), {
+    profile,
+    implementations: {
+      fx: { name: 'default-body', variants: { 'other-body': { name: 'other-js' } } },
+    },
+    verified: [{ name: 'fx', version: 0x20001, sha256, variant: 'other-body' }],
+  });
+  assert.equal(availableVariant.plugins[0].implemented, true);
+  assert.equal(availableVariant.plugins[0].implementation, 'other-js');
+  const wrongVersion = await surveyPPIUsage(game(), {
+    profile,
+    implementations: { fx: { name: 'default-body' } },
+    verified: [{ name: 'fx', version: 0x20002, sha256, variant: 'other-body' }],
+  });
+  assert.equal(wrongVersion.plugins[0].version, 0x20001);
+  assert.equal(wrongVersion.plugins[0].verified, false);
+  assert.equal(wrongVersion.plugins[0].implemented, true);
+  assert.equal(wrongVersion.plugins[0].implementation, 'default-body');
+  assert.deepEqual(wrongVersion.summary.unverifiedImplementations, [{ name: 'fx', sha256 }]);
+});
+
 test('offline PPI usage separates commands, examples, strings, controls and unknown names without reading media', async () => {
   const original = nativeParticleFixture({ version: 0x20001 }),
     digest = createHash('sha256').update(original).digest('hex');

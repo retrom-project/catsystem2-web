@@ -35,6 +35,10 @@ The report keeps separate evidence levels:
 - `plugins` distinguishes file-only, example-only and scene-command use. Name
   implementation availability and exact verified identity are separate fields;
   an implemented but unverified body appears in `unverifiedImplementations`.
+  Verification requires the raw ordinal-3 version, name and digest together.
+  A reviewed `variant` requires that variant's definition to be present; a
+  same-name default alone does not satisfy it. `implementation` records the
+  selected definition's name without executing any lifecycle callbacks.
 
 `--check` exits unsuccessfully for missing libraries/implementations, unresolved
 analysis or parse errors. This is an explicit offline check, not a new admission

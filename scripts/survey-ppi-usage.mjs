@@ -287,15 +287,23 @@ export async function surveyPPIUsage(
         continue;
       }
       const sha256 = hash(loaded.bytes),
-        key = ppiName(name);
+        key = ppiName(name),
+        version = ppiVersion(loaded.bytes),
+        reviewed = verified.find(
+          (row) => row.name === key && row.version === version && row.sha256 === sha256,
+        ),
+        definition = implementations[key],
+        implementation = reviewed?.variant ? definition?.variants?.[reviewed.variant] : definition;
       result.plugins.push({
         name: key,
         path: name,
         source: loaded.source,
         sha256,
-        version: ppiVersion(loaded.bytes),
-        implemented: Object.hasOwn(implementations, key),
-        verified: verified.some((row) => row.name === key && row.sha256 === sha256),
+        version,
+        implemented: Boolean(implementation),
+        verified: Boolean(reviewed),
+        variant: reviewed?.variant ?? null,
+        implementation: implementation?.name ?? null,
       });
     } catch (error) {
       result.errors.push({ source: name, reason: errorReason(error) });
