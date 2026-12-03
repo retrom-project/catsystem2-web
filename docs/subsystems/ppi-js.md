@@ -76,7 +76,8 @@ probe is used by the public host differential.
 ## Reviewed implementations
 
 The default JS registry contains the twelve reviewed NEKOPARA plugin names,
-happy 2.1, and the [four reviewed scene effects](ppi-scene-effects.md).
+happy 2.1, the [reviewed scene effects](ppi-scene-effects.md), and the
+[expression and spell families](ppi-expression-effects.md).
 Selection uses only the plugin basename; this is an implementation registry,
 not a game allowlist. Unknown versions continue under the warning policy.
 
