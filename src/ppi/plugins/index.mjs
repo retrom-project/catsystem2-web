@@ -5,6 +5,7 @@ import { paper } from './paper.mjs';
 import { sakura } from './sakura.mjs';
 import { fall_spark } from './fall-spark.mjs';
 import { dust } from './dust.mjs';
+import { spark, spark_ex } from './spark.mjs';
 import { modify } from './modify.mjs';
 import { hanabi } from './hanabi.mjs';
 import { rising3 } from './rising3.mjs';
@@ -35,6 +36,8 @@ const definitions = {
   sakura,
   fall_spark,
   dust,
+  spark,
+  spark_ex,
   modify,
   hanabi,
   rising3,

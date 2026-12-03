@@ -8,7 +8,7 @@ import { PPI_IMPLEMENTATIONS } from '../src/ppi/plugins/index.mjs';
 import { VERIFIED_PPI_VERSIONS } from '../src/ppi/verified-versions.mjs';
 
 const root = process.env.CATSYSTEM2_PPI_SCENE_FIXTURES;
-for (const [name, count, registers] of [
+for (const [name, count, registers, exits = false] of [
   ['modify', 200, [40, 70, 30]],
   ['hanabi', 600, [640, 360, 250, 5, 800, 0, 15]],
   ['rising3', 50, [480, 770, 0, 400, 1, 20, 480, -400, 0]],
@@ -17,6 +17,22 @@ for (const [name, count, registers] of [
   ['sakura', 400, [1, 10, 100, 600, 1]],
   ['fall_spark', 605, [5, 400, 25, 50, 5, 1, 1]],
   ['dust', 30, [640, 360, 30, 100]],
+  ['spark', 300, [130, 640, 880, 200, 2, 0]],
+  ['spark_ex', 600, [500, 640, 720, 900, 4]],
+  ['ring', 20, [5, 640, 360, 1, 500, 5, 1, 25]],
+  ['wc_aoi', 20, [5, 640, 360, 1, 500, 5, 1, 25]],
+  ['wc_dark', 30, [570, 220, 20, 40, 50, 1]],
+  ['wc_thunder', 4, [1, 480, 360, 400, 1, 1, 60], true],
+  ['wc_mirror', 40, [640, 360, 90, 30, 2, 1, 800, 200, 500, 120, 30, 10, 30, 1]],
+  ['wc_prism', 40, [640, 360, 90, 30, 2, 1, 800, 200, 500, 120, 30, 10, 30, 1]],
+  ['wc_roundy', 150, [640, 1010, 1200]],
+  ['wc_roundz', 120, [640, 1600, 1600]],
+  ['wc_slash', 100, [1200, 920, 1000, 640, 300, 0, -1000, 720, -1000, 110, 60, 0, 50, 130, 200, 1]],
+  [
+    'wc_steam',
+    50,
+    [30, 60, 60, 80, 100, 50, 200, 50, 40, 260, 180, 0, 570, 1050, 640, 50, 1, 0, 1, 0],
+  ],
 ]) {
   test(
     `${name} original identity enters the ordinary CST host and resumes its drawing bank`,
@@ -62,7 +78,17 @@ for (const [name, count, registers] of [
         let visible = false;
         for (let frame = 0; frame <= 90; frame++) {
           particles.update(frame);
-          if (frame % 10 === 0) {
+          if (frame === 10) {
+            restored = make();
+            await restored.restore(particles.snapshot());
+          }
+          if (frame === 11) {
+            restored.update(frame);
+            assert.deepEqual(restored.get(0).instance.records(), bank.instance.records());
+            restored.close();
+            restored = null;
+          }
+          if (frame % 10 === 0 && particles.get(0)) {
             const batch = await particles.drawBatch(bank);
             assert.ok(batch.geometry.length > 0);
             visible ||= batch.geometry.some((quad) => quad.vertices.some((v) => v.color >>> 24));
@@ -74,13 +100,13 @@ for (const [name, count, registers] of [
           initial,
           'frames change actual particle records',
         );
-        const saved = particles.snapshot();
-        restored = make();
-        await restored.restore(saved);
-        particles.update(91);
-        restored.update(91);
-        assert.deepEqual(restored.get(0).instance.records(), bank.instance.records());
-        await particles.command('particle3', ['0', 'stop']);
+        if (exits)
+          assert.equal(
+            particles.get(0),
+            null,
+            'the native Exit request releases its ordinary bank',
+          );
+        if (particles.get(0)) await particles.command('particle3', ['0', 'stop']);
         assert.equal(particles.get(0), null);
         assert.equal(particles.runtime.instances.size, 0);
         assert.equal(particles.runtime.modules.size, 0);
