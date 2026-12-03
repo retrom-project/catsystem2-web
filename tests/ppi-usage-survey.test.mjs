@@ -219,3 +219,30 @@ test('ambiguous mounts and global update archives cannot establish a KCS namespa
     assert.equal(report.unresolved[0].reason, 'KCS table namespace needs review');
   }
 });
+
+test('duplicate KCS names in distinct mounted tables require a qualified corpus pass', async () => {
+  const startup =
+      '<?xml version="1.0" encoding="Shift_JIS"?><document><INT><int00><name>kcs</name><int>kcs.int</int><ext>kcs</ext><dir>kcs</dir></int00><int01><name>mot</name><int>mot.int</int><ext>kcs</ext><dir>mot</dir></int01></INT></document>',
+    game = new GameFiles(
+      new Map([
+        ['startup.xml', new BlobFile(new Blob([bytes(startup)]))],
+        [
+          'kcs.int',
+          new BlobFile(new Blob([kif([['shared.kcs', kcsProgram([[59]], ['main-only'])]])])),
+        ],
+        [
+          'mot.int',
+          new BlobFile(new Blob([kif([['shared.kcs', kcsProgram([[59]], ['motion-only'])]])])),
+        ],
+      ]),
+    );
+  await game.open();
+  const report = await surveyPPIUsage(game, { profile, implementations: {} }),
+    unresolved = report.unresolved.find((row) => row.kind === 'kcs-shadowed-namespaces');
+  assert.equal(unresolved.source, 'shared.kcs');
+  assert.deepEqual(unresolved.contexts, [
+    { role: 'kcs', archive: 'kcs.int' },
+    { role: 'mot', archive: 'mot.int' },
+  ]);
+  assert.match(unresolved.reason, /qualified containers/);
+});
