@@ -27,6 +27,11 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     sha256: '384f720f7f2a061a5080c1d98d5015edc3f24bcc046d7272d1d29a1133446ae7',
   },
   {
+    name: 'em_angry',
+    version: 131073,
+    sha256: '5c0c3c13f28a46828d493be147e99597f1b74a078538d91930d70b44c3013c96',
+  },
+  {
     name: 'em_common',
     version: 131073,
     sha256: '0a2e3b242202e591593b8ab371ed8956bdc3fbdcb42a4c12f73af6d9ae8f98d2',
@@ -62,6 +67,11 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     sha256: '58bd95795fd711379de18e13084112069ea048a88e095052001bca279fdb8a4e',
   },
   {
+    name: 'em_note',
+    version: 131073,
+    sha256: '1694c7df3333180e9ee93cf533729604472c425f3c0ffb9121534ed000190695',
+  },
+  {
     name: 'em_notice',
     version: 131073,
     sha256: 'fa95fceeb172bd53894154f26820f0691f8d304613e9c432ad11b0b5e212fe03',
@@ -75,6 +85,11 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     name: 'em_question',
     version: 131074,
     sha256: 'de9de8d2b26be6e1896dd4d078eac461778cd15fe019497f5bf1cb240cbe741e',
+  },
+  {
+    name: 'em_question',
+    version: 131073,
+    sha256: 'f9c6468d0196fe58533b0a35a109f5c4a3ecc66b4775ac396c334cd180861a82',
   },
   {
     name: 'em_question_a',
@@ -105,6 +120,11 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     name: 'em_sweat',
     version: 131074,
     sha256: 'cb791b30afea7024ca4ef833a23977d2913edfa7a7cd630bb05c5a64b13e44b8',
+  },
+  {
+    name: 'em_sweat',
+    version: 131073,
+    sha256: 'f4d7ac621f9caa492842163251111522ce79243f1d84b62e3b3f6b504f3ebd3d',
   },
   {
     name: 'filmnoise',

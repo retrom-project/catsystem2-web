@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
-import { f, integer, delta, alpha, anchorOffset } from './common.mjs';
+import {
+  f,
+  integer,
+  delta,
+  alpha as whiteAlpha,
+  opacity as alpha,
+  anchorOffset,
+} from './common.mjs';
 import { spline, addPoint, prepareSpline, sampleSpline } from './spline.mjs';
 import { tails, initialTails } from './emote-symbols.mjs';
 export const em_sweat = {
@@ -23,7 +30,7 @@ export const em_sweat = {
     p.base.set([f(i.parameters.width * 0.5), f(i.parameters.height * 0.5), 0]);
     p.pos.set([r[0], r[1], 0]);
     p.scale.set([S, S, 1]);
-    alpha(p, 0);
+    whiteAlpha(p, 0);
     s.path = spline(2);
     addPoint(s.path, [r[0], r[1], 0]);
     addPoint(s.path, [r[0], f(r[1] + f(f(S * 150) * factor)), 0]);

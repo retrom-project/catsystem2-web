@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
-import { f, integer, delta, alpha, centeredQuad, anchorOffset } from './common.mjs';
+import {
+  f,
+  integer,
+  delta,
+  alpha as whiteAlpha,
+  opacity as alpha,
+  centeredQuad,
+  anchorOffset,
+} from './common.mjs';
 import {
   spline,
   clearSpline,
@@ -19,7 +27,7 @@ function reset(i, n) {
   for (let k = 0; k < 3; k++)
     v.durations[k] = integer(f(f(f(r() * f(s.durations[k])) * 0.5) + f(f(s.durations[k]) * 0.5)));
   p.rot.z = f(r() - 0.5);
-  alpha(p, 0);
+  whiteAlpha(p, 0);
   centeredQuad(p, i.parameters.width, i.parameters.height);
   p.pos.set([s.anchor[0], s.anchor[1], 0]);
   const d = f(f(s.size * 80) * s.factor),

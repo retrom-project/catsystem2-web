@@ -71,7 +71,7 @@ function withoutTypedAllocation(callback) {
 
 test('all twelve JS algorithms reproduce the frozen normal-engine DLL records and RNG exactly', async () => {
   assert.equal(baseline.controlWord, 0x7f);
-  assert.equal(Object.keys(PPI_IMPLEMENTATIONS).length, 12);
+  assert.equal(baseline.plugins.length, 12);
   for (const row of baseline.plugins) {
     const key = row.name.replace('.ppi', ''),
       known = VERIFIED_PPI_VERSIONS.find((p) => p.name === key);
