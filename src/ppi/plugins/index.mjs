@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 import { rain } from './rain.mjs';
+import { happy } from './happy.mjs';
+import { modify } from './modify.mjs';
+import { hanabi } from './hanabi.mjs';
+import { rising3 } from './rising3.mjs';
+import { spiral } from './spiral.mjs';
 import { filmnoise } from './filmnoise.mjs';
-import { em_angry, em_double, em_question, em_question_a } from './emote-symbols.mjs';
+import { em_angry, em_double, em_double_21, em_question, em_question_a } from './emote-symbols.mjs';
 import { em_sweat } from './emote-sweat.mjs';
 import { steam } from './steam.mjs';
 import { blur } from './blur.mjs';
@@ -17,6 +22,11 @@ import { wc_dark } from './wc-fields.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
   rain,
+  happy,
+  modify,
+  hanabi,
+  rising3,
+  spiral,
   asease,
   em_oko,
   warukira,
@@ -43,21 +53,26 @@ const definitions = {
   em_sweat,
   steam,
   em_angry,
-  em_double,
+  em_double: { ...em_double, variants: { 'em-double-2.1': em_double_21 } },
   em_question,
   em_question_a,
 };
 
 // The original constructors leave the private particle array absent until Init.
 // Reloading an already-active task can call Exec before an explicit start.
-export const PPI_IMPLEMENTATIONS = Object.fromEntries(
-  Object.entries(definitions).map(([name, definition]) => [
-    name,
-    {
-      ...definition,
-      exec(instance) {
-        if (instance.state.particles) definition.exec(instance);
-      },
+function guarded(definition) {
+  return {
+    ...definition,
+    ...(definition.variants && {
+      variants: Object.fromEntries(
+        Object.entries(definition.variants).map(([key, variant]) => [key, guarded(variant)]),
+      ),
+    }),
+    exec(instance) {
+      if (instance.state.particles) definition.exec(instance);
     },
-  ]),
+  };
+}
+export const PPI_IMPLEMENTATIONS = Object.fromEntries(
+  Object.entries(definitions).map(([name, definition]) => [name, guarded(definition)]),
 );
