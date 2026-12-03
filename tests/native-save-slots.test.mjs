@@ -211,6 +211,14 @@ for (const [profile, variable] of [
           new NativeGlobalStringsBridge(engine, world.globalStrings);
           world.nativeEngine = engine;
           world.nativeEngineLoading = Promise.resolve(engine);
+          // Script creation captures its Top's save directory separately from
+          // its later KCS context name. Author the directory before that capture.
+          const createTop = world.objects.factories.get(1);
+          world.objects.factories.set(1, async (...args) => {
+            const top = await createTop(...args);
+            top.caption = 'authored';
+            return top;
+          });
           await world.initialize('main.kcs');
           world.main.context.contextName = 'authored';
           world.main.context.contextNameBytes = encodeCP932('authored');

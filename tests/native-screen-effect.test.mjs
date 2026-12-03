@@ -12,6 +12,7 @@ import { KCSMachine, floatBits, readKCS } from '../src/kcs.mjs';
 import { NATIVE_UNWRITTEN_WORD } from '../src/native/engine-message.mjs';
 import { encodeCP932 } from '../src/kcs/strings.mjs';
 import { nativeRectangleDefinitions } from '../src/native/windows-rectangles.mjs';
+import { OriginalFESWorld } from './fixtures/original-fes-world.mjs';
 import { NativeWorld } from '../web/transitional-entry.mjs';
 import { NativeConfiguration } from '../src/native/config.mjs';
 import { ParticleRandom } from '../src/ppi/random.mjs';
@@ -39,7 +40,8 @@ function sdkWorld(exe, source = '') {
     virtualWidth: 64,
     virtualHeight: 48,
   });
-  return new NativeWorld({
+  const World = source ? OriginalFESWorld : NativeWorld;
+  return new World({
     game,
     images: {},
     host: {},
