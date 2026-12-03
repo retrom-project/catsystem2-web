@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 import { rain } from './rain.mjs';
 import { happy } from './happy.mjs';
+import { modify } from './modify.mjs';
+import { hanabi } from './hanabi.mjs';
+import { rising3 } from './rising3.mjs';
+import { spiral } from './spiral.mjs';
 import { filmnoise } from './filmnoise.mjs';
 import { em_angry, em_double, em_question, em_question_a } from './emote-symbols.mjs';
 import { em_sweat } from './emote-sweat.mjs';
@@ -12,6 +16,10 @@ import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
   rain,
   happy,
+  modify,
+  hanabi,
+  rising3,
+  spiral,
   filmnoise,
   em_note,
   cmnptcl,

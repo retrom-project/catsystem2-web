@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: MPL-2.0
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Particles } from '../src/particles.mjs';
+import { VERIFIED_PPI_VERSIONS } from '../src/ppi/verified-versions.mjs';
+
+const root = process.env.CATSYSTEM2_PPI_SCENE_FIXTURES;
+for (const [name, count, registers] of [
+  ['modify', 200, [40, 70, 30]],
+  ['hanabi', 600, [640, 360, 250, 5, 800, 0, 15]],
+  ['rising3', 50, [480, 770, 0, 400, 1, 20, 480, -400, 0]],
+  ['spiral', 300, [10, 640, 260, 250, 200, 5, 50, 80, 0]],
+]) {
+  test(
+    `${name} original identity enters the ordinary CST host and resumes its drawing bank`,
+    { skip: !root },
+    async () => {
+      const expected = VERIFIED_PPI_VERSIONS.find((entry) => entry.name === name),
+        bytes = new Uint8Array(await readFile(join(root, expected.sha256 + '.ppi')));
+      function make() {
+        const particles = new Particles(
+          { frame: 0, width: 1280, height: 720, emitters: {}, evaluate: Number },
+          {
+            game: {
+              has: (path) => [`ptclpi/${name}.ppi`, 'image/quad.hg3'].includes(path),
+              require: async (path) => {
+                assert.equal(path, `ptclpi/${name}.ppi`);
+                return bytes;
+              },
+            },
+            images: {
+              frame: async () => ({ width: 64, height: 32, rgba: new Uint8Array(64 * 32 * 4) }),
+            },
+          },
+        );
+        return particles;
+      }
+      const particles = make();
+      let restored;
+      try {
+        await particles.command('particle3', [
+          '0',
+          name,
+          'quad',
+          String(count),
+          '10000',
+          '-1',
+          ...registers.map(String),
+        ]);
+        const bank = particles.get(0);
+        assert.equal(bank.instance.pluginIdentity.sha256, expected.sha256);
+        assert.equal(bank.instance.pluginIdentity.version, expected.version);
+        assert.equal(bank.instance.module.implementation.name, name + '-js');
+        const initial = bank.instance.records().slice();
+        let visible = false;
+        for (let frame = 0; frame <= 90; frame++) {
+          particles.update(frame);
+          if (frame % 10 === 0) {
+            const batch = await particles.drawBatch(bank);
+            assert.ok(batch.geometry.length > 0);
+            visible ||= batch.geometry.some((quad) => quad.vertices.some((v) => v.color >>> 24));
+          }
+        }
+        assert.ok(visible, 'the ordinary bank produces nontransparent projected vertices');
+        assert.notDeepEqual(
+          bank.instance.records(),
+          initial,
+          'frames change actual particle records',
+        );
+        const saved = particles.snapshot();
+        restored = make();
+        await restored.restore(saved);
+        particles.update(91);
+        restored.update(91);
+        assert.deepEqual(restored.get(0).instance.records(), bank.instance.records());
+        await particles.command('particle3', ['0', 'stop']);
+        assert.equal(particles.get(0), null);
+        assert.equal(particles.runtime.instances.size, 0);
+        assert.equal(particles.runtime.modules.size, 0);
+      } finally {
+        restored?.close();
+        particles.close();
+      }
+    },
+  );
+}

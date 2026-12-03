@@ -67,7 +67,8 @@ probe is used by the public host differential.
 
 ## Reviewed implementations
 
-The default JS registry now contains the twelve reviewed NEKOPARA plugin names and happy 2.1.
+The default JS registry contains the twelve reviewed NEKOPARA plugin names,
+happy 2.1, and the [four reviewed scene effects](ppi-scene-effects.md).
 Selection uses only the plugin basename; this is an implementation registry,
 not a game allowlist. Unknown versions continue under the warning policy.
 
@@ -82,6 +83,8 @@ not a game allowlist. Unknown versions continue under the warning policy.
 | em_question / em_question_a | Distinct state machines, including the A build's permanent state3                              |
 | em_sweat                    | Hermite motion and fading trails                                                               |
 | happy                       | Random activation, directed velocity, angular drift and absolute-frame fade phases             |
+| modify / hanabi             | Leader/tail or radial emission, cached velocity and opacity phases                             |
+| rising3 / spiral            | Hermite trails, leader grouping, module counter and finite record reuse                        |
 | filmnoise                   | Flicker, scratch and noise record groups                                                       |
 | rain                        | Atlas selection, warm start, emission, velocity and lifetime                                   |
 | steam                       | Random emission line/path, warm start and alpha phases                                         |
