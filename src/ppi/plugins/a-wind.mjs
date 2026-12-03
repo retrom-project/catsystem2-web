@@ -1,15 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 import { f, integer, delta } from './common.mjs';
 import { multiplyX87Integer } from '../x87.mjs';
-import {
-  spline,
-  clearSpline,
-  addPoint,
-  prepareSpline,
-  sampleSpline,
-  normalize,
-} from './spline.mjs';
-import { trailGroups, trailOpacity, rotateTrailDirection, emitTrailSegment } from './trail.mjs';
+import { spline, addPoint, prepareSpline, sampleSpline } from './spline.mjs';
+import { trailGroups, trailOpacity, directedTrailPath, emitTrailSegment } from './trail.mjs';
 
 function reset(instance, group) {
   const { parameters, state, host } = instance,
@@ -27,37 +20,7 @@ function reset(instance, group) {
   node.tick = integer(multiplyX87Integer((config[2] + config[3]) | 0, host.frand()));
   node.phase = 0;
   node.previous = [...origin];
-  clearSpline(node.path);
-  node.pathLimit = 20;
-  addPoint(node.path, origin);
-  const x = f(f(host.frand() * config[7]) - config[6]),
-    randomY = f(host.frand() * config[9]),
-    y =
-      config[8] === 1
-        ? f(-f(randomY + f(0.05)))
-        : config[8] === 2
-          ? f(randomY - f(config[9] * 0.5))
-          : f(randomY + f(0.05)),
-    direction = [x, y, 0];
-  normalize(direction, ...direction, true);
-  let length = f(f(host.frand() * config[1]) + config[1]),
-    point = direction.map((value, axis) => f(origin[axis] + f(length * value)));
-  addPoint(node.path, point);
-  node.direction = point.map((value, axis) => f(value - origin[axis]));
-  normalize(node.direction, ...node.direction, true);
-  for (let k = 0; k < 4; k++) {
-    const minus = rotateTrailDirection(host, node.direction, -50),
-      plus = rotateTrailDirection(host, node.direction, 50),
-      rangeX = host.sqrt(host.pow(f(plus[0] - minus[0]), 2)),
-      nextX = f(f(f(host.frand() * rangeX) - f(rangeX * 0.5)) + node.direction[0]),
-      rangeY = host.sqrt(host.pow(f(plus[1] - minus[1]), 2)),
-      nextY = f(f(f(host.frand() * rangeY) - f(rangeY * 0.5)) + node.direction[1]);
-    normalize(direction, nextX, nextY, 0, true);
-    length = f(f(host.frand() * config[1]) + config[1]);
-    point = direction.map((value, axis) => f(f(length * value) + point[axis]));
-    addPoint(node.path, point);
-  }
-  prepareSpline(node.path, f((config[2] + config[3] + config[4]) | 0), config[5]);
+  directedTrailPath(instance, node, origin, config);
   head.pos.set(sampleSpline(node.path, f(node.tick)));
   for (const n of group.tails) {
     const tail = instance.particle(n),
