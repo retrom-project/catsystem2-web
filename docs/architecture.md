@@ -164,6 +164,8 @@ await player.dispose();
 - 宿主可用 `src/files.mjs` 的 `RangeFile(size, readAt, modifiedMs?)` 挂载只读文件。`readAt(offset, count, signal?)` 返回正好 `count` 字节的独占 `Uint8Array` 并转交所有权。
 - `GameFiles(files, { identity })` 可接收宿主已校验的内容身份（采用 `src/identity.mjs` 的排序路径、字节数与 4 MiB 分块 SHA-256 目录树算法）。宿主需在挂载期间保持源内容不变，再调用 `await game.open()` 解析已安装的 `.int` / `update*.int` 归档。
 - `.FWP` 是安装介质，不进入运行索引、覆盖、列表/启动别名或游戏根目录判断，其载荷不会被当作 KIF 打开。启动配置要求的挂载缺少已安装资源、且只有对应介质时，加载通过公开异常说明缺少的资源和正常安装后导入的操作。有效的同名 `.int`、正规更新资源或配置中的松散布局仍可供运行；未被挂载需求引用的可选介质不阻止启动。
+- 未提供宿主 identity 的目录、FileList 和开发 HTTP 入口，默认指纹沿用排序路径、长度与分块 SHA-256 算法，但排除物理 `.FWP` 的文件名和内容，因此加入、移除或替换安装介质不改变安装内容的身份，也不会为计算指纹读取介质。无 `.FWP` 输入的原哈希以及显式宿主 identity 契约保持不变。
+- 曾包含 `.FWP`、且由核心自行计算指纹的混合目录会得到新的安装内容身份：默认本地存档命名空间与即时检查点的 sourceIdentity 随之变化。旧数据保留，但不会自动发现或跨身份继承；核心不会为恢复旧身份重新读取介质。显式宿主 identity 与显式 storageNamespace 仍由宿主控制。原生 GAME_SAVE 可沿既有导出/导入流程由用户明确转移，不能据此自动合并不同游戏的数据。
 
 ### 离线模块预备、转码影片与存储隔离
 

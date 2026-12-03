@@ -425,6 +425,15 @@ async function readInstalledDialogue(game, expected) {
       expected,
       'ordinary KCS receives the actual CST dialogue',
     );
+    assert.equal(world.main.machine.string(1024), '', 'continuation waits for the next frame');
+    const frame = world.frame;
+    await world.tick();
+    assert.equal(world.frame, frame + 1);
+    assert.equal(
+      world.main.machine.string(1024),
+      `continued ${expected}`,
+      'ordinary frame advances KCS to the next actual CST dialogue',
+    );
   } finally {
     await world.close({ flushFiles: false });
   }
@@ -449,6 +458,87 @@ function installationFixture(extra) {
     ]);
   return { game: new GameFiles(input), reads, media };
 }
+
+function directoryFiles(input, reads) {
+  return [...input].map(([path, file]) => {
+    const local = new File([file], path.split('/').at(-1));
+    Object.defineProperty(local, 'webkitRelativePath', { value: `installed/${path}` });
+    if (/\.fwp$/i.test(path)) {
+      const slice = local.slice.bind(local),
+        arrayBuffer = local.arrayBuffer.bind(local);
+      local.slice = (...args) => {
+        reads.push([path, 'slice', ...args]);
+        return slice(...args);
+      };
+      local.arrayBuffer = (...args) => {
+        reads.push([path, 'arrayBuffer']);
+        return arrayBuffer(...args);
+      };
+    }
+    return local;
+  });
+}
+
+test('local directory startup and continuation fingerprint installed inputs without reading FWP', async () => {
+  const installed = [
+      ['startup.xml', Uint8Array.from(installationStartup)],
+      ['kcs.int', kif([['main.kcs', installedStoryMain]])],
+      ['scene.int', kif([['start.cst', installedScene('local directory story')]])],
+    ],
+    expected = await sourceIdentity(
+      new Map(installed.map(([name, bytes]) => [name, new BlobFile(new Blob([bytes]))])),
+    );
+  for (const media of [
+    [],
+    [['scene.int.FWP', kif([['start.cst', installedScene('uninstalled')]])]],
+    [['scene.int.FWP', ascii('changed installer payload')]],
+    [['other/OPTIONAL.FwP', ascii('renamed installer payload')]],
+  ]) {
+    const reads = [],
+      game = await GameFiles.fromFileList(directoryFiles([...installed, ...media], reads));
+    assert.equal(game.identity, undefined, 'the directory input supplies no host identity');
+    const identity = await game.fingerprint();
+    assert.deepEqual(reads, [], 'default identity must not read installation media');
+    assert.equal(identity, expected);
+    await readInstalledDialogue(game, 'local directory story');
+    assert.equal(await game.fingerprint(), expected, 'cached identity preserves the same inputs');
+    assert.deepEqual(reads, [], 'neither hashing nor ordinary VM startup reads FWP bytes');
+  }
+});
+
+test('local directory missing installed resources rejects before any FWP file read', async () => {
+  const reads = [],
+    files = directoryFiles(
+      [
+        ['startup.xml', Uint8Array.from(installationStartup)],
+        ['kcs.int', kif([['main.kcs', installedStoryMain]])],
+        ['scene.int.FWP', kif([['start.cst', installedScene('uninstalled')]])],
+      ],
+      reads,
+    );
+  await assert.rejects(
+    GameFiles.fromFileList(files),
+    /Missing installed.*scene\.int.*scene\.int\.FWP.*[Ii]nstall.*import/,
+  );
+  assert.deepEqual(reads, []);
+  await assert.rejects(
+    GameFiles.fromFileList(files.filter((file) => /\.fwp$/i.test(file.name))),
+    /Missing installed.*scene\.int.*scene\.int\.FWP/,
+  );
+  assert.deepEqual(reads, []);
+});
+
+test('explicit mounted identity remains authoritative beside FWP without hashing payloads', async () => {
+  const { game: source, reads } = installationFixture([
+      ['scene.int', kif([['start.cst', installedScene('host identity story')]])],
+    ]),
+    identity = 'a'.repeat(64),
+    game = new GameFiles(source.input, { identity });
+  await game.open();
+  assert.equal(await game.fingerprint(), identity);
+  await readInstalledDialogue(game, 'host identity story');
+  assert.deepEqual(reads, []);
+});
 
 test('GameFiles rejects missing installed scene.int before reading a valid FWP story', async () => {
   const { game, reads, media } = installationFixture([]),

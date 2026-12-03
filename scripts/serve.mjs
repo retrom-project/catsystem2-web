@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { nativeEntryGraph } from './check-native-entry.mjs';
 import { walk, NodeFile } from './node-files.mjs';
-import { sourceIdentity } from '../src/identity.mjs';
+import { GameFiles } from '../src/files.mjs';
 import { PPI_BACKEND_FILES } from '../oracle/ppi-backend-artifact.mjs';
 import { NATIVE_ZLIB_FILES } from '../src/native/zlib-artifact.mjs';
 import { NATIVE_FREETYPE_FILES } from '../src/native/freetype-artifact.mjs';
@@ -22,9 +22,9 @@ const gameRoot = option('--game') ? await realpath(option('--game')) : null;
 const gameFiles = gameRoot ? await walk(gameRoot) : [];
 const files = new Map(gameFiles.map((f) => [f.path, f]));
 const identity = gameRoot
-  ? await sourceIdentity(
+  ? await new GameFiles(
       new Map(gameFiles.map((f) => [f.path, new NodeFile(resolve(gameRoot, f.path), f.size)])),
-    )
+    ).fingerprint()
   : null;
 const mediaRoot = identity ? resolve(root, '.local/media', identity) : null;
 let mediaFiles = [];

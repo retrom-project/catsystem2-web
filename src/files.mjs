@@ -1282,7 +1282,9 @@ export class GameFiles {
   /** @returns {Promise<string>} */
   async fingerprint() {
     if (this.identity) return this.identity;
-    this.identityPromise ||= sourceIdentity(this.input);
+    this.identityPromise ||= sourceIdentity(
+      [...this.input].filter(([path]) => !isInstallationMediaPath(path)),
+    );
     this.identity = await this.identityPromise;
     return this.identity;
   }
