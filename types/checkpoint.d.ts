@@ -33,7 +33,7 @@ export interface SaveCompanion<TData = unknown> {
   info: SaveRecordInfo;
 }
 
-export type GameSaveFileKind = 'index' | 'scratch' | 'slot';
+export type GameSaveFileKind = 'index' | 'scratch' | 'slot' | 'preferences';
 
 export interface NativeFileTimes {
   createdMs?: number;

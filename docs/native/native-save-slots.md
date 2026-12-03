@@ -52,7 +52,7 @@ The status reports `busy` from the first read or serialization of a slot
 change until that operation finishes. Hosts can export once the slot and
 index files settle.
 `exportGameSave()` returns the slot files and their associated `savegen.dat`
-indexes while a slot is present. A save list can contain up to 4096 files and
+indexes and optional root `setup.xml` preferences while a slot is present. Preferences are validated as a native XML `document` with `GAME` and `CONFIG` sections, limited to 4 MiB, and applied by the normal startup owner before the guest runs. Arbitrary XML paths and nested `setup.xml` files are not accepted. A selection without preferences retains valid local account preferences in its isolated view; subsequent writes do not overwrite the account base. Preferences alone never create progress or advance `slotRevision`; once a slot exists, a preference change advances only the general revision for host synchronization. A save list can contain up to 4096 files and
 64 MiB of file bytes. CSS records are validated before the guest loads them.
 Each file can expand to 64 MiB and contain up to 262,144 CSS records. Together
 the files can expand to 256 MiB. Embedded hosts persist the returned file list

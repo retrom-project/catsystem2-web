@@ -117,7 +117,7 @@ export class NativeFileStorage {
       if (files === null)
         this.#gameSave = await NativeGameSaveProgress.fromLocal(this.store.records, signal);
       else {
-        const selected = await selectedGameSave(files, path, signal);
+        const selected = await selectedGameSave(files, path, signal, this.store.records);
         signal?.throwIfAborted();
         this.#selectedSave = new NativeGameSaveView(selected);
         this.#gameSave = new NativeGameSaveProgress(selected);
@@ -187,7 +187,7 @@ export class NativeFileStorage {
   #tracks(name) {
     if (!this.#gameSave) return false;
     const kind = gameSaveFileKind(name);
-    return kind === 'slot' || kind === 'index';
+    return kind === 'slot' || kind === 'index' || kind === 'preferences';
   }
   /**
    * @template T
