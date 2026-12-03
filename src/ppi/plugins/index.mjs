@@ -12,6 +12,7 @@ import { asease, em_oko, warukira, ohanaburst } from './emote-bursts.mjs';
 import { em_down, em_silent } from './emote-streaks.mjs';
 import { em_sigh, em_kyupin, kirakira } from './emote-trails.mjs';
 import { em_shy } from './emote-shy.mjs';
+import { ring, wc_aoi } from './wc-rings.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
   rain,
@@ -25,6 +26,8 @@ const definitions = {
   em_kyupin,
   kirakira,
   em_shy,
+  ring,
+  wc_aoi,
   filmnoise,
   em_note,
   em_notice,

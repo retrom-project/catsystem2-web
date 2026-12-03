@@ -8,14 +8,14 @@ import { em_double_21 } from '../src/ppi/plugins/emote-symbols.mjs';
 import { JSPluginRuntime } from '../src/ppi/js-runtime.mjs';
 import { nativeParticleFixture } from './fixtures/ppi-native-fixture.mjs';
 const goldens = await Promise.all(
-    ['ppi-comic-golden.json', 'ppi-comic-v21-golden.json'].map(async (name) =>
-      JSON.parse(await readFile(new URL('./fixtures/' + name, import.meta.url))),
+    ['ppi-comic-golden.json', 'ppi-comic-v21-golden.json', 'ppi-spell-golden.json'].map(
+      async (name) => JSON.parse(await readFile(new URL('./fixtures/' + name, import.meta.url))),
     ),
   ),
   hash = (x) => createHash('sha256').update(x).digest('hex');
 for (const plugin of goldens.flatMap((golden) => golden.plugins))
   for (const schedule of plugin.schedules)
-    test(`comic PPI original CW0x${plugin.floatingPointControl.toString(16)} output ${plugin.name}/${schedule.name}`, async () => {
+    test(`PPI original CW0x${plugin.floatingPointControl.toString(16)} output ${plugin.name}/${schedule.name}`, async () => {
       const registry =
         plugin.variant === 'em-double-2.1'
           ? new PPIRegistry({ implementations: { [plugin.name]: em_double_21 } })

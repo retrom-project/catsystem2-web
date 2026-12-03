@@ -152,6 +152,16 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     sha256: 'aaddc494561e30df9056908a162009b3879982a26b44049f36ae57ab70649948',
   },
   {
+    name: 'ring',
+    version: 131073,
+    sha256: '1bab19a92effece581e665a6a39c338a3829c070d10d18d3905dda7a23925a3a',
+  },
+  {
+    name: 'wc_aoi',
+    version: 131073,
+    sha256: '1bab19a92effece581e665a6a39c338a3829c070d10d18d3905dda7a23925a3a',
+  },
+  {
     name: 'steam',
     version: 131073,
     sha256: '940362f102707ae6098ea8517d1f7940e6499dbf62e9369050100b5158e989bd',
