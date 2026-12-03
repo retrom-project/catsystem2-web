@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import { rain } from './rain.mjs';
+import { energy } from './energy.mjs';
 import { happy } from './happy.mjs';
 import { modify } from './modify.mjs';
 import { hanabi } from './hanabi.mjs';
@@ -34,6 +35,8 @@ import { a_080102, a_080101 } from './numeric-radial.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
   rain,
+  energy,
+  wc_energy: energy,
   happy,
   modify,
   hanabi,

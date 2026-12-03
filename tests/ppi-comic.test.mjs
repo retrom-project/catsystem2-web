@@ -14,6 +14,7 @@ const goldens = await Promise.all(
       'ppi-comic-v21-golden.json',
       'ppi-spell-golden.json',
       'ppi-numeric-golden.json',
+      'ppi-geometry-golden.json',
     ].map(async (name) =>
       JSON.parse(await readFile(new URL('./fixtures/' + name, import.meta.url))),
     ),
