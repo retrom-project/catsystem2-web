@@ -282,3 +282,58 @@ test('duplicate KCS names in distinct mounted tables require a qualified corpus 
   ]);
   assert.match(unresolved.reason, /qualified containers/);
 });
+
+test('global updates inherit only a unique existing logical KCS member namespace', async () => {
+  const startup = bytes(
+    '<?xml version="1.0" encoding="Shift_JIS"?><document><INT><int00><name>kcs</name><int>script.int</int><ext>kcs</ext><dir>script</dir></int00><int01><name>mot</name><int>motion.int</int><ext>kcs</ext><dir>motion</dir></int01></INT></document>',
+  );
+  const game = new GameFiles(
+    new Map([
+      ['startup.xml', new BlobFile(new Blob([startup]))],
+      [
+        'script.int',
+        new BlobFile(
+          new Blob([
+            kif([
+              ['Main.KCS', kcsProgram([[59]])],
+              ['shared.kcs', kcsProgram([[59]])],
+            ]),
+          ]),
+        ),
+      ],
+      [
+        'motion.int',
+        new BlobFile(
+          new Blob([
+            kif([
+              ['Move.KCS', kcsProgram([[59]])],
+              ['shared.kcs', kcsProgram([[59]])],
+            ]),
+          ]),
+        ),
+      ],
+      [
+        'UPDATE04.INT',
+        new BlobFile(
+          new Blob([
+            kif(
+              ['main.kcs', 'move.kcs', 'shared.kcs', 'new.kcs'].map((name) => [
+                name,
+                kcsProgram([[59]]),
+              ]),
+            ),
+          ]),
+        ),
+      ],
+    ]),
+  );
+  await game.open();
+  const report = await surveyPPIUsage(game, { profile, implementations: {} }),
+    script = (name) => report.scripts.find((s) => s.name.toLowerCase() === name);
+  assert.equal(script('main.kcs').source.path, 'UPDATE04.INT');
+  assert.equal(script('main.kcs').table, 'main');
+  assert.equal(script('move.kcs').table, 'generic');
+  assert.equal(script('main.kcs').tableBasis, 'unique-overridden-startup-member');
+  assert.equal(script('shared.kcs').table, 'needs-review');
+  assert.equal(script('new.kcs').table, 'needs-review');
+});

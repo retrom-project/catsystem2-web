@@ -189,7 +189,7 @@ export function inspectParticleCST(lines, source) {
 function hitInfo(hit) {
   return hit ? { path: hit.path, offset: hit.offset, size: hit.size } : null;
 }
-function kcsContainer(game, path) {
+function kcsContainer(game, path, name) {
   const normalize = (value) => value.replaceAll('\\', '/').toLowerCase(),
     source = normalize(path),
     roles = new Set();
@@ -205,7 +205,26 @@ function kcsContainer(game, path) {
   // A global update archive can replace all three namespaces. Its physical
   // filename does not identify the caller, even when it contains main scripts.
   if (roles.size > 1) return { container: '', basis: 'ambiguous-startup-mount-role' };
-  return { container: path, basis: 'physical-container-name' };
+  const member = normalize(name),
+    override = game.nativeSearch?.overrides?.find(
+      (archive) => normalize(archive.entries.get(member)?.path ?? '') === source,
+    ),
+    contexts = [];
+  if (override)
+    for (const entry of game.nativeResources?.entries ?? []) {
+      if (!['kcs', 'mot', 'ptcl'].includes(entry.name.toLowerCase())) continue;
+      const archive = game.nativeSearch.archives.get(normalize(entry.archive));
+      if (archive?.entries.has(member))
+        contexts.push({ role: entry.name.toLowerCase(), archive: entry.archive });
+    }
+  const inheritedRoles = new Set(contexts.map((row) => row.role));
+  if (inheritedRoles.size === 1)
+    return {
+      container: `${[...inheritedRoles][0]}.int`,
+      basis: 'unique-overridden-startup-member',
+      contexts,
+    };
+  return { container: path, basis: 'physical-container-name', contexts };
 }
 function shadowedKCSNamespaces(game) {
   const members = new Map();
@@ -331,7 +350,7 @@ export async function surveyPPIUsage(
         } else if (kind === 'fes' || kind === 'h')
           texts.set(name.toLowerCase(), await readFES(loaded.bytes));
         else {
-          const namespace = kcsContainer(game, loaded.source?.path ?? name),
+          const namespace = kcsContainer(game, loaded.source?.path ?? name, name),
             inspection = await inspectKCS(loaded.bytes, namespace.container),
             table = inspection.table;
           for (const call of inspection.calls) {
@@ -362,6 +381,7 @@ export async function surveyPPIUsage(
             });
           script.table = table;
           script.tableBasis = namespace.basis;
+          if (namespace.contexts?.length) script.tableContexts = namespace.contexts;
         }
       } catch (error) {
         result.errors.push({ source: name, reason: errorReason(error) });
