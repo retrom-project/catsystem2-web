@@ -51,6 +51,7 @@ test(
         call = (id, args) => world.runtime.native('main', id, args, m, task),
         platform = await world.getNativeFeature('graphics-platform'),
         p = world.nativeEngine.process;
+      await platform.ensureRenderer();
       m.bytes(256, 24).fill(0xa5);
       assert.deepEqual(await call(8, [256, 260]), { control: 2 });
       assert.deepEqual([m.load(256), m.load(260), m.load(264)], [640, 480, 0xa5a5a5a5]);
@@ -61,6 +62,7 @@ test(
       );
       assert.equal(world.graphics.cameraNear, 1000);
       await call(12, [floatBits(750)]);
+      world.graphics.synchronizeView();
       assert.equal(p.load(platform.refs.manager + 224), floatBits(750));
       assert.equal(world.graphics.projection().cameraNear, 750);
       p.store(platform.refs.manager + 224, floatBits(123));
@@ -96,6 +98,7 @@ test(
         projected,
       );
       fresh.graphics.cameraNear = 500;
+      fresh.graphics.synchronizeView();
       assert.equal(fresh.nativeEngine.process.load(platform.refs.manager + 224), floatBits(500));
       assert.equal(world.graphics.cameraNear, 750);
       await fresh.runtime.native('main', 8, [128, 128], fresh.main.machine, fresh.main);
