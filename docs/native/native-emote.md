@@ -172,3 +172,27 @@ observed behavior, including busy timing and retained output after Skip.
 World restore retains each M2 graph's render order and the next allocation sequence
 before advancing a frame. Dormant task shells restore their owner mapping and saved
 graph without consuming new render orders; normal task creation still allocates one.
+
+Main1055–1061 implement the separately declared `emodef` family. Main1055 loads
+`config.int/emodef.xml` and its character/pose XML tables through ordinary resource
+priority. Tables belong to the calling Script, survive its existing context
+checkpoint, and are discarded with that Script. Reload replaces the vectors;
+an absent or invalid document retains the previous scalar texture scale and stop
+label, matching the native loader's clearing order.
+
+Main1056 formats the emotion name, selects a size by ID, adds caller corrections
+to the emotion position, and applies signed 32-bit percentage arithmetic. Small
+textures are selected only below scale 50 when the definition enables them; their
+output scale doubles. A missing size/name clears X/Y, preserves the caller's scale
+word, and writes `dummy`. Main1057 counts entries, Main1058/1059 read their name
+and label by zero-based vector index, Main1060 reads the stop label, and Main1061
+looks up a character/pose/emotion ID tuple's correction. Name matching is exact;
+XML sequence gaps terminate each table. Outputs use native CP932 strings.
+
+This implementation uses existing semantic registrations and does not infer an
+ABI from a slot number. Main1062 is a separate language-path substitution operation
+and retains its earlier behavior; it is not an emotion-definition release call.
+Portable ordinary-VM tests cover loading, resolution, missing results, Script
+isolation, reload and cold runtime checkpoints. The optional
+`CATSYSTEM2_EMODEF_EXE` test checks the original resolver and queries in the
+identified private 2.6.1.90 executable; that binary is not shipped.

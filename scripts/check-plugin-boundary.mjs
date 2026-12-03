@@ -141,6 +141,7 @@ const PLUGIN_MODULES = Object.freeze([
   'src/native/emote-owner.mjs',
   'src/native/emote-task.mjs',
   'src/native/emote.mjs',
+  'src/native/emotion-definition.mjs',
   'src/ppi/host.mjs',
   'src/ppi/js-runtime.mjs',
   'src/ppi/matrix.mjs',

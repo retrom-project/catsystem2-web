@@ -106,6 +106,7 @@ import {
 } from './profile.mjs';
 import { normalizeNarrowEncoding } from './data-text.mjs';
 import { nativeCategoryFilename, readNativeResource } from './resource-file.mjs';
+import { installNativeEmotionDefinitions } from './emotion-definition.mjs';
 import { EffekseerWorld, EFFEKSEER_FRAME_EXECUTOR } from '../effekseer/world.mjs';
 
 const MAX_SOUND_PROBE_BYTES = 256 * 1024;
@@ -550,35 +551,7 @@ export class NativeWorld {
         this.window.post(0x468);
         return nativeReply(2);
       });
-    const writeEmodefString = (machine, address, text) => {
-      if (!address) return;
-      try {
-        const bytes = new TextEncoder().encode(`${text}\0`);
-        machine.region(address >>> 0, bytes.length);
-        machine.write(address >>> 0, bytes);
-      } catch {
-        /* Unmapped destination pointer matches native null-checked copy. */
-      }
-    };
-    this.runtime.register('main', 0x41f, () => nativeReply(2));
-    this.runtime.register('main', 0x420, (args, machine) => {
-      writeEmodefString(machine, args[7] ?? 0, 'dummy');
-      return nativeReply(2);
-    });
-    this.runtime.register('main', 0x421, () => nativeReply(1, 0));
-    this.runtime.register('main', 0x422, (args, machine) => {
-      writeEmodefString(machine, args[1] ?? 0, '');
-      return nativeReply(2);
-    });
-    this.runtime.register('main', 0x423, (args, machine) => {
-      writeEmodefString(machine, args[1] ?? 0, '');
-      return nativeReply(2);
-    });
-    this.runtime.register('main', 0x424, (args, machine) => {
-      writeEmodefString(machine, args[0] ?? 0, '');
-      return nativeReply(2);
-    });
-    this.runtime.register('main', 0x425, () => nativeReply(2));
+    installNativeEmotionDefinitions(this);
     this.runtime.register('main', 0x426, () => nativeReply(2));
     this.runtime.register('main', 0x432, (_args, _machine, task) => {
       const record = this.objects.objects.get(task.id);
