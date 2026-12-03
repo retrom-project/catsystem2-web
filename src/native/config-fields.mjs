@@ -203,7 +203,9 @@ export class NativeConfigurationFields {
       title: nativeABIBehavior(profile, 'configuration.defaults.title'),
       touch: 0,
     };
+    this.tts = abi.sound.textToSpeech ? { id: '', speed: 1, tone: 0 } : undefined;
     this.scene = {
+      ...(abi.sound.textToSpeech ? { useJtalk: 0 } : {}),
       textFrame: 5,
       autoSelect: 0,
       staticLog: 0,
@@ -589,6 +591,13 @@ export class NativeConfigurationFields {
     }
   }
   applyObjectPreferences(root) {
+    if (this.tts) {
+      this.tts.id = text(root, 'TTS/id', this.tts.id);
+      for (const field of ['speed', 'tone']) {
+        const value = node(root, `TTS/${field}`)?.text;
+        if (value !== undefined) this.tts[field] = f(parseFloat(value) || 0);
+      }
+    }
     this.configType = integer(root, 'CONFIG/type', this.configType);
     for (const [field, path] of [
       ['name', 'face'],
@@ -637,10 +646,19 @@ export class NativeConfigurationFields {
       this.window.active = integer(root, 'GAME/always_active', this.window.active);
     if (this.abi.configuration.sceneAnimation)
       this.scene.animation = integer(root, 'GAME/enable_scene_anm', this.scene.animation);
+    if (this.abi.sound.textToSpeech)
+      this.scene.useJtalk = integer(root, 'GAME/use_jtalk', this.scene.useJtalk);
   }
   getField(name) {
     if (name === 'font.shadow') return this.style.subarray(0, 3);
     if (name === 'application.title') return this.application.title;
+    if (
+      typeof name === 'string' &&
+      name.startsWith('tts.') &&
+      this.tts &&
+      Object.hasOwn(this.tts, name.slice(4))
+    )
+      return this.tts[name.slice(4)];
     const [family, field, extra] = String(name).split('.');
     if (extra) return undefined;
     if (
@@ -666,7 +684,8 @@ export class NativeConfigurationFields {
   setField(name, value) {
     if (this.getField(name) === undefined) return false;
     const [family, field] = name.split('.');
-    if (name === 'application.title') this.application.title = String(value);
+    if (family === 'tts') this.tts[field] = field === 'id' ? String(value) : f(Number(value));
+    else if (name === 'application.title') this.application.title = String(value);
     else if (name === 'font.shadow') {
       if (value.length !== 3) throw new Error('Native font shadow requires three words');
       this.style.set(value, 0);
@@ -720,6 +739,7 @@ export class NativeConfigurationFields {
           'd3d',
           'paths',
           'application',
+          ...(this.tts ? ['tts'] : []),
         ].map((name) => [name, structuredClone(this[name])]),
       ),
     };
@@ -747,6 +767,7 @@ export class NativeConfigurationFields {
       'd3d',
       'paths',
       'application',
+      ...(this.tts ? ['tts'] : []),
     ])
       if (this[name]) Object.assign(this[name], structuredClone(state[name]));
   }

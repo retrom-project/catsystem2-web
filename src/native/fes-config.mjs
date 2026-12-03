@@ -55,6 +55,7 @@ const scalarFields = Object.freeze({
   lang_text_sub: 'language.sub',
   activewindow: 'window.active',
   enable_sceneanm: 'scene.animation',
+  use_jtalk: 'scene.useJtalk',
 });
 const gameFields = new Set([
   'ctrlmode',
@@ -86,15 +87,24 @@ const write = (bytes, index, value) =>
   );
 
 export class NativeFESConfiguration {
-  constructor({ configuration, languages = () => [], isWindow, emit, changed, m2 } = {}) {
+  constructor({
+    configuration,
+    languages = () => [],
+    isWindow,
+    emit,
+    changed,
+    m2,
+    textToSpeech,
+  } = {}) {
     this.abi = nativeABI(configuration?.profile);
-    Object.assign(this, { configuration, languages, isWindow, emit, changed, m2 });
+    Object.assign(this, { configuration, languages, isWindow, emit, changed, m2, textToSpeech });
   }
   recognized(name) {
     const field = this.blockField(name),
       volume = volumeFields.indexOf(name);
     return (
       FES_CONFIGURATION_FIELDS.includes(name) &&
+      (name !== 'use_jtalk' || (this.textToSpeech?.() ?? this.abi.sound.textToSpeech)) &&
       (this.abi.configuration.extendedPreferences || !gameFields.has(name)) &&
       (volume < 5 || this.configuration.voiceLayout.muteWord !== null) &&
       (!field || field[1] * 4 < this.configuration.blocks[field[0]].length)

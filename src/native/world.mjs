@@ -99,7 +99,11 @@ import { initializeNativeStartupInputs, initializeNativeStartupSound } from './s
 import { NativeDispatchContext } from './dispatch-context.mjs';
 import { createEffekseerTask } from '../effekseer/task.mjs';
 import { binaryIdentity } from '../identity.mjs';
-import { nativeModuleMetadata, nativeFESCommonHeadsForExecutable } from './profile.mjs';
+import {
+  nativeModuleMetadata,
+  nativeFESCommonHeadsForExecutable,
+  nativeTextToSpeechForExecutable,
+} from './profile.mjs';
 import { normalizeNarrowEncoding } from './data-text.mjs';
 import { nativeCategoryFilename, readNativeResource } from './resource-file.mjs';
 import { EffekseerWorld, EFFEKSEER_FRAME_EXECUTOR } from '../effekseer/world.mjs';
@@ -158,6 +162,7 @@ export class NativeWorld {
       prepareSceneWorkers,
       sceneWorkers,
     });
+    this.textToSpeech = nativeTextToSpeechForExecutable(profile, bootstrapOwner?.executable);
     this.calculations = { matrix: new Uint8Array(64) };
     this.fesCommonHeads = nativeFESCommonHeadsForExecutable(profile, bootstrapOwner?.executable);
     if (nativeABI(profile).motion?.currentMatrixFallback)
@@ -322,6 +327,7 @@ export class NativeWorld {
     this.preferencesName = 'setup.xml';
     this.configurationFlush = null;
     this.fesConfiguration = new NativeFESConfiguration({
+      textToSpeech: () => this.textToSpeech,
       configuration,
       languages: () => configuration.language?.entries || [],
       isWindow: () => {
@@ -1400,6 +1406,7 @@ export class NativeWorld {
       for (const retained of this.#closingInputs.values()) retained.releaseIdentity();
       this.#closingInputs = null;
     }
+    await attempt(() => this.sound.speech.close());
     await attempt(() => this.text.close());
     if (flushFiles) await attempt(() => this.flushConfiguration());
     await attempt(() => this.runtime.services.files.closeAll({ flush: flushFiles }));

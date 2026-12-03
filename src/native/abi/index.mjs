@@ -517,6 +517,7 @@ function deriveModernABI(
     blockSizes = null,
     extraDeclared = [],
     cameraMessages = null,
+    textToSpeech = false,
   },
 ) {
   const configuration = {
@@ -534,7 +535,11 @@ function deriveModernABI(
     engineVersion,
     executableSha256,
     configuration,
-    sound: { ...base.sound, sameIdAllowsUnconfiguredSoundTree: true },
+    sound: {
+      ...base.sound,
+      sameIdAllowsUnconfiguredSoundTree: true,
+      ...(textToSpeech ? { textToSpeech: true } : {}),
+    },
     graphics: cameraMessages ? { ...base.graphics, cameraMessages } : base.graphics,
     ...(mainCount >= 1083 ? { displayLog: { blockRecordWords: 8 } } : {}),
     layouts,
@@ -706,6 +711,7 @@ const engine90 = deriveModernABI(engine76, {
     ...modernLanguageSelectionExtraDeclared,
   ],
   cameraMessages: engine90CameraMessages,
+  textToSpeech: true,
 });
 
 const engine92 = deriveModernABI(engine76, {
@@ -723,6 +729,7 @@ const engine92 = deriveModernABI(engine76, {
     ...modernDisplayLogExtraDeclared,
   ],
   cameraMessages: engine92CameraMessages,
+  textToSpeech: true,
 });
 
 function deriveEngine63FamilyABI({

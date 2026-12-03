@@ -478,6 +478,7 @@ export interface NativeABIInput {
 }
 
 export interface NativeABISound {
+  readonly textToSpeech?: boolean;
   readonly m2LevelArrayMessage?: number;
   readonly legacyTypes: readonly string[];
   readonly legacyVolumeAliases: Readonly<Record<string, number>>;

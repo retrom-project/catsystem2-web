@@ -72,3 +72,36 @@ Original binaries, dictionaries, models and raw waveform evidence remain in
 ignored local storage. Exact PCM comparison and browser backend tests do not
 by themselves establish naturally reached settings, gameplay or Retrom
 Product Launch behavior; those belong to the caller's integration tests.
+
+## Game text streams
+
+The reviewed late-engine sound contract uses Main 1070–1073 to format UTF-8
+text and dispatch sound records 225–227. These records carry the bank/group,
+optional decoder-prefix milliseconds and a pointer to text at byte 288. The
+original stream converts UTF-8 to CP932 before synthesis, queries the WAVE
+format separately, and reads signed-16 mono PCM through the stream method.
+
+`NativeTextToSpeech` reads `APP/ttstable` from the immutable startup document.
+The table supplies the physical dictionary directory, default model ID, model
+paths and dB gain. `TTS/id`, `TTS/speed` and `TTS/tone` preferences select the
+model, float32 speed ratio and pitch in semitones. Missing models or dictionaries
+fail the load; another model is never substituted. Table paths retain native
+backslash semantics, while dictionary and model files use physical mounted-file
+reads, matching the original DLL's file input.
+
+FES `getconf`/`setconf use_jtalk` and `GAME/use_jtalk` preferences default to zero.
+Disabled calls perform no dictionary/model reads or backend initialization.
+Switching off prevents subsequent synthesis; ordinary sound controls continue
+to govern an already loaded voice. Generated PCM has a sound-bank owner outside
+the file-preload LRU. Release, stop during synthesis and World teardown invalidate
+pending attachment. Checkpoints retain text, model path and synthesis parameters,
+then regenerate the same source PCM before restoring audio position and queues;
+no DLL/WASM pointer, worker or waveform is serialized.
+
+The newly recovered behavior currently uses the verified executable contract.
+A same-version structural fallback or a longer native table does not grant it.
+Relocatable producer/consumer candidates remain offline until the connected
+receiver and loader contract is sufficiently proved; missing evidence retains
+the prior dispatch. The original Windows voice-selection dialog is not replaced
+by a new browser menu. Existing native preferences still select reviewed table
+rows, including their ordinary missing-model result.

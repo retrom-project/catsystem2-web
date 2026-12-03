@@ -119,6 +119,7 @@ const MEDIA_MODULES = Object.freeze([
   'src/native/legacy-text-state.mjs',
   'src/native/text-config.mjs',
   'src/native/text-core.mjs',
+  'src/native/text-to-speech.mjs',
   'src/native/text-layout.mjs',
   'src/native/text-legacy.mjs',
   'src/native/text-log.mjs',

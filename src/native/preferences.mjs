@@ -178,6 +178,9 @@ function objects(configuration, extended) {
       }),
     ),
     node('GAME', [
+      ...(configuration.fields.abi.sound.textToSpeech
+        ? fields(configuration, [['use_jtalk', 'scene.useJtalk']])
+        : []),
       ...(extended
         ? fields(configuration, [
             ['enable_scene_anm', 'scene.animation'],
@@ -250,6 +253,15 @@ function objects(configuration, extended) {
         ['face', 'font.name'],
       ]),
     ]),
+    ...(configuration.fields.tts
+      ? [
+          node('TTS', [
+            leaf('tone', configuration.fields.tts.tone.toFixed(6)),
+            leaf('speed', configuration.fields.tts.speed.toFixed(6)),
+            leaf('id', configuration.fields.tts.id),
+          ]),
+        ]
+      : []),
     node('CONFIG', fields(configuration, [['type', 'configuration.type']])),
   ];
 }

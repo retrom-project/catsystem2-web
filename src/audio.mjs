@@ -160,6 +160,7 @@ export class AudioMixer {
     this.deferPlayback = deferPlayback;
     this.channels = new Map();
     this.buffers = new Map();
+    this.ownedPCM = new Map();
     this.pending = new Map();
     this.generations = new Map();
     this.groups = {};
@@ -278,6 +279,7 @@ export class AudioMixer {
   }
   async buffer(name) {
     name = name.toLowerCase();
+    if (this.ownedPCM.has(name)) return this.ownedPCM.get(name);
     if (this.buffers.has(name)) {
       const b = this.buffers.get(name);
       this.buffers.delete(name);
@@ -293,6 +295,41 @@ export class AudioMixer {
         })().finally(() => this.pending.delete(name)),
       );
     return this.pending.get(name);
+  }
+  registerNativePCM(name, { pcm16, channels, sampleRate }) {
+    if (
+      typeof name !== 'string' ||
+      !name.startsWith('\0native-speech:') ||
+      !(pcm16 instanceof Int16Array) ||
+      channels !== 1 ||
+      !Number.isInteger(sampleRate) ||
+      sampleRate < 1 ||
+      !pcm16.length
+    )
+      throw new Error('Invalid native speech PCM source');
+    const bytes = new Uint8Array(pcm16.length * 2),
+      view = new DataView(bytes.buffer);
+    for (let index = 0; index < pcm16.length; index++) view.setInt16(index * 2, pcm16[index], true);
+    const pcm = { pcm: bytes, channels, sampleRate, bitsPerSample: 16, precision: 'source-pcm' },
+      buffer = this.pcmBuffer(pcm),
+      metadata = {
+        codec: 'wav',
+        formatTag: 1,
+        channels,
+        sampleRate,
+        bitsPerSample: 16,
+        pcmBytes: bytes.length,
+        sampleFrames: pcm16.length,
+        durationSeconds: pcm16.length / sampleRate,
+      };
+    this.sourceRates.set(buffer, sampleRate);
+    this.sourceMetadata.set(buffer, metadata);
+    this.pcmSources.set(buffer, pcm);
+    this.ownedPCM.set(name, buffer);
+    return { buffer, metadata };
+  }
+  releaseNativePCM(name) {
+    this.ownedPCM.delete(name);
   }
   async preload(name) {
     const buffer = await this.buffer(name);
@@ -1487,6 +1524,7 @@ export class AudioMixer {
   async dispose() {
     this.stopAll();
     this.buffers.clear();
+    this.ownedPCM.clear();
     this.nativeDecoderBuffers.clear();
     await this.context.close();
   }

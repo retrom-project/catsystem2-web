@@ -622,6 +622,21 @@ export function nativeM2LevelMessageForExecutable(profile, executable) {
 }
 
 /**
+ * Newly recovered text-stream semantics belong to the verified executable's
+ * contract. Unknown same-version/table shapes retain their previous behavior.
+ * Profile-only clients explicitly supply that verified ABI contract.
+ * @param {string} profile
+ * @param {import('../../types/engine.d.ts').NativeExecutableBytes | null | undefined} executable
+ */
+export function nativeTextToSpeechForExecutable(profile, executable) {
+  if (!nativeABI(profile).sound.textToSpeech) return false;
+  return (
+    !executable ||
+    Boolean(executable.sha256 && reviewedBuildRecord(executable.sha256)?.profile === profile)
+  );
+}
+
+/**
  * @param {string} sha256
  * @returns {{ profile: string; narrowEncoding: NarrowEncoding; localized: boolean } | null}
  */
