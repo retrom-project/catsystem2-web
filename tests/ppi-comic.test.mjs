@@ -14,6 +14,7 @@ const goldens = await Promise.all(
       'ppi-comic-v21-golden.json',
       'ppi-spell-golden.json',
       'ppi-numeric-golden.json',
+      'ppi-geometry-golden.json',
     ].map(async (name) =>
       JSON.parse(await readFile(new URL('./fixtures/' + name, import.meta.url))),
     ),
@@ -47,6 +48,10 @@ for (const plugin of goldens.flatMap((golden) => golden.plugins))
           active: p.active,
           blendMode: p.blendMode,
           ...(plugin.captureZShifts && { zShifts: [...p.zShifts] }),
+          ...(plugin.captureDrawStates && {
+            renderStates: [...p.renderStates],
+            samplerStates: [...p.samplerStates],
+          }),
         });
         assert.deepEqual(read(), schedule.initial, 'Init output');
         for (const [index, frame] of schedule.frames.entries()) {
@@ -59,6 +64,7 @@ for (const plugin of goldens.flatMap((golden) => golden.plugins))
               view.setFloat32(n * 148 + 16, 0.125, true);
             }
           }
+          if (schedule.registerEdits?.[index]) p.setRegisters(schedule.registerEdits[index]);
           p.update(frame);
           assert.deepEqual(read(), schedule.expected[index], `Exec ${index}, frame${frame}`);
         }

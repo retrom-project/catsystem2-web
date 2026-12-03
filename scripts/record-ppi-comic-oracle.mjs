@@ -42,6 +42,10 @@ for (const plugin of fixture.plugins) {
         active: instance.active,
         blendMode: instance.blendMode,
         ...(plugin.captureZShifts && { zShifts: [...instance.zShifts] }),
+        ...(plugin.captureDrawStates && {
+          renderStates: [...instance.renderStates],
+          samplerStates: [...instance.samplerStates],
+        }),
       });
       schedule.initial = sample();
       schedule.expected = [];
@@ -56,6 +60,7 @@ for (const plugin of fixture.plugins) {
           }
           instance.process.write(instance.particleAddress, data);
         }
+        if (schedule.registerEdits?.[index]) instance.setRegisters(schedule.registerEdits[index]);
         instance.update(frame);
         schedule.expected.push(sample());
       }

@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 import { rain, rain_line } from './rain.mjs';
+import { energy } from './energy.mjs';
+import { dark_tri } from './dark-tri.mjs';
+import { digi, digiring } from './digi.mjs';
+import { protect } from './protect.mjs';
+import { radiate } from './radiate.mjs';
 import { happy } from './happy.mjs';
 import { paper } from './paper.mjs';
 import { sakura } from './sakura.mjs';
@@ -47,6 +52,13 @@ import { a_080102, a_080101 } from './numeric-radial.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
   rain: { ...rain, variants: { 'rain-origin-scale': rain_line } },
+  energy,
+  dark_tri,
+  digi,
+  digiring,
+  protect,
+  radiate,
+  wc_energy: energy,
   happy,
   paper,
   sakura,

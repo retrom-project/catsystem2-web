@@ -92,12 +92,37 @@ emission rather than transferring it to each tail. Module-owned activation
 state, public record edits, terminal phases and fresh checkpoint restoration
 remain separate from each effect's random-reset behavior.
 
+## Additional 2.2 identities
+
+| Names              | Recovered behavior                                                                                                                       |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| energy / wc_energy | One reviewed binary under two resource basenames; random three-point paths, mean-length tangents and independently flickering vertex RGB |
+| dark_tri           | Three source centers, staggered activation, gravity, randomized phase lengths and scale-gated center updates                             |
+| digi / digiring    | Moving emission center with finite rebirth window; independent velocity and orbit-facing motion definitions                              |
+| protect            | One controller plus twenty-five curved grid faces, normal-based lighting, the original asymmetric mask seam and decaying UV scrolling    |
+| radiate            | Staggered radial controllers with segment-aligned trails and independent tail reuse                                                      |
+
+All six original binaries report ordinal3 **2.2**. Their JS definitions request
+only the host API actually used: protect needs 2.2 sampler state calls; the
+other five use existing 2.1-or-earlier services. Original binary version and
+implementation host API remain independent.
+
+The two digital effects share their proved atlas/color reset and emission
+window but retain different random schedules, lifetimes and orientation
+behavior. The orbit definition retains the float32 angular-speed constant;
+its original full-size bank is covered as well as smaller buffers. protect
+sets wrapping for texture coordinates U and V through the existing sampler
+service, and preserves incomplete groups' public records. The original
+dark_tri zero-count active table is undefined and is not certified; the JS
+empty bank performs no particle work.
+
 ## Verification and evidence boundaries
 
 The public [expression](../../tests/fixtures/ppi-comic-golden.json),
 [older expression](../../tests/fixtures/ppi-comic-v21-golden.json) and
 [spell](../../tests/fixtures/ppi-spell-golden.json) and
-[numbered](../../tests/fixtures/ppi-numeric-golden.json) fixtures contain authored
+[numbered](../../tests/fixtures/ppi-numeric-golden.json) and
+[additional 2.2](../../tests/fixtures/ppi-geometry-golden.json) fixtures contain authored
 parameters and hashes of original output records and both RNG streams. They
 were captured with selected x87 control word **0x007f**. Exact source EXE
 D3D9 initialization evidence for the reviewed happiness2, Yakusoku and Witch
