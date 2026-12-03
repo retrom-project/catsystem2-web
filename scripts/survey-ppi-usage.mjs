@@ -20,6 +20,8 @@ import { PPI_IMPLEMENTATIONS } from '../src/ppi/plugins/index.mjs';
 import { VERIFIED_PPI_VERSIONS } from '../src/ppi/verified-versions.mjs';
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const errorReason = (error) =>
+  error.message || `Decoder failed without a message (${error.name ?? typeof error})`;
 const controls = new Set(['stop', 'set', 'alpha', 'fade', 'blend', 'start', 'pause', 'disp']);
 const sampleSource = (name) => /(?:^|[/\\])sample[^/\\]*\.cst$/i.test(name);
 const literalName = (value) => Boolean(value) && !/[#$%{}()[\]]/.test(value);
@@ -178,7 +180,7 @@ export function inspectParticleCST(lines, source) {
       } else state.clear();
     } catch (error) {
       state.clear();
-      errors.push({ ...at, reason: error.message });
+      errors.push({ ...at, reason: errorReason(error) });
     }
   }
   return { sites, edges, dynamic, errors };
@@ -254,7 +256,7 @@ export async function surveyPPIUsage(
         verified: verified.some((row) => row.name === key && row.sha256 === sha256),
       });
     } catch (error) {
-      result.errors.push({ source: name, reason: error.message });
+      result.errors.push({ source: name, reason: errorReason(error) });
     }
   }
   for (const kind of ['cst', 'fes', 'h', 'kcs'])
@@ -310,7 +312,7 @@ export async function surveyPPIUsage(
           script.table = table;
         }
       } catch (error) {
-        result.errors.push({ source: name, reason: error.message });
+        result.errors.push({ source: name, reason: errorReason(error) });
       }
     }
   const scenes = new Set(result.scripts.filter((s) => s.kind === 'cst').map((s) => stem(s.name)));
@@ -337,7 +339,9 @@ export async function surveyPPIUsage(
         for (const [position, raw] of rows.entries()) {
           const body = commandBody(replaceFESMacros(raw, macros));
           if (!/^(?:particle3|strvar)\s/i.test(body)) continue;
-          const tokens = words(body);
+          // FES strvar owns a raw string tail, not CST's balanced parameter
+          // grammar. Only an exact bare scene assignment contributes an edge.
+          const tokens = body.split(/\s+/);
           if (tokens[0]?.toLowerCase() === 'particle3')
             result.unresolved.push({
               source: name,
@@ -347,7 +351,11 @@ export async function surveyPPIUsage(
               body,
               reason: 'Expanded FES command requires a proved external command receiver',
             });
-          if (tokens[0]?.toLowerCase() === 'strvar' && scenes.has(stem(tokens[2] ?? '')))
+          if (
+            tokens[0]?.toLowerCase() === 'strvar' &&
+            tokens.length === 3 &&
+            scenes.has(stem(tokens[2] ?? ''))
+          )
             result.roots.push({
               source: name,
               block,
@@ -357,7 +365,7 @@ export async function surveyPPIUsage(
             });
         }
     } catch (error) {
-      result.errors.push({ source: name, reason: error.message });
+      result.errors.push({ source: name, reason: errorReason(error) });
     }
   }
   const reachable = new Set(result.roots.map((root) => stem(root.target)));

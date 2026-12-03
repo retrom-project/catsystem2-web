@@ -164,3 +164,30 @@ test('unrelated scene argument grammar cannot create a PPI error or preserve sta
   assert.deepEqual(report.errors, []);
   assert.equal(report.sites[0].input.priority, null);
 });
+
+test('FES string tails retain raw brackets and do not become scene edges or PPI parse errors', async () => {
+  const report = await surveyPPIUsage(
+    memoryGame({
+      'start.cst': commands(['wait 1']),
+      'title.fes': bytes(
+        '#START\nstrvar 200 dangling[\nstrvar 201 start extra text\nstrvar 200 start\n',
+      ),
+    }),
+    { profile, implementations: {} },
+  );
+  assert.deepEqual(report.errors, []);
+  assert.deepEqual(
+    report.roots.map((row) => row.target),
+    ['start.cst'],
+  );
+});
+
+test('a decoder failure with an empty message remains an explicit inventory error', async () => {
+  const provider = memoryGame({ 'bad.cst': new Uint8Array() });
+  provider.read = async () => {
+    throw new Error('');
+  };
+  const report = await surveyPPIUsage(provider, { profile, implementations: {} });
+  assert.equal(report.errors.length, 1);
+  assert.match(report.errors[0].reason, /Decoder failed without a message \(Error\)/);
+});
