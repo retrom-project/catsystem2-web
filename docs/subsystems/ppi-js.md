@@ -150,7 +150,7 @@ The [authored lifecycle scenarios](../../tests/fixtures/ppi-happy-scenarios.mjs)
 and [frozen public records](../../tests/fixtures/ppi-happy-golden.json) cover
 emission/respawn, irregular and equal-frame calls, suppression, restarts, zero
 particles and unsigned deltas. Records, private states and both RNG streams
-match the existing original-DLL oracle exactly at 62 captured boundaries with
+match the existing original-DLL oracle exactly at 68 captured boundaries with
 control word 0x007f. The tests also continue from a fresh JS checkpoint, change
 irrelevant attachment input and prohibit new typed arrays during Exec.
 The generator `scripts/record-ppi-happy-oracle.mjs --plugin /private/happy.ppi

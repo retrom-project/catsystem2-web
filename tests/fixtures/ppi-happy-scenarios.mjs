@@ -42,7 +42,10 @@ export const HAPPY_SCENARIOS = [
   {
     name: 'unsigned-delta-and-zero-durations',
     options: { ...options, count: 1, registers: [0, 0, 0, 0, 0, 0, 0, 0] },
-    actions: [0, 1, 0xffffffff, 0, 7, 7, 60].map((frame) => ({ frame, capture: true })),
+    actions: [
+      ...dense.slice(0, 31),
+      ...[31, 31, 37, 0xffffffff, 0, 7, 7, 60].map((frame) => ({ frame, capture: true })),
+    ],
   },
   { name: 'zero-particles', options: { ...options, count: 0 }, actions: dense.slice(0, 31) },
 ];

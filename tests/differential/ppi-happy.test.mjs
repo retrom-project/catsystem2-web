@@ -99,3 +99,26 @@ test('happy reproduces original DLL records, private lifecycle and both RNG stre
       }
     });
 });
+
+test('frozen happy traces exercise visible particles, completed suppression and live unsigned-delta overflow', () => {
+  const emission = golden.cases.find((row) => row.name === 'emission-and-respawn');
+  assert.ok(
+    emission.states.some((state) =>
+      Buffer.from(state.records, 'hex').some((value, index) => index % 148 === 15 && value > 0),
+    ),
+  );
+  assert.equal(emission.states.at(-1).privateState.active, 4);
+  const stopped = golden.cases.find((row) => row.name === 'suppress-respawn').states.at(-1);
+  assert.ok(stopped.privateState.particles.every((particle) => particle.mode === 4));
+  assert.ok(
+    Buffer.from(stopped.records, 'hex').every(
+      (value, index) => (index % 148) % 24 !== 15 || index % 148 >= 96 || value === 0,
+    ),
+  );
+  const overflow = golden.cases.find((row) => row.name === 'unsigned-delta-and-zero-durations');
+  assert.ok(
+    overflow.states.some(
+      (state) => state.privateState.active === 1 && state.privateState.particles[0].age < 0,
+    ),
+  );
+});
