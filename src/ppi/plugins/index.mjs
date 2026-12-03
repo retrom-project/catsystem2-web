@@ -6,7 +6,7 @@ import { hanabi } from './hanabi.mjs';
 import { rising3 } from './rising3.mjs';
 import { spiral } from './spiral.mjs';
 import { filmnoise } from './filmnoise.mjs';
-import { em_angry, em_double, em_question, em_question_a } from './emote-symbols.mjs';
+import { em_angry, em_double, em_double_21, em_question, em_question_a } from './emote-symbols.mjs';
 import { em_sweat } from './emote-sweat.mjs';
 import { steam } from './steam.mjs';
 import { blur } from './blur.mjs';
@@ -48,7 +48,7 @@ const definitions = {
   em_sweat,
   steam,
   em_angry,
-  em_double,
+  em_double: { ...em_double, variants: { 'em-double-2.1': em_double_21 } },
   em_question,
   em_question_a,
 };

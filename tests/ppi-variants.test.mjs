@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { JSPluginRuntime } from '../src/ppi/js-runtime.mjs';
 import { PPIRegistry, ppiIdentity } from '../src/ppi/plugin-identity.mjs';
 import { nativeParticleFixture } from './fixtures/ppi-native-fixture.mjs';
+import { PPI_IMPLEMENTATIONS } from '../src/ppi/plugins/index.mjs';
+import { VERIFIED_PPI_VERSIONS } from '../src/ppi/verified-versions.mjs';
 
 const bytes = nativeParticleFixture({ version: 0x20001 }),
   identity = await ppiIdentity(bytes, 'authored.ppi'),
@@ -37,6 +39,40 @@ const alternate = definition('authored-loop-js', 0x20001),
   base = { ...definition('authored-js', 0x20002), variants: { [variant]: alternate } },
   registry = (verified = [reviewed]) =>
     new PPIRegistry({ implementations: { authored: base }, verified });
+
+test('the reviewed em_double loop is selected centrally and both definitions keep the uninitialized guard', async () => {
+  const expected = VERIFIED_PPI_VERSIONS.find((entry) => entry.variant === 'em-double-2.1'),
+    r = new PPIRegistry({ implementations: PPI_IMPLEMENTATIONS }),
+    selected = r.select({ ...expected, path: 'ptclpi/em_double.ppi' }),
+    warnings = [];
+  assert.equal(selected.implementation.apiVersion, 0x20001);
+  assert.equal(selected.implementation, PPI_IMPLEMENTATIONS.em_double.variants['em-double-2.1']);
+  assert.equal(
+    r.select({ ...expected, path: 'em_double.ppi', sha256: '02'.repeat(32) }, (message) =>
+      warnings.push(message),
+    ).implementation,
+    PPI_IMPLEMENTATIONS.em_double,
+  );
+  assert.equal(warnings.length, 1);
+  for (const implementation of [selected.implementation, PPI_IMPLEMENTATIONS.em_double]) {
+    const runtime = new JSPluginRuntime({
+      registry: new PPIRegistry({ implementations: { authored: implementation }, verified: [] }),
+      warn: () => {},
+    });
+    try {
+      const instance = await runtime.create(bytes, { ...options, autoStart: false }),
+        before = runtime.random.snapshot(),
+        records = instance.records().slice();
+      instance.active = true;
+      instance.update(3);
+      assert.deepEqual(instance.records(), records);
+      assert.deepEqual(runtime.random.snapshot(), before);
+      assert.deepEqual(instance.state, {});
+    } finally {
+      runtime.close();
+    }
+  }
+});
 
 test('only a complete reviewed identity selects its declared variant; unknown identities retain default warnings', () => {
   const r = registry(),

@@ -2,6 +2,12 @@
 // Frozen DLL/Wine target identities. JS algorithm equivalence is verified in 9.6.
 export const VERIFIED_PPI_VERSIONS = Object.freeze([
   {
+    name: 'em_double',
+    version: 131073,
+    sha256: '2739555cad427fdba36f27fb22487b0fce145e9a83029a7a145fbe2bedbbce0f',
+    variant: 'em-double-2.1',
+  },
+  {
     name: 'modify',
     version: 131073,
     sha256: '46d6b6689e38e3ca42b45b20e5847d9911bde3fce6092bd3d4004a537fc992b2',
