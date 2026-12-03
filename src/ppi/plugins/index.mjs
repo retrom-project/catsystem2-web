@@ -23,7 +23,8 @@ import { wc_thunder } from './wc-thunder.mjs';
 import { wc_mirror, wc_prism } from './wc-mirror.mjs';
 import { wc_roundy, wc_roundz } from './wc-round.mjs';
 import { wc_slash } from './wc-slash.mjs';
-import { s_080103 } from './numeric-mesh.mjs';
+import { s_080103, s_080102 } from './numeric-mesh.mjs';
+import { s_040102 } from './numeric-paths.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
   rain,
@@ -53,6 +54,8 @@ const definitions = {
   wc_slash,
   wc_steam,
   s_080103,
+  s_080102,
+  s_040102,
   filmnoise,
   em_note,
   em_notice,
