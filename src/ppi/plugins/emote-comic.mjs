@@ -6,25 +6,30 @@ function alphaByte(particle, value) {
     vertex.color = ((vertex.color & 0xffffff) | (value << 24)) >>> 0;
 }
 
+function initFlippedSprite(instance, initialScale, durationCount) {
+  const values = instance.parameters.values,
+    state = instance.state;
+  state.anchor = [values[0], values[1]];
+  state.orientation = integer(values[2]);
+  state.size = Math.max(f(0.001), f(values[3] / 100));
+  state.factor = instance.parameters.height > 256 ? 1 : 0.5;
+  state.durations = Array.from({ length: durationCount }, (_, index) => integer(values[index + 4]));
+  state.particles = Array.from({ length: instance.count }, () => ({ tick: 0, mark: 0, mode: 0 }));
+  for (let index = 0; index < instance.count; index++) {
+    const particle = instance.particle(index);
+    centeredQuad(particle, instance.parameters.width, instance.parameters.height);
+    if (state.orientation !== 0) for (const vertex of particle.vertices) vertex.x = f(-vertex.x);
+    particle.pos.set([state.anchor[0], state.anchor[1], 0]);
+    particle.scale.set([f(state.size * initialScale), f(state.size * initialScale), 1]);
+    alpha(particle, 0);
+  }
+}
+
 export const em_notice = {
   name: 'em-notice-js',
   apiVersion: 0x20001,
   init(instance) {
-    const values = instance.parameters.values,
-      state = instance.state;
-    state.anchor = [values[0], values[1]];
-    state.durations = Array.from({ length: 5 }, (_, index) => integer(values[index + 4]));
-    const orientation = integer(values[2]),
-      size = Math.max(f(0.001), f(values[3] / 100));
-    state.particles = Array.from({ length: instance.count }, () => ({ tick: 0, mark: 0, mode: 0 }));
-    for (let index = 0; index < instance.count; index++) {
-      const particle = instance.particle(index);
-      centeredQuad(particle, instance.parameters.width, instance.parameters.height);
-      if (orientation !== 0) for (const vertex of particle.vertices) vertex.x = f(-vertex.x);
-      particle.pos.set([state.anchor[0], state.anchor[1], 0]);
-      particle.scale.set([size, size, 1]);
-      alpha(particle, 0);
-    }
+    initFlippedSprite(instance, 1, 5);
   },
   exec(instance) {
     const state = instance.state,
@@ -43,6 +48,64 @@ export const em_notice = {
           phase.mark = phase.tick;
         }
       }
+      phase.tick = (phase.tick + step) | 0;
+    }
+  },
+};
+
+export const em_suprise = {
+  name: 'em-suprise-js',
+  apiVersion: 0x20001,
+  init(instance) {
+    initFlippedSprite(instance, 3, 2);
+  },
+  exec(instance) {
+    const state = instance.state,
+      host = instance.host,
+      step = delta(instance),
+      offset = anchorOffset(instance);
+    for (let index = 0; index < instance.count; index++) {
+      const particle = instance.particle(index),
+        phase = state.particles[index],
+        elapsed = (phase.tick - phase.mark) | 0;
+      particle.pos.x = state.anchor[0];
+      particle.pos.y = state.anchor[1];
+      if (phase.mode === 0) {
+        const duration = f(state.durations[0]),
+          angle = host.LinearInt(0, f(Math.PI * 4), 0, duration, f(elapsed));
+        particle.rot.z = state.orientation === 1 ? f(angle * -1) : angle;
+        particle.scale.y = host.LinearInt(f(state.size * 3), state.size, 0, duration, f(elapsed));
+        particle.scale.x = host.LinearInt(f(state.size * 3), state.size, 0, duration, f(elapsed));
+        alphaByte(particle, integer(host.LinearInt(0, 255, 0, duration, f(elapsed))) & 255);
+        if (elapsed > state.durations[0]) {
+          phase.mode = 1;
+          phase.mark = phase.tick;
+          particle.rot.z = 0;
+        }
+      } else if (phase.mode === 1) {
+        const amplitude = host.LinearInt(
+            f(f(state.size * 35) * state.factor),
+            0,
+            0,
+            f(state.durations[1]),
+            f(elapsed),
+          ),
+          corner = elapsed % 4;
+        if (corner >= 0 && corner <= 3) {
+          particle.pos.x = f(
+            state.anchor[0] + (corner === 0 || corner === 3 ? -amplitude : amplitude),
+          );
+          particle.pos.y = f(
+            state.anchor[1] + (corner === 0 || corner === 2 ? -amplitude : amplitude),
+          );
+        }
+        if (elapsed > state.durations[1]) {
+          phase.mode = 10;
+          phase.mark = phase.tick;
+        }
+      }
+      particle.pos.x = f(particle.pos.x + offset[0]);
+      particle.pos.y = f(particle.pos.y + offset[1]);
       phase.tick = (phase.tick + step) | 0;
     }
   },
