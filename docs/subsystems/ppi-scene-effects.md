@@ -43,3 +43,12 @@ contents there, and no curve reader consumes it. The JS checkpoint stores the
 owned positions, tangents, distances and timing rather than native scratch data.
 The spiral test interleaves two instances, restores the shared counter and RNG,
 releases one owner, then checks that a fresh module resets after the last release.
+
+`node --test tests/ppi-scene-golden.test.mjs` runs without private files or native
+execution. Its small public golden records come from the same original DLLs and
+thread precision: each capture hashes all particle record bytes and both full
+RNG streams, alongside host callback counts. The JS driver replays every callback
+between the captures and restores a fresh runtime midway. The original digest
+identifies the reference; the runtime receives only an independently authored
+identity fixture. These active-stage checks keep the ordinary JS test group
+sensitive to algorithm regressions even when private oracle tests are skipped.

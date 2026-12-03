@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: MPL-2.0
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { JSPluginRuntime } from '../src/ppi/js-runtime.mjs';
+import { PPIRegistry } from '../src/ppi/plugin-identity.mjs';
+import { ParticleRandom } from '../src/ppi/random.mjs';
+import { modify } from '../src/ppi/plugins/modify.mjs';
+import { hanabi } from '../src/ppi/plugins/hanabi.mjs';
+import { rising3 } from '../src/ppi/plugins/rising3.mjs';
+import { spiral } from '../src/ppi/plugins/spiral.mjs';
+import { nativeParticleFixture } from './fixtures/ppi-native-fixture.mjs';
+
+const golden = JSON.parse(
+  await readFile(new URL('./fixtures/ppi-scene-golden.json', import.meta.url), 'utf8'),
+);
+const implementations = { modify, hanabi, rising3, spiral };
+const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+for (const row of golden.rows) {
+  test(`${row.name} keeps original active records and RNG without private DLLs`, async () => {
+    const registry = () => new PPIRegistry({ implementations, verified: [] });
+    let runtime = new JSPluginRuntime({
+      registry: registry(),
+      random: new ParticleRandom(1, 2),
+      warn: () => {},
+    });
+    // This public authored PE is only identity data. No native execution occurs.
+    let instance = await runtime.create(nativeParticleFixture({ version: 0x20001 }), row.options);
+    const compare = (expected) => {
+      assert.equal(
+        hash(instance.records()),
+        expected.recordsSHA256,
+        `frame ${expected.frame} complete public records`,
+      );
+      assert.equal(
+        hash(JSON.stringify(runtime.random.snapshot())),
+        expected.randomSHA256,
+        `frame ${expected.frame} both complete RNG streams`,
+      );
+      assert.deepEqual(
+        [...instance.calls],
+        expected.calls,
+        `frame ${expected.frame} host callbacks`,
+      );
+    };
+    try {
+      compare(row.captures.find((c) => c.frame === null));
+      for (let frame = row.schedule.first; frame <= row.schedule.last; frame++) {
+        instance.update(frame);
+        const expected = row.captures.find((c) => c.frame === frame);
+        if (expected) compare(expected);
+        if (frame === Math.floor(row.schedule.last / 2)) {
+          const saved = runtime.snapshot();
+          runtime.close();
+          runtime = await JSPluginRuntime.fromSnapshot(saved, {
+            registry: registry(),
+            warn: () => {},
+          });
+          instance = [...runtime.instances.values()][0];
+          if (expected) compare(expected);
+        }
+      }
+      instance.close();
+      assert.equal(runtime.instances.size, 0);
+      assert.equal(runtime.modules.size, 0);
+      assert.deepEqual(instance.state, {});
+    } finally {
+      runtime.close();
+    }
+  });
+}
