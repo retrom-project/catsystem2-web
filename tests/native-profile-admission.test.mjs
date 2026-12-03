@@ -97,7 +97,7 @@ for (const fixture of await engineFixtureSet()) {
     for (const explicit of [undefined, fixture.profile])
       await assert.rejects(
         selectNativeProfile(game, explicit),
-        /SHA-256 .*version unreadable|unreviewed/,
+        /version unreadable, SHA-256 [0-9a-f]{64}/,
       );
 
     // Resource verification consumes the exact selected byte copy. It neither

@@ -71,6 +71,7 @@ test(
     let fresh;
     try {
       await world.initialize('main.kcs');
+      await world.ensureNativeEngine();
       const task = world.main,
         m = task.machine,
         p = world.nativeEngine.process,

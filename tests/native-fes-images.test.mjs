@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { OriginalFESWorld } from './fixtures/original-fes-world.mjs';
 import { NativeWorld } from '../web/transitional-entry.mjs';
 import { NativeConfiguration } from '../src/native/config.mjs';
 import { MotionLibrary } from '../src/motion/library.mjs';
@@ -174,7 +175,7 @@ async function fixture(profile, exe, format = 'hg3', fesSource = source, options
   const configuration = new NativeConfiguration({ profile }),
     random = new ParticleRandom();
   Object.assign(configuration.fields.screen, { width: 64, height: 48 });
-  return new NativeWorld({
+  return new (options.World ?? NativeWorld)({
     game,
     profile,
     configuration,
@@ -190,6 +191,12 @@ async function fixture(profile, exe, format = 'hg3', fesSource = source, options
     },
   });
 }
+// These cases inspect actual guest fields/constructors, rather than the JS
+// coordinator. Other retained-image and direct JS/original comparisons below
+// deliberately keep fixture() and its current ordinary endpoint.
+const originalFixture = (profile, exe, format = 'hg3', fesSource = source, options = {}) =>
+  fixture(profile, exe, format, fesSource, { ...options, World: OriginalFESWorld });
+
 const glyphs = {
   measure: (_font, text) => ({
     width: text.length * 4,
@@ -299,7 +306,7 @@ button authored
 next WAIT
 #WAIT
 `,
-        world = await fixture(
+        world = await originalFixture(
           profile,
           new Uint8Array(await readFile(process.env[variable])),
           'hg3',
@@ -363,7 +370,7 @@ for (const [profile, variable] of [
     { skip: !process.env[variable] },
     async () => {
       const exe = new Uint8Array(await readFile(process.env[variable])),
-        world = await fixture(profile, exe);
+        world = await originalFixture(profile, exe);
       let restored;
       try {
         const { id, surface, task } = await start(world),
@@ -469,7 +476,7 @@ for (const [profile, variable] of [
             'JS Draw decodes frame maps without an EXE image worker',
           );
         }
-        restored = await fixture(profile, exe);
+        restored = await originalFixture(profile, exe);
         await restored.restore(structuredClone(world.snapshot()));
         assert.deepEqual(restored.retainedDraw.snapshot(), retained.snapshot());
         for (let frame = 4; frame <= 9; frame++) {
@@ -548,7 +555,7 @@ saved dispid 1 [0-2]
 next WAIT
 #WAIT
 `;
-      const world = await fixture(
+      const world = await originalFixture(
         profile,
         new Uint8Array(await readFile(process.env[variable])),
         'hg3',
@@ -628,7 +635,7 @@ saved[0] getflag -1 12
           stat: async (name) => (files.has(name) ? { modifiedMs } : null),
         },
         exe = new Uint8Array(await readFile(process.env[variable])),
-        world = await fixture(profile, exe, 'hg3', fesSource, { storage, glyphs });
+        world = await originalFixture(profile, exe, 'hg3', fesSource, { storage, glyphs });
       let restored;
       try {
         const { surface, task } = await start(world),
@@ -707,7 +714,7 @@ saved[0] getflag -1 12
         assert.deepEqual(pixels[8], [90, 0, 150, 255]);
         assert.deepEqual(pixels[9], [0, 0, 0, 0]);
         assert.equal(task.player.unsupportedCommands.size, 0);
-        restored = await fixture(profile, exe, 'hg3', fesSource, { storage, glyphs });
+        restored = await originalFixture(profile, exe, 'hg3', fesSource, { storage, glyphs });
         await restored.restore(structuredClone(world.snapshot()));
         for (let i = 0; i < kinds.length; i++)
           assert.deepEqual(
@@ -783,7 +790,7 @@ for (const [profile, variable] of [
           '#DEFINE\nIMGWND wnd\n#OBJECT FILE POS PRI DISP\nwnd window 8,6 20 1\n#START\nwnd size 12 10\nnext WAIT\n#WAIT\n#HIDE\nwnd disp 0\n',
         exe = new Uint8Array(await readFile(process.env[variable])),
         files = { 'window.hg3': imageWindow() },
-        world = await fixture(profile, exe, 'hg3', source, { files });
+        world = await originalFixture(profile, exe, 'hg3', source, { files });
       let restored;
       try {
         (await world.ensureNativeEngine()).process.budget = 2000000;
@@ -837,7 +844,7 @@ for (const [profile, variable] of [
           await world.graphics.images.get(world.graphics.vramHandle).pixels()
         ).slice();
         const saved = world.snapshot();
-        restored = await fixture(profile, exe, 'hg3', source, { files });
+        restored = await originalFixture(profile, exe, 'hg3', source, { files });
         await restored.restore(saved);
         assert.deepEqual(
           await restored.graphics.images.get(restored.graphics.vramHandle).pixels(),
@@ -898,7 +905,7 @@ for (const [profile, variable] of [
           'second.hg3': hg3(2, 2, pixels),
           'changed.hg3': hg3(2, 2, pixels),
         },
-        world = await fixture(profile, exe, 'hg3', source, { files });
+        world = await originalFixture(profile, exe, 'hg3', source, { files });
       let restored;
       try {
         const { surface, task } = await start(world),
@@ -914,7 +921,7 @@ for (const [profile, variable] of [
           pixels,
         );
         const saved = world.snapshot();
-        restored = await fixture(profile, exe, 'hg3', source, { files });
+        restored = await originalFixture(profile, exe, 'hg3', source, { files });
         await restored.restore(saved);
         const player = restored.objects.objects.get(task.player.root.runtimeID).implementation
             .player,
@@ -1008,7 +1015,7 @@ for (const [profile, variable] of [
           'second.hg3': hg3(2, 2, pixels),
           'authored_alt.hg3': hg3(2, 2, pixels),
         },
-        world = await fixture(profile, exe, 'hg3', source, { files });
+        world = await originalFixture(profile, exe, 'hg3', source, { files });
       let restored;
       try {
         const { surface, task } = await start(world),
@@ -1026,7 +1033,7 @@ for (const [profile, variable] of [
         await task.player.notify('INVALID');
         assert.equal(p.string(object.nativeObjectPointer + 680), 'second');
         const saved = world.snapshot();
-        restored = await fixture(profile, exe, 'hg3', source, { files });
+        restored = await originalFixture(profile, exe, 'hg3', source, { files });
         await restored.restore(saved);
         const player = restored.objects.objects.get(task.player.root.runtimeID).implementation
           .player;
@@ -1106,7 +1113,7 @@ for (const [profile, variable] of [
           255,
         ),
         files = { 'authored.tbl': table, 'second.hg3': hg3(2, 2, pixels) },
-        world = await fixture(profile, exe, 'hg3', source, { files });
+        world = await originalFixture(profile, exe, 'hg3', source, { files });
       let restored;
       try {
         const { surface, task } = await start(world),
@@ -1126,7 +1133,7 @@ for (const [profile, variable] of [
         assert.equal(p.string(object.nativeObjectPointer + 680), 'second');
         assert.equal(task.player.unsupportedCommands.size, 0);
         const saved = world.snapshot();
-        restored = await fixture(profile, exe, 'hg3', source, { files });
+        restored = await originalFixture(profile, exe, 'hg3', source, { files });
         await restored.restore(saved);
         const player = restored.objects.objects.get(task.player.root.runtimeID).implementation
           .player;
@@ -1264,7 +1271,7 @@ for (const [profile, variable] of [
           } else {
             assert.equal(p.load(wrapper), 0);
             assert.equal(reads.length, 2);
-            for (const name of reads) assert.ok(name.startsWith('浩条獥氯祡牥_'), name);
+            for (const name of reads) assert.match(name, /^浩条獥氯祡牥_/);
           }
           await (await probeWorld.getNativeFeature('data-buffers')).releaseBitmapPointer(wrapper);
         } finally {
@@ -1287,7 +1294,7 @@ for (const [profile, variable] of [
           assert.equal(entry(world, surface, 20), undefined);
           assert.equal(task.player.root.byKey.get('layers').nativeImageHandle, 0);
           assert.equal(reads.length, 2);
-          for (const path of reads) assert.ok(path.startsWith('浩条獥氯祡牥_'), path);
+          for (const path of reads) assert.match(path, /^@cat\/image\/浩条獥氯祡牥_/);
           return;
         }
         assert.ok(entry(world, surface, 20));
@@ -1372,7 +1379,7 @@ for (const [profile, variable] of [
                   ),
             'second.hg3': hg3(2, 2, pixels),
           },
-          first = await fixture(profile, exe, 'hg3', source, { files });
+          first = await originalFixture(profile, exe, 'hg3', source, { files });
         let second;
         try {
           const { task } = await start(first),
@@ -1396,7 +1403,7 @@ for (const [profile, variable] of [
           );
           assert.equal(p.string(object.nativeObjectPointer + 680), 'second');
           const saved = first.snapshot();
-          second = await fixture(profile, exe, 'hg3', source, { files });
+          second = await originalFixture(profile, exe, 'hg3', source, { files });
           await second.restore(saved);
           const restored = second.objects.objects.get(task.player.root.runtimeID).implementation;
           assert.deepEqual(

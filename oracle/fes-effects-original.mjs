@@ -6,10 +6,8 @@ import { NativeFESScreenEffectProjection } from './fes-screen-effect-projection.
 import { mapABIMessage } from '../src/native/abi/messages.mjs';
 import { nativeABI } from '../src/native/abi/index.mjs';
 import { registerNativeFESObjectType } from './fes-objects-original.mjs';
-import {
-  installNativeScreenEffects,
-  NATIVE_SCREEN_EFFECT_KINDS,
-} from '../src/native/screen-effect.mjs';
+import { NATIVE_SCREEN_EFFECT_KINDS } from '../src/native/screen-effect.mjs';
+import { installNativeScreenEffects } from './screen-effect-original.mjs';
 import { runNativeFESObjectMotion } from './fes-controls-original.mjs';
 import { installNativeFESImageCaches } from './fes-images-original.mjs';
 

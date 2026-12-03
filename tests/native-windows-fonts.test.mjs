@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { NativeEngineProcess } from '../oracle/engine-process.mjs';
-import { NativeTextRuntime } from '../src/native/text.mjs';
+import { NativeTextRuntime } from '../oracle/text.mjs';
 
 const fonts = [
     { face: 'Fixed', fullName: '固定幅', charset: 128, pitchAndFamily: 1 },

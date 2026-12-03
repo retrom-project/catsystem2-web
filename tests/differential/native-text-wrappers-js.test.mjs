@@ -6,6 +6,7 @@ import { NativeEngineProcess } from '../../oracle/engine-process.mjs';
 import { NativeLegacyTextRuntime as RawLegacy } from '../../oracle/text-legacy.mjs';
 import { NativeLegacyTextRuntime, NATIVE_LEGACY_TEXT_IDS } from '../../src/native/text-legacy.mjs';
 import { KCSMachine } from '../../src/kcs/vm.mjs';
+import { nativeABI } from '../../src/native/abi/index.mjs';
 import { Binary } from '../../src/binary.mjs';
 import { encodeCP932 } from '../../src/kcs/strings.mjs';
 for (const f of await engineFixtureSet())
@@ -37,7 +38,7 @@ for (const f of await engineFixtureSet())
           }
           data = a;
         }
-        if (message === 117) data = [...bytes(20)];
+        if (message === 117 || message === 123) data = [...bytes(20)];
         if (message === 119 && mem) mem.store(l, 0x12345678);
         traces.push({
           target,
@@ -51,7 +52,8 @@ for (const f of await engineFixtureSet())
       };
       const world = {
         profile: f.profile,
-        objects: { objects: new Map([[11, { state: 'active' }]]) },
+        objects: { objects: new Map([[11, { state: 'active', kind: 8 }]]) },
+        resolveTaskID: (target) => ([7, 11].includes(target) ? target : null),
         graphics: {},
         runtime: {
           services: {
@@ -70,12 +72,16 @@ for (const f of await engineFixtureSet())
           { memory: { bytes: (a, n) => p.read(a, n), store: (a, n) => p.store(a, n) } },
           null,
         ),
-        fresh = new NativeLegacyTextRuntime({ ...engine, registerFeature() {} }, world);
+        fresh = new NativeLegacyTextRuntime(world);
       try {
         for (const id of NATIVE_LEGACY_TEXT_IDS)
           for (const target of id === 0x81 ? [11] : [11, 12]) {
             m.memory.fill(0);
             for (let i = 0; i < 96; i++) m.memory[256 + i] = (i * 7) & 255;
+            m.store(264, 32);
+            m.store(268, 24);
+            m.store(272, 4);
+            m.store(316, 1);
             m.memory.set(encodeCP932('猫ぁｧA\0'), 512);
             m.memory.set(encodeCP932('…B\0'), 768);
             m.memory.set(encodeCP932('Authored %d\0'), 1024);
@@ -91,6 +97,8 @@ for (const f of await engineFixtureSet())
             if (id === 0x187) args.length = 1;
             if ([0x1c8, 0x22d].includes(id)) args.length = 2;
             if (id === 0x1a2) args.length = 4;
+            const words = nativeABI(f.profile).tables.main.entries[id].signature.argumentWords;
+            if (words !== null) args.length = words;
             const saved = m.memory.slice();
             traces.length = 0;
             const a = await raw.applyGuest(id, args, m, { id: 7 }),

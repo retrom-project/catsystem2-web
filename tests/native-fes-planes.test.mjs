@@ -2,8 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { installGraphicsOracle } from './fixtures/graphics-oracle-world.mjs';
 import { NativeWorld } from '../web/transitional-entry.mjs';
+import { installGraphicsOracle } from './fixtures/graphics-oracle-world.mjs';
+import { OriginalFESWorld } from './fixtures/original-fes-world.mjs';
 import { NativeConfiguration } from '../src/native/config.mjs';
 import { MotionLibrary } from '../src/motion/library.mjs';
 import { ParticleRandom } from '../src/ppi/random.mjs';
@@ -47,15 +48,17 @@ test(
       const handle = (
           await world.runtime.native('main', 0x2dd, [4, 3], world.main.machine, world.main)
         ).value,
-        owners = await world.getNativeFeature('image-owners'),
-        pointer = await owners.materialize(handle),
+        owners = await world.getNativeFeature('image-owner-projection'),
+        pointer = await owners.prepare(handle),
         platform = await world.getNativeFeature('graphics-platform'),
         p = world.nativeEngine.process,
         bitmapPointer = p.load(p.load(pointer + 12)),
         mirror = platform.imageHandle(bitmapPointer, world.main.id),
         source = world.graphics.images.get(mirror);
       assert.ok(source);
-      await world.graphics.images.get(owners.get(handle).bitmap).fill(0, 0, 4, 3, 0xffa43019);
+      await world.graphics.images
+        .get(world.imageOwners.get(handle).bitmap)
+        .fill(0, 0, 4, 3, 0xffa43019);
       const instance = task.player.root,
         object = instance.byKey.get('face');
       await world.imagesFES.command(instance, object, 'refex', [String(handle)]);
@@ -95,7 +98,7 @@ test(
     }
   },
 );
-function make(profile, bytes, fesSource = planeFES, files = {}) {
+function make(profile, bytes, fesSource = planeFES, files = {}, World = OriginalFESWorld) {
   const game = memoryGame({
       'engine.exe': bytes,
       'main.kcs': kcsProgram([[37, 1024], [43, 0xd1, 4], [43, 0x41, 0], [59]]),
@@ -133,7 +136,7 @@ function make(profile, bytes, fesSource = planeFES, files = {}) {
     virtualWidth: 64,
     virtualHeight: 48,
   });
-  return new NativeWorld({
+  return new World({
     game,
     profile,
     configuration,
@@ -216,7 +219,7 @@ for (const [profile, variable, vtables] of [
     { skip: !process.env[variable] },
     async () => {
       const bytes = new Uint8Array(await readFile(process.env[variable])),
-        world = installGraphicsOracle(make(profile, bytes));
+        world = installGraphicsOracle(make(profile, bytes, planeFES, {}, NativeWorld));
       let fresh;
       try {
         await world.ensureNativeEngine();
@@ -249,7 +252,7 @@ for (const [profile, variable, vtables] of [
         world.root = tops[0].top;
         world.main = await world.spawnScript('main.kcs');
         const saved = structuredClone(world.snapshot());
-        fresh = installGraphicsOracle(make(profile, bytes));
+        fresh = installGraphicsOracle(make(profile, bytes, planeFES, {}, NativeWorld));
         await fresh.restore(saved);
         const removed = tops[1],
           plane = fresh.graphics.get(removed.planeID),
@@ -345,7 +348,7 @@ for (const [profile, variable, vtables] of [
             assert.equal(p.load(object.nativeObjectPointer + 756), mode === 'wipeout' ? 0 : 1);
             assert.equal(p.load(object.nativeObjectPointer + 760), 1);
           }
-          assert.equal(draw.state.enabled, false);
+          assert.equal(draw.state.enabled, 0, 'Draw retains its literal disabled word');
           await bitmap.fill(0, 0, 64, 48, 0xff0000ff);
           let intermediate = false;
           const observations = [];
@@ -397,7 +400,7 @@ for (const [profile, variable, vtables] of [
             );
           assert.equal(restoredFade.deleted, true);
           assert.equal(fresh.objects.objects.has(fade.nativeTaskID), false);
-          assert.equal(restoredDraw.state.enabled, true);
+          assert.equal(restoredDraw.state.enabled, 1, 'Draw restores its literal enabled word');
           assert.deepEqual([...(await restoredBitmap.pixels()).subarray(0, 4)], [0, 0, 255, 255]);
         } catch (error) {
           failure = error;

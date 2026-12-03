@@ -1019,7 +1019,7 @@ export class FESPlayer {
                     current: s.nativeContext.current,
                   },
                 }
-              : {}),
+              : { declaredGroups: structuredClone(s.declaredGroups) }),
             label: s.label,
             ...(this.nativeVariableContext
               ? { nativeVariableContextKey: s.nativeVariableContextKey }
@@ -1183,6 +1183,18 @@ export class FESPlayer {
         if (!(s.runtime && key === 'frameOrigin')) s[key] = structuredClone(saved[key]);
       if (!s.program.blocks[s.label]) throw new Error('Save refers to missing FES block');
       s.cgGallery = saved.cgGallery ? CGGallery.restore(saved.cgGallery) : null;
+      if (!s.runtime) {
+        if (
+          !saved.declaredGroups ||
+          typeof saved.declaredGroups !== 'object' ||
+          Array.isArray(saved.declaredGroups) ||
+          Object.values(saved.declaredGroups).some(
+            (count) => !Number.isInteger(count) || count < 0 || count > 0x7fffffff,
+          )
+        )
+          throw new TypeError('Invalid FES declared-group snapshot');
+        s.declaredGroups = Object.assign(Object.create(null), saved.declaredGroups);
+      }
       if (!s.runtime)
         for (const o of saved.objects) {
           const { motionState, ...fields } = o,

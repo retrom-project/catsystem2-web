@@ -204,9 +204,9 @@ export class NativeFESImages {
   async command(instance, object, verb, args, context) {
     const runtime = await this.runtime();
     if (object.nativeType === 25 && verb === 'refex') {
-      const owners = await this.world.getNativeFeature('image-owners');
+      const owners = await this.world.getNativeFeature('image-owner-projection');
       const handle = args.length ? instance.value(args[0]) : 0;
-      if (handle) await owners.materialize(handle);
+      if (handle) await owners.prepare(handle);
       context = {
         ...context,
         evaluate: (text, tokenIndex) => {
@@ -410,10 +410,11 @@ export function installNativeFESImages(world) {
     await world.getNativeFeature('graphics-platform');
     return new NativeFESDrawProjection(engine, world);
   });
-  world.registerNativeFeature('retained-draw', (engine) => {
-    engine.registerFeature('retained-draw', world.retainedDraw);
-    return world.retainedDraw;
-  });
+  if (!world.nativeFeatureFactories?.has('retained-draw'))
+    world.registerNativeFeature('retained-draw', (engine) => {
+      engine.registerFeature('retained-draw', world.retainedDraw);
+      return world.retainedDraw;
+    });
   for (const type of [1, 2, 6, 11, 12, 16, 17, 18, 19, 20, 22, 25])
     registerNativeFESObjectType(world, type, (runtime) => nativeFESImageAdapter(runtime, type));
   world.imagesFES = new NativeFESImages(world);

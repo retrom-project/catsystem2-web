@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { NativeKCSMemory } from '../../oracle/kcs-memory.mjs';
 import { NATIVE_EXE_PROFILES } from '../../oracle/executable-catalog.mjs';
 import { NATIVE_TILE_GAME_LAYOUTS } from '../../oracle/tile-game.mjs';
+import { NativeTileModel } from '../../src/native/tile-model.mjs';
+import { nativeABI } from '../../src/native/abi/index.mjs';
 import { observeDataSequence } from './data-sequence.mjs';
 export function tileCards(text) {
   const result = [];
@@ -116,7 +118,13 @@ export async function compareTileSequence(
       }
       for (let index = 0; index < 68; index++) p.store(base + 3536 + index * 4, 2 * index + 1);
     } else {
-      const model = world.tileGame.model;
+      // These original table probes initialize the standalone model without
+      // executing WinMain's later local-clock seed producer. Match that native
+      // default MT seed, rather than the ordinary World's production clock.
+      const model = (world.tileGame.model = new NativeTileModel(
+        undefined,
+        nativeABI(profile).tileGame,
+      ));
       model.start();
       model.shuffle();
       if (hand) model.hand(0).set(new Int32Array(hand.buffer));

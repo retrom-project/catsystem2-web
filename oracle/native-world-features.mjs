@@ -74,6 +74,10 @@ export function installOriginalWorldFeatures(world) {
     engine.registerFeature('render-sources', owner);
     return owner;
   });
+  world.registerNativeFeature('retained-draw', (engine) => {
+    engine.registerFeature('retained-draw', world.retainedDraw);
+    return world.retainedDraw;
+  });
   world.registerNativeFeature('screen-capture', (engine) => {
     const owner = world.screenCapture;
     engine.registerFeature('screen-capture', owner);

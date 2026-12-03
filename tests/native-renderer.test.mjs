@@ -26,7 +26,7 @@ test(
         images: {},
         host: {},
         motionLibrary: new MotionLibrary(game, { profile, random }),
-        storage: { read: async () => null, write: async () => true },
+        storage: { read: async () => null, write: async () => true, size: async () => null },
         installM2() {},
       });
     try {
@@ -67,7 +67,7 @@ for (const [profile, variable, wide] of [
             bootstrapOwner: {},
             configuration: new NativeConfiguration({ profile, uiLanguage: 0x411 }),
             motionLibrary: new MotionLibrary(game, { profile, random }),
-            storage: { read: async () => null, write: async () => true },
+            storage: { read: async () => null, write: async () => true, size: async () => null },
           });
         },
         audioQuery = `dsound.dll!DirectSoundEnumerate${wide ? 'W' : 'A'}`,
@@ -129,6 +129,7 @@ for (const startup of [false, true])
             virtualWidth: 640,
             virtualHeight: 480,
           });
+          game.size = async (name) => (await game.read(name))?.length ?? null;
           return new NativeWorld({
             game,
             images: {},
@@ -138,7 +139,7 @@ for (const startup of [false, true])
             configuration,
             bootstrapOwner: startup ? {} : null,
             motionLibrary: new MotionLibrary(game, { profile, random }),
-            storage: { read: async () => null, write: async () => true },
+            storage: { read: async () => null, write: async () => true, size: async () => null },
           });
         },
         world = create();

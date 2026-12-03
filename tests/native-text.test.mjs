@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { transitionalExe } from '../web/transitional-entry.mjs';
 import { NativeTextWindows } from '../oracle/text-windows.mjs';
 import { NativeFESTextLayout } from '../src/native/fes-text-layout.mjs';
 import { NativeEngineProcess } from '../oracle/engine-process.mjs';
@@ -13,6 +14,7 @@ import { NativeHandles } from '../src/native/handles.mjs';
 import { NativeEngineMessages } from '../src/native/engine-message.mjs';
 import { NativeDataBuffers } from '../oracle/data-buffer.mjs';
 import { NativeDataBuffers as JSDataBuffers } from '../src/native/data-buffer.mjs';
+import { NativeBitmapMemory as OriginalBitmapMemory } from '../oracle/bitmap-memory.mjs';
 import { installNativeBitmapMemory } from '../src/native/bitmap-memory.mjs';
 import { NativeConfiguration } from '../src/native/config.mjs';
 import { NativeVariableBank } from '../src/native/bank.mjs';
@@ -21,10 +23,15 @@ import { NativeScriptReplacementsBridge } from '../oracle/script-replacements-br
 import { NativeSceneData } from '../src/native/scene-data.mjs';
 import { StageRenderer } from '../src/render/stage.mjs';
 import { NativeGraphics, installNativeGraphics } from '../src/native/graphics.mjs';
-import { NativePlaneMovies } from '../src/native/plane-movie-session.mjs';
 import { installGraphicsOracle } from './fixtures/graphics-oracle-world.mjs';
 import { NativeGraphicsPlatform } from '../oracle/graphics-consumer-projection.mjs';
-import { NativeTextWriter } from '../oracle/text.mjs';
+import { NativeTextWriter, NativeTextRuntime as OriginalTextRuntime } from '../oracle/text.mjs';
+import { NativeLegacyTextRuntime as OriginalLegacyTextRuntime } from '../oracle/text-legacy.mjs';
+import { NativeDisplayLogProjection } from '../oracle/text-log-projection.mjs';
+import { installNativeEngineFiles } from '../oracle/engine-files.mjs';
+import { installNativeTaskMemory } from '../oracle/task-memory.mjs';
+import { installNativeFESPlanes } from '../oracle/fes-planes-original.mjs';
+import { NativeFESLog, nativeFESLogAdapter } from '../oracle/fes-log-original.mjs';
 import { NativeFESText, nativeFESTextAdapter } from '../oracle/fes-text-original.mjs';
 import { registerNativeFESObjectType } from '../oracle/fes-objects-original.mjs';
 import { NativeGraphics as OriginalFESGraphics } from '../oracle/graphics-original.mjs';
@@ -407,8 +414,21 @@ for (const [profile, variable] of [
           parent === null ? { nativeID: 0 } : protocol.creation(parent);
         world.nativeTaskID = (id) => world.objects.objects.get(id).nativeID;
         world.resolveTaskID = (id, sender) => protocol.resolve(sender, id);
-        world.sendNativeEngine = async (id, sender, message, w, l, context = {}) =>
-          (await protocol.dispatchNative(sender, id, message, w, l, context)).result;
+        world.sendNativeEngine = async (id, sender, message, w, l, context = {}) => {
+          if (message === 116 && context.nativePointer && l) {
+            // The original wrapper dereferences its bitmap owner. Normalize
+            // this foreign resource identity at the transport observation seam.
+            const platform = await world.getNativeFeature('graphics-platform'),
+              bitmap = platform.imageHandle(l, protocol.resolve(sender, id));
+            try {
+              return (await protocol.dispatchNative(sender, id, message, w, bitmap, context))
+                .result;
+            } finally {
+              await world.graphics.images.release(bitmap);
+            }
+          }
+          return (await protocol.dispatchNative(sender, id, message, w, l, context)).result;
+        };
         world.sendEngine = async (id, sender, message, w, l, context = {}) =>
           (await protocol.dispatch(id, sender, message, w, l, context)).result;
         world.objects.register(1, (record) => world.base(record));
@@ -458,6 +478,7 @@ for (const [profile, variable] of [
               (await runtime.apply(0x187, [nativeID], machine, task)).value,
               world.graphics.get(id).bitmap,
             );
+            await world.sendNativeEngine(nativeID, top, 47, 0, 1);
             await runtime.apply(0x85, [nativeID, 0xffffffff], machine, task);
             assert.ok(world.graphics.get(id).characters().length);
             assert.equal(world.graphics.get(id).record.nativeID, nativeID);
@@ -960,6 +981,7 @@ async function fixture(profile, bytes, source) {
       profile,
       game,
       images,
+      transitionalExe,
       objects: new NativeObjects(),
       runtime: {
         handles: new NativeHandles(),
@@ -980,7 +1002,10 @@ async function fixture(profile, bytes, source) {
       }),
       registerNativeFeature: (name, factory) => factories.set(name, factory),
       async getNativeFeature(name) {
-        return this.engine.features.get(name) || factories.get(name)(this.engine, this);
+        const existing = this.engine.features.get(name),
+          factory = factories.get(name);
+        if (!existing && !factory) throw new Error('Text oracle fixture missing ' + name);
+        return existing || factory(this.engine, this);
       },
     };
   world.configuration = {
@@ -1010,9 +1035,34 @@ async function fixture(profile, bytes, source) {
   );
   world.stageRenderer = new StageRenderer();
   installNativeBitmapMemory(world);
-  world.planeMovies = new NativePlaneMovies(world);
+  world.registerNativeFeature('bitmap-memory', (engine) => new OriginalBitmapMemory(engine, world));
   installNativeGraphics(world);
   installNativeText(world, { glyphs });
+  installNativeTaskMemory(world);
+  installNativeEngineFiles(world);
+  world.registerNativeFeature('text', (engine) => new OriginalTextRuntime(engine, { glyphs }));
+  world.registerNativeFeature('legacy-text', (engine) =>
+    OriginalLegacyTextRuntime.open(engine, world),
+  );
+  world.legacyText.originalMemory = () => ({
+    load: (at) => world.engine.process.load(at),
+    store: (at, value) => world.engine.process.store(at, value),
+    bytes: (at, size) => world.engine.process.read(at, size),
+  });
+  world.registerNativeFeature('display-logs', (engine) => {
+    engine.registerFeature('display-logs', world.displayLogs);
+    return world.displayLogs;
+  });
+  world.registerNativeFeature(
+    'display-log-projection',
+    (engine) => new NativeDisplayLogProjection(engine, world),
+  );
+  world.text.log = new NativeFESLog(world);
+  world.displayLogs.materialize = async (handle) =>
+    (await world.getNativeFeature('display-log-projection')).prepare(handle);
+  for (const type of profile.startsWith('sdk-') ? [24] : [24, 38])
+    registerNativeFESObjectType(world, type, (runtime) => nativeFESLogAdapter(runtime, type));
+  installNativeFESPlanes(world);
   // This fixture observes original pointer consumers. Ordinary World FES is
   // verified separately through its default JavaScript coordinator.
   world.text.fes = new NativeFESText(world.text);
@@ -1022,7 +1072,25 @@ async function fixture(profile, bytes, source) {
   );
   for (const type of profile === 'sdk-4.01-engine-2.6.1.74' ? [21, 29] : [21, 29, 37])
     registerNativeFESObjectType(world, type, (runtime) => nativeFESTextAdapter(runtime, type));
+  const ordinaryGraphics =
+    source.length === 0
+      ? Object.fromEntries(
+          [
+            'synchronizeView',
+            'initializeTextures',
+            'fill',
+            'output',
+            'attachment',
+            'graphHandle',
+            'effectModel',
+            'create',
+            'snapshot',
+            'restore',
+          ].map((key) => [key, world.graphics[key].bind(world.graphics)]),
+        )
+      : null;
   installGraphicsOracle(world);
+  if (ordinaryGraphics) Object.assign(world.graphics, ordinaryGraphics);
   installNativeFESImages(world);
   for (const method of ['initializeFES', 'syncFES', 'closeFES'])
     world.graphics[method] = OriginalFESGraphics.prototype[method].bind(world.graphics);
@@ -1072,7 +1140,7 @@ for (const [profile, variable, types] of [
       const bytes = new Uint8Array(await readFile(process.env[variable]));
       for (const type of types)
         for (const referenced of [false, true]) {
-          const source = `#DEFINE\n${type} str\n${referenced ? 'IMAGE' : 'VIEW'} font\n#OBJECT ${referenced ? 'SIZE2' : 'SIZE'} POS PRI DISP\nstr ${referenced ? 'area:7' : '96,64'} 0,0 60000 1\n#OBJECT FILE IDN\nfont glyphs -1\n#START\nstr layout frame 2\nstr layout ${type === 'NVSTRING' ? 'font Authored' : 'fontind 0 Authored Face'}\n${referenced ? 'str userfontobj font\nstr userfont 0x8740 1\n' : ''}${type === 'NVSTRING' ? 'str insert\nstr apend' : 'str str'} A\\nB\nstr draw\nnext WAIT\n#WAIT\n#QUERY\n${type === 'NVSTRING' ? 'str endpos 8 9' : 'str linecnt 7'}\nstr isdraw\n`,
+          const source = `#DEFINE\n${type} str\n${referenced ? 'IMAGE' : 'VIEW'} font\n#OBJECT ${referenced ? 'SIZE2' : 'SIZE'} POS PRI DISP\nstr ${referenced ? 'area:7' : '96,64'} 0,0 60000 1\n#OBJECT FILE IDN\nfont glyphs -1\n#START\nstr layout frame 2\nstr layout ${type === 'NVSTRING' ? 'font Authored' : 'fontind 0 Authored'}\n${referenced ? 'str userfontobj font\nstr userfont 0x8740 1\n' : ''}${type === 'NVSTRING' ? 'str insert\nstr apend' : 'str str'} A\\nB\nstr draw\nnext WAIT\n#WAIT\n#QUERY\n${type === 'NVSTRING' ? 'str endpos 8 9' : 'str linecnt 7'}\nstr isdraw\n`,
             first = await fixture(profile, bytes, source);
           let second;
           try {
@@ -1081,6 +1149,17 @@ for (const [profile, variable, types] of [
             first.player.root.runtimeID = first.owner;
             await first.graphics.syncFES(first.objects.objects.get(first.owner), first.player);
             for (let frame = 1; frame <= 3; frame++) await first.tick(frame);
+            if (type !== 'NVSTRING') {
+              // The complete face is one typed parameter; a bare FES space
+              // starts another token. Apply it after the source's START block.
+              await first.text.fes.command(
+                first.player.root,
+                first.player.root.byKey.get('str'),
+                'layout',
+                ['fontind', '0', 'Authored Face'],
+              );
+              await first.tick(4);
+            }
             const nativeTextTask = first.graphics.get(
               first.player.root.byKey.get('str').nativeTaskID,
             );
@@ -1203,6 +1282,7 @@ for (const [profile, variable] of [
         }
       };
       try {
+        first.graphics.createLogicalDevice();
         const id = await first.objects.create({ kind: 8, name: 'Authored', frameRate: 60 }),
           task = first.graphics.get(id),
           p = first.engine.process,
@@ -1238,6 +1318,7 @@ for (const [profile, variable] of [
           [65, 0, 0, 2, 2].forEach((value, i) => p.store(glyph + i * 4, value));
           await task.message([id, 117, 0, glyph], { nativePointer: true });
           await task.message([id, 103, 0, source], { nativePointer: true });
+          await task.message([id, 47, 0, 1]);
           await task.message([id, 113, 0, 0xffffffff], { nativePointer: true });
         } finally {
           p.free(source);

@@ -9,6 +9,8 @@ import { NativeKCSMemory } from '../oracle/kcs-memory.mjs';
 import { NativeHandles } from '../src/native/handles.mjs';
 import { NATIVE_EXE_PROFILES } from '../oracle/executable-catalog.mjs';
 import { KCSMachine, readKCS } from '../src/kcs.mjs';
+import { NativeTileModel } from '../src/native/tile-model.mjs';
+import { nativeABI } from '../src/native/abi/index.mjs';
 import { NativeTileGame, nativeTileGameCodec } from '../src/native/tile-game.mjs';
 import { NATIVE_TILE_GAME_ABI, NATIVE_TILE_GAME_LAYOUTS } from '../oracle/tile-game.mjs';
 import {
@@ -30,7 +32,12 @@ const bytes = new Uint8Array(await fs.readFile(filename)),
 if (!profile) throw new Error('Tile-rules oracle requires a frozen engine');
 const original = await NativeEngineProcess.open({ profile, bytes, now: () => 12345, trace: true }),
   handles = new NativeHandles(),
-  world = { profile, runtime: { handles }, objects: { machine: () => null } },
+  world = {
+    profile,
+    clock: { utcNow: () => 0 },
+    runtime: { handles },
+    objects: { machine: () => null },
+  },
   adapter = new NativeTileGame(world),
   layout = NATIVE_TILE_GAME_LAYOUTS[profile],
   program = await readKCS(kcsProgram([[59]])),
@@ -97,6 +104,8 @@ async function invoke(id, values, handle = 0) {
 }
 try {
   await original.call(layout.initialize);
+  // A table-only oracle has not executed WinMain's local-clock seed producer.
+  adapter.model = new NativeTileModel(undefined, nativeABI(profile).tileGame);
 
   const initial = Uint8Array.from({ length: a.memory.length }, (_, i) => (i * 31 + 17) & 255);
   a.memory.set(initial);

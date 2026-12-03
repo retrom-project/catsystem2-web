@@ -12,7 +12,7 @@ import {
 } from '../oracle/engine-startup-window.mjs';
 import { initializeNativeWindowClass } from '../oracle/engine-window-class.mjs';
 import { runNativeWindowPump } from '../oracle/engine-window-pump.mjs';
-import { NativeWindow } from '../src/native/window.mjs';
+import { OriginalNativeWindow as NativeWindow } from '../oracle/window-original.mjs';
 import { NATIVE_WINDOW_COMMAND_CALLBACKS } from '../oracle/window-command-addresses.mjs';
 
 for (const [profile, variable, suffix] of [

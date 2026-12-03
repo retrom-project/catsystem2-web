@@ -116,9 +116,26 @@ for (const [profile, path, broadcast, rawMessage] of [
             await engine.call(broadcast, args, pointer, { task: parent });
             return { packets: trace.slice(), result: p.load(result), source: p.load(source) };
           },
-          actual = await run(engine, world.graphics.get(parent).pointer),
+          platform = await world.getNativeFeature('graphics-platform'),
+          memory = await world.getNativeFeature('task-memory'),
+          pointer = await memory.pointer(parent),
+          candidate = p.trap('current consumer plane broadcast projection', 5, (words) =>
+            platform.broadcastPlane(words),
+          ),
+          actual = await (async () => {
+            world.graphics.get(parent).pointer = pointer;
+            trace.length = 0;
+            p.store(source, 30);
+            p.store(result, 0xdecafbad);
+            await engine.call(candidate, args, pointer, { task: parent });
+            return { packets: trace.slice(), result: p.load(result), source: p.load(source) };
+          })(),
           saved = world.snapshot();
         fresh = make();
+        const freshPlatform = await fresh.getNativeFeature('graphics-platform');
+        fresh.nativeEngine.process.trap('current consumer plane broadcast projection', 5, (words) =>
+          freshPlatform.broadcastPlane(words),
+        );
         await fresh.restore(saved);
 
         const original = allocate(88),
@@ -161,7 +178,20 @@ for (const [profile, path, broadcast, rawMessage] of [
         });
         assert.deepEqual(actual, reference);
         assert.deepEqual(
-          await run(fresh.nativeEngine, fresh.graphics.get(parent).pointer),
+          await (async () => {
+            const platform = await fresh.getNativeFeature('graphics-platform'),
+              fp = fresh.nativeEngine.process,
+              pointer = await (await fresh.getNativeFeature('task-memory')).pointer(parent),
+              trap = fp.trap('restored consumer plane broadcast projection', 5, (words) =>
+                platform.broadcastPlane(words),
+              );
+            fresh.graphics.get(parent).pointer = pointer;
+            trace.length = 0;
+            fp.store(source, 30);
+            fp.store(result, 0xdecafbad);
+            await fresh.nativeEngine.call(trap, args, pointer, { task: parent });
+            return { packets: trace.slice(), result: fp.load(result), source: fp.load(source) };
+          })(),
           reference,
         );
       } finally {
