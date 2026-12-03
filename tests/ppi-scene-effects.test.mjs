@@ -4,38 +4,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { NativePPI } from '../oracle/ppi-native-original.mjs';
-import { loadUnicorn } from '../oracle/ppi-backend.mjs';
-import { PE32Process } from '../oracle/ppi-pe32.mjs';
 import { JSPluginRuntime } from '../src/ppi/js-runtime.mjs';
 import { PPIRegistry } from '../src/ppi/plugin-identity.mjs';
 import { ParticleRandom } from '../src/ppi/random.mjs';
 import { modify } from '../src/ppi/plugins/modify.mjs';
+import { sceneOracle } from './fixtures/ppi-scene-original.mjs';
 import { hanabi } from '../src/ppi/plugins/hanabi.mjs';
-
-async function sceneOracle(bytes, options) {
-  const owner = new PE32Process(await loadUnicorn());
-  owner.cpu.reg_write_i32(owner.uc.X86_REG_FPCW, 0x7f);
-  try {
-    const native = await NativePPI.open(bytes, {
-      ...options,
-      unicornFactory: loadUnicorn,
-      nativeThread: () => owner,
-      random: new ParticleRandom(1, 2),
-    });
-    assert.equal(owner.cpu.reg_read_i32(owner.uc.X86_REG_FPCW) & 0xffff, 0x7f);
-    return {
-      native,
-      close() {
-        native.close();
-        owner.close();
-      },
-    };
-  } catch (error) {
-    owner.close();
-    throw error;
-  }
-}
 
 const fixtureRoot = process.env.CATSYSTEM2_PPI_SCENE_FIXTURES;
 const modifySHA = '46d6b6689e38e3ca42b45b20e5847d9911bde3fce6092bd3d4004a537fc992b2';

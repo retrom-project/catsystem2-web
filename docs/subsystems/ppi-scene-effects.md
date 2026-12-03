@@ -17,9 +17,18 @@ cell count and phase duration. It preserves the original colour-byte ordering,
 strict end tests, callback-based movement, empty Stop and visibility release.
 The fixed atlas has four cells; larger selectors exceed the original table.
 
+`rising3` moves one leader between register-supplied endpoints and continually
+reuses its shrinking, fading spline trails. Emission updates the leader's spin,
+as in the original. `spiral` builds five-point inward paths, activates leaders
+with a module-wide counter and emits oriented segments between successive
+positions. Its final register chooses a single cycle or repeated paths. Both
+reuse the existing Hermite spline arithmetic, with their own parameter layouts,
+initialisation, phase boundaries and tail lifetime rules.
+
 The private original fixtures are optional for normal tests. To run the lifecycle
 comparison, set `CATSYSTEM2_PPI_SCENE_FIXTURES` to a directory containing
-`<sha256>.ppi` files, then run `node --test tests/ppi-scene-effects.test.mjs`.
+`<sha256>.ppi` files, then run
+`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs`.
 The test verifies the fixture digest before executing it in the oracle. It checks
 public particle records, owned per-particle state, host callback counts, RNG state,
 checkpoint continuation, stop/restart and release. Scenarios include the real
@@ -28,3 +37,9 @@ non-square cells and short trails. The oracle uses a separate owning thread with
 the engine's x87 control word `0x007f`; a standalone DLL sandbox's default extended
 precision is not the engine's arithmetic environment.
 This proves the effect lifecycle; it does not claim a complete story-route replay.
+Curve tests also compare every meaningful owned spline field. They exclude one
+unused word per original point record: the original writes uninitialised stack
+contents there, and no curve reader consumes it. The JS checkpoint stores the
+owned positions, tangents, distances and timing rather than native scratch data.
+The spiral test interleaves two instances, restores the shared counter and RNG,
+releases one owner, then checks that a fresh module resets after the last release.
