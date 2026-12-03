@@ -337,3 +337,27 @@ test('global updates inherit only a unique existing logical KCS member namespace
   assert.equal(script('shared.kcs').table, 'needs-review');
   assert.equal(script('new.kcs').table, 'needs-review');
 });
+
+test('short particle bank commands remain unresolved while explicit stops are controls', async () => {
+  const report = await surveyPPIUsage(
+    memoryGame({
+      'start.cst': commands([
+        'particle3 3',
+        'particle3 [0-5]',
+        'particle3 3 stop',
+        'particle3 stop',
+      ]),
+    }),
+    { profile, implementations: {} },
+  );
+  assert.deepEqual(
+    report.sites.map((site) => site.kind),
+    ['unresolved', 'unresolved', 'control', 'control'],
+  );
+  assert.deepEqual(
+    report.sites.slice(0, 2).map((site) => site.raw),
+    ['particle3 3', 'particle3 [0-5]'],
+  );
+  assert.deepEqual(report.errors, []);
+  assert.deepEqual(report.plugins, []);
+});

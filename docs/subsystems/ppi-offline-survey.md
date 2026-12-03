@@ -27,8 +27,14 @@ The report keeps separate evidence levels:
   `particle3` row is a forwarding candidate until its external receiver is proved.
   KCS native loader definitions and string-pool mentions are references, not
   game-use counts. A unique startup mount role can establish a custom KCS
-  container's namespace. Global patch archives and ambiguous mounts still need
-  caller evidence; unknown namespaces and decode errors remain visible.
+  container's namespace. A global update member may inherit the unique logical
+  namespace of an existing member in the configured startup mounts; the report
+  retains those mounts in `tableContexts` and labels the basis
+  `unique-overridden-startup-member`. This establishes a loader namespace, not
+  feasible execution. Patch-only members and members shared across different
+  mount roles still need caller evidence. Unknown namespaces and decode errors
+  remain visible. A short `particle3` row is not automatically a load or clear:
+  only its actual system-script receiver can establish a default or a warning.
   Duplicate bare KCS names across mounted tables also remain unresolved instead
   of silently claiming that every namespace was read. Use the existing qualified
   container corpus survey to inspect those alternatives.
