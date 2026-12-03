@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
-// Frozen DLL/Wine target identities. JS algorithm equivalence is verified in 9.6.
+// Frozen original DLL identities. Version is export ordinal3's result, distinct
+// from a JS definition's implemented host API. Each identity is checked directly
+// against the raw image and existing NativePluginModule getter by the tests.
 export const VERIFIED_PPI_VERSIONS = Object.freeze([
   {
     name: 'matrix_rain',
@@ -59,12 +61,12 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
   },
   {
     name: 'rising3',
-    version: 131073,
+    version: 131072,
     sha256: '5e0196bf42bd0837bf76ce04e64e77e32c218e335497fc7a96404ec5fff5361e',
   },
   {
     name: 'spiral',
-    version: 131073,
+    version: 131072,
     sha256: '23b12feb8a1ac96e7ea8dce95de6675d5aa96e191f38d3a0575251f456e0b5f9',
   },
   {
@@ -224,22 +226,22 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
   },
   {
     name: 'ring',
-    version: 131073,
+    version: 131074,
     sha256: '1bab19a92effece581e665a6a39c338a3829c070d10d18d3905dda7a23925a3a',
   },
   {
     name: 'wc_mirror',
-    version: 131073,
+    version: 131074,
     sha256: 'd0d41a95f6a7eaf2f9fd470867ed14a87f162b8c8e0ac32f7ea33ae5fde20726',
   },
   {
     name: 'wc_prism',
-    version: 131073,
+    version: 131074,
     sha256: '8b8bbe1635eb4993cbe24c280586a187fd50946b5a3c5be8e7d4abd9482ef1a4',
   },
   {
     name: 'wc_thunder',
-    version: 131073,
+    version: 131074,
     sha256: 'd27cab387eeb841b122f2a99870b87ed05aa465d4dddf68cb8d3a10328a06e71',
   },
   {
@@ -249,7 +251,7 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
   },
   {
     name: 'wc_aoi',
-    version: 131073,
+    version: 131074,
     sha256: '1bab19a92effece581e665a6a39c338a3829c070d10d18d3905dda7a23925a3a',
   },
   {
@@ -269,12 +271,12 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
   },
   {
     name: 'wc_slash',
-    version: 131073,
+    version: 131074,
     sha256: '567d5cf7e75b897451cb085187da24b98f6150f3da755d5e952b293beec5bc0f',
   },
   {
     name: 'wc_steam',
-    version: 131073,
+    version: 131074,
     sha256: '5265655bec679ebf7e6537b93e44ff52d3aa7f3a147e80318fb036c21862a334',
   },
 ]);

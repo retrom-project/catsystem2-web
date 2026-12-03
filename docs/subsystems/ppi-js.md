@@ -48,7 +48,16 @@ behavioral difference. That complete identity selects the definition's matching
 not inspect file hashes. Other versions or hashes produce one console warning
 and use the default implementation. A bounded,
 best-effort file read recognizes the export3 constant for diagnostics; unfamiliar
-or truncated version data reports `unknown` and still continues a known name.
+or truncated data without a known original identity reports `unknown` and still
+continues a supported name.
+The recorded version is the original DLL's ordinal3 declaration. It is separate
+from a JS definition's implemented host API: rising3/spiral declare2.0 and use the
+JS2.1 services; several spell DLLs declare2.2 while consuming those same services.
+A recognized raw declaration takes precedence over frozen metadata. The frozen
+declaration supplies a fallback only for a known complete identity whose raw
+getter shape is not recognized. The identity checker compares every registered
+image with the existing native module's actual getter, then ordinary registry
+resolution; implementation API values never serve as the original-version oracle.
 Verified variants have separate module statics and the same Exec-before-Init
 guard. Default module keys remain the basename. Fresh restore selects the current
 proved definition from the saved identity, reads shared data through the saved
@@ -65,6 +74,14 @@ The SDK's compiled `sample_rain.ppi` reports1.0, while its adjacent C++/header
 source describes2.1. The original inspected2.x loader rejects the1.0 binary;
 its filename is not evidence of equivalence with `rain.ppi`2.1. The1.0 support
 choice is isolated in9.7. No alias or speculative layout conversion is introduced.
+
+Run the independent version check with
+`node scripts/check-ppi-identities.mjs --root /private/sha-ppi-directory`.
+It loads each original through the quarantined oracle without Init or Exec,
+and requires raw/read, native/getter, metadata and resolved identity to agree.
+The corresponding regression accepts `CATSYSTEM2_PPI_IDENTITY_FIXTURES` or the
+existing scene/environment fixture directory variables. No original bytes or
+private inspection receipt is added to the distribution.
 
 The host and algorithms are now the product default. The old DLL loader is
 quarantined under oracle/ and is never included in the distribution. Node tests cover warnings,

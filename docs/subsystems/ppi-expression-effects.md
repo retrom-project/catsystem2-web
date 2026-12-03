@@ -27,6 +27,11 @@ direction selection retains signed wrap behavior.
 
 ## Spell kernels
 
+The original ring/wc_aoi, wc_thunder, wc_mirror, wc_prism, wc_slash and wc_steam
+images declare2.2 through ordinal3. wc_dark and the round images declare2.1.
+Their JS definitions implement host API2.1. Registry identity versions record the
+original getter independently of the host service level used by the algorithm.
+
 | Names                 | Recovered behavior                                                                                                      |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | ring / wc_aoi         | One verified binary under two basenames; grouped expanding rings and delayed tails                                      |

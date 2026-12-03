@@ -3,6 +3,9 @@
 The scene-effect modules implement the particle lifecycle in JavaScript. They do
 not load native code. Registration of a particular original DLL is reviewed
 separately from the algorithm module.
+The reviewed rising3 and spiral images declare2.0 through ordinal3; their JS
+definitions implement the2.1 host service interface. These are separate
+identity and implementation fields, checked against the actual original getter.
 
 `modify` divides the particles into up to five leaders and their trails. Its first
 three registers select the group size, initial orbit duration and expansion

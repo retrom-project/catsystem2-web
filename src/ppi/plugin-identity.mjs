@@ -54,7 +54,7 @@ export async function ppiIdentity(bytes, name, verified = []) {
     sha256 = [...digest].map((n) => n.toString(16).padStart(2, '0')).join(''),
     key = ppiName(name),
     known = verified.find((entry) => entry.name === key && entry.sha256 === sha256);
-  return { name: key, path: name, version: known?.version ?? ppiVersion(bytes), sha256 };
+  return { name: key, path: name, version: ppiVersion(bytes) ?? known?.version ?? null, sha256 };
 }
 export function describePPI(identity) {
   const version =
