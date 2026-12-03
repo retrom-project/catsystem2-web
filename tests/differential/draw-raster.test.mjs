@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { retainedRasterCases } from '../fixtures/retained-raster.mjs';
 import { rasterizeRetainedBitmap, flipBitmapRows } from '../../src/native/raster-kernel.mjs';
 import { floatBits } from '../../src/kcs.mjs';
+import { transitionalExe } from '../../web/transitional-entry.mjs';
 import { NativeEngineProcess } from '../../oracle/engine-process.mjs';
 import { NativeGraphicsPlatform } from '../../oracle/graphics-consumer-projection.mjs';
 import { NativeGraphics } from '../../src/native/graphics.mjs';
@@ -91,6 +92,7 @@ for (const fixture of await engineFixtureSet())
         world = {
           profile: fixture.profile,
           nativeEngine: engine,
+          transitionalExe,
           game: { width: 8, height: 7 },
           runtime: { handles: new NativeHandles() },
           configuration: new NativeConfiguration({ profile: fixture.profile }),
