@@ -19,6 +19,7 @@ for (const [name, count, registers, exits = false] of [
   ['paper', 75, [1, 1000, 10, 50, 1, 1, 1]],
   ['sakura', 400, [1, 10, 100, 600, 1]],
   ['fall_spark', 605, [5, 400, 25, 50, 5, 1, 1]],
+  ['rain', 20, [10, 5, -8, 12, 60, 2, 0, 25, 640, 1800, 0]],
   ['rubble', 500, [1080, 230, 0, 280, 510, 1000, 10, 600, 50]],
   ['star', 630, [0, 620, 640, 100, 15, 10, 100, 5]],
   ['dust', 30, [640, 360, 30, 100]],
@@ -92,7 +93,12 @@ for (const [name, count, registers, exits = false] of [
         const bank = particles.get(0);
         assert.equal(bank.instance.pluginIdentity.sha256, expected.sha256);
         assert.equal(bank.instance.pluginIdentity.version, expected.version);
-        assert.equal(bank.instance.module.implementation, PPI_IMPLEMENTATIONS[name]);
+        assert.equal(
+          bank.instance.module.implementation,
+          expected.variant
+            ? PPI_IMPLEMENTATIONS[name].variants[expected.variant]
+            : PPI_IMPLEMENTATIONS[name],
+        );
         const initial = bank.instance.records().slice();
         let visible = false;
         for (let frame = 0; frame <= 90; frame++) {

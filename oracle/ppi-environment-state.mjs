@@ -267,3 +267,53 @@ export function rubbleOwnedState(instance) {
     }),
   };
 }
+
+export function rainLineOwnedState(instance) {
+  if (instance.process) {
+    const p = instance.process;
+    return {
+      cache: [
+        ...Array.from({ length: 10 }, (_, k) => p.load(instance.instance + 60 + k * 4)),
+        p.load(instance.instance + 104),
+      ],
+      records: instance.count
+        ? Buffer.from(p.read(p.load(instance.instance + 100), instance.count * 44)).toString('hex')
+        : '',
+    };
+  }
+  const s = instance.state,
+    bytes = new Uint8Array(instance.count * 44),
+    view = new DataView(bytes.buffer);
+  s.particles.forEach((node, n) => {
+    const at = n * 44;
+    for (const [offset, value] of [
+      [0, node.age],
+      [4, node.mark],
+      [8, node.mode],
+    ])
+      view.setInt32(at + offset, value, true);
+    for (const [offset, vector] of [
+      [12, node.velocity],
+      [24, node.previous],
+    ])
+      vector.forEach((value, k) => view.setFloat32(at + offset + k * 4, value, true));
+    view.setFloat32(at + 36, node.life, true);
+    view.setFloat32(at + 40, node.alpha, true);
+  });
+  return {
+    cache: [
+      s.lifeMin >>> 0,
+      s.lifeRange >>> 0,
+      floatBits(s.angle),
+      floatBits(s.spread),
+      s.frequency >>> 0,
+      s.batch >>> 0,
+      s.warm >>> 0,
+      floatBits(s.scale),
+      floatBits(s.origin),
+      floatBits(s.span),
+      s.active >>> 0,
+    ],
+    records: Buffer.from(bytes).toString('hex'),
+  };
+}

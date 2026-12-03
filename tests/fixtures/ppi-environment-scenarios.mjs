@@ -2,6 +2,56 @@
 const frames = (count) => Array.from({ length: count }, (_, frame) => ({ frame }));
 export const PPI_ENVIRONMENT_SCENARIOS = [
   ...[
+    {
+      label: 'custom origin/span, scale and cold full-cell rain',
+      options: {
+        count: 20,
+        width: 31,
+        height: 67,
+        registers: [10, 5, -8, 12, 60, 2, 0, 25, 640, 1800, 0],
+      },
+      actions: [...frames(20), { frame: 100 }, { frame: 1000 }, { stop: true }],
+    },
+    {
+      label: 'warm additive rain, cached fields, wrap and restart',
+      options: {
+        count: 8,
+        width: 48,
+        height: 96,
+        registers: [3, 2, 200, -80, 80, 2, 1, 70, 300, 800, 1],
+      },
+      actions: [
+        { frame: 0 },
+        { frame: 1 },
+        { frame: 1 },
+        { frame: 2, registers: [5, 0, 0, 0, 60, 1, 0, 100, 640, 1280, 0] },
+        { frame: 3 },
+        { frame: 10 },
+        { frame: 30 },
+        { stop: true },
+        { start: true },
+        { frame: 0 },
+        { frame: 0xffffffff },
+        { frame: 0 },
+        { stop: true },
+      ],
+    },
+    {
+      label: 'zero rain records retain all eleven cached inputs',
+      options: {
+        count: 0,
+        width: 0,
+        height: 0,
+        registers: [-1, -10, -200, 40, -10, -2, 0, 20, 500, 1200, 1],
+      },
+      actions: [{ frame: 0 }, { frame: 1 }, { stop: true }],
+    },
+  ].map((scenario) => ({
+    name: 'rain',
+    pluginSHA256: '350e23b794da6953f5ee47a4780331871321bd130302176c10c65e2db61d9eb7',
+    ...scenario,
+  })),
+  ...[
     ...[
       [280, 1000],
       [430, 1200],

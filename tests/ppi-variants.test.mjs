@@ -40,6 +40,39 @@ const alternate = definition('authored-loop-js', 0x20001),
   registry = (verified = [reviewed]) =>
     new PPIRegistry({ implementations: { authored: base }, verified });
 
+test('only the reviewed origin/scale rain selects its full-cell variant', async () => {
+  const reviewed = VERIFIED_PPI_VERSIONS.find((entry) => entry.variant === 'rain-origin-scale'),
+    registry = new PPIRegistry({ implementations: PPI_IMPLEMENTATIONS }),
+    expected = PPI_IMPLEMENTATIONS.rain.variants['rain-origin-scale'],
+    selected = registry.select({ ...reviewed, path: 'ptclpi/rain.ppi' }),
+    warnings = [];
+  assert.equal(selected.implementation, expected);
+  assert.equal(selected.moduleKey, 'rain::rain-origin-scale');
+  for (const identity of [
+    { ...reviewed, sha256: '03'.repeat(32) },
+    { ...reviewed, version: 0x20002 },
+  ])
+    assert.equal(
+      registry.select(identity, (message) => warnings.push(message)).implementation,
+      PPI_IMPLEMENTATIONS.rain,
+    );
+  assert.equal(warnings.length, 2);
+  const runtime = new JSPluginRuntime({
+    registry: new PPIRegistry({ implementations: { authored: expected }, verified: [] }),
+    warn: () => {},
+  });
+  try {
+    const instance = await runtime.create(bytes, { ...options, autoStart: false }),
+      before = runtime.random.snapshot();
+    instance.active = true;
+    instance.update(0);
+    assert.deepEqual(instance.state, {});
+    assert.deepEqual(runtime.random.snapshot(), before);
+  } finally {
+    runtime.close();
+  }
+});
+
 test('the reviewed em_double loop is selected centrally and both definitions keep the uninitialized guard', async () => {
   const expected = VERIFIED_PPI_VERSIONS.find((entry) => entry.variant === 'em-double-2.1'),
     r = new PPIRegistry({ implementations: PPI_IMPLEMENTATIONS }),

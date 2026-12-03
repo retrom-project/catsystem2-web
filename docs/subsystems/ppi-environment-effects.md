@@ -78,6 +78,16 @@ all684-byte per-record state, fractional settings, equal/skipped frames, cached
 input changes, finite completion, restart, zero count and cold continuation.
 The original's alternate fading phase has no producer in the public lifecycle.
 
+The separately reviewed `rain-origin-scale` identity uses eleven registers and
+full-cell UVs, with random scale, an explicit horizontal origin/span and optional
+additive blend. It shares the rain lifecycle while retaining different Init RNG
+order, alpha-only updates and a strict bottom boundary. The central registry
+selects this definition only for its complete reviewed identity; the original
+atlas-rain definition remains the default for unknown same-name inputs. Its
+separate module key preserves both variants through fresh checkpoints. Full
+44-byte private records and all cached fields are compared for cold/warm start,
+clamps, repeated frames, respawn, changed inputs, restart, zero count and wrapping.
+
 The shared `oracle/ppi-probe.mjs` drives existing public DLL lifecycle callbacks
 under the real engine's `0x007f` floating-point control word. Environment scenarios
 retain only complete-state frame fingerprints in Git. Each fingerprint covers

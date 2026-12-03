@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { rain } from './rain.mjs';
+import { rain, rain_line } from './rain.mjs';
 import { happy } from './happy.mjs';
 import { paper } from './paper.mjs';
 import { sakura } from './sakura.mjs';
@@ -46,7 +46,7 @@ import { s_080107, s_020402 } from './numeric-wander.mjs';
 import { a_080102, a_080101 } from './numeric-radial.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
-  rain,
+  rain: { ...rain, variants: { 'rain-origin-scale': rain_line } },
   happy,
   paper,
   sakura,

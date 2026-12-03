@@ -3,6 +3,240 @@
   "seeds": [1, 2],
   "cases": [
     {
+      "name": "rain",
+      "label": "custom origin/span, scale and cold full-cell rain",
+      "pluginSHA256": "350e23b794da6953f5ee47a4780331871321bd130302176c10c65e2db61d9eb7",
+      "version": 131073,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "815b8afe830a6caa311163649cd5b023d1ad06328d3d9deec1f0f4fdf14ae2fe"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "a354da389ad7b2c89b332cc5893b9075787bf2c02814fa7ed5926a220e141afd"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "e9868b8a3922c86825cbbc2dcc7fcc61cc99a387ca992aa8d89f43eaabd2cdfc"
+        },
+        {
+          "entry": "Exec",
+          "frame": 2,
+          "stateSHA256": "de75d27f0d3c04513e808cd8b25df59f4ba16190bedf6f06ad5d29b8a155c454"
+        },
+        {
+          "entry": "Exec",
+          "frame": 3,
+          "stateSHA256": "a3ff98e8e1cdb9be5010fd37567c38ddc6f430f5ab9020d433ae4387c189a5e8"
+        },
+        {
+          "entry": "Exec",
+          "frame": 4,
+          "stateSHA256": "096c120cd746168bf60327146a23ea5a832bec39d1e2177b0729e978d353c887"
+        },
+        {
+          "entry": "Exec",
+          "frame": 5,
+          "stateSHA256": "f6961cc67bd8c3272ad8a3067d9c91a430cc7e0a987c5e60c7cf9fcf77516759"
+        },
+        {
+          "entry": "Exec",
+          "frame": 6,
+          "stateSHA256": "2a5f08d8cf346f515bc5018b90b5be9999c6b253465c493904458885bff49b56"
+        },
+        {
+          "entry": "Exec",
+          "frame": 7,
+          "stateSHA256": "23913de63098af58713891c1600cb9883fd69987253c122830dcd9478019d791"
+        },
+        {
+          "entry": "Exec",
+          "frame": 8,
+          "stateSHA256": "83687238beebd9f231ac52a05e4cf57ff7aa3765014008ff2d47d2b7a7863868"
+        },
+        {
+          "entry": "Exec",
+          "frame": 9,
+          "stateSHA256": "d9532093e8ff2cd32b7bfa79bcd542a377834f66ee2acc21ce881ebbe5702a84"
+        },
+        {
+          "entry": "Exec",
+          "frame": 10,
+          "stateSHA256": "140642e9fc14d32115e8ec762efb65a625e7eb38444e186e0f8c44269bee2250"
+        },
+        {
+          "entry": "Exec",
+          "frame": 11,
+          "stateSHA256": "2446ad62214d23f3b2d987180a91daf00aa77b530dca2116ff5da7c221aa2d9c"
+        },
+        {
+          "entry": "Exec",
+          "frame": 12,
+          "stateSHA256": "9d8f4471c73e39c0071c196d0894637281b9d761b00faba86251b7c98239f462"
+        },
+        {
+          "entry": "Exec",
+          "frame": 13,
+          "stateSHA256": "20f047b9d9f0ba29076991c64cfdb620d171d86df284261abeeb38a97eb166b5"
+        },
+        {
+          "entry": "Exec",
+          "frame": 14,
+          "stateSHA256": "c0790998e248acebdbf8eaca0fd1a8dbd25b5bb2b8d9ddb558b8f949c14abcd4"
+        },
+        {
+          "entry": "Exec",
+          "frame": 15,
+          "stateSHA256": "9d424e9289ab4e8f5e09762ca619fa9c3bab374a8b401414da67e85c38ca95e6"
+        },
+        {
+          "entry": "Exec",
+          "frame": 16,
+          "stateSHA256": "2a1dfeab1ec97add83ad28ee0b6483eea3a4e30c557580494ad108c8c3980194"
+        },
+        {
+          "entry": "Exec",
+          "frame": 17,
+          "stateSHA256": "24c1bf3c96602b6ef8bcade6ffa3224500438f3141eb2e54d0bfba998354a72a"
+        },
+        {
+          "entry": "Exec",
+          "frame": 18,
+          "stateSHA256": "0f5cae33eb762e5157a0d055cab422d53a228f4c848ef891eb8d06f6e5564680"
+        },
+        {
+          "entry": "Exec",
+          "frame": 19,
+          "stateSHA256": "894fa6592d6840ea362e2f283d6970a4225ea92430f53a630b04487ca81df3e5"
+        },
+        {
+          "entry": "Exec",
+          "frame": 100,
+          "stateSHA256": "910b8b14f1f8cfe02e8d138e3ce6eaa07e14855883f27fa4141178ef63cd42e1"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1000,
+          "stateSHA256": "7c503fa7410fad2cad3cd486777dbf1534a3e31a537a6049aa8a3002731c7f1f"
+        },
+        {
+          "entry": "Stop",
+          "frame": 1000,
+          "stateSHA256": "4066465a8a245495349ba888a732558cbb00c199aee37e208f18894d84e3783a"
+        }
+      ]
+    },
+    {
+      "name": "rain",
+      "label": "warm additive rain, cached fields, wrap and restart",
+      "pluginSHA256": "350e23b794da6953f5ee47a4780331871321bd130302176c10c65e2db61d9eb7",
+      "version": 131073,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "9e717c4569fc8f6afb7d00944087b924f555415e38729bf949217558ec185976"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "9765e6fde6921208f710fce0e431dc4f68853f87ecdd22083eeb960d18da8bd2"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "d770cd6810b416ae478d350ec76598c4d3e1a6703d0bf5b78c897b8dadd25432"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "6be8d89fc9b5441f6daf79d81e73f1d2c3aac3685b5fed1e2c136c32b37b9166"
+        },
+        {
+          "entry": "Exec",
+          "frame": 2,
+          "stateSHA256": "0520c7c2dca417196d2b2ab26bfba5aebd4e089cc700202d2d8c8d4728d6d6a6"
+        },
+        {
+          "entry": "Exec",
+          "frame": 3,
+          "stateSHA256": "cda652821bf55373b6df7faf549febaa9e395bfc641d26a70a0b7b43a2b341aa"
+        },
+        {
+          "entry": "Exec",
+          "frame": 10,
+          "stateSHA256": "6e6d587dff836d9ad57ab94367bb3149a1325585f6d2b084ff3b731e5a011ab4"
+        },
+        {
+          "entry": "Exec",
+          "frame": 30,
+          "stateSHA256": "3d2970c1c2704f5b338ef4911fe2e308c11033a38254ced377f0aaf27bde60ad"
+        },
+        {
+          "entry": "Stop",
+          "frame": 30,
+          "stateSHA256": "95a5f48be925c2f1fc651805320f9b5dfd62e6e0b6a59e37e02257088cf3f18f"
+        },
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "a75d83690216763f6d577f57e95b53ddf7d810a738e56e83f92319263e2675c4"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "cd92032eef5c8be491f41ac36ef362e52cd516ff45652164ad0797b0d4b74540"
+        },
+        {
+          "entry": "Exec",
+          "frame": 4294967295,
+          "stateSHA256": "6d1deb9ed208949ac9e215bd5a828226c53baa7497af9ef9f97094c585f165d8"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "aeb4bed771b8b55bdf6aac37d37a7bc87eeea3428322faed021de128f13faf6e"
+        },
+        {
+          "entry": "Stop",
+          "frame": 0,
+          "stateSHA256": "d33641e4845d79720b82b3ff3c675f1d0a2dbbe6807bd73260dafc774b34bb39"
+        }
+      ]
+    },
+    {
+      "name": "rain",
+      "label": "zero rain records retain all eleven cached inputs",
+      "pluginSHA256": "350e23b794da6953f5ee47a4780331871321bd130302176c10c65e2db61d9eb7",
+      "version": 131073,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "59c23b7c395c98b49f01180bbd6db47873b2827320a42f7065d8a93e6d809df1"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "ac53d1cb48e78f6ee91b71aeaf1920c75b17e628da2a209c039725783f027f0b"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "a0bdd80a178ada76899d75df769a37cb3cec24b670cf6c282f825d4772bb5935"
+        },
+        {
+          "entry": "Stop",
+          "frame": 1,
+          "stateSHA256": "6177e0aded3cf28aa58dba77f8eae938d126123c5daeffe2f138596b4bdaae95"
+        }
+      ]
+    },
+    {
       "name": "rubble",
       "label": "resolved 500-particle 3D line to 280/1000",
       "pluginSHA256": "e79cf1aae2c1f0e63f267201a352fe09bb7b4ceb7bd25eadbc3d96a9a3a3460d",
