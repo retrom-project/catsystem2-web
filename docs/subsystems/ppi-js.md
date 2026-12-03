@@ -66,9 +66,10 @@ metadata, not extra supported file basenames or a new checkpoint format.
 This never maps an executable, resolves imports, runs initialization or validates
 a complete component/format contract. Missing implementations fail explicitly,
 including their name, observed version and digest. Unregistered engine/native
-IDs keep their existing explicit errors. OpenJTalk/TTS has no JS implementation
-and is unsupported; the second E-mote build and Amakano2-only plugins are not
-certified by this host work.
+IDs keep their existing explicit errors. [Open JTalk text streams](openjtalk.md)
+are implemented through the sound consumer with original dictionaries/models;
+passing their names to this PPI host remains unsupported. This particle host
+contract does not by itself certify another E-mote build or plugin identity.
 
 The SDK's compiled `sample_rain.ppi` reports1.0, while its adjacent C++/header
 source describes2.1. The original inspected2.x loader rejects the1.0 binary;

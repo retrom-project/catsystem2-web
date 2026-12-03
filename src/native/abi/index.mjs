@@ -538,7 +538,7 @@ function deriveModernABI(
     sound: {
       ...base.sound,
       sameIdAllowsUnconfiguredSoundTree: true,
-      ...(textToSpeech ? { textToSpeech: true } : {}),
+      ...(textToSpeech ? { textToSpeech: true, lastMessage: 227 } : {}),
     },
     graphics: cameraMessages ? { ...base.graphics, cameraMessages } : base.graphics,
     ...(mainCount >= 1083 ? { displayLog: { blockRecordWords: 8 } } : {}),
@@ -1860,6 +1860,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
   ) {
     templateProfile = engine76.profile;
     candidate = deriveModernABI(engine76, {
+      textToSpeech: anchors.textToSpeech === true,
       engineVersion,
       profile,
       executableSha256,

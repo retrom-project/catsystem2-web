@@ -10,6 +10,7 @@ import {
   NATIVE_OPENJTALK_SHA256,
   NATIVE_OPENJTALK_FILES,
 } from '../src/native/openjtalk-artifact.mjs';
+import { createOpenJTalk } from '../src/audio/openjtalk.mjs';
 import { createOpenJTalkBackend } from '../src/audio/openjtalk-backend.mjs';
 const root = new URL('../.local/vendor/openjtalk/', import.meta.url),
   hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -71,4 +72,34 @@ test('the finite dedicated Worker entry and its backend belong to the ordinary m
   );
   assert.ok(modules.includes('src/audio/openjtalk-worker.mjs'));
   assert.ok(modules.includes('src/audio/openjtalk-backend.mjs'));
+});
+
+test('Worker resource rejection retains its classification and initialization closes the owner', async (t) => {
+  const previous = globalThis.Worker;
+  let terminated = 0;
+  globalThis.Worker = class {
+    postMessage({ id }) {
+      queueMicrotask(() =>
+        this.onmessage({
+          data: {
+            id,
+            error: 'Open JTalk voice could not be opened',
+            code: 'CATSYSTEM2_OPENJTALK_RESOURCE',
+          },
+        }),
+      );
+    }
+    terminate() {
+      terminated++;
+    }
+  };
+  t.after(() => {
+    if (previous === undefined) delete globalThis.Worker;
+    else globalThis.Worker = previous;
+  });
+  await assert.rejects(createOpenJTalk({ dictionary: new Map() }), {
+    code: 'CATSYSTEM2_OPENJTALK_RESOURCE',
+    message: 'Open JTalk voice could not be opened',
+  });
+  assert.equal(terminated, 1);
 });

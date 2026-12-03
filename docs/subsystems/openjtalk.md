@@ -12,7 +12,9 @@ encodes Windows CP932 for the reviewed Shift-JIS dictionaries. Speed is a ratio
 (default 1), pitch is semitones (default 0), and volume is dB (default 0).
 The result is `{sampleRate, channels: 1, pcm16: Int16Array}`. Sampling frequency
 comes from the model. Empty, unpronounceable text returns an empty PCM array;
-invalid resources and actual synthesis/allocation failures reject.
+invalid resources and actual synthesis/allocation failures reject. Resource
+rejections carry the internal `CATSYSTEM2_OPENJTALK_RESOURCE` code across the
+Worker boundary; allocation, artifact and protocol errors retain their errors.
 
 A dedicated Worker owns the runtime and serializes synthesis requests.
 `close()` rejects outstanding requests and terminates that owner. Buffers sent
@@ -85,7 +87,8 @@ format separately, and reads signed-16 mono PCM through the stream method.
 The table supplies the physical dictionary directory, default model ID, model
 paths and dB gain. `TTS/id`, `TTS/speed` and `TTS/tone` preferences select the
 model, float32 speed ratio and pitch in semitones. Missing models or dictionaries
-fail the load; another model is never substituted. Table paths retain native
+fail the load with the native zero/minus-one result, including rejected model
+or dictionary resources; another model is never substituted. Table paths retain native
 backslash semantics, while dictionary and model files use physical mounted-file
 reads, matching the original DLL's file input.
 
@@ -98,10 +101,16 @@ pending attachment. Checkpoints retain text, model path and synthesis parameters
 then regenerate the same source PCM before restoring audio position and queues;
 no DLL/WASM pointer, worker or waveform is serialized.
 
-The newly recovered behavior currently uses the verified executable contract.
-A same-version structural fallback or a longer native table does not grant it.
-Relocatable producer/consumer candidates remain offline until the connected
-receiver and loader contract is sufficiently proved; missing evidence retains
-the prior dispatch. The original Windows voice-selection dialog is not replaced
+The newly recovered behavior uses a verified executable contract or a bounded
+connected compiler shape. The latter ties all four text producers to the actual
+225–227 dispatch branches, the constructed JTalk stream and its PCM reader,
+including the UTF-8/CP932 imports and option-frame division. A same-version
+structural fallback, table length, marker or table file does not grant it.
+Other settings/compiled layouts retain the prior dispatch until independently
+proved. Relocation, withheld identity/version and changed receiver, constructor,
+conversion or PCM targets are checked directly against an original image.
+The original group wrappers store their selector at +4 while the type receiver
+reads +8; their zero-initialized type field is preserved and tested with nonzero
+types and group IDs. The original Windows voice-selection dialog is not replaced
 by a new browser menu. Existing native preferences still select reviewed table
 rows, including their ordinary missing-model result.

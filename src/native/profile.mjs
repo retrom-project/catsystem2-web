@@ -9,6 +9,7 @@ import {
 import { Binary } from '../binary.mjs';
 import { binaryIdentity } from '../identity.mjs';
 import { nativeWrapperEvidence } from './abi/wrapper-evidence.mjs';
+import { nativeTextToSpeechEvidence } from './abi/text-to-speech-evidence.mjs';
 import {
   nativeMidEmoteEvidence,
   nativeMidActiveFESEvidence,
@@ -581,6 +582,7 @@ export function extractRuntimeNativeAnchors(bytes) {
     hasUtf8FromCP932At1063: main.count > 1063 && isUtf8FromCP932Stub(bytes, slotOffset(1063)),
     wrapperEvidence: nativeWrapperEvidence(bytes, inspected),
     midEmote: nativeMidEmoteEvidence(bytes, inspected),
+    textToSpeech: nativeTextToSpeechEvidence(bytes, inspected),
   };
 }
 
@@ -623,17 +625,21 @@ export function nativeM2LevelMessageForExecutable(profile, executable) {
 
 /**
  * Newly recovered text-stream semantics belong to the verified executable's
- * contract. Unknown same-version/table shapes retain their previous behavior.
- * Profile-only clients explicitly supply that verified ABI contract.
+ * contract. Other bytes require the connected producer/receiver/PCM proof;
+ * missing proof retains the previous behavior. Profile-only clients explicitly
+ * supply that verified ABI contract.
  * @param {string} profile
  * @param {import('../../types/engine.d.ts').NativeExecutableBytes | null | undefined} executable
  */
 export function nativeTextToSpeechForExecutable(profile, executable) {
   if (!nativeABI(profile).sound.textToSpeech) return false;
-  return (
+  if (
     !executable ||
-    Boolean(executable.sha256 && reviewedBuildRecord(executable.sha256)?.profile === profile)
-  );
+    (executable.sha256 && reviewedBuildRecord(executable.sha256)?.profile === profile)
+  )
+    return true;
+  const inspection = inspectNativePE(executable.bytes);
+  return !!inspection && nativeTextToSpeechEvidence(executable.bytes, inspection);
 }
 
 /**

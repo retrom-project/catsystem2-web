@@ -14,7 +14,7 @@ globalThis.onmessage = ({ data }) => {
         globalThis.postMessage({ id: data.id, result }, [result.pcm16.buffer]);
       } else throw new Error('Unknown Open JTalk worker operation');
     } catch (error) {
-      globalThis.postMessage({ id: data.id, error: error.message });
+      globalThis.postMessage({ id: data.id, error: error.message, code: error.code });
     }
   });
 };

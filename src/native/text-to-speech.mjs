@@ -111,10 +111,10 @@ export class NativeTextToSpeech {
       })().finally(() => {
         this.pending = null;
       });
-    const session = this.session ?? (await this.pending);
-    if (!session || this.closed) return null;
     let result;
     try {
+      const session = this.session ?? (await this.pending);
+      if (!session || this.closed) return null;
       result = await session.synthesize({
         text: descriptor.text,
         voice,
@@ -123,7 +123,7 @@ export class NativeTextToSpeech {
         volume: descriptor.volume,
       });
     } catch (error) {
-      if (this.closed) return null;
+      if (this.closed || error.code === 'CATSYSTEM2_OPENJTALK_RESOURCE') return null;
       throw error;
     }
     return this.closed ? null : result;

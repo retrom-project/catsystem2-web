@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 import { encodeNativeCP932 } from '../native/cp932.mjs';
 
+const resourceFailure = (message) =>
+  Object.assign(new Error(message), { code: 'CATSYSTEM2_OPENJTALK_RESOURCE' });
+
 async function loadModule() {
   let module;
   try {
@@ -23,7 +26,7 @@ export async function createOpenJTalkBackend({ dictionary }) {
   const header = files.get('sys.dic');
   const charset = new TextDecoder().decode(header.subarray(40, 72)).split('\0')[0];
   if (charset.replaceAll('_', '-').toUpperCase() !== 'SHIFT-JIS')
-    throw new Error('Unsupported Open JTalk dictionary charset: ' + charset);
+    throw resourceFailure('Unsupported Open JTalk dictionary charset: ' + charset);
   let module = await loadModule(),
     owner = 0,
     voiceIdentity;
@@ -47,7 +50,7 @@ export async function createOpenJTalkBackend({ dictionary }) {
     } finally {
       module._free(path);
     }
-    if (!owner) throw new Error('Open JTalk dictionary could not be opened');
+    if (!owner) throw resourceFailure('Open JTalk dictionary could not be opened');
   } catch (error) {
     module = null;
     throw error;
@@ -75,7 +78,7 @@ export async function createOpenJTalkBackend({ dictionary }) {
           const path = string(new TextEncoder().encode('/voice.htsvoice'));
           try {
             if (!module._cs2_jtalk_voice(owner, path))
-              throw new Error('Open JTalk voice could not be opened');
+              throw resourceFailure('Open JTalk voice could not be opened');
             voiceIdentity = digest;
           } finally {
             module._free(path);
@@ -84,10 +87,8 @@ export async function createOpenJTalkBackend({ dictionary }) {
         const input = string(encodeNativeCP932(text));
         try {
           const status = module._cs2_jtalk_synthesize(owner, input, speed, pitch, volume);
-          if (status < 0)
-            throw new Error(
-              status === -2 ? 'Open JTalk PCM allocation failed' : 'Open JTalk synthesis failed',
-            );
+          if (status === -2) throw new Error('Open JTalk PCM allocation failed');
+          if (status < 0) throw resourceFailure('Open JTalk synthesis failed');
           const count = module._cs2_jtalk_samples(owner),
             pointer = module._cs2_jtalk_pcm(owner);
           if (

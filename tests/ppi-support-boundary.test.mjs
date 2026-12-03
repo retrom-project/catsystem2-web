@@ -36,7 +36,7 @@ test('the support boundary is implementation name, so an unverified rain version
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /PPI=1\.0.*continuing with rain-js/);
 });
-test('deferred names and OpenJTalk/TTS have no implementation or silent substitute', () => {
+test('deferred names and speech-provider names have no particle implementation or silent substitute', () => {
   const registry = new PPIRegistry({ implementations: PPI_IMPLEMENTATIONS });
   for (const name of ['sample', 'OpenJTalk.dll', 'tts']) {
     assert.throws(

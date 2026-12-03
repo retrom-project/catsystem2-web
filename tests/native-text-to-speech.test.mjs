@@ -10,6 +10,7 @@ import { nativeTextToSpeechForExecutable } from '../src/native/profile.mjs';
 import { NativeConfiguration } from '../src/native/config.mjs';
 import { applyNativePreferences, serializeNativePreferences } from '../src/native/preferences.mjs';
 import { NativeResourceSearch } from '../src/native/resource-search.mjs';
+import { NativeSoundPacket } from '../src/native/sound.mjs';
 
 const profile = 'amakano2-engine-2.6.1.90';
 const bytes = (text) => new TextEncoder().encode(text);
@@ -25,17 +26,17 @@ const files = {
     ]),
   ),
 };
-async function fixture() {
+async function fixture({ selector = 4, byGroup = 1, id = 1073, frames = 0 } = {}) {
   const world = await dataWorld(profile, {
     ...files,
     'speech.kcs': kcsProgram([
-      [37, 4],
+      [37, selector],
       [37, 0],
       [37, 512],
+      [37, byGroup],
       [37, 1],
-      [37, 1],
-      [37, 0],
-      [43, 1073, 24],
+      ...(id === 1071 ? [] : [[37, frames]]),
+      [43, id, id === 1071 ? 20 : 24],
       [38, 64],
       [59],
     ]),
@@ -162,6 +163,39 @@ test('release or stop while synthesis is pending cannot attach a stale PCM owner
   }
 });
 
+test('native resource failures return failed sound loads while unexpected backend errors remain visible', async (t) => {
+  for (const phase of ['initialize', 'synthesize']) {
+    const x = await fixture();
+    t.after(() => x.world.close({ flushFiles: false }));
+    x.world.fesConfiguration.set('use_jtalk', 1);
+    const fail = () => {
+      throw Object.assign(new Error('Rejected model or dictionary'), {
+        code: 'CATSYSTEM2_OPENJTALK_RESOURCE',
+      });
+    };
+    x.world.sound.speech.createSession = async () => {
+      if (phase === 'initialize') fail();
+      return { synthesize: fail, close() {} };
+    };
+    assert.equal(await x.invoke(), 0xffffffff, phase);
+    assert.equal(x.mixer.ownedPCM.size, 0);
+    assert.equal(x.world.sound.device[2].loaded, false);
+    const packet = new NativeSoundPacket([], 300);
+    packet.store(0, 0);
+    packet.store(288, 292);
+    packet.data.set(bytes('hello'), 292);
+    assert.equal(await x.soundTask.message([0, 225, 0, 0], { payload: packet }), 0, phase);
+    assert.equal(x.mixer.ownedPCM.size, 0);
+  }
+  const x = await fixture();
+  t.after(() => x.world.close({ flushFiles: false }));
+  x.world.fesConfiguration.set('use_jtalk', 1);
+  x.owner.synthesize = async () => {
+    throw new Error('Open JTalk returned an inconsistent PCM result');
+  };
+  await assert.rejects(x.invoke(), /inconsistent PCM result/);
+});
+
 test('missing source models are not replaced with another voice, and disabled requests do not open resources', async () => {
   const reads = [],
     world = {
@@ -276,4 +310,48 @@ test('Windows table paths retain physical semantics; dictionary/model reads neve
   } finally {
     speech.close();
   }
+});
+
+test('1071/1073 preserve the original +4 selector versus 227 +8 type-field asymmetry', async (t) => {
+  for (const [id, selector] of [1071, 1073].flatMap((id) =>
+    [2, 4, 9].map((selector) => [id, selector]),
+  )) {
+    const x = await fixture({ id, selector, byGroup: 0 });
+    t.after(() => x.world.close({ flushFiles: false }));
+    x.soundTask.groups.set(9, { id: 9, typeCode: 0, min: 5, max: 5, volume: 100 });
+    x.world.fesConfiguration.set('use_jtalk', 1);
+    assert.equal(await x.invoke(), 5, 'a nonzero type or existing group ID in +4 cannot select +8');
+    const text = bytes('hello'),
+      packet = new NativeSoundPacket([], 292 + text.length + 1);
+    packet.store(4, 9);
+    packet.store(8, 2);
+    packet.store(288, 292);
+    packet.data.set(text, 292);
+    assert.equal(
+      await x.soundTask.message([0, 227, 0, 0], { payload: packet }),
+      2,
+      'a direct packet with a nonzero +8 type selects that type',
+    );
+  }
+});
+
+test('speech option frames use the ordinary PCM prefix and restore its exact source tail', async (t) => {
+  const a = await fixture({ frames: 1 }),
+    b = await fixture();
+  t.after(async () => {
+    await a.world.close({ flushFiles: false });
+    await b.world.close({ flushFiles: false });
+  });
+  a.world.fesConfiguration.set('use_jtalk', 1);
+  assert.equal(await a.invoke(), 2);
+  assert.equal(a.world.sound.device[2].nativeDecoderBuffer.prefixBytes, 256);
+  await a.soundTask.message([0, 182, 2, 1]);
+  const buffer = a.mixer.channels.get('native:2').buffer,
+    samples = buffer.getChannelData(0);
+  assert.equal(buffer.length, 133);
+  assert.ok(samples.slice(0, 128).every((value) => value === 0));
+  assert.deepEqual([...samples.slice(128)], [-1, -123 / 32768, 0, 123 / 32768, 32767 / 32768]);
+  const state = a.world.sound.snapshot();
+  await b.world.sound.restore(state);
+  assert.deepEqual(b.mixer.channels.get('native:2').buffer.getChannelData(0), samples);
 });

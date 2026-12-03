@@ -8,7 +8,7 @@ import { MID_EMOTE_CODE as code } from './mid-emote-code.mjs';
  * identity across callers and callees. No native code is executed, and no
  * normalized hash, version, table length or marker alone grants an ability.
  */
-class ContractReader {
+export class ContractReader {
   /** @param {Uint8Array} bytes @param {NativePEInspection} inspection */
   constructor(bytes, inspection) {
     this.bytes = bytes;

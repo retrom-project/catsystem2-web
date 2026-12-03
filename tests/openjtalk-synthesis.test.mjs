@@ -63,7 +63,10 @@ test(
       assert.ok(at >= 0);
       incompatible.set(new TextEncoder().encode('HTS_TTS_BAD'), at);
       for (const bad of [new TextEncoder().encode('broken model'), incompatible]) {
-        await assert.rejects(synthesize({ voice: bad }), /voice could not be opened/);
+        await assert.rejects(synthesize({ voice: bad }), {
+          code: 'CATSYSTEM2_OPENJTALK_RESOURCE',
+          message: 'Open JTalk voice could not be opened',
+        });
         assert.equal(
           hash(new Uint8Array((await synthesize({})).pcm16.buffer)),
           golden.rows[0].pcmSHA256,

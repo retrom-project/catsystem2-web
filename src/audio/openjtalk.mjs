@@ -21,7 +21,8 @@ export async function createOpenJTalk({ dictionary }) {
     const request = pending.get(data.id);
     if (!request) return;
     pending.delete(data.id);
-    if (data.error) request.reject(new Error(data.error));
+    if (data.error)
+      request.reject(Object.assign(new Error(data.error), data.code ? { code: data.code } : {}));
     else request.resolve(data.result);
   };
   worker.onerror = (event) => {

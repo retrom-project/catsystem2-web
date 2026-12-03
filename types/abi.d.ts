@@ -684,6 +684,7 @@ export interface RuntimeNativeAnchors {
   readonly textCp932First: number | null;
   readonly screenMosaicFirst: number | null;
   readonly hasUtf8FromCP932At1063: boolean;
+  readonly textToSpeech?: boolean;
   readonly midEmote?: {
     readonly driver: boolean;
     readonly soundLevels?: boolean;

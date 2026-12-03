@@ -25,8 +25,9 @@ assessment/data documentation. It receives no dedicated implementation in this
 phase. Unverified available metadata warns and continues with the same JS path;
 unsupported operations retain explicit errors.
 
-OpenJTalk/TTS has no implementation. The runtime does not substitute browser
-speech synthesis, execute a DLL, or manufacture a successful speech task.
-Unregistered engine versions and native IDs retain their existing explicit
-errors. Passing a TTS/provider name through the plugin host also returns the
-same explicit missing-implementation diagnostic.
+[Open JTalk text streams](openjtalk.md) use a separate sound capability and
+original mounted dictionaries/models, with original-DLL PCM comparisons. They
+do not substitute browser speech synthesis or execute a game DLL in production.
+Passing a TTS/provider name through the PPI host retains its explicit
+missing-implementation diagnostic. Unregistered native operations retain their
+existing errors.
