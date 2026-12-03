@@ -105,3 +105,17 @@ stop/restart, zero particles and cold continuation. A separate two-owner case
 checks shared CRT lifetime, owner release and fresh module initialization.
 These tests prove the effect algorithm and ordinary host entry; they do not
 claim a complete story replay for every referring scene.
+
+The effect-level acceptance uses unmodified non-sample CST commands with their
+resolved input globals, original HG3 bytes, the native texture/projection services
+and the ordinary StageRenderer. Normal bank inputs distinguish cropped image
+sizes from HG3 canvas sizes and power-of-two uploads. Per-callback public records,
+RNG and host counts are replayed against the original DLL; selected frames also
+compare complete meaningful private/cache state. Pixel counts and changing frame
+hashes prove drawing, and Stop returns texture, instance and module counts to
+baseline. These are isolated effect scenes, separate from happy's normal story
+checkpoint replay; they do not establish another game's natural story progress
+or compare a native whole-game framebuffer. No private image is redistributed.
+The oracle pins CW0x007f, supported by the game's CreateDevice flags without
+FPU preservation and independent D3D9/Wine probes; a later live game-thread FPCW
+read has not been captured.

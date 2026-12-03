@@ -2,6 +2,22 @@
 const frames = (count) => Array.from({ length: count }, (_, frame) => ({ frame }));
 export const PPI_ENVIRONMENT_SCENARIOS = [
   ...[
+    ...[
+      [400, 92, 190, [30, 20, 0, 10, 60, 1, 0, 60, 400, 60]],
+      [300, 252, 253, [30, 20, 0, 22, 60, 10, 0, 20, 400, 60, 1]],
+    ].map(([count, width, height, registers]) => ({
+      label: `resolved ${count}-record full-cell texture input`,
+      options: { count, width, height, registers },
+      actions: [
+        { frame: 0 },
+        { frame: 1 },
+        { frame: 10 },
+        { frame: 50 },
+        { frame: 80 },
+        { frame: 120 },
+        { stop: true },
+      ],
+    })),
     {
       label: 'custom origin/span, scale and cold full-cell rain',
       options: {
@@ -349,7 +365,7 @@ export const PPI_ENVIRONMENT_SCENARIOS = [
     name: 'sakura',
     label: 'resolved 400-particle scene parameters and warm paths',
     pluginSHA256: '154233ec97c89dcf98b8054fc60e5ddceb58f814dd3a2ce50ce9fe994698d892',
-    options: { count: 400, width: 128, height: 64, registers: [1, 10, 100, 600, 1] },
+    options: { count: 400, width: 225, height: 184, registers: [1, 10, 100, 600, 1] },
     actions: [
       { frame: 0 },
       { frame: 1 },
@@ -395,7 +411,7 @@ export const PPI_ENVIRONMENT_SCENARIOS = [
     name: 'paper',
     label: 'resolved scene shape, warm leaders without tails',
     pluginSHA256: 'eb024cd6f8a5775ee30f974912d374a9755a04c03ba91fcfebedf07ffa49bcd8',
-    options: { count: 75, width: 64, height: 32, registers: [1, 1000, 10, 50, 1, 1, 1] },
+    options: { count: 75, width: 128, height: 128, registers: [1, 1000, 10, 50, 1, 1, 1] },
     actions: [
       ...frames(4),
       { frame: 90 },
