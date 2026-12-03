@@ -1,0 +1,32 @@
+# Environment particle effects
+
+`paper` builds fourteen-point randomized falling paths with the existing Hermite
+spline primitives. Its seven registers select trail group size, lifetime, scale
+percentage, emission frequency, batch size, warm start and repeated paths. The
+reviewed 2.1 identity is registered through the ordinary CST particle host.
+It retains the original seven-colour palette, three-axis rotation, strict phase
+boundaries, Init-cached settings, per-callback tail retirement and empty Stop.
+
+The first path segment uses the original DLL's separate CRT random stream.
+It starts at one, is shared by the module's instances and continues through
+Init/restart and fresh JS restore. Releasing the last instance releases that
+state. Later segments use the engine integer stream; other randomized fields use
+its real stream. Neither stream is substituted for the other.
+
+The shared `oracle/ppi-probe.mjs` drives existing public DLL lifecycle callbacks
+under the real engine's `0x007f` floating-point control word. Environment scenarios
+retain only complete-state frame fingerprints in Git. Each fingerprint covers
+all public records, semantic private/cache fields, RNG, flags and host calls.
+Original DLLs and full per-frame recordings stay outside Git. One unused stack
+word per spline point is excluded, as in the existing scene-curve oracle; no
+reader consumes it. No code or heap addresses are persisted in the golden data.
+
+Run frozen regressions with `node --test tests/differential/ppi-environment.test.mjs`.
+Set `CATSYSTEM2_PPI_ENVIRONMENT_FIXTURES` to a private directory of `<sha256>.ppi`
+files to also compare full live records and owned state. The paper cases cover
+the resolved 75-particle scene parameter shape, warm activation, grouped tails,
+finite retirement, respawn, equal/skipped frames, changed live registers,
+stop/restart, zero particles and cold continuation. A separate two-owner case
+checks shared CRT lifetime, owner release and fresh module initialization.
+These tests prove the effect algorithm and ordinary host entry; they do not
+claim a complete story replay for every referring scene.

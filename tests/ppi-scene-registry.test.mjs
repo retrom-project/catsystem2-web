@@ -12,6 +12,7 @@ for (const [name, count, registers] of [
   ['hanabi', 600, [640, 360, 250, 5, 800, 0, 15]],
   ['rising3', 50, [480, 770, 0, 400, 1, 20, 480, -400, 0]],
   ['spiral', 300, [10, 640, 260, 250, 200, 5, 50, 80, 0]],
+  ['paper', 75, [1, 1000, 10, 50, 1, 1, 1]],
 ]) {
   test(
     `${name} original identity enters the ordinary CST host and resumes its drawing bank`,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { rain } from './rain.mjs';
 import { happy } from './happy.mjs';
+import { paper } from './paper.mjs';
 import { modify } from './modify.mjs';
 import { hanabi } from './hanabi.mjs';
 import { rising3 } from './rising3.mjs';
@@ -21,6 +22,7 @@ import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
   rain,
   happy,
+  paper,
   modify,
   hanabi,
   rising3,

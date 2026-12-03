@@ -77,6 +77,9 @@ probe is used by the public host differential.
 
 The default JS registry contains the twelve reviewed NEKOPARA plugin names,
 happy 2.1, and the [four reviewed scene effects](ppi-scene-effects.md).
+The additional comic/emission definitions are covered by the compact
+[comic records](../../tests/fixtures/ppi-comic-golden.json).
+[Environment effects](ppi-environment-effects.md) reuse the same host and spline primitives.
 Selection uses only the plugin basename; this is an implementation registry,
 not a game allowlist. Unknown versions continue under the warning policy.
 
@@ -93,6 +96,7 @@ not a game allowlist. Unknown versions continue under the warning policy.
 | happy                       | Random activation, directed velocity, angular drift and absolute-frame fade phases             |
 | modify / hanabi             | Leader/tail or radial emission, cached velocity and opacity phases                             |
 | rising3 / spiral            | Hermite trails, leader grouping, module counter and finite record reuse                        |
+| paper                       | Coloured falling paths, grouped fading trails and a separate module CRT random stream          |
 | filmnoise                   | Flicker, scratch and noise record groups                                                       |
 | rain                        | Atlas selection, warm start, emission, velocity and lifetime                                   |
 | steam                       | Random emission line/path, warm start and alpha phases                                         |
