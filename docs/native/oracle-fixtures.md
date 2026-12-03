@@ -34,3 +34,16 @@ The private fixture resolver verifies the reviewed executable, driver and PPI
 identities. Source binaries, captured frames, full diagnostics and run ledgers
 remain in ignored storage. Neither source identity drift nor a changed recorder
 provenance field authorizes replacing an existing behavioral golden.
+
+A device attachment belongs to the live host, not a checkpoint. A fresh fixture
+attaches its own logical device before restoring particle state. Script save
+directories are captured from the Top at Script creation; changing a later KCS
+context name does not change that captured directory. Standalone tile-table
+probes author the native default MT seed because they have not executed the
+Application's later local-clock seeding producer.
+
+E-mote recordings keep their frozen behavioral goldens. Provenance checks verify
+the current recorder hash independently, allow only the reviewed original-host
+import relocation in the generator, and retain the complete frozen E-mote
+harness prefix. Unrelated PPI helper extraction does not replace geometry,
+material, variable, phase or vertex-byte comparisons.
