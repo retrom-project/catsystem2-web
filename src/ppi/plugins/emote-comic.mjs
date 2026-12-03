@@ -298,3 +298,98 @@ export const em_dis = {
     }
   },
 };
+
+export const em_exclamation = {
+  name: 'em-exclamation-js',
+  apiVersion: 0x20001,
+  init(instance) {
+    const state = instance.state,
+      values = instance.parameters.values,
+      angle = f(integer(values[2]) !== 0 ? 0.4 : -0.4),
+      quantized = f(integer(f(angle * 1000)) / 1000),
+      sin = f(Math.sin(quantized)),
+      cos = f(Math.cos(quantized)),
+      direction = [sin, f(f(sin * sin) - cos)];
+    state.anchor = [values[0], values[1]];
+    state.size = Math.max(f(0.001), f(values[3] / 100));
+    state.peak = direction.map((value, n) => f(f(value * 100) + state.anchor[n]));
+    state.end = direction.map((value, n) => f(f(value * 40) + state.anchor[n]));
+    state.durations = Array.from({ length: 5 }, (_, n) => integer(values[n + 4]));
+    state.particles = Array.from({ length: instance.count }, () => ({ tick: 0, mark: 0, mode: 0 }));
+    for (let n = 0; n < instance.count; n++) {
+      const particle = instance.particle(n);
+      centeredQuad(particle, instance.parameters.width, instance.parameters.height);
+      particle.pos.set([...state.anchor, 0]);
+      particle.scale.set([state.size, state.size, 1]);
+      particle.rot.z = angle;
+      alpha(particle, 0);
+    }
+  },
+  exec(instance) {
+    const state = instance.state,
+      host = instance.host,
+      step = delta(instance),
+      offset = anchorOffset(instance),
+      S = state.size,
+      d = state.durations;
+    for (let n = 0; n < instance.count; n++) {
+      const p = instance.particle(n),
+        v = state.particles[n],
+        elapsed = (v.tick - v.mark) | 0,
+        t = f(elapsed);
+      if (v.mode < 3) {
+        const mode = v.mode,
+          from = mode === 1 ? state.peak : state.anchor,
+          to = mode === 0 ? state.peak : mode === 1 ? state.anchor : state.end,
+          positionDuration = f(d[mode === 2 ? 0 : mode]),
+          scaleDuration = f(d[mode]);
+        p.pos.x = host.LinearInt(from[0], to[0], 0, positionDuration, t);
+        p.pos.y = host.LinearInt(from[1], to[1], 0, positionDuration, t);
+        p.scale.y = host.LinearInt(
+          mode === 0 ? S : mode === 1 ? f(S * 1.5) : f(S * 0.5),
+          mode === 0 ? f(S * 1.5) : mode === 1 ? f(S * 0.5) : S,
+          0,
+          scaleDuration,
+          t,
+        );
+        p.scale.x = host.LinearInt(
+          mode === 0 ? S : mode === 1 ? f(S * 0.6) : f(S * f(1.8)),
+          mode === 0 ? f(S * f(0.6)) : mode === 1 ? f(S * f(1.8)) : S,
+          0,
+          scaleDuration,
+          t,
+        );
+        if (mode < 2)
+          alphaByte(
+            p,
+            integer(
+              host.LinearInt(mode === 0 ? 0 : 128, mode === 0 ? 128 : 255, 0, scaleDuration, t),
+            ) & 255,
+          );
+        if (elapsed > d[mode]) {
+          v.mode++;
+          v.mark = v.tick;
+        }
+      } else {
+        p.pos.x = state.end[0];
+        p.pos.y = state.end[1];
+        if (v.mode === 3) {
+          if (elapsed > d[4]) {
+            v.mode = 4;
+            v.mark = v.tick;
+          }
+        } else if (v.mode === 4) {
+          p.rot.y = f(p.rot.y + f(host.sin(f(f(f(Math.PI) / f(d[4])) * t)) * 0.5));
+          if (elapsed > d[3]) {
+            v.mode = 3;
+            v.mark = v.tick;
+            p.rot.y = 0;
+          }
+        }
+      }
+      p.pos.x = f(p.pos.x + offset[0]);
+      p.pos.y = f(p.pos.y + offset[1]);
+      v.tick = (v.tick + step) | 0;
+    }
+  },
+};
