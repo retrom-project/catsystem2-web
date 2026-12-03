@@ -36,12 +36,18 @@ export async function recordHappy({ plugin, output }) {
         ...scenario.options,
         attachment: () => ({ base: [48, 96, 0], pos: [500, 290, 20], disp: 1 }),
       });
+      const verifyControlWord = () => {
+        if (runtime.process.cpu.reg_read_i32(runtime.process.uc.X86_REG_FPCW) !== 0x7f)
+          throw Error('Original happy callback changed the selected engine precision');
+      };
+      verifyControlWord();
       const states = [captureHappy(instance, 'Init')];
       for (const action of scenario.actions) {
         if (action.registers) instance.setRegisters(action.registers);
         if (action.stop) instance.stop();
         else if (action.start) instance.start();
         else instance.update(action.frame);
+        verifyControlWord();
         if (action.capture)
           states.push(
             captureHappy(instance, action.stop ? 'Stop' : action.start ? 'Init' : 'Exec'),
