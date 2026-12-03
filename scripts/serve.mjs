@@ -12,6 +12,7 @@ import { sourceIdentity } from '../src/identity.mjs';
 import { PPI_BACKEND_FILES } from '../oracle/ppi-backend-artifact.mjs';
 import { NATIVE_ZLIB_FILES } from '../src/native/zlib-artifact.mjs';
 import { NATIVE_FREETYPE_FILES } from '../src/native/freetype-artifact.mjs';
+import { NATIVE_OPENJTALK_FILES } from '../src/native/openjtalk-artifact.mjs';
 const args = process.argv.slice(2),
   option = (key, fallback) => (args.includes(key) ? args[args.indexOf(key) + 1] : fallback);
 const root = fileURLToPath(new URL('..', import.meta.url)),
@@ -59,6 +60,7 @@ try {
 }
 const mime = {
   '.mjs': 'text/javascript',
+  '.wasm': 'application/wasm',
   '.js': 'text/javascript',
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css',
@@ -101,7 +103,9 @@ const server = createServer(async (request, response) => {
           ? 'zlib'
           : NATIVE_FREETYPE_FILES.includes(name)
             ? 'freetype'
-            : null;
+            : NATIVE_OPENJTALK_FILES.includes(name)
+              ? 'openjtalk'
+              : null;
       if (!vendor) {
         response.writeHead(404);
         response.end();

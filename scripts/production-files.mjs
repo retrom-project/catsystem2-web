@@ -5,6 +5,7 @@ import { Linter } from 'eslint';
 import { nativeEntryGraph, isOriginalExecutionPath } from './check-native-entry.mjs';
 import { NATIVE_ZLIB_FILES } from '../src/native/zlib-artifact.mjs';
 import { NATIVE_FREETYPE_FILES } from '../src/native/freetype-artifact.mjs';
+import { NATIVE_OPENJTALK_FILES } from '../src/native/openjtalk-artifact.mjs';
 
 const fontModules = ['native_freetype_248.mjs', 'native_freetype.mjs'];
 function localPath(file, name) {
@@ -45,6 +46,11 @@ function moduleAssets(source, file) {
                   const declaredImport = (node) => {
                     const path = urlPath(node.source);
                     if (!path) return false;
+                    if (file === 'src/audio/openjtalk-backend.mjs' && path.type === 'Literal')
+                      return [
+                        '../../vendor/native_openjtalk.mjs',
+                        '../../.local/vendor/openjtalk/native_openjtalk.mjs',
+                      ].includes(path.value);
                     if (file === 'src/native/zlib.mjs' && path.type === 'Literal')
                       return [
                         '../../vendor/native_zlib.mjs',
@@ -79,8 +85,12 @@ function moduleAssets(source, file) {
                       // real public libraries are supplied at vendor/ by the checked build.
                       if (target.startsWith('.local/vendor/')) {
                         if (
-                          file !== 'src/native/zlib.mjs' ||
-                          target !== '.local/vendor/zlib/native_zlib.mjs'
+                          !(
+                            (file === 'src/native/zlib.mjs' &&
+                              target === '.local/vendor/zlib/native_zlib.mjs') ||
+                            (file === 'src/audio/openjtalk-backend.mjs' &&
+                              target === '.local/vendor/openjtalk/native_openjtalk.mjs')
+                          )
                         )
                           throw new Error('Unexpected development resource in product: ' + file);
                         return;
@@ -166,6 +176,10 @@ export async function productionFiles(root) {
     ...NATIVE_ZLIB_FILES.map((name) => ({
       file: 'vendor/' + name,
       source: '.local/vendor/zlib/' + name,
+    })),
+    ...NATIVE_OPENJTALK_FILES.map((name) => ({
+      file: 'vendor/' + name,
+      source: '.local/vendor/openjtalk/' + name,
     })),
     ...NATIVE_FREETYPE_FILES.map((name) => ({
       file: 'vendor/' + name,

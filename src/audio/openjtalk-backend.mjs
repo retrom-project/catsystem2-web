@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: MPL-2.0
+import { encodeNativeCP932 } from '../native/cp932.mjs';
+
+async function loadModule() {
+  let module;
+  try {
+    module = await import(new URL('../../vendor/native_openjtalk.mjs', import.meta.url));
+  } catch (error) {
+    if (typeof document !== 'undefined' || error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+    module = await import(
+      new URL('../../.local/vendor/openjtalk/native_openjtalk.mjs', import.meta.url)
+    );
+  }
+  return module.default();
+}
+/** Owns only caller-provided dictionary/model bytes, never game or OS voices. */
+export async function createOpenJTalkBackend({ dictionary }) {
+  const entries = dictionary instanceof Map ? [...dictionary] : Object.entries(dictionary);
+  const files = new Map(entries);
+  for (const name of ['char.bin', 'matrix.bin', 'sys.dic', 'unk.dic'])
+    if (!(files.get(name) instanceof Uint8Array))
+      throw new Error('Missing Open JTalk dictionary file: ' + name);
+  const header = files.get('sys.dic');
+  const charset = new TextDecoder().decode(header.subarray(40, 72)).split('\0')[0];
+  if (charset.replaceAll('_', '-').toUpperCase() !== 'SHIFT-JIS')
+    throw new Error('Unsupported Open JTalk dictionary charset: ' + charset);
+  let module = await loadModule(),
+    owner = 0,
+    voiceIdentity;
+  const string = (bytes) => {
+    const pointer = module._malloc(bytes.length + 1);
+    if (!pointer) throw new Error('Open JTalk string allocation failed');
+    module.HEAPU8.set(bytes, pointer);
+    module.HEAPU8[pointer + bytes.length] = 0;
+    return pointer;
+  };
+  try {
+    module.FS.mkdir('/dictionary');
+    for (const [name, bytes] of entries) {
+      if (!/^[\w.-]+$/.test(name) || !(bytes instanceof Uint8Array))
+        throw new Error('Invalid Open JTalk dictionary entry');
+      module.FS.writeFile('/dictionary/' + name, bytes, { canOwn: true });
+    }
+    const path = string(new TextEncoder().encode('/dictionary'));
+    try {
+      owner = module._cs2_jtalk_open(path);
+    } finally {
+      module._free(path);
+    }
+    if (!owner) throw new Error('Open JTalk dictionary could not be opened');
+  } catch (error) {
+    module = null;
+    throw error;
+  }
+  let queue = Promise.resolve();
+  return {
+    synthesize(options) {
+      const result = queue.then(async () => {
+        if (!module) throw new Error('Open JTalk session is closed');
+        const { text, voice, speed = 1, pitch = 0, volume = 0 } = options;
+        if (typeof text !== 'string' || !(voice instanceof Uint8Array))
+          throw new TypeError('Open JTalk requires text and model bytes');
+        if (![speed, pitch, volume].every(Number.isFinite))
+          throw new TypeError('Open JTalk synthesis parameters must be finite');
+        const digest = Array.from(
+          new Uint8Array(await crypto.subtle.digest('SHA-256', voice)),
+          (byte) => byte.toString(16).padStart(2, '0'),
+        ).join('');
+        if (!module) throw new Error('Open JTalk session is closed');
+        if (digest !== voiceIdentity) {
+          module.FS.writeFile('/voice.htsvoice', voice);
+          const path = string(new TextEncoder().encode('/voice.htsvoice'));
+          try {
+            if (!module._cs2_jtalk_voice(owner, path))
+              throw new Error('Open JTalk voice could not be opened');
+            voiceIdentity = digest;
+          } finally {
+            module._free(path);
+          }
+        }
+        const input = string(encodeNativeCP932(text));
+        try {
+          module._cs2_jtalk_synthesize(owner, input, speed, pitch, volume);
+          const count = module._cs2_jtalk_samples(owner),
+            pointer = module._cs2_jtalk_pcm(owner);
+          return {
+            sampleRate: module._cs2_jtalk_rate(owner),
+            channels: 1,
+            pcm16: Int16Array.from(module.HEAP16.subarray(pointer >>> 1, (pointer >>> 1) + count)),
+          };
+        } finally {
+          module._free(input);
+          module._cs2_jtalk_refresh(owner);
+        }
+      });
+      queue = result.catch(() => {});
+      return result;
+    },
+    close() {
+      if (!module) return;
+      module._cs2_jtalk_close(owner);
+      owner = 0;
+      module = null;
+    },
+  };
+}
