@@ -1,24 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 import { f, integer, delta, opacity } from './common.mjs';
-import { identity, rotation, scaling } from '../../motion/matrix.mjs';
+import { identity, scaling } from '../../motion/matrix.mjs';
+import { multiply, rotate } from './mesh-math.mjs';
 
-// These mesh effects multiply row matrices with a float32 store after each
-// product and addition, rather than the paired D3DX matrix helper.
-function multiply(left, right) {
-  return Array.from({ length: 16 }, (_, i) => {
-    const row = (i >> 2) * 4,
-      col = i & 3;
-    return f(
-      f(
-        f(f(left[row] * right[col]) + f(left[row + 1] * right[col + 4])) +
-          f(left[row + 2] * right[col + 8]),
-      ) + f(left[row + 3] * right[col + 12]),
-    );
-  });
-}
-function rotate(matrix, axis, angle) {
-  return multiply(rotation(axis, f(integer(f(angle * 1000)) / 1000)), matrix);
-}
 const shapes = {
   y: [
     [-100, 45, -51, 100, 45, -51, -100, 50, -33, 100, 50, -33],

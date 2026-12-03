@@ -8,8 +8,13 @@ import { em_double_21 } from '../src/ppi/plugins/emote-symbols.mjs';
 import { JSPluginRuntime } from '../src/ppi/js-runtime.mjs';
 import { nativeParticleFixture } from './fixtures/ppi-native-fixture.mjs';
 const goldens = await Promise.all(
-    ['ppi-comic-golden.json', 'ppi-comic-v21-golden.json', 'ppi-spell-golden.json'].map(
-      async (name) => JSON.parse(await readFile(new URL('./fixtures/' + name, import.meta.url))),
+    [
+      'ppi-comic-golden.json',
+      'ppi-comic-v21-golden.json',
+      'ppi-spell-golden.json',
+      'ppi-numeric-golden.json',
+    ].map(async (name) =>
+      JSON.parse(await readFile(new URL('./fixtures/' + name, import.meta.url))),
     ),
   ),
   hash = (x) => createHash('sha256').update(x).digest('hex');
@@ -32,6 +37,7 @@ for (const plugin of goldens.flatMap((golden) => golden.plugins))
           randomSHA256: hash(JSON.stringify(p.random.snapshot())),
           active: p.active,
           blendMode: p.blendMode,
+          ...(plugin.captureZShifts && { zShifts: [...p.zShifts] }),
         });
         assert.deepEqual(read(), schedule.initial, 'Init output');
         for (const [index, frame] of schedule.frames.entries()) {
