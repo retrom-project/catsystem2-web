@@ -284,4 +284,64 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     version: 131074,
     sha256: '5265655bec679ebf7e6537b93e44ff52d3aa7f3a147e80318fb036c21862a334',
   },
+  {
+    name: 's_080103',
+    version: 131073,
+    sha256: '5ba106cbf4d823e7a5b0d8809f289271c03d9bdac47285198e67944691dcbe88',
+  },
+  {
+    name: 's_080102',
+    version: 131073,
+    sha256: '51839a9d998b29c1700131a7dd5380eabd3402dea6045f928a36019288f31918',
+  },
+  {
+    name: 's_040102',
+    version: 131073,
+    sha256: '37e24660497c4a3959147bfdd66af5372f439e13544887c69c7100cedaaa0f09',
+  },
+  {
+    name: 'o_150102',
+    version: 131073,
+    sha256: '34be97b7b052bbdfa67dd70bf48e5c79d386cc1e22e69410bc1a8671aa87ff07',
+  },
+  {
+    name: 's_040101',
+    version: 131073,
+    sha256: '2794bd1ae6deb7c7eeeddf4c54bf5864919bd1f3515730f03786b42d851daa72',
+  },
+  {
+    name: 'erase',
+    version: 131073,
+    sha256: '9b4eecb872ff8fe89795e470696de27a7750c34b06a7d0687025a75e6da2d13c',
+  },
+  {
+    name: 's_040103',
+    version: 131073,
+    sha256: 'edfeadddb51cfa123a75010ad601eacdb68630cde36bb67fa9c60653d452ba0e',
+  },
+  {
+    name: 's_080107',
+    version: 131073,
+    sha256: 'cf89ee777749a2c2283fda0de8f2c17b00c6c0f14d322fc2bb48c5d60890c989',
+  },
+  {
+    name: 's_020402',
+    version: 131073,
+    sha256: '8b0d66e708a5d55dafd409837f7b75b08e888a38282fcf7f65ed050ab2d6df7d',
+  },
+  {
+    name: 'a_080102',
+    version: 131073,
+    sha256: '495af92e38378bc20c094cf2e05163c0d133a2c71180f05d13940a94106f0ea2',
+  },
+  {
+    name: 'a_080101',
+    version: 131073,
+    sha256: 'f26ada1fbe2b9fdd43e5def7621b117b02d6c2be381b1c57d0c1e29231ef7ba7',
+  },
+  {
+    name: 'o_150101',
+    version: 131073,
+    sha256: '1c336dd230bf4d48c5ea2c32427bb43d5dc91dbc21de7ec132f139f96b385e1d',
+  },
 ]);

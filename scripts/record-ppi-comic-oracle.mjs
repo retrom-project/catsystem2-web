@@ -41,6 +41,7 @@ for (const plugin of fixture.plugins) {
         randomSHA256: hash(JSON.stringify(instance.random.snapshot())),
         active: instance.active,
         blendMode: instance.blendMode,
+        ...(plugin.captureZShifts && { zShifts: [...instance.zShifts] }),
       });
       schedule.initial = sample();
       schedule.expected = [];

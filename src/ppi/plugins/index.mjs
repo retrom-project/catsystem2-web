@@ -30,6 +30,14 @@ import { wc_thunder } from './wc-thunder.mjs';
 import { wc_mirror, wc_prism } from './wc-mirror.mjs';
 import { wc_roundy, wc_roundz } from './wc-round.mjs';
 import { wc_slash } from './wc-slash.mjs';
+import { s_080103, s_080102 } from './numeric-mesh.mjs';
+import { s_040102 } from './numeric-paths.mjs';
+import { o_150102 } from './numeric-trails.mjs';
+import { o_150101 } from './numeric-boxes.mjs';
+import { s_040101, erase } from './numeric-envelopes.mjs';
+import { s_040103 } from './numeric-fan.mjs';
+import { s_080107, s_020402 } from './numeric-wander.mjs';
+import { a_080102, a_080101 } from './numeric-radial.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
   rain,
@@ -67,6 +75,18 @@ const definitions = {
   wc_roundz,
   wc_slash,
   wc_steam,
+  s_080103,
+  s_080102,
+  s_040102,
+  o_150102,
+  o_150101,
+  s_040101,
+  s_040103,
+  s_080107,
+  s_020402,
+  a_080102,
+  a_080101,
+  erase,
   filmnoise,
   em_note,
   em_notice,
