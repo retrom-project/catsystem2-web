@@ -1,25 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 import { f, integer, delta, opacity } from './common.mjs';
-import { clearSpline, addPoint, prepareSpline, sampleSpline, normalize } from './spline.mjs';
+import { prepareSpline, sampleSpline, normalize } from './spline.mjs';
 import { trailGroups } from './trail.mjs';
+import { randomWalkPath } from './random-walk.mjs';
 
 const palette = [0xf0f0f0, 0xffff6e, 0xff6eff, 0x6effff, 0xff6e6e, 0x6eff6e, 0x6e6eff];
 function localRand(instance) {
   const shared = instance.module.shared;
   shared.crtSeed = (Math.imul(shared.crtSeed ?? 1, 214013) + 2531011) >>> 0;
   return (shared.crtSeed >>> 16) & 32767;
-}
-function rotated(host, vector, degrees) {
-  return [
-    f(
-      f(host.cos(host.Deg2Rad(degrees)) * vector[0]) -
-        f(host.sin(host.Deg2Rad(degrees)) * vector[1]),
-    ),
-    f(
-      f(host.cos(host.Deg2Rad(degrees)) * vector[1]) +
-        f(host.sin(host.Deg2Rad(degrees)) * vector[0]),
-    ),
-  ];
 }
 function reset(instance, group) {
   const { state, parameters, host } = instance,
@@ -36,34 +25,17 @@ function reset(instance, group) {
   node.tick = 0;
   node.phase = 0;
   node.previous = Array.from(particle.pos);
-  clearSpline(node.path);
-  node.pathLimit = 20;
-  addPoint(node.path, particle.pos);
   const direction = normalize([0, 0, 0], f(host.frand() - 0.5), host.frand(), 0, true),
-    distance = f(f((localRand(instance) % 500) / 10) + 50),
-    point = Array.from(particle.pos, (value, axis) => f(value + f(direction[axis] * distance)));
-  addPoint(node.path, point);
-  node.direction = normalize(
-    [0, 0, 0],
-    ...point.map((value, axis) => f(value - particle.pos[axis])),
-    true,
+    distance = f(f((localRand(instance) % 500) / 10) + 50);
+  randomWalkPath(
+    instance,
+    node,
+    particle.pos,
+    direction,
+    distance,
+    () => f(f((host.rand() % 500) / 10) + 50),
+    { spread: 10 },
   );
-  for (let k = 0; k < 12; k++) {
-    const lo = rotated(host, node.direction, -10),
-      hi = rotated(host, node.direction, 10),
-      range = lo.map((value, axis) => host.sqrt(host.pow(f(hi[axis] - value), 2))),
-      vector = normalize(
-        [0, 0, 0],
-        ...range.map((value, axis) =>
-          f(node.direction[axis] + f(f(host.frand() * value) - f(value * 0.5))),
-        ),
-        0,
-        true,
-      ),
-      length = f(f((host.rand() % 500) / 10) + 50);
-    for (let axis = 0; axis < 3; axis++) point[axis] = f(point[axis] + f(length * vector[axis]));
-    addPoint(node.path, point);
-  }
   prepareSpline(node.path, f(state.life), 50);
   for (const n of group.tails) {
     const tail = instance.particle(n),

@@ -97,6 +97,7 @@ not a game allowlist. Unknown versions continue under the warning policy.
 | modify / hanabi             | Leader/tail or radial emission, cached velocity and opacity phases                             |
 | rising3 / spiral            | Hermite trails, leader grouping, module counter and finite record reuse                        |
 | paper                       | Coloured falling paths, grouped fading trails and a separate module CRT random stream          |
+| sakura                      | Random-length atlas petal paths, rotating leaders and shrinking depth-ordered trails           |
 | filmnoise                   | Flicker, scratch and noise record groups                                                       |
 | rain                        | Atlas selection, warm start, emission, velocity and lifetime                                   |
 | steam                       | Random emission line/path, warm start and alpha phases                                         |

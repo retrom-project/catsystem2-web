@@ -7,6 +7,7 @@ import { JSPluginRuntime } from '../../src/ppi/js-runtime.mjs';
 import { ParticleRandom } from '../../src/ppi/random.mjs';
 import { PPIRegistry } from '../../src/ppi/plugin-identity.mjs';
 import { paper } from '../../src/ppi/plugins/paper.mjs';
+import { sakura } from '../../src/ppi/plugins/sakura.mjs';
 import { nativeParticleFixture } from '../fixtures/ppi-native-fixture.mjs';
 import {
   PPI_ENVIRONMENT_SCENARIOS,
@@ -25,7 +26,7 @@ const golden = JSON.parse(
     await readFile(new URL('../fixtures/ppi-environment-golden.json', import.meta.url)),
   ),
   carrier = nativeParticleFixture(),
-  definitions = { paper },
+  definitions = { paper, sakura },
   root = process.env.CATSYSTEM2_PPI_ENVIRONMENT_FIXTURES;
 const runtimeOptions = () => ({
   registry: new PPIRegistry({ implementations: definitions, verified: [] }),
@@ -102,7 +103,9 @@ test(
   'paper keeps its independent CRT stream shared through two owners, restore and final module release',
   { skip: !root },
   async () => {
-    const scenario = PPI_ENVIRONMENT_SCENARIOS[1],
+    const scenario = PPI_ENVIRONMENT_SCENARIOS.find(
+        (row) => row.name === 'paper' && row.options.registers[0] === 2,
+      ),
       bytes = new Uint8Array(await readFile(resolve(root, scenario.pluginSHA256 + '.ppi'))),
       options = { ...environmentPPIOptions(scenario), count: 4 },
       oracle = await openPPIProbe(bytes, options, golden.seeds);

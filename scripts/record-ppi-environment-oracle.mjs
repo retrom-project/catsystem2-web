@@ -10,13 +10,13 @@ import {
   ppiProbeAction,
   ppiProbeFingerprint,
 } from '../oracle/ppi-probe.mjs';
-import { paperOwnedState } from '../oracle/ppi-environment-state.mjs';
+import { paperOwnedState, sakuraOwnedState } from '../oracle/ppi-environment-state.mjs';
 import {
   PPI_ENVIRONMENT_SCENARIOS,
   environmentPPIOptions,
 } from '../tests/fixtures/ppi-environment-scenarios.mjs';
 
-export const environmentPrivateState = { paper: paperOwnedState };
+export const environmentPrivateState = { paper: paperOwnedState, sakura: sakuraOwnedState };
 export async function recordEnvironmentPPI({ root, output, raw }) {
   const result = { controlWord: 0x7f, seeds: [1, 2], cases: [] },
     originals = [];

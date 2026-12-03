@@ -3,23 +3,17 @@
 // never enter goldens or production; unused spline stack words are excluded.
 import { floatBits } from '../src/kcs.mjs';
 
-export function paperOwnedState(instance) {
+function curveRecords(instance) {
   const stride = 692;
   if (instance.process) {
     const p = instance.process,
       bytes = instance.count
         ? Uint8Array.from(p.read(p.load(instance.instance + 60), stride * instance.count))
         : new Uint8Array(),
-      view = new DataView(bytes.buffer),
-      tls = instance.runtime.services.tlsSlot(p.load(instance.module.base + 0x113b8), false),
-      thread = tls ? p.load(tls) : 0;
+      view = new DataView(bytes.buffer);
     for (let n = 0; n < instance.count; n++)
       for (let k = 0; k < 20; k++) view.setUint32(n * stride + 36 + k * 32, 0, true);
-    return {
-      cache: Array.from({ length: 7 }, (_, k) => p.load(instance.instance + 64 + 4 * k)),
-      crtSeed: thread ? p.load(thread + 20) : 1,
-      records: Buffer.from(bytes).toString('hex'),
-    };
+    return Buffer.from(bytes).toString('hex');
   }
   const bytes = new Uint8Array(stride * instance.count),
     view = new DataView(bytes.buffer),
@@ -51,6 +45,20 @@ export function paperOwnedState(instance) {
       view.setFloat32(at + 680 + axis * 4, node.direction?.[axis] ?? 0, true);
     }
   });
+  return Buffer.from(bytes).toString('hex');
+}
+export function paperOwnedState(instance) {
+  if (instance.process) {
+    const p = instance.process,
+      tls = instance.runtime.services.tlsSlot(p.load(instance.module.base + 0x113b8), false),
+      thread = tls ? p.load(tls) : 0;
+    return {
+      cache: Array.from({ length: 7 }, (_, k) => p.load(instance.instance + 64 + 4 * k)),
+      crtSeed: thread ? p.load(thread + 20) : 1,
+      records: curveRecords(instance),
+    };
+  }
+  const state = instance.state;
   return {
     cache: [
       state.active >>> 0,
@@ -62,6 +70,21 @@ export function paperOwnedState(instance) {
       state.repeat >>> 0,
     ],
     crtSeed: instance.module.shared.crtSeed ?? 1,
-    records: Buffer.from(bytes).toString('hex'),
+    records: curveRecords(instance),
+  };
+}
+export function sakuraOwnedState(instance) {
+  const state = instance.state;
+  return {
+    cache: instance.process
+      ? Array.from({ length: 5 }, (_, k) => instance.process.load(instance.instance + 64 + 4 * k))
+      : [
+          floatBits(state.scale),
+          floatBits(state.speed),
+          floatBits(state.life),
+          state.warm >>> 0,
+          state.active >>> 0,
+        ],
+    records: curveRecords(instance),
   };
 }

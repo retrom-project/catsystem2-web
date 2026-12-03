@@ -3,6 +3,676 @@
   "seeds": [1, 2],
   "cases": [
     {
+      "name": "sakura",
+      "label": "fractional cached scale, step length and lifespan",
+      "pluginSHA256": "154233ec97c89dcf98b8054fc60e5ddceb58f814dd3a2ce50ce9fe994698d892",
+      "version": 131073,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "a418d8327e9692f45bef97792db68f32c2648cbb019821a6a7269827f9572594"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "bf7f4b4340560aa4dc0fc0493bf9b023dfd915abc3a5b2660f8760401368b2dd"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "025fdc0ea4a2482afdc373726d8150da2f9ebaf85cfc384deb079ae7d35a4c1e"
+        },
+        {
+          "entry": "Exec",
+          "frame": 2,
+          "stateSHA256": "aa443dbbdbc97b84f5aee3a820fe8803249f79c87f4d6142f90f8552115df50e"
+        },
+        {
+          "entry": "Exec",
+          "frame": 3,
+          "stateSHA256": "d350923356b9686b603f11ecbc1e36465a0825a5c6e5e9a5d2a6945ea09af815"
+        },
+        {
+          "entry": "Exec",
+          "frame": 4,
+          "stateSHA256": "fe6d8d6371004aa8e8f26e862f709afae58579b6d26bee2fad0c33d27e984969"
+        },
+        {
+          "entry": "Exec",
+          "frame": 5,
+          "stateSHA256": "40fb8eb5ecc90cfd0a06343bc67fd47335a999a342230b59059357f62a4af37e"
+        },
+        {
+          "entry": "Exec",
+          "frame": 6,
+          "stateSHA256": "19818f798fc1abef2bc1294271d18732ab44d0b56ef97c8d6b7563bc9d47d28f"
+        },
+        {
+          "entry": "Exec",
+          "frame": 7,
+          "stateSHA256": "19c2ef3ebcd4c9abeecf7c80ae56e9541abe8b82483909eb911bc1f29fee31e8"
+        },
+        {
+          "entry": "Exec",
+          "frame": 8,
+          "stateSHA256": "3d8b3c8558758e23f9da3b9de9e9dbbd0670d6b3fe3b0b17f765086907945d80"
+        },
+        {
+          "entry": "Exec",
+          "frame": 9,
+          "stateSHA256": "ce8f50796565917def82ad30f40e31c5f5d039738f06f891a1e24c97f7b4ea76"
+        },
+        {
+          "entry": "Exec",
+          "frame": 10,
+          "stateSHA256": "12ca9888a7050f14a464801f0a3c2baa8d0e69872c302652b9864f7c801a5c73"
+        },
+        {
+          "entry": "Exec",
+          "frame": 11,
+          "stateSHA256": "bdc25c0546d2f82e88709922870979b7b304f7386f16e94543dc717809b7c780"
+        },
+        {
+          "entry": "Exec",
+          "frame": 12,
+          "stateSHA256": "68e6514c959f37dab4d0b34f4c5a7273ee0bc132be8e406b6cc98fa18953a761"
+        },
+        {
+          "entry": "Exec",
+          "frame": 13,
+          "stateSHA256": "6ad8513fbe5f72d96c530fb5fd2ee1bd20d14dde3d0b3a8efb64e3063c0a0c57"
+        },
+        {
+          "entry": "Exec",
+          "frame": 14,
+          "stateSHA256": "949e449246d49f8dd82ac33fb96358cf7d99933130cb6a5163beddc964fb72f5"
+        },
+        {
+          "entry": "Exec",
+          "frame": 15,
+          "stateSHA256": "5bdaa597481880d211fd872a2c3b178470f631eb0aa919fb0dda3c86451817d4"
+        },
+        {
+          "entry": "Stop",
+          "frame": 15,
+          "stateSHA256": "c7e3fc4d7055e77f5c795f0a04c66affc68a1da39bc4dcaa771561be11675cff"
+        }
+      ]
+    },
+    {
+      "name": "sakura",
+      "label": "resolved 400-particle scene parameters and warm paths",
+      "pluginSHA256": "154233ec97c89dcf98b8054fc60e5ddceb58f814dd3a2ce50ce9fe994698d892",
+      "version": 131073,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "15b33dd7df1e765952be91478b127601de783dad99ea9bd2a30ff66f05bebbf4"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "05e569d46fc3129889bca9a479ebd1216fb39610d8477c04bb32755ed7cdb661"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "b4f171ab5fde54c27817518d124eaa2a78e8a0027b04e8182b61bb13c4ca1b37"
+        },
+        {
+          "entry": "Exec",
+          "frame": 60,
+          "stateSHA256": "f656bfb72d6a421774859881424646884ea61f43aa60085870538bd88f7bda34"
+        },
+        {
+          "entry": "Exec",
+          "frame": 560,
+          "stateSHA256": "a07d2360e04fa7d1c094c65a805c1ec2e78ab2eafe3ac80a58a5f8289c64feb7"
+        },
+        {
+          "entry": "Exec",
+          "frame": 610,
+          "stateSHA256": "dc51a8e238e06f5ff454ddff3fdca48874ee51668ea1e2f1aeeb86668513b201"
+        },
+        {
+          "entry": "Exec",
+          "frame": 611,
+          "stateSHA256": "28418334742f836faec0fc96e5b9ebd570f0f7e976de5053f6803d13e6f594d6"
+        },
+        {
+          "entry": "Exec",
+          "frame": 620,
+          "stateSHA256": "2f2f77006c97b22ddc97eefb47dea0e17c4a46f3c5cfbe0d04a50b0bbdc9099d"
+        },
+        {
+          "entry": "Stop",
+          "frame": 620,
+          "stateSHA256": "7dd5e93fbc4afde0d1368c80a868449798f768bba4953650ce1156caf0d18d1e"
+        }
+      ]
+    },
+    {
+      "name": "sakura",
+      "label": "grouped shrinking trails, varying path lengths and automatic reuse",
+      "pluginSHA256": "154233ec97c89dcf98b8054fc60e5ddceb58f814dd3a2ce50ce9fe994698d892",
+      "version": 131073,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "b4c3eac1b8bba775138771398699c5b50285cce0a01d80c38529d45fb2666389"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "f5751ef8bffd79fa7e25bc83c7c593323f3a7f04f79cefd602195d607a526036"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "86a16ee48f72339c4b8d9a99432128dfd30af7d1e3843d636d557c8e44a2527e"
+        },
+        {
+          "entry": "Exec",
+          "frame": 2,
+          "stateSHA256": "6c3f455ad18daec7f9db864935c49f8fbe20b4e81526f179643b0834c69ec197"
+        },
+        {
+          "entry": "Exec",
+          "frame": 3,
+          "stateSHA256": "359c6624a9fc973a2dd7dccd957aa1e243dfcaea5fb17041bf2c6f60d48b1c99"
+        },
+        {
+          "entry": "Exec",
+          "frame": 4,
+          "stateSHA256": "de52582303c95fa5eb6060953fabc11ffea298729610ee07ddc9cd50034b3aa6"
+        },
+        {
+          "entry": "Exec",
+          "frame": 5,
+          "stateSHA256": "a4d0f26945e8127d69a1a36546ced9142b1efe2b2efd8bff05b744610b767515"
+        },
+        {
+          "entry": "Exec",
+          "frame": 6,
+          "stateSHA256": "5e9a177c916e82ad7daa7dab4c774c6554369d0a45b4f7fe99dfb452261f3e66"
+        },
+        {
+          "entry": "Exec",
+          "frame": 7,
+          "stateSHA256": "2cec07ae24b5e7411aba23e0e1c1f89184bf7836a9ba12d462b91ce31b44ec2b"
+        },
+        {
+          "entry": "Exec",
+          "frame": 8,
+          "stateSHA256": "a95b0ed8a7dc69c40e35421e4a886b748503eee83b4ada4219aaa3518fae3086"
+        },
+        {
+          "entry": "Exec",
+          "frame": 9,
+          "stateSHA256": "1188fe2eabe8528b58851d5a0d4386454e09d8734c82de2c6c84fc181ef6e148"
+        },
+        {
+          "entry": "Exec",
+          "frame": 10,
+          "stateSHA256": "af109bc8c3463cf6fad4d8fbe92d59f574691add447885e0d61de65d0f54f63a"
+        },
+        {
+          "entry": "Exec",
+          "frame": 11,
+          "stateSHA256": "3cdeccc1b474dc569417df112485e9618a87b57803f0ab69fafb57749f8b351c"
+        },
+        {
+          "entry": "Exec",
+          "frame": 12,
+          "stateSHA256": "e19e103b85a9fd73a7a5a42fdcf683262a8f01dd4c9f66d1e15b08cb5c68a915"
+        },
+        {
+          "entry": "Exec",
+          "frame": 13,
+          "stateSHA256": "9aa3bf23f5232ef61b187812f2319cb1133c5b68e924acffb1225629c8991bd5"
+        },
+        {
+          "entry": "Exec",
+          "frame": 14,
+          "stateSHA256": "2949b59ca9e3c75d2e83b76881ccb168371a20a416769c01d76d947023ecbc23"
+        },
+        {
+          "entry": "Exec",
+          "frame": 15,
+          "stateSHA256": "33e8443fb8401e8256481ae3b7eb707ff808d53db52822fbb228debede3a9639"
+        },
+        {
+          "entry": "Exec",
+          "frame": 16,
+          "stateSHA256": "923a323a09e74b5b652a0c6a2ec7925392d1c6d1c82e3de16c5dd6d522701b61"
+        },
+        {
+          "entry": "Exec",
+          "frame": 17,
+          "stateSHA256": "7ff1fa0d3fca65a542a8343c37a9444cc5656a6d8a7d74ac2836625e1c908ca5"
+        },
+        {
+          "entry": "Exec",
+          "frame": 18,
+          "stateSHA256": "ccb76b1385e0288b0c046fc5f990cdb41256cda022d8ae4589379b89b04e378a"
+        },
+        {
+          "entry": "Exec",
+          "frame": 19,
+          "stateSHA256": "7e97b8c74c4ffdd477662431d783946e1f91411916a5ad04f372fdc0a4bc450e"
+        },
+        {
+          "entry": "Exec",
+          "frame": 20,
+          "stateSHA256": "435721653e68ada126445c945c34cacb0b999233db36cb67c743c45435d8eb0d"
+        },
+        {
+          "entry": "Exec",
+          "frame": 21,
+          "stateSHA256": "6663be30dd4bd25e7fb1ae3af72ff096efd19ec20e37e3d8eb7e71945c62de25"
+        },
+        {
+          "entry": "Exec",
+          "frame": 22,
+          "stateSHA256": "8bae9ab0d941ee9c9093e53256bf2ae8dda8befa1543db85c507a92b6d5e49d6"
+        },
+        {
+          "entry": "Exec",
+          "frame": 23,
+          "stateSHA256": "146dba2cb9bad062087659240491717b4e314c85bed88469b7956c2e1e28bc4f"
+        },
+        {
+          "entry": "Exec",
+          "frame": 24,
+          "stateSHA256": "e03a47435a812255d0ae4f4b0dfbf4b09a35747dd616e30510f033fcab5cc51d"
+        },
+        {
+          "entry": "Exec",
+          "frame": 25,
+          "stateSHA256": "2b7fe447d607a279d64a5e614612aa1e610a8e7fdb28aedc88f23428523b8a4b"
+        },
+        {
+          "entry": "Exec",
+          "frame": 26,
+          "stateSHA256": "30dc9910ba921688e57448718b421bce9502623fa61efab7342e3931762dc191"
+        },
+        {
+          "entry": "Exec",
+          "frame": 27,
+          "stateSHA256": "e37b1102b5aafb58bd937942feae9e72737acfdaa24ec99f568d70e70f6ae326"
+        },
+        {
+          "entry": "Exec",
+          "frame": 28,
+          "stateSHA256": "ea521c31fdf394c01d20ce02dea9d065eeeca0a95ab91fa3118775dfbeca746f"
+        },
+        {
+          "entry": "Exec",
+          "frame": 29,
+          "stateSHA256": "c5111a36e0a5fc26f3b944a1bffc971e80940f16f07e362a29d09cc9bad1e560"
+        },
+        {
+          "entry": "Exec",
+          "frame": 30,
+          "stateSHA256": "41698294c862ff64d9493df7bb2d066a0cf8c1d610cb9d07e65b2328abbb973d"
+        },
+        {
+          "entry": "Exec",
+          "frame": 31,
+          "stateSHA256": "a9bf6d6011f25e50fb9ba067d12aa19e84df654146e5f3ad61f085e2a6dae151"
+        },
+        {
+          "entry": "Exec",
+          "frame": 32,
+          "stateSHA256": "24b08297f7d8239314bd61418541a020605c3cf51e865c143851749a89c41a58"
+        },
+        {
+          "entry": "Exec",
+          "frame": 33,
+          "stateSHA256": "45a9ebd737eaca05c6836f2a4b05710fc59e7de86cb30a1b3409044418c218be"
+        },
+        {
+          "entry": "Exec",
+          "frame": 34,
+          "stateSHA256": "5842cb1fd28540186fc6ba5b7038654153bb16e43ad564b1ab55cf8eeb30205e"
+        },
+        {
+          "entry": "Exec",
+          "frame": 35,
+          "stateSHA256": "deb8c9efd22ce86416ce4e63528fe7eea8f2202c88273fd516a4c707f9d895f8"
+        },
+        {
+          "entry": "Exec",
+          "frame": 36,
+          "stateSHA256": "77fdee0207c2325680390f3d834245a06b41f416f8b17a0e7d0f740fde076091"
+        },
+        {
+          "entry": "Exec",
+          "frame": 37,
+          "stateSHA256": "52dceecff8e4c7a451b6c73626a3ce12279e20c7e7cb576bde82f9dde89df3f8"
+        },
+        {
+          "entry": "Exec",
+          "frame": 38,
+          "stateSHA256": "cb09270281a5b0b18dd899f14527cfc9ced4f0a730749e3d838400de4ba2e91e"
+        },
+        {
+          "entry": "Exec",
+          "frame": 39,
+          "stateSHA256": "2c624635e5281a4f82bb26ec2ed0523f5a2b4af484d08f9d1a24b0d196b2a965"
+        },
+        {
+          "entry": "Exec",
+          "frame": 40,
+          "stateSHA256": "3f99f64798dc70e4e7836865a1427397a098f9d1c07323789c0410475205ec68"
+        },
+        {
+          "entry": "Exec",
+          "frame": 41,
+          "stateSHA256": "78f5cad06e43eae8ffa961ed9623e550e758d962ab2d8f08991a1e9b5fbbcca5"
+        },
+        {
+          "entry": "Exec",
+          "frame": 42,
+          "stateSHA256": "e2f649eec58e916965e4500df9b37e15976b6bb2d5421c0ac6543d14858c4676"
+        },
+        {
+          "entry": "Exec",
+          "frame": 43,
+          "stateSHA256": "60d39d36bcde89db656d1f2bee21235bc10603f7aa03fc0dac34987811503c6b"
+        },
+        {
+          "entry": "Exec",
+          "frame": 44,
+          "stateSHA256": "d72dca22ce3f6dc170b56925cfdfe85b278909c37904043cc89b08f9ae636fe2"
+        },
+        {
+          "entry": "Exec",
+          "frame": 45,
+          "stateSHA256": "c95e70ea7c7bd47fb5899c50db7c095706d12bf70b713b21310f6373f04106eb"
+        },
+        {
+          "entry": "Exec",
+          "frame": 46,
+          "stateSHA256": "80674949f91eb090dfc210bc355df6af7f3bc000cfeb621ed45ea860fbcd0420"
+        },
+        {
+          "entry": "Exec",
+          "frame": 47,
+          "stateSHA256": "8dd9879f51817ecb2b14a45b79a608070003a9fad9b53e3cacb79809584014bf"
+        },
+        {
+          "entry": "Exec",
+          "frame": 48,
+          "stateSHA256": "510057fcebcf95099accaed8a7d43b6fee8380b1a614b0c9504aecddaa9ee188"
+        },
+        {
+          "entry": "Exec",
+          "frame": 49,
+          "stateSHA256": "632ef222de9e3eead7da179ede7a1f4ea98b486d57d1b6b528563ab458516dd2"
+        },
+        {
+          "entry": "Exec",
+          "frame": 50,
+          "stateSHA256": "f01b534dbbed03c5e8e0835ed56db5270ad1883fd69080f681a38b04553549e5"
+        },
+        {
+          "entry": "Exec",
+          "frame": 51,
+          "stateSHA256": "9b961b1b18133ec91f1684851756854bad7a69e48d25bd585c91d84597bdb4d8"
+        },
+        {
+          "entry": "Exec",
+          "frame": 52,
+          "stateSHA256": "e918f6b0c0d347d140d5b8341b2e7786d703e72eb7325fbd71e669c5e2ae0ccd"
+        },
+        {
+          "entry": "Exec",
+          "frame": 53,
+          "stateSHA256": "b398d34f0f42d8fb68c42e4733ee3c475c3d06600286dea3eb31ab58c6ec7972"
+        },
+        {
+          "entry": "Exec",
+          "frame": 54,
+          "stateSHA256": "a4a43fbac172b6c34517929966aa0adbf5cd08d6f8ba04ba49504fb0399e94e0"
+        },
+        {
+          "entry": "Exec",
+          "frame": 55,
+          "stateSHA256": "21fd47c3959035994f5fccfb207a65f170523c1a969b1416199ea3a97319f0fd"
+        },
+        {
+          "entry": "Exec",
+          "frame": 56,
+          "stateSHA256": "ecf3dc599bb0dcf7239a1c0bd87eebdeb03d1854c2561f82f2f3ec58c857ddda"
+        },
+        {
+          "entry": "Exec",
+          "frame": 57,
+          "stateSHA256": "e298073230268cb08dec632f053de02aa5a14cc2a5a62bb76eee6ca2af33ca1d"
+        },
+        {
+          "entry": "Exec",
+          "frame": 58,
+          "stateSHA256": "535313236349cca04cd0c39f61219343a3d219d5aff6dc76d6373a6d42c3b33a"
+        },
+        {
+          "entry": "Exec",
+          "frame": 59,
+          "stateSHA256": "6e04bd2a01316e9b9b6fcdfe1988c4962ee946178d7098d07355f0f92a6a9bcb"
+        },
+        {
+          "entry": "Exec",
+          "frame": 60,
+          "stateSHA256": "3cc0c922625fd3ec6fe7cd4ed5cb792bd0fd3f1b844f97cba0dc49bd591c8f22"
+        },
+        {
+          "entry": "Exec",
+          "frame": 61,
+          "stateSHA256": "db09ced7f6f60a7203815fd73ae0db99a9abf868011c076e8b8315a71439120a"
+        },
+        {
+          "entry": "Exec",
+          "frame": 62,
+          "stateSHA256": "8ce1e9a10d2caed60797f78fac67b12f05e2248039bdab1e9830e079911ddcce"
+        },
+        {
+          "entry": "Exec",
+          "frame": 63,
+          "stateSHA256": "0f0544250da6523f4f30b469ef2cf4660d93e4b350c0b0a462b5ae0d59673873"
+        },
+        {
+          "entry": "Exec",
+          "frame": 64,
+          "stateSHA256": "c45da9a237eae25da90c0c33d7f5344e7e3d8ac67fcdc0b48f91c97e19090c35"
+        },
+        {
+          "entry": "Exec",
+          "frame": 65,
+          "stateSHA256": "ee8b8f34569d1712b059345b9a733866071efa69ac2930f7dc94731be76a6ac8"
+        },
+        {
+          "entry": "Exec",
+          "frame": 66,
+          "stateSHA256": "0a15d7359b65479d3468a67dc79101c4eb6fc44393e5b9eb2ab1ecf4f9044fdc"
+        },
+        {
+          "entry": "Exec",
+          "frame": 67,
+          "stateSHA256": "730f5ab6cccfcc08735ef4fee7ae9964b0ca258d8802831b241f3e3d74e321d1"
+        },
+        {
+          "entry": "Exec",
+          "frame": 68,
+          "stateSHA256": "5c5e8fad1c58940d94c244a05bfef47a8adfc68e6b99768d8411f2eb2147de20"
+        },
+        {
+          "entry": "Exec",
+          "frame": 69,
+          "stateSHA256": "8a39b54c77b587e17193420f2b354e1ad46e04a0cb370d9a04093992480a76e8"
+        },
+        {
+          "entry": "Exec",
+          "frame": 70,
+          "stateSHA256": "254519a8db2628b2c9cd8f023751dad3787c119010512df18eccb0cf2a83d8bc"
+        },
+        {
+          "entry": "Exec",
+          "frame": 71,
+          "stateSHA256": "9d1450b3df07934c3480243e372d5e37c5aa33b16078c563fd41ecafe954a917"
+        },
+        {
+          "entry": "Exec",
+          "frame": 72,
+          "stateSHA256": "6f1782cc7b253c085b10d74fb837e21a22e1f56456c9017f209f4f2475579c85"
+        },
+        {
+          "entry": "Exec",
+          "frame": 73,
+          "stateSHA256": "d667ee9609932002e1558cc2cf3f1105c55d271c3846778ceeff92243e34b973"
+        },
+        {
+          "entry": "Exec",
+          "frame": 74,
+          "stateSHA256": "e7742e7c175b5775b0dbca2a5e4ef4d2c5446c707155a3e87c8940e9d68ceca4"
+        },
+        {
+          "entry": "Exec",
+          "frame": 75,
+          "stateSHA256": "3ab032a18377b7ccfc6ff2f223a4e5ca8b20ddd6d46bc3fd6970438e9dd2e0fa"
+        },
+        {
+          "entry": "Exec",
+          "frame": 76,
+          "stateSHA256": "d13e41f90aa730d4d9ca6c5a7442da363eb46a9f0400a87cc287b3fca9ebcb8b"
+        },
+        {
+          "entry": "Exec",
+          "frame": 77,
+          "stateSHA256": "4e72f18f19f3e63b1f51685f5a638b26d4e59686e4827dc4f1638223f6c3c7f9"
+        },
+        {
+          "entry": "Exec",
+          "frame": 78,
+          "stateSHA256": "ea484ca20e678183ea0a0c715bcac354af730d4515adc4f529e48c9440bd879c"
+        },
+        {
+          "entry": "Exec",
+          "frame": 79,
+          "stateSHA256": "eb7ade69d74083bbde618e5192a15d800c8802e2340b6e7316badc15e9b5e827"
+        },
+        {
+          "entry": "Exec",
+          "frame": 80,
+          "stateSHA256": "e49237a315d3298b5c225404e2aac103daef26f543f3c92f3ca99310b39570c6"
+        },
+        {
+          "entry": "Stop",
+          "frame": 80,
+          "stateSHA256": "badc3a7c1bd8c8d6d47ae472f27f09e9a701c9ea792a47e4e656d4aeed1e69d0"
+        },
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "21c0478fa82f199308f47fc5c89acf753921949c4cf6567be98a62d84e5ee0f6"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "294f337a58b045dcf23c34300c1ac9f3c4d5add66438631e27fb4c5288e2b3fc"
+        },
+        {
+          "entry": "Exec",
+          "frame": 10,
+          "stateSHA256": "50a3bc614d1f90db52dc705491ec0daf37df24779f9c4141d9d37b5481a4d8f5"
+        }
+      ]
+    },
+    {
+      "name": "sakura",
+      "label": "cold emission, cached inputs, equal and unsigned frames",
+      "pluginSHA256": "154233ec97c89dcf98b8054fc60e5ddceb58f814dd3a2ce50ce9fe994698d892",
+      "version": 131073,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "133c454709c2374160217fd9befdeb1b5e1948e3b4906554509b4be036e1baae"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "6734828825d3fae7ab511f5b362679d65f94b56c4ab7e307bceef2b354d35936"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "1690e1d5f8c6d98ae3cbff748f4276bce755d0bb57851f51d8fc0212389331f7"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "5541355a213f3e168aed78dcb7a49e7809b7450bcc4bc204d3a83b8d1c16ecda"
+        },
+        {
+          "entry": "Exec",
+          "frame": 5,
+          "stateSHA256": "02db2f420b4c65161ec3d39208ece4cd54361679903b27ada8704c265bad5d4c"
+        },
+        {
+          "entry": "Exec",
+          "frame": 20,
+          "stateSHA256": "83df83c7929a3b4f227afb47471f112d52f60cdc78e6d1e0693770ab4d5ce0ee"
+        },
+        {
+          "entry": "Exec",
+          "frame": 4294967295,
+          "stateSHA256": "ec047956b3c681ab02a3853feb17f4f40bea7586654c17ec64ce920e6337dd65"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "a6015fa068c622430bd51e426f1ddb63345266db02f65a4669bb3e9efcfd9cab"
+        },
+        {
+          "entry": "Stop",
+          "frame": 0,
+          "stateSHA256": "e8d7f8cda9df147afa9dc1d60be0b2ba7d45ceb71667750f677f0e6cc4112c61"
+        }
+      ]
+    },
+    {
+      "name": "sakura",
+      "label": "zero-count owner retains its cached constructor and emission semantics",
+      "pluginSHA256": "154233ec97c89dcf98b8054fc60e5ddceb58f814dd3a2ce50ce9fe994698d892",
+      "version": 131073,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "d3b10fd9ab84156d7123797fd7e288231d054a00bfc3d5bbf305db9dfdc1ecf3"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "2e95e7c6890d90d5eb16c2ef2d13a739e0c5d6a9cb806ce1be67720baf2d4752"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "db740026738cc0c133b27aaa89fda95e7d31c6610d34781320edd1b93a91efdc"
+        },
+        {
+          "entry": "Stop",
+          "frame": 1,
+          "stateSHA256": "6ad438e577cd40560fa6aaa32323affcd33dbcc5348f79534b71082f5cf7b0a9"
+        }
+      ]
+    },
+    {
       "name": "paper",
       "label": "resolved scene shape, warm leaders without tails",
       "pluginSHA256": "eb024cd6f8a5775ee30f974912d374a9755a04c03ba91fcfebedf07ffa49bcd8",

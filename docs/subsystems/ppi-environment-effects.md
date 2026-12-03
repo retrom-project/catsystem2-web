@@ -13,6 +13,17 @@ Init/restart and fresh JS restore. Releasing the last instance releases that
 state. Later segments use the engine integer stream; other randomized fields use
 its real stream. Neither stream is substituted for the other.
 
+`sakura` uses a two-cell atlas, varied petal proportions and a leftward falling
+path. Its five registers supply group size, scale percentage, segment length,
+floating-point lifespan and warm start. It shares the proved fixed-heading
+random-walk primitive with paper, retaining its own wider angular range,
+random early path termination, real-stream lengths and lifetime-derived tangents.
+Its shrinking tails use their original depth ordering and opacity, and completed
+leaders automatically reset. The private path buffers retain unused prior knots
+when a new path is shorter. Cases include the resolved 400-particle shape,
+fractional settings, grouped tails, warm/cold emission, equal/unsigned frames,
+restart, zero particles and cold restore.
+
 The shared `oracle/ppi-probe.mjs` drives existing public DLL lifecycle callbacks
 under the real engine's `0x007f` floating-point control word. Environment scenarios
 retain only complete-state frame fingerprints in Git. Each fingerprint covers

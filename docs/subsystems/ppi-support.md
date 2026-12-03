@@ -14,8 +14,8 @@ returns1.0. The adjacent SDK C++ describes2.1 and is not evidence of the binary'
 No verified cross-version host/record equivalence has been established, so it
 is not renamed or mapped to the unrelated reviewed NEKO rain algorithm.
 
-Amakano2's matrix_rain, matrix_snow, sakura, sample and spark implementations
-are deferred until the overall migration is complete. Its different steam2.1
+Amakano2's matrix_rain, matrix_snow, sample and spark implementations
+remain deferred. Its different steam2.1
 build (ad564d7eb6ed6ac271dd5f8dfd0bbf1e0ada699a87f54c671cd9194fde6faedc)
 is also deferred for certification: same-name selection warns and uses steam-js,
 without claiming equivalence. Its rain bytes are identical to the verified
