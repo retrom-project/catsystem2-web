@@ -74,8 +74,10 @@ test('the original twelve JS algorithms reproduce the frozen normal-engine DLL r
   assert.equal(baseline.plugins.length, 12);
   for (const row of baseline.plugins) {
     const key = row.name.replace('.ppi', ''),
-      known = VERIFIED_PPI_VERSIONS.find((p) => p.name === key);
-    assert.equal(row.pluginSHA256, known.sha256);
+      known = VERIFIED_PPI_VERSIONS.find(
+        (p) => p.name === key && p.version === row.version && p.sha256 === row.pluginSHA256,
+      );
+    assert.ok(known, `${row.name} frozen identity remains reviewed`);
     const attachment = { value: baseline.options.attachment },
       runtime = new JSPluginRuntime(runtimeOptions(plist, attachment));
     try {
