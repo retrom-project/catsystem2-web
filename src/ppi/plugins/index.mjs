@@ -7,11 +7,13 @@ import { steam } from './steam.mjs';
 import { blur } from './blur.mjs';
 import { dash } from './dash.mjs';
 import { em_note } from './emote-note.mjs';
+import { em_notice } from './emote-comic.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
   rain,
   filmnoise,
   em_note,
+  em_notice,
   cmnptcl,
   blur,
   dash,
