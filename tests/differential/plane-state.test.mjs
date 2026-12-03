@@ -54,6 +54,7 @@ for (const fixture of await engineFixtureSet())
         for (const world of worlds) {
           world.stageRenderer.gpu = new ScreenVectorGPU(16, 16);
           await world.initialize('main.kcs');
+          world.graphics.createLogicalDevice();
           const top = await world.objects.create({
             kind: 1,
             parent: null,

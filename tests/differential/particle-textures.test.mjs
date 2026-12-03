@@ -26,7 +26,12 @@ for (const fixture of await engineFixtureSet())
         js = await dataWorld(fixture.profile, files),
         old = new OriginalTextures(world.nativeEngine, world),
         textures = js.particles.textures;
-      let original, current, fresh;
+      // The independent x86 loader's authored task is zero-initialized.
+      // Give the JS loader that same known prior record; an uninitialized
+      // production task intentionally keeps unwritten fields unknown.
+      let original = { width: 0, height: 0, priority: 0, near: 0 },
+        current = { ...original },
+        fresh;
       try {
         for (const spec of [
           { texture: '', priority: 5000 },
