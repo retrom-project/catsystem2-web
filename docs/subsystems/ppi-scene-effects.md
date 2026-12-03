@@ -88,10 +88,16 @@ the leader's spin rather than the follower's spin as in the original. Its real
 script obtains endpoints from the model owner; differential fixtures state that
 dynamic position input explicitly instead of claiming a captured story state.
 
+`rising4` continuously spins one leader and reuses shrinking spline followers.
+Its original Init path has no automatic phase-zero travel transition, even when
+endpoint or wait registers are supplied. This differs from `rising3` and is
+preserved. Original comparisons cover that naturally reachable phase-zero path
+and follower lifetimes; they do not claim a naturally entered travel branch.
+
 The private original fixtures are optional for normal tests. To run the lifecycle
 comparison, set `CATSYSTEM2_PPI_SCENE_FIXTURES` to a directory containing
 `<sha256>.ppi` files, then run
-`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs tests/ppi-exprode.test.mjs tests/ppi-prism.test.mjs tests/ppi-a-light.test.mjs tests/ppi-s-arrow.test.mjs tests/ppi-swordspark.test.mjs tests/ppi-rolling.test.mjs`.
+`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs tests/ppi-exprode.test.mjs tests/ppi-prism.test.mjs tests/ppi-a-light.test.mjs tests/ppi-s-arrow.test.mjs tests/ppi-swordspark.test.mjs tests/ppi-rolling.test.mjs tests/ppi-rising4.test.mjs`.
 The test verifies the fixture digest before executing it in the oracle. It checks
 public particle records, owned per-particle state, host callback counts, RNG state,
 checkpoint continuation, stop/restart and release. Scenarios include the real
