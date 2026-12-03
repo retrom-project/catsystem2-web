@@ -113,11 +113,9 @@ export class M2Variables {
     if (name == null) this.speed = value;
     else this.speeds.set(name, value);
   }
-  resetSpeed(name) {
-    if (name == null) {
-      this.speeds.clear();
-      this.speed = 1;
-    } else this.speeds.delete(name);
+  resetScale() {
+    this.scales.clear();
+    this.setScale(null, 1);
   }
   setScale(name, value) {
     value = f(value);

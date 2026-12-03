@@ -1,8 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 // @ts-check
-import { nativeABI, nativeABIByVersion, deriveRuntimeNativeABI } from './abi/index.mjs';
+import {
+  nativeABI,
+  nativeABIByVersion,
+  deriveRuntimeNativeABI,
+  runtimeNativeABIObservation,
+} from './abi/index.mjs';
 import { Binary } from '../binary.mjs';
 import { binaryIdentity } from '../identity.mjs';
+import { nativeWrapperEvidence } from './abi/wrapper-evidence.mjs';
+import { nativeTextToSpeechEvidence } from './abi/text-to-speech-evidence.mjs';
+import {
+  nativeMidEmoteEvidence,
+  nativeMidActiveFESEvidence,
+  nativeMidSoundLevelsEvidence,
+} from './abi/mid-emote-evidence.mjs';
 /** @typedef {import('../../types/abi.d.ts').NativeABI} NativeABI */
 /** @typedef {import('../../types/abi.d.ts').RuntimeNativeAnchors} RuntimeNativeAnchors */
 /** @typedef {import('../../types/engine.d.ts').NarrowEncoding} NarrowEncoding */
@@ -29,8 +41,10 @@ import { binaryIdentity } from '../identity.mjs';
  *   narrowEncoding: NarrowEncoding;
  *   localized: boolean;
  *   bytes: Uint8Array;
+ *   sha256: string;
  *   name: string;
  *   depth: number;
+ *   abiObservation?: import('../../types/abi.d.ts').NativeABIObservationOrigin;
  * }} ProfileCandidate
  */
 
@@ -351,7 +365,7 @@ function isUtf8FromCP932Stub(bytes, offset) {
 /**
  * @param {Uint8Array} bytes
  * @param {{ genericCount?: number; particleV1Count?: number; particleV2Count?: number }} [options]
- * @returns {{ main: { va: number; rawOffset: number; count: number }; slotOffset(slot: number): number } | null}
+ * @returns {import('../../types/engine.d.ts').NativePEInspection | null}
  */
 function inspectNativePE(
   bytes,
@@ -451,7 +465,18 @@ function inspectNativePE(
   /** @param {number} slot */
   const slotOffset = (slot) =>
     slot >= 0 && slot < main.count ? vaToOffset(pe.b.u32(main.rawOffset + slot * 4)) : -1;
-  return { main, slotOffset };
+  return {
+    main,
+    slotOffset,
+    rawFromVA: vaToOffset,
+    vaFromRaw: (raw) => {
+      const section = pe.sections.find((s) => raw >= s.rawOffset && raw < s.rawOffset + s.rawSize);
+      return section ? section.va + raw - section.rawOffset : -1;
+    },
+    isCodeVA,
+    isImageVA: (va) =>
+      pe.sections.some((section) => va >= section.va && va < section.va + section.virtualSize),
+  };
 }
 
 /**
@@ -551,10 +576,70 @@ export function extractRuntimeNativeAnchors(bytes) {
       notify570 !== null && notify571 !== null && notify572 !== null
         ? { 570: notify570, 571: notify571, 572: notify572 }
         : null,
+    observedScriptNotifications: { 570: notify570, 571: notify571, 572: notify572 },
     textCp932First: singleImm(611),
     screenMosaicFirst: singleImm(690),
     hasUtf8FromCP932At1063: main.count > 1063 && isUtf8FromCP932Stub(bytes, slotOffset(1063)),
+    wrapperEvidence: nativeWrapperEvidence(bytes, inspected),
+    midEmote: nativeMidEmoteEvidence(bytes, inspected),
+    textToSpeech: nativeTextToSpeechEvidence(bytes, inspected),
   };
+}
+
+/**
+ * Resolve only the newly reviewed common records for this World. Structural
+ * admission still inherits its existing ABI; lack of evidence retains the
+ * previous pending binding rather than granting the new active operations.
+ * Explicit profile-only callers already provide the reviewed ABI contract.
+ * @param {string} profile
+ * @param {import('../../types/engine.d.ts').NativeExecutableBytes | null | undefined} executable
+ */
+export function nativeFESCommonHeadsForExecutable(profile, executable) {
+  const registration = nativeABI(profile).fes.commonHeads,
+    additions = new Set(['mid-common-resetactive-null', 'mid-common-lockactive-int32']);
+  if (!executable?.bytes || !registration.reviewedBindings.some((id) => additions.has(id)))
+    return registration;
+  const inspection = inspectNativePE(executable.bytes);
+  if (inspection && nativeMidActiveFESEvidence(executable.bytes, inspection)) return registration;
+  return {
+    ...registration,
+    reviewedBindings: registration.reviewedBindings.filter((id) => !additions.has(id)),
+  };
+}
+
+/**
+ * Reuse a verified ABI's level packet directly; structural reuse checks the
+ * current bytes. This is execution capability data, independent of observation.
+ * @param {string} profile
+ * @param {import('../../types/engine.d.ts').NativeExecutableBytes | null | undefined} executable
+ */
+export function nativeM2LevelMessageForExecutable(profile, executable) {
+  const abi = nativeABI(profile),
+    message = abi.sound.m2LevelArrayMessage;
+  if (message === undefined) return null;
+  if (!executable || (executable.sha256 && executable.sha256 === abi.executableSha256))
+    return message;
+  const inspection = inspectNativePE(executable.bytes);
+  return inspection && nativeMidSoundLevelsEvidence(executable.bytes, inspection) ? message : null;
+}
+
+/**
+ * Newly recovered text-stream semantics belong to the verified executable's
+ * contract. Other bytes require the connected producer/receiver/PCM proof;
+ * missing proof retains the previous behavior. Profile-only clients explicitly
+ * supply that verified ABI contract.
+ * @param {string} profile
+ * @param {import('../../types/engine.d.ts').NativeExecutableBytes | null | undefined} executable
+ */
+export function nativeTextToSpeechForExecutable(profile, executable) {
+  if (!nativeABI(profile).sound.textToSpeech) return false;
+  if (
+    !executable ||
+    (executable.sha256 && reviewedBuildRecord(executable.sha256)?.profile === profile)
+  )
+    return true;
+  const inspection = inspectNativePE(executable.bytes);
+  return !!inspection && nativeTextToSpeechEvidence(executable.bytes, inspection);
 }
 
 /**
@@ -624,7 +709,8 @@ async function selectNativeProfileInner(game, explicit) {
     const raw =
         (typeof game.takeCachedExe === 'function' && game.takeCachedExe(name)) ||
         (await game.require(name)),
-      bytes = raw instanceof Uint8Array ? raw : Uint8Array.from(raw),
+      // Bind verification and later resource reads to this owned snapshot.
+      bytes = Uint8Array.from(raw),
       sha256 = await binaryIdentity(bytes);
     /** @type {string | null} */
     let version;
@@ -653,6 +739,7 @@ async function selectNativeProfileInner(game, explicit) {
         narrowEncoding: build.narrowEncoding,
         localized: build.localized,
         bytes,
+        sha256,
         name,
         depth: executableDepth(game, name),
       });
@@ -671,8 +758,15 @@ async function selectNativeProfileInner(game, explicit) {
         narrowEncoding: 'cp932',
         localized: localizedExecutablePattern.test(name),
         bytes,
+        sha256,
         name,
         depth: executableDepth(game, name),
+        abiObservation: {
+          route: 'structural',
+          executableSha256: sha256,
+          structure: verified,
+          anchors: extractRuntimeNativeAnchors(bytes),
+        },
       });
       continue;
     }
@@ -695,8 +789,10 @@ async function selectNativeProfileInner(game, explicit) {
           narrowEncoding: 'cp932',
           localized: localizedExecutablePattern.test(name),
           bytes,
+          sha256,
           name,
           depth: executableDepth(game, name),
+          abiObservation: runtimeNativeABIObservation(derived.profile) ?? undefined,
         });
         continue;
       }
@@ -730,12 +826,17 @@ async function selectNativeProfileInner(game, explicit) {
     throw new Error(
       `A unique reviewed CatSystem2 executable fingerprint is required. Found ${JSON.stringify(observed)}.`,
     );
-  const { profile, narrowEncoding, name, bytes } = selected[0];
+  const { profile, narrowEncoding, name, bytes, sha256, abiObservation } = selected[0];
   return {
     profile,
     ...(narrowEncoding !== 'cp932' ? { narrowEncoding } : {}),
     module: nativeModuleMetadata(profile, { name, resource: readPEVersionResource(bytes) }),
-    executable: { name, bytes },
+    executable: {
+      name,
+      bytes,
+      sha256,
+      ...(abiObservation ? { abiObservation: { ...abiObservation, name } } : {}),
+    },
   };
 }
 

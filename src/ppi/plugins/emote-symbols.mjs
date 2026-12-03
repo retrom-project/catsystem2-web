@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
-import { f, integer, delta, alpha, centeredQuad, anchorOffset } from './common.mjs';
+import {
+  f,
+  integer,
+  delta,
+  alpha as whiteAlpha,
+  opacity as alpha,
+  centeredQuad,
+  anchorOffset,
+} from './common.mjs';
 const size = (value) => Math.max(f(0.001), value);
 const durations = (r, start, count) =>
   Array.from({ length: count }, (_, n) => integer(r[start + n]));
@@ -48,7 +56,7 @@ function initialTails(i) {
     p.base.set(head.base);
     p.pos.set(head.pos);
     p.scale.set(head.scale);
-    alpha(p, 0);
+    whiteAlpha(p, 0);
   }
 }
 export const em_angry = {
@@ -74,7 +82,7 @@ export const em_angry = {
     p.base.y = f(i.parameters.height * 0.5);
     p.pos.set([s.anchor[0], s.anchor[1], 0]);
     p.scale.set([f(s.size * f(0.1)), f(s.size * f(0.1)), 1]);
-    alpha(p, 0);
+    whiteAlpha(p, 0);
     initialTails(i);
   },
   exec(i) {
@@ -142,48 +150,53 @@ function initDouble(i) {
     p.pos.set([s.anchor[0], s.anchor[1], 0]);
     p.scale.set([f(s.size * 3), f(s.size * 3), 1]);
     p.rot.z = s.orientation === 0 ? f(-0.4) : f(0.4);
-    alpha(p, 0);
+    whiteAlpha(p, 0);
   }
 }
-export const em_double = {
-  name: 'em-double-js',
-  apiVersion: 0x20002,
-  init: initDouble,
-  exec(i) {
-    const s = i.state,
-      S = s.size,
-      d = s.durations,
-      h = i.host,
-      step = delta(i),
-      offset = anchorOffset(i);
-    for (let n = 0; n < i.count; n++) {
-      const p = i.particle(n),
-        v = s.particles[n],
-        elapsed = f((v.tick - v.mark) | 0);
-      if (v.mode === 0) {
-        p.pos.x = s.anchor[0];
-        p.pos.y = s.anchor[1];
-        p.scale.x = p.scale.y = h.LinearInt(f(S * 3), S, 0, f(d[0]), elapsed);
-        alpha(p, h.LinearInt(0, 255, 0, f(d[0]), elapsed));
-        if (elapsed > d[0]) change(v, 1);
-      } else if (v.mode === 1) {
-        const q = h.LinearInt(f(f(S * 35) * s.factor), 0, 0, f(d[1]), elapsed),
-          k = integer(elapsed) % 4;
-        if (k >= 0) {
-          p.pos.x = f(s.anchor[0] + (k === 0 || k === 3 ? -q : q));
-          p.pos.y = f(s.anchor[1] + (k === 0 || k === 2 ? -q : q));
+function double(waitAfterShake) {
+  return {
+    name: waitAfterShake ? 'em-double-2.1-js' : 'em-double-js',
+    apiVersion: waitAfterShake ? 0x20001 : 0x20002,
+    init: initDouble,
+    exec(i) {
+      const s = i.state,
+        S = s.size,
+        d = s.durations,
+        h = i.host,
+        step = delta(i),
+        offset = anchorOffset(i);
+      for (let n = 0; n < i.count; n++) {
+        const p = i.particle(n),
+          v = s.particles[n],
+          elapsed = f((v.tick - v.mark) | 0);
+        if (v.mode === 0) {
+          p.pos.x = s.anchor[0];
+          p.pos.y = s.anchor[1];
+          p.scale.x = p.scale.y = h.LinearInt(f(S * 3), S, 0, f(d[0]), elapsed);
+          alpha(p, h.LinearInt(0, 255, 0, f(d[0]), elapsed));
+          if (elapsed > d[0]) change(v, 1);
+        } else if (v.mode === 1) {
+          const q = h.LinearInt(f(f(S * 35) * s.factor), 0, 0, f(d[1]), elapsed),
+            k = ((v.tick - v.mark) | 0) % 4;
+          if (k >= 0) {
+            p.pos.x = f(s.anchor[0] + (k === 0 || k === 3 ? -q : q));
+            p.pos.y = f(s.anchor[1] + (k === 0 || k === 2 ? -q : q));
+          }
+          if (waitAfterShake && elapsed > d[1]) change(v, 2);
+        } else if (v.mode === 2) {
+          p.pos.x = s.anchor[0];
+          p.pos.y = s.anchor[1];
+          if (elapsed > d[2]) change(v, 1);
         }
-      } else if (v.mode === 2) {
-        p.pos.x = s.anchor[0];
-        p.pos.y = s.anchor[1];
-        if (elapsed > d[2]) change(v, 1);
+        p.pos.x = f(p.pos.x + offset[0]);
+        p.pos.y = f(p.pos.y + offset[1]);
+        v.tick = (v.tick + step) | 0;
       }
-      p.pos.x = f(p.pos.x + offset[0]);
-      p.pos.y = f(p.pos.y + offset[1]);
-      v.tick = (v.tick + step) | 0;
-    }
-  },
-};
+    },
+  };
+}
+export const em_double = double(false),
+  em_double_21 = double(true);
 function question(wait) {
   return {
     name: wait ? 'em-question-js' : 'em-question-a-js',
@@ -202,7 +215,7 @@ function question(wait) {
         p.pos.set([s.anchor[0], s.anchor[1], 0]);
         p.scale.set([s.size, s.size, 1]);
         p.rot.z = s.rotation;
-        alpha(p, 0);
+        whiteAlpha(p, 0);
       }
     },
     exec(i) {

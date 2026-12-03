@@ -1,38 +1,174 @@
 // SPDX-License-Identifier: MPL-2.0
-import { rain } from './rain.mjs';
+import { rain, rain_line } from './rain.mjs';
+import { energy } from './energy.mjs';
+import { dark_tri } from './dark-tri.mjs';
+import { digi, digiring } from './digi.mjs';
+import { protect } from './protect.mjs';
+import { radiate } from './radiate.mjs';
+import { happy } from './happy.mjs';
+import { paper } from './paper.mjs';
+import { sakura } from './sakura.mjs';
+import { fall_spark } from './fall-spark.mjs';
+import { ice, ice2 } from './ice.mjs';
+import { bang2 } from './bang2.mjs';
+import { photon } from './photon.mjs';
+import { exprode } from './exprode.mjs';
+import { prism } from './prism.mjs';
+import { rubble } from './rubble.mjs';
+import { star } from './star.mjs';
+import { dust } from './dust.mjs';
+import { matrix_rain, matrix_snow } from './matrix-precipitation.mjs';
+import { spark, spark_ex } from './spark.mjs';
+import { modify } from './modify.mjs';
+import { hanabi } from './hanabi.mjs';
+import { rising3 } from './rising3.mjs';
+import { spiral } from './spiral.mjs';
 import { filmnoise } from './filmnoise.mjs';
-import { em_angry, em_double, em_question, em_question_a } from './emote-symbols.mjs';
+import { em_angry, em_double, em_double_21, em_question, em_question_a } from './emote-symbols.mjs';
 import { em_sweat } from './emote-sweat.mjs';
-import { steam } from './steam.mjs';
+import { steam, wc_steam } from './steam.mjs';
 import { blur } from './blur.mjs';
 import { dash } from './dash.mjs';
 import { em_note } from './emote-note.mjs';
+import { em_notice, em_common, em_suprise, em_dis, em_exclamation } from './emote-comic.mjs';
+import { asease, em_oko, warukira, ohanaburst } from './emote-bursts.mjs';
+import { em_down, em_silent } from './emote-streaks.mjs';
+import { em_sigh, em_kyupin, kirakira } from './emote-trails.mjs';
+import { em_shy } from './emote-shy.mjs';
+import { ring, wc_aoi } from './wc-rings.mjs';
+import { wc_dark } from './wc-fields.mjs';
+import { wc_thunder } from './wc-thunder.mjs';
+import { wc_mirror, wc_prism } from './wc-mirror.mjs';
+import { wc_roundy, wc_roundz } from './wc-round.mjs';
+import { wc_slash } from './wc-slash.mjs';
+import { s_080103, s_080102 } from './numeric-mesh.mjs';
+import { s_040102 } from './numeric-paths.mjs';
+import { o_150102 } from './numeric-trails.mjs';
+import { o_150101 } from './numeric-boxes.mjs';
+import { s_040101, erase } from './numeric-envelopes.mjs';
+import { s_040103 } from './numeric-fan.mjs';
+import { s_080107, s_020402 } from './numeric-wander.mjs';
+import { a_080102, a_080101 } from './numeric-radial.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
+import { a_light } from './a-light.mjs';
+import { s_arrow } from './s-arrow.mjs';
+import { swordspark } from './swordspark.mjs';
+import { rolling } from './rolling.mjs';
+import { rising4 } from './rising4.mjs';
+import { a_wind } from './a-wind.mjs';
+import { hadou } from './hadou.mjs';
+import { concent, concent_captured } from './concent.mjs';
+import { createsquare } from './createsquare.mjs';
+import { a_spark } from './a-spark.mjs';
+import { spark2 } from './spark2.mjs';
 const definitions = {
-  rain,
+  spark2,
+  a_spark,
+  createsquare,
+  concent_o: { ...concent, variants: { 'captured-settings': concent_captured } },
+  concent: { ...concent, variants: { 'captured-settings': concent_captured } },
+  hadou,
+  a_wind,
+  rising4,
+  rolling,
+  swordspark,
+  s_arrow,
+  a_light,
+  rain: { ...rain, variants: { 'rain-origin-scale': rain_line } },
+  energy,
+  dark_tri,
+  digi,
+  digiring,
+  protect,
+  radiate,
+  wc_energy: energy,
+  happy,
+  paper,
+  sakura,
+  fall_spark,
+  dust,
+  star,
+  rubble,
+  ice,
+  ice2,
+  bang2,
+  photon,
+  a_photon: photon,
+  exprode,
+  prism,
+  matrix_rain,
+  matrix_snow,
+  spark,
+  spark_ex,
+  modify,
+  hanabi,
+  rising3,
+  spiral,
+  asease,
+  em_oko,
+  warukira,
+  ohanaburst,
+  em_down,
+  em_silent,
+  em_sigh,
+  em_kyupin,
+  kirakira,
+  em_shy,
+  ring,
+  wc_aoi,
+  wc_dark,
+  wc_thunder,
+  wc_mirror,
+  wc_prism,
+  wc_roundy,
+  wc_roundz,
+  wc_slash,
+  wc_steam,
+  s_080103,
+  s_080102,
+  s_040102,
+  o_150102,
+  o_150101,
+  s_040101,
+  s_040103,
+  s_080107,
+  s_020402,
+  a_080102,
+  a_080101,
+  erase,
   filmnoise,
   em_note,
+  em_notice,
+  em_common,
+  em_suprise,
+  em_dis,
+  em_exclamation,
   cmnptcl,
   blur,
   dash,
   em_sweat,
   steam,
   em_angry,
-  em_double,
+  em_double: { ...em_double, variants: { 'em-double-2.1': em_double_21 } },
   em_question,
   em_question_a,
 };
 
 // The original constructors leave the private particle array absent until Init.
 // Reloading an already-active task can call Exec before an explicit start.
-export const PPI_IMPLEMENTATIONS = Object.fromEntries(
-  Object.entries(definitions).map(([name, definition]) => [
-    name,
-    {
-      ...definition,
-      exec(instance) {
-        if (instance.state.particles) definition.exec(instance);
-      },
+function guarded(definition) {
+  return {
+    ...definition,
+    ...(definition.variants && {
+      variants: Object.fromEntries(
+        Object.entries(definition.variants).map(([key, variant]) => [key, guarded(variant)]),
+      ),
+    }),
+    exec(instance) {
+      if (instance.state.particles) definition.exec(instance);
     },
-  ]),
+  };
+}
+export const PPI_IMPLEMENTATIONS = Object.fromEntries(
+  Object.entries(definitions).map(([name, definition]) => [name, guarded(definition)]),
 );

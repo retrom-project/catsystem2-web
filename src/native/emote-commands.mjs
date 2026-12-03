@@ -65,7 +65,7 @@ export async function emoteNative(owner, id, args, machine, task) {
     };
   if (id === 925) return value(1);
   if ([922, 923, 932, 933].includes(id)) {
-    await owner.command(id);
+    await owner.command(id, task);
     return done();
   }
   if (messages.has(id)) {

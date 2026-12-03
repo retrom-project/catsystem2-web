@@ -438,6 +438,22 @@ const numericOperandRoles = Object.freeze({
       meaning: 'particle instruction budget',
     },
   ],
+  'src/ppi/plugins/hanabi.mjs': [0x7878ff, 0x46ffff, 0x78ff78].map((value) => ({
+    type: 'number',
+    value: String(value),
+    parent: 'ArrayExpression',
+    operand: '[0xdcdcdc,0xff7878,0x7878ff,0x46ffff,0x78ff78]',
+    scope: [],
+    meaning: 'reviewed radial-particle RGB palette entry',
+  })),
+  'src/ppi/plugins/paper.mjs': [0x6effff, 0x6eff6e, 0x6e6eff].map((value) => ({
+    type: 'number',
+    value: String(value),
+    parent: 'ArrayExpression',
+    operand: '[0xf0f0f0,0xffff6e,0xff6eff,0x6effff,0xff6e6e,0x6eff6e,0x6e6eff]',
+    scope: [],
+    meaning: 'reviewed falling-paper RGB palette entry',
+  })),
 });
 
 export function ordinaryNumericConstants(source, file) {

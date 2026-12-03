@@ -136,6 +136,11 @@ export class ScreenVectorGPU {
   pixels(target = this.primaryTarget) {
     return target.bytes.slice();
   }
+  requireTargetContent(target) {
+    if (target.owner !== this || target.destroyed)
+      throw new Error('Native target belongs to a different or closed graphics device');
+    if (target.contentValid !== true) throw new Error('Native target content is undefined');
+  }
   snapshotRenderTarget(target = this.primaryTarget) {
     if (target.owner !== this || target.destroyed)
       throw new Error('Render target belongs to a different or closed fixture GPU');

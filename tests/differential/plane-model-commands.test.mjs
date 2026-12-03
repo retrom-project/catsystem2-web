@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { engineFixtureSet } from '../fixtures/oracle-fixtures.mjs';
 import { imageOwnerFixture } from '../fixtures/image-owner-fixture.mjs';
 import { dataWorld } from '../fixtures/data-world.mjs';
+import { NativePlaneModelCommands as JavaScriptCommands } from '../../src/native/plane-model-command.mjs';
 import { NativePlaneModelCommands as OriginalCommands } from '../../oracle/plane-model-command-original.mjs';
 for (const fixture of await engineFixtureSet())
   test(
@@ -13,6 +14,15 @@ for (const fixture of await engineFixtureSet())
       const oracle = await imageOwnerFixture(fixture.bytes, fixture.profile),
         js = await dataWorld(fixture.profile),
         events = [];
+      js.graphics.createLogicalDevice();
+      const plane = await js.objects.create({ kind: 2, parent: js.root, nativeID: 17 }),
+        // Both sides here observe the wrapper transport before a receiver.
+        // Name the receiver contract explicitly; ordinary Top routing remains
+        // protected and is checked separately below.
+        wrapperWorld = Object.create(js);
+      wrapperWorld.resolveTaskID = (target, sender) =>
+        target === 0 ? plane : js.resolveTaskID(target, sender);
+      const candidate = new JavaScriptCommands(wrapperWorld);
       const old = new OriginalCommands(oracle.engine, oracle.world);
       const receive = (profile, memory, target, message, w, l) => {
         if (message === 69 || message === 71) {
@@ -67,11 +77,27 @@ for (const fixture of await engineFixtureSet())
           const expected = await old.apply(id, args, oracle.machine, { id: 41 }),
             reference = events.slice();
           events.length = 0;
-          const actual = await js.planeModelCommands.apply(id, args, js.main.machine, js.main);
+          // Zero-target message 80 routes to the sender. Author a Plane sender,
+          // rather than asking a Script task to accept a Plane-only packet.
+          const sender = { id: plane },
+            actual = await candidate.apply(id, args, js.main.machine, sender);
           assert.deepEqual(actual, expected, 'control ' + id.toString(16));
           assert.deepEqual(events, reference, 'packet ' + id.toString(16));
           assert.deepEqual(js.main.machine.memory, before, 'VM is borrowed/copy-only');
         }
+        events.length = 0;
+        const before = js.main.machine.memory.slice();
+        await assert.rejects(
+          js.planeModelCommands.apply(
+            0x18f,
+            [0, 128, 144, 160, 192, 0x12345678, 0xff223344],
+            js.main.machine,
+            js.main,
+          ),
+          /requires a reviewed Plane receiver/,
+        );
+        assert.deepEqual(events, [], 'ordinary Top receives no Plane-only payload');
+        assert.deepEqual(js.main.machine.memory, before);
       } finally {
         old.close();
         await oracle.engine.close();

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { engineFixtureSet } from './fixtures/oracle-fixtures.mjs';
 import { defaultFESWorld } from './fixtures/default-fes-world.mjs';
-import { transitionalExe } from '../web/transitional-entry.mjs';
+import { NativeWorld } from '../web/transitional-entry.mjs';
 import { floatBits } from '../src/kcs.mjs';
 
 for (const fixture of await engineFixtureSet())
@@ -16,10 +16,8 @@ for (const fixture of await engineFixtureSet())
           const world = await defaultFESWorld(
             fixture.profile,
             { 'engine.exe': fixture.bytes },
-            { initialize: false },
+            { initialize: false, World: NativeWorld },
           );
-          delete world.ensureNativeEngine;
-          world.transitionalExe = transitionalExe;
           return world;
         },
         world = await make();

@@ -15,6 +15,7 @@ const DATA_MODULES = Object.freeze([
   'src/native/data-text.mjs',
   'src/native/database.mjs',
   'src/native/dictionary.mjs',
+  'src/native/emotion-definition.mjs',
   'src/native/gallery-tables.mjs',
   'src/native/gallery.mjs',
   'src/native/heap-data.mjs',

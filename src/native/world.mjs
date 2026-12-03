@@ -99,9 +99,14 @@ import { initializeNativeStartupInputs, initializeNativeStartupSound } from './s
 import { NativeDispatchContext } from './dispatch-context.mjs';
 import { createEffekseerTask } from '../effekseer/task.mjs';
 import { binaryIdentity } from '../identity.mjs';
-import { nativeModuleMetadata } from './profile.mjs';
+import {
+  nativeModuleMetadata,
+  nativeFESCommonHeadsForExecutable,
+  nativeTextToSpeechForExecutable,
+} from './profile.mjs';
 import { normalizeNarrowEncoding } from './data-text.mjs';
 import { nativeCategoryFilename, readNativeResource } from './resource-file.mjs';
+import { installNativeEmotionDefinitions } from './emotion-definition.mjs';
 import { EffekseerWorld, EFFEKSEER_FRAME_EXECUTOR } from '../effekseer/world.mjs';
 
 const MAX_SOUND_PROBE_BYTES = 256 * 1024;
@@ -158,7 +163,9 @@ export class NativeWorld {
       prepareSceneWorkers,
       sceneWorkers,
     });
+    this.textToSpeech = nativeTextToSpeechForExecutable(profile, bootstrapOwner?.executable);
     this.calculations = { matrix: new Uint8Array(64) };
+    this.fesCommonHeads = nativeFESCommonHeadsForExecutable(profile, bootstrapOwner?.executable);
     if (nativeABI(profile).motion?.currentMatrixFallback)
       this.motionLibrary = motionLibrary.withCalculations(this.calculations);
     this.transitionalExe?.installWorldRuntime?.(this);
@@ -321,6 +328,7 @@ export class NativeWorld {
     this.preferencesName = 'setup.xml';
     this.configurationFlush = null;
     this.fesConfiguration = new NativeFESConfiguration({
+      textToSpeech: () => this.textToSpeech,
       configuration,
       languages: () => configuration.language?.entries || [],
       isWindow: () => {
@@ -373,6 +381,7 @@ export class NativeWorld {
     });
     this.runtime = new NativeRuntime({
       profile,
+      abiObservation: bootstrapOwner?.executable?.abiObservation,
       read: (name, category) =>
         this.game.readCategory ? this.game.readCategory(name, category) : this.game.read(name),
       services: {
@@ -542,35 +551,7 @@ export class NativeWorld {
         this.window.post(0x468);
         return nativeReply(2);
       });
-    const writeEmodefString = (machine, address, text) => {
-      if (!address) return;
-      try {
-        const bytes = new TextEncoder().encode(`${text}\0`);
-        machine.region(address >>> 0, bytes.length);
-        machine.write(address >>> 0, bytes);
-      } catch {
-        /* Unmapped destination pointer matches native null-checked copy. */
-      }
-    };
-    this.runtime.register('main', 0x41f, () => nativeReply(2));
-    this.runtime.register('main', 0x420, (args, machine) => {
-      writeEmodefString(machine, args[7] ?? 0, 'dummy');
-      return nativeReply(2);
-    });
-    this.runtime.register('main', 0x421, () => nativeReply(1, 0));
-    this.runtime.register('main', 0x422, (args, machine) => {
-      writeEmodefString(machine, args[1] ?? 0, '');
-      return nativeReply(2);
-    });
-    this.runtime.register('main', 0x423, (args, machine) => {
-      writeEmodefString(machine, args[1] ?? 0, '');
-      return nativeReply(2);
-    });
-    this.runtime.register('main', 0x424, (args, machine) => {
-      writeEmodefString(machine, args[0] ?? 0, '');
-      return nativeReply(2);
-    });
-    this.runtime.register('main', 0x425, () => nativeReply(2));
+    installNativeEmotionDefinitions(this);
     this.runtime.register('main', 0x426, () => nativeReply(2));
     this.runtime.register('main', 0x432, (_args, _machine, task) => {
       const record = this.objects.objects.get(task.id);
@@ -1398,6 +1379,7 @@ export class NativeWorld {
       for (const retained of this.#closingInputs.values()) retained.releaseIdentity();
       this.#closingInputs = null;
     }
+    await attempt(() => this.sound.speech.close());
     await attempt(() => this.text.close());
     if (flushFiles) await attempt(() => this.flushConfiguration());
     await attempt(() => this.runtime.services.files.closeAll({ flush: flushFiles }));

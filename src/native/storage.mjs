@@ -35,23 +35,9 @@ import {
 /** @typedef {import('../../types/engine.d.ts').NativeReply} NativeReply */
 /** @typedef {import('../files.mjs').GameFiles} GameFiles */
 
-/**
- * @typedef {{
- *   name: string;
- *   bytes: Uint8Array;
- *   position: number;
- *   readable: boolean;
- *   writable: boolean;
- *   dirty: boolean;
- * }} NativeOpenFile
- * @typedef {{
- *   records: Map<number, { type: string; value: NativeOpenFile }>;
- *   add(type: 'file', value: NativeOpenFile): number;
- *   get(id: number, type: 'file'): NativeOpenFile;
- *   release(id: number, type: 'file'): void;
- * }} NativeFileHandles
- * @typedef {Partial<NativeVMFormatServices> & { files?: NativeFileAccess; profile?: string }} NativeFileServices
- */
+/** @typedef {import('../../types/handles.d.ts').NativeOpenFile} NativeOpenFile */
+/** @typedef {Pick<import('./handles.mjs').NativeHandles, 'records' | 'add' | 'get' | 'release'>} NativeFileHandles */
+/** @typedef {Partial<NativeVMFormatServices> & { files?: NativeFileAccess; profile?: string }} NativeFileServices */
 
 const toolbarQuickSaveSlot = 'toolbar-quick-save';
 
@@ -131,7 +117,7 @@ export class NativeFileStorage {
       if (files === null)
         this.#gameSave = await NativeGameSaveProgress.fromLocal(this.store.records, signal);
       else {
-        const selected = await selectedGameSave(files, path, signal);
+        const selected = await selectedGameSave(files, path, signal, this.store.records);
         signal?.throwIfAborted();
         this.#selectedSave = new NativeGameSaveView(selected);
         this.#gameSave = new NativeGameSaveProgress(selected);
@@ -201,7 +187,7 @@ export class NativeFileStorage {
   #tracks(name) {
     if (!this.#gameSave) return false;
     const kind = gameSaveFileKind(name);
-    return kind === 'slot' || kind === 'index';
+    return kind === 'slot' || kind === 'index' || kind === 'preferences';
   }
   /**
    * @template T
@@ -722,9 +708,10 @@ export class NativeFileAccess {
     this.handles().release(handle, 'file');
   }
   async flushAll() {
-    for (const record of this.handles().records.values()) {
-      if (record.type !== 'file' || !record.value.dirty) continue;
-      const file = record.value;
+    for (const [id, record] of this.handles().records) {
+      if (record.type !== 'file') continue;
+      const file = this.handles().get(id, 'file');
+      if (!file.dirty) continue;
       if (!(await this.storage.write(file.name, file.bytes)))
         throw new Error(`Native file write failed: ${file.name}`);
       file.dirty = false;
@@ -793,7 +780,7 @@ export function nativeFiles(id, args, machine, services = {}) {
  *   runtime: {
  *     services: NativeVMFormatServices;
  *     register(
- *       table: string,
+ *       table: import('../../types/abi.d.ts').NativeTableName,
  *       id: number,
  *       handler: (args: readonly number[], machine: NativeVMMachine) => Promise<NativeReply>,
  *     ): void;

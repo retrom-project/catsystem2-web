@@ -13,6 +13,7 @@ import { validateFESCommonHeads, lookupFESCommonHead } from './fes-common-heads.
 /** @typedef {import('../../../types/abi.d.ts').NativeABI} NativeABI */
 /** @typedef {import('../../../types/abi.d.ts').NativeABIRegistration} NativeABIRegistration */
 /** @typedef {import('../../../types/abi.d.ts').NativeABIRegistry} NativeABIRegistry */
+/** @typedef {import('../../../types/abi.d.ts').NativeABIObservationOrigin} NativeABIObservationOrigin */
 
 /**
  * @param {NativeABIRegistration} registration
@@ -516,6 +517,7 @@ function deriveModernABI(
     blockSizes = null,
     extraDeclared = [],
     cameraMessages = null,
+    textToSpeech = false,
   },
 ) {
   const configuration = {
@@ -533,7 +535,11 @@ function deriveModernABI(
     engineVersion,
     executableSha256,
     configuration,
-    sound: { ...base.sound, sameIdAllowsUnconfiguredSoundTree: true },
+    sound: {
+      ...base.sound,
+      sameIdAllowsUnconfiguredSoundTree: true,
+      ...(textToSpeech ? { textToSpeech: true, lastMessage: 227 } : {}),
+    },
     graphics: cameraMessages ? { ...base.graphics, cameraMessages } : base.graphics,
     ...(mainCount >= 1083 ? { displayLog: { blockRecordWords: 8 } } : {}),
     layouts,
@@ -705,6 +711,7 @@ const engine90 = deriveModernABI(engine76, {
     ...modernLanguageSelectionExtraDeclared,
   ],
   cameraMessages: engine90CameraMessages,
+  textToSpeech: true,
 });
 
 const engine92 = deriveModernABI(engine76, {
@@ -722,6 +729,7 @@ const engine92 = deriveModernABI(engine76, {
     ...modernDisplayLogExtraDeclared,
   ],
   cameraMessages: engine92CameraMessages,
+  textToSpeech: true,
 });
 
 function deriveEngine63FamilyABI({
@@ -954,8 +962,11 @@ function deriveEngine67FamilyABI({
   emoteFes = null,
   applicationServices = null,
   emoteMainSlots = null,
+  m2LevelArrayMessage = null,
   aliasedMainSlots = null,
   reservedMainSlots = null,
+  activeFes = false,
+  sceneHistory = false,
 } = {}) {
   const shiftRule = (rule, { shiftBounds = false, delta = 0 }) => ({
     ...rule,
@@ -1005,6 +1016,14 @@ function deriveEngine67FamilyABI({
     executableSha256,
     configuration,
     unreviewed,
+    ...(sceneHistory
+      ? {
+          scene: {
+            ...engine67.scene,
+            behavior: { ...engine67.scene.behavior, messageCountTypeSideEffects: true },
+          },
+        }
+      : {}),
     plugins: {
       ...engine67.plugins,
       ...(emoteDriver !== null ? { emoteDriver } : {}),
@@ -1027,6 +1046,7 @@ function deriveEngine67FamilyABI({
     },
     sound: {
       ...engine67.sound,
+      ...(m2LevelArrayMessage !== null ? { m2LevelArrayMessage } : {}),
       firstMessage: soundFirstMessage,
       lastMessage: soundFirstMessage + 38,
       delegateFrom: soundFirstMessage + 39,
@@ -1034,15 +1054,28 @@ function deriveEngine67FamilyABI({
         ? [...missingIdPathFields]
         : engine67.sound.missingIdPathFields,
     },
-    fes: controlKinds
-      ? {
-          ...engine67.fes,
-          controlResources: {
-            ...engine67.fes.controlResources,
-            kinds: [...controlKinds],
-          },
-        }
-      : engine67.fes,
+    fes:
+      controlKinds || activeFes
+        ? {
+            ...engine67.fes,
+            ...(activeFes
+              ? {
+                  commonHeads: {
+                    ...engine67.fes.commonHeads,
+                    reviewedBindings: [
+                      ...engine67.fes.commonHeads.reviewedBindings,
+                      'mid-common-resetactive-null',
+                      'mid-common-lockactive-int32',
+                    ],
+                  },
+                }
+              : {}),
+            controlResources: {
+              ...engine67.fes.controlResources,
+              kinds: [...(controlKinds ?? engine67.fes.controlResources.kinds)],
+            },
+          }
+        : engine67.fes,
     messages: {
       ...engine67.messages,
       root: { ...engine67.messages.root, soundReset: soundFirstMessage + 15 },
@@ -1161,6 +1194,8 @@ function deriveEngine67FamilyABI({
 }
 
 const engine68 = deriveEngine67FamilyABI({
+  m2LevelArrayMessage: 209,
+  activeFes: true,
   emoteDriver: 'native',
   requiredRenderer: true,
   emoteFes: true,
@@ -1325,6 +1360,7 @@ function deriveEngine19ABI({
   screenMosaicOffset = -104,
   scriptNotifications = { 570: 383, 571: 386, 572: 385 },
   textCp932First = 390,
+  cp932RemainingIsComplete = false,
 } = {}) {
   const toMessage = (min, offset = 0) => ({ min, max: min, offset });
   const controlOffset = screenPrimaryOffset + 12;
@@ -1471,6 +1507,7 @@ function deriveEngine19ABI({
       resourceMessages: {
         ...engine23.text.resourceMessages,
         first: { cp932: textCp932First, nv: null, utf8: null },
+        ...(cp932RemainingIsComplete ? { cp932RemainingIsComplete: true } : {}),
       },
     },
     configuration: {
@@ -1654,6 +1691,21 @@ function deriveEngine19ABI({
       main: {
         ...sliced,
         signatures: filteredSignatures,
+        ...(cp932RemainingIsComplete
+          ? {
+              evidence: [
+                ...(sliced.evidence ?? []).flatMap((group) => {
+                  const ids = group.ids.filter((id) => id !== 616);
+                  return ids.length ? [{ ...group, ids }] : [];
+                }),
+                {
+                  ids: [616],
+                  value:
+                    'Own 2.5.3.19 Main616 forwards kind47 raw395: the receiver negates its parsed pending-glyph count to a completion boolean, without parsing pending source. Empty/finished/cleared records return 1; undrawn records return 0.',
+                },
+              ],
+            }
+          : {}),
       },
     },
   };
@@ -1673,7 +1725,11 @@ const rawABISpecs = [
   [engine39.profile, engine39.engineVersion, () => engine39],
   [engine37.profile, engine37.engineVersion, () => engine37],
   [engine23.profile, engine23.engineVersion, () => engine23],
-  ['utatemeguri-engine-2.5.3.19', '2.5.3.19', () => deriveEngine19ABI()],
+  [
+    'utatemeguri-engine-2.5.3.19',
+    '2.5.3.19',
+    () => deriveEngine19ABI({ cp932RemainingIsComplete: true }),
+  ],
 ];
 
 const resolvedABICache = new Map(),
@@ -1708,12 +1764,20 @@ export function nativeABIByVersion(version) {
 }
 
 const dynamicABIs = new Map();
+/** @type {Map<string, NativeABIObservationOrigin>} */
+const dynamicABIObservations = new Map();
+
+/** @param {string} profile */
+export function runtimeNativeABIObservation(profile) {
+  return dynamicABIObservations.get(profile) ?? null;
+}
 
 /**
  * @returns {void}
  */
 export function clearDynamicABIs() {
   dynamicABIs.clear();
+  dynamicABIObservations.clear();
 }
 
 function dynamicProfileName(engineVersion, executableSha256) {
@@ -1777,7 +1841,8 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     textCp932First !== null &&
     scriptNotifications !== null;
 
-  let candidate = null;
+  let candidate = null,
+    templateProfile = null;
 
   // Family 1: Modern UTF-8 (2.6.1.76+)
   if (
@@ -1793,7 +1858,9 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     (controlFirst === null || (controlFirst >= 375 && controlFirst <= 405)) &&
     (textCp932First === null || (textCp932First >= 447 && textCp932First <= 480))
   ) {
+    templateProfile = engine76.profile;
     candidate = deriveModernABI(engine76, {
+      textToSpeech: anchors.textToSpeech === true,
       engineVersion,
       profile,
       executableSha256,
@@ -1832,6 +1899,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     mainCount >= 980 &&
     mainCount <= 1150
   ) {
+    templateProfile = engine74.profile;
     candidate = deriveModernABI(engine74, {
       engineVersion,
       profile,
@@ -1854,6 +1922,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     soundFirstMessage >= 170 &&
     soundFirstMessage <= 178
   ) {
+    templateProfile = soundFirstMessage <= 173 ? engine63.profile : engine67.profile;
     candidate =
       soundFirstMessage <= 173
         ? deriveEngine63FamilyABI({
@@ -1886,6 +1955,46 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
             scriptNotifications,
             textCp932First,
             controlKinds: [40, 41, 42],
+            ...(anchors.midEmote?.driver
+              ? {
+                  emoteDriver: 'native',
+                  requiredRenderer: true,
+                  emoteFes: true,
+                  applicationServices: ['startup-sound', 'textures', 'title', 'm2', 'root-script'],
+                }
+              : {}),
+            emoteMainSlots: [
+              ...new Set([
+                ...(anchors.midEmote?.driver ? [906, 907, 908, 909, 921, 925] : []),
+                ...(anchors.midEmote?.driver
+                  ? (anchors.midEmote.mainSlots ?? []).filter((id) => id >= 910 && id <= 933)
+                  : []),
+                ...(anchors.midEmote?.soundQueries ? [938, 939, 942, 943, 944, 946] : []),
+              ]),
+            ].sort((a, b) => a - b),
+            ...(anchors.midEmote?.driver && anchors.midEmote.soundLevels
+              ? { m2LevelArrayMessage: 209 }
+              : {}),
+            aliasedMainSlots: {
+              ...(anchors.midEmote?.soundQueries ? { 949: 950, 953: 954, 954: 956 } : {}),
+              ...(anchors.midEmote?.soundQueries && anchors.midEmote.soundKeyQueries?.includes(955)
+                ? { 955: 957 }
+                : {}),
+              ...(anchors.midEmote?.soundQueries && anchors.midEmote.soundKeyQueries?.includes(958)
+                ? { 958: 960 }
+                : {}),
+              ...(anchors.midEmote?.soundQueries && anchors.midEmote.soundKeyQueries?.includes(960)
+                ? { 960: 963 }
+                : {}),
+              ...(anchors.midEmote?.driver && anchors.midEmote?.voiceSelector ? { 961: 965 } : {}),
+              ...(anchors.midEmote?.driver && anchors.midEmote.mainSlots?.includes(962)
+                ? { 962: 966 }
+                : {}),
+              ...(anchors.midEmote?.pathIndex ? { 971: 982 } : {}),
+              ...(anchors.midEmote?.history ? { 966: 977, 967: 978, 969: 980 } : {}),
+            },
+            activeFes: anchors.midEmote?.activeFes ?? false,
+            sceneHistory: anchors.midEmote?.history ?? false,
           });
   }
   // Family 4: Legacy 56-byte (2.6.1.23..62)
@@ -1914,6 +2023,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       mainCount >= 760 &&
       mainCount <= 890
     ) {
+      templateProfile = engine23.profile;
       candidate = deriveEngine23FamilyABI({
         engineVersion,
         profile,
@@ -1933,6 +2043,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       mainCount >= 860 &&
       mainCount <= 980
     ) {
+      templateProfile = engine63.profile;
       const includeM2Plane = Boolean(features.m2Plane);
       const includeRedirectHeads = Boolean(features.redirectHeads);
       const soundLastMessage = soundFirstMessage + (includeM2Plane ? 38 : 33);
@@ -1982,6 +2093,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     soundFirstMessage >= 158 &&
     soundFirstMessage <= 166
   ) {
+    templateProfile = 'utatemeguri-engine-2.5.3.19';
     if (systemVoiceRows !== null && systemVoiceRows !== 32) return null;
     candidate = deriveEngine19ABI({
       engineVersion,
@@ -2011,6 +2123,12 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     return null;
   }
   dynamicABIs.set(profile, resolved);
+  dynamicABIObservations.set(profile, {
+    route: 'dynamic',
+    executableSha256,
+    templateProfile,
+    anchors: structuredClone(anchors),
+  });
   return resolved;
 }
 

@@ -3,6 +3,8 @@
 // sound tasks; each task owns its own 140-byte control and auxiliary records.
 import { mapABIMessage } from './abi/messages.mjs';
 import { nativeABI, nativeABIBehavior } from './abi/index.mjs';
+import { nativeM2LevelMessageForExecutable, nativeTextToSpeechForExecutable } from './profile.mjs';
+import { NativeTextToSpeech } from './text-to-speech.mjs';
 import { bitsFloat, floatBits, nativeReply } from '../kcs/vm.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
 import {
@@ -203,12 +205,23 @@ const deviceBank = () => ({
 
 export class NativeSound {
   #finalTasks = null;
+  #speechGeneration = new WeakMap();
+  #speechSequence = 0;
 
   constructor(world) {
     this.world = world;
     this.audio = world.audio;
+    world.textToSpeech ??= nativeTextToSpeechForExecutable(
+      world.profile || world.configuration.profile,
+      world.bootstrapOwner?.executable,
+    );
+    this.speech = new NativeTextToSpeech(world);
     this.tasks = new Map();
     this.abi = nativeABI(world.profile || world.configuration.profile);
+    this.m2LevelArrayMessage = nativeM2LevelMessageForExecutable(
+      this.abi.profile,
+      world.bootstrapOwner?.executable,
+    );
     this.sceneVoicePreparation =
       !world.transitionalExe &&
       this.abi.engineVersion === '2.6.1.76' &&
@@ -330,7 +343,10 @@ export class NativeSound {
   release(bank) {
     const device = this.device[bank];
     device.completionCount = this.channel(bank)?.completionCount ?? device.completionCount;
+    this.#speechGeneration.set(device, (this.#speechGeneration.get(device) ?? 0) + 1);
     this.audio?.stop(this.key(bank));
+    if (device.speech) this.audio?.releaseNativePCM?.(device.file);
+    delete device.speech;
     this.audio?.releaseNativeDecoderBuffer?.(this.key(bank));
     delete device.nativeDecoderBuffer;
     device.loaded = false;
@@ -339,6 +355,8 @@ export class NativeSound {
     device.category = null;
   }
   stop(bank) {
+    const device = this.device[bank];
+    this.#speechGeneration.set(device, (this.#speechGeneration.get(device) ?? 0) + 1);
     const channel = this.channel(bank);
     if (channel) {
       this.audio.pause(this.key(bank));
@@ -403,7 +421,7 @@ export class NativeSound {
       return this.world.readPreparedSoundRange(path, witness);
     return game.read(path);
   }
-  async load(bank, file, type, decoderOption = 0, category = null, ownerID) {
+  async load(bank, file, type, decoderOption = 0, category = null, ownerID, speech = null) {
     if (bank < 0 || bank >= this.bankCount) return false;
     if (category !== null && !soundCategories.has(category))
       throw new Error('Invalid native sound playback category');
@@ -411,11 +429,24 @@ export class NativeSound {
     this.audio.configureNativeCodecs?.({ msADPCM: !!this.abi.sound.msADPCMUsesNativePCM });
     this.release(bank);
     const device = this.device[bank],
-      voice = this.sceneVoicePreparation?.take(file, ownerID),
-      loaded = await this.audio.preload(file);
+      generation = this.#speechGeneration.get(device),
+      voice = speech ? null : this.sceneVoicePreparation?.take(file, ownerID),
+      pcm = speech ? await this.speech.synthesize(speech) : null;
+    if (
+      speech &&
+      (this.device[bank] !== device ||
+        this.#speechGeneration.get(device) !== generation ||
+        !pcm?.pcm16.length)
+    )
+      return false;
+    if (speech) file = `\0native-speech:${++this.#speechSequence}`;
+    const loaded = speech
+      ? this.audio.registerNativePCM(file, pcm)
+      : await this.audio.preload(file);
     if (!loaded) return false;
     if (voice) this.sceneVoicePreparation.continued(voice);
     device.file = file;
+    if (speech) device.speech = structuredClone(speech);
     device.loaded = true;
     device.metadata = structuredClone(loaded.metadata);
     device.category = category;
@@ -568,6 +599,7 @@ export class NativeSound {
         this.device[bank].nativeDecoderBuffer = structuredClone(channels[bank].nativeDecoderBuffer);
     return {
       master: this.master,
+      ...(this.#speechSequence ? { speechSequence: this.#speechSequence } : {}),
       volumeGroups: [...this.volumeGroups],
       device: structuredClone(this.device),
       channels,
@@ -598,7 +630,12 @@ export class NativeSound {
     )
       throw new Error('Invalid native decoder buffer checkpoint');
     this.master = state.master;
+    this.#speechSequence = state.speechSequence ?? 0;
     this.volumeGroups = new Map(state.volumeGroups);
+    for (const device of this.device) {
+      this.#speechGeneration.set(device, (this.#speechGeneration.get(device) ?? 0) + 1);
+      if (device.speech) this.audio?.releaseNativePCM?.(device.file);
+    }
     this.device = structuredClone(state.device);
     for (let bank = 0; bank < this.bankCount; bank++) {
       this.audio?.stop(this.key(bank));
@@ -606,7 +643,12 @@ export class NativeSound {
       if (!device.loaded || !device.nativeDecoderBuffer)
         this.audio?.releaseNativeDecoderBuffer?.(this.key(bank));
       if (device.loaded) {
-        const loaded = await this.audio.preload(device.file);
+        const pcm = device.speech ? await this.speech.synthesize(device.speech) : null;
+        const loaded = device.speech
+          ? pcm?.pcm16.length
+            ? this.audio.registerNativePCM(device.file, pcm)
+            : null
+          : await this.audio.preload(device.file);
         if (!loaded) throw new Error(`Native checkpoint audio is missing: ${device.file}`);
         if (device.nativeDecoderBuffer) {
           const prepared = await this.audio.prepareNativeDecoderBuffer(
@@ -787,15 +829,17 @@ export class NativeSoundTask {
     const category = categories.values().next().value;
     return categories.size === 1 && soundCategories.has(category) ? category : null;
   }
-  async load(packet, type, allocated = false, group = null, ownerID) {
+  async load(packet, type, allocated = false, group = null, ownerID, speech = null) {
     const bank = packet.load(0);
     if (!this.valid(bank)) return 0;
     const hasCrossfade = nativeABIBehavior(this.sound.abi.profile, 'sound.crossfade'),
       crossfade = hasCrossfade ? packet.load(280) : 0,
       target = bank + (crossfade ? 32 : 0);
     if (!this.valid(target)) return 0;
-    const file = packet.string(12),
-      prepared = this.sound.sceneVoicePreparation?.takeAuxiliaryRanges(file, ownerID),
+    const file = speech ? '' : packet.string(12),
+      prepared = speech
+        ? null
+        : this.sound.sceneVoicePreparation?.takeAuxiliaryRanges(file, ownerID),
       loaded = await this.sound.load(
         target,
         file,
@@ -803,6 +847,7 @@ export class NativeSoundTask {
         packet.load(276),
         this.category(group),
         ownerID,
+        speech,
       );
     if (allocated && !loaded) return 0;
     const control = this.controls[target];
@@ -823,7 +868,7 @@ export class NativeSoundTask {
         control.loopEnd = BigInt(point.end);
       }
     }
-    if (this.sound.abi.sound.loadMessageFormat === 'filename') {
+    if (speech || this.sound.abi.sound.loadMessageFormat === 'filename') {
       this.clearAux(target);
       control.tags.clear();
     } else await this.auxiliaries(target, file, prepared);
@@ -996,7 +1041,10 @@ export class NativeSoundTask {
   async message(words, context = {}) {
     const [sender, rawID, w, l] = words,
       bank = w >>> 0;
-    const id = mapABIMessage(this.sound.abi.profile, 'sound', 'canonical', rawID);
+    const id =
+      rawID === this.sound.m2LevelArrayMessage
+        ? 213
+        : mapABIMessage(this.sound.abi.profile, 'sound', 'canonical', rawID);
     if (this.sound.abi.sound.delegateFrom !== null && rawID >= this.sound.abi.sound.delegateFrom)
       return this.base.message(words, context);
     if (!this.sound.audio) return 0;
@@ -1082,6 +1130,35 @@ export class NativeSoundTask {
               ? 32
               : 0)
         : 0xffffffff;
+    }
+    if ([225, 226, 227].includes(id) && this.world.textToSpeech) {
+      const allocated = id !== 225;
+      if (!this.sound.speech.enabled) return allocated ? 0xffffffff : 0;
+      const packet = packetView(memory(), l),
+        group = !allocated
+          ? null
+          : id === 226
+            ? this.groups.get(packet.load(4))
+            : [...this.groups.values()]
+                .sort((a, b) => a.id - b.id)
+                .find((row) => row.typeCode === packet.load(8));
+      if (allocated && !group) return 0xffffffff;
+      const bank = allocated ? this.allocate(group.min, group.max) : packet.load(0);
+      if (!this.valid(bank)) return allocated ? 0xffffffff : 0;
+      const speech = await this.sound.speech.descriptor(
+        new TextDecoder('utf-8').decode(packet.pointedStringBytes(288)),
+      );
+      if (!speech) return allocated ? 0xffffffff : 0;
+      packet.store(0, bank);
+      const loaded = await this.load(
+        packet,
+        1,
+        allocated,
+        group,
+        context.nativeSenderWorldID,
+        speech,
+      );
+      return allocated ? (loaded ? bank + (packet.load(280) ? 32 : 0) : 0xffffffff) : loaded;
     }
     if (id === 194) {
       for (let i = 0; i < this.sound.bankCount; i++) {
@@ -1406,6 +1483,10 @@ function packetView(memory, base) {
     load: (at) => memory.load(base + at),
     store: (at, value) => memory.store(base + at, value),
     string: (at) => memory.string(base + at),
+    pointedStringBytes: (at) =>
+      memory instanceof NativeSoundPacket
+        ? memory.stringBytes(memory.load(base + at))
+        : nativeDataCString(memory, memory.load(base + at)),
   };
 }
 
@@ -1459,6 +1540,20 @@ export async function nativeSound(id, args, machine, task, world) {
       [0x9d, 0xa1, 0xa4].includes(id) ? argument(1) : 0,
     );
     return [0xa0, 0xa2, 0xa5, 0x239, 0x24b].includes(id) ? reply(result) : done();
+  }
+  if (id >= 0x42e && id <= 0x431 && world.textToSpeech) {
+    const allocated = id === 0x42f || id === 0x431,
+      text = nativeDataFormat(args, machine, world.runtime.services, 2);
+    if (!text) return reply(allocated ? 0xffffffff : 0);
+    const packet = new NativeSoundPacket([], 292 + text.length + 1);
+    packet.store(allocated ? 4 : 0, argument(0));
+    packet.store(288, 292);
+    packet.data.set(text, 292);
+    // The native record's +288 member is a pointer. Our bounded payload owns
+    // that pointed-to UTF-8 string, with the same receiver-visible field.
+    if (id === 0x430 || id === 0x431)
+      packet.store(276, Number((BigInt(argument(allocated ? 5 : 4) >>> 0) * 1000n) / 60n));
+    return reply(await send(allocated ? (argument(3) ? 226 : 227) : 225, 0, 0, packet));
   }
   if ([0x9b, 0x3a7, 0x25c, 0x3a8, 0x42e, 0x42f, 0x430, 0x431].includes(id)) {
     const allocated = id === 0x25c || id === 0x3a8 || id === 0x42f || id === 0x431,

@@ -206,12 +206,13 @@ export interface StageActorRecord {
   [key: string]: unknown;
 }
 
+export type FESObjectType = keyof typeof import('../src/fes/types.mjs').FES_OBJECT_TYPES;
+
 export interface FESObjectRecord {
-  type: string;
+  type: FESObjectType;
   key: string;
   text: string;
   reveal(frameCount: number): number;
-  [key: string]: unknown;
 }
 
 export type NativeWorldInputBindings = NativeInputBindings;

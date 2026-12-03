@@ -83,12 +83,31 @@ test('unverified identity on a fresh restore warns once and closing a pending lo
 });
 
 test(
-  'private pinned PPI versions agree with static identity data',
+  'the pinned legacy PPI corpus agrees with its verified identity records',
   {
     skip: !process.env.CATSYSTEM2_PPI_FIXTURES && 'requires private CATSYSTEM2_PPI_FIXTURES',
   },
   async () => {
-    for (const expected of VERIFIED_PPI_VERSIONS) {
+    // This variable supplies the original twelve-plugin oracle corpus. New
+    // names and same-name identities have their own source-pinned recorders;
+    // they cannot all be represented by one basename in this legacy directory.
+    const corpus = JSON.parse(
+      await readFile(new URL('./fixtures/ppi-js-plugins-golden.json', import.meta.url)),
+    );
+    for (const plugin of corpus.plugins) {
+      const expected = {
+        name: plugin.name.replace(/\.ppi$/, ''),
+        version: plugin.version,
+        sha256: plugin.pluginSHA256,
+      };
+      assert.ok(
+        VERIFIED_PPI_VERSIONS.some(
+          (entry) =>
+            entry.name === expected.name &&
+            entry.version === expected.version &&
+            entry.sha256 === expected.sha256,
+        ),
+      );
       const bytes = await readFile(
           join(process.env.CATSYSTEM2_PPI_FIXTURES, expected.name + '.ppi'),
         ),

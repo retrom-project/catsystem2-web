@@ -3,8 +3,19 @@ import { truncateFloat32 } from '../numeric.mjs';
 export const f = Math.fround;
 export const integer = truncateFloat32;
 export const delta = (i) => integer(f((i.frame - i.before) >>> 0));
+// Each reviewed statically-linked CRT owns this stream independently of the
+// engine's two MT streams. Its state follows the lifetime of the JS module.
+export function crtRand(instance) {
+  const shared = instance.module.shared;
+  shared.crtSeed = (Math.imul(shared.crtSeed ?? 1, 214013) + 2531011) >>> 0;
+  return (shared.crtSeed >>> 16) & 32767;
+}
 export const alpha = (p, value) => {
   for (const vertex of p.vertices) vertex.color = (((integer(value) & 255) << 24) | 0xffffff) >>> 0;
+};
+export const opacity = (p, value) => {
+  const a = (integer(value) & 255) << 24;
+  for (const vertex of p.vertices) vertex.color = ((vertex.color & 0xffffff) | a) >>> 0;
 };
 export function uv(p, x, y, w, h) {
   p.vertices[0].u = x;

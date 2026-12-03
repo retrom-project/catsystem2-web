@@ -49,7 +49,7 @@ export class M2Task extends NativeGraphicTask {
   get program() {
     return this.m2.program;
   }
-  configure() {
+  configure({ resetBlink = false, resetLip = false } = {}) {
     if (!this.model) return;
     const config = this.owner.modelConfiguration(this.program),
       enabled = !config || Boolean(config.motion),
@@ -62,8 +62,8 @@ export class M2Task extends NativeGraphicTask {
     external.inertia.enabled = Boolean(this.m2.playing && enabled && (!config || config.eff_iner));
     const blink = Boolean(this.m2.blink && enabled && (!config || config.eff_blink)),
       lip = Boolean(this.m2.lip && enabled && (!config || config.eff_lip));
-    if (blink !== external.blink.enabled) external.blink.setEnabled(blink);
-    if (lip !== external.lip.enabled) external.lip.setEnabled(lip);
+    if (resetBlink || blink !== external.blink.enabled) external.blink.setEnabled(blink);
+    if (resetLip || lip !== external.lip.enabled) external.lip.setEnabled(lip);
   }
   async load(program, _flags = 0) {
     // The reviewed manager accepts this wrapper flag but never reads it.
@@ -123,8 +123,9 @@ export class M2Task extends NativeGraphicTask {
             required: false,
           })
         : mapABIMessage(this.world.profile, 'sound', 'raw', message, receiver.kind);
-    if (raw === undefined) return undefined;
-    return this.world.sendEngine(target, this.record.id, raw, this.m2.soundBank, l, {
+    const qualified = raw ?? (message === 213 ? this.world.sound.m2LevelArrayMessage : undefined);
+    if (qualified === undefined || qualified === null) return undefined;
+    return this.world.sendEngine(target, this.record.id, qualified, this.m2.soundBank, l, {
       payload: packet,
       nativeSenderWorldID: this.record.id,
     });
@@ -251,19 +252,21 @@ export class M2Task extends NativeGraphicTask {
         for (const v of variables()) v.setSpeed(name(w), real(l));
         return undefined;
       case 531:
-        for (const v of variables()) v.resetSpeed(name(w));
+        // The receiver ignores the dictionary key and restores every parameter
+        // scale. Frame speeds live in different native fields and survive.
+        for (const v of variables()) v.resetScale();
         return undefined;
       case 532:
         for (const v of variables()) v.setScale(name(w), real(l));
         return undefined;
       case 533:
-        this.model?.setBody(name(l) ?? '');
+        this.model?.setBody(name(l) ?? '', { animate: Boolean(w) });
         return undefined;
       case 534:
-        if (this.model && l) memory().writeString(this.model.body, l);
+        if (l) memory().writeString(this.model?.bodySelection ?? '', l);
         return undefined;
       case 535:
-        this.m2.mode = l >>> 0;
+        if (this.model) this.m2.mode = l >>> 0;
         return undefined;
       case 536:
         this.m2.tone = [0, 1, 2].map((i) => memory().load(l + i * 4));
@@ -280,6 +283,7 @@ export class M2Task extends NativeGraphicTask {
       case 540:
         this.m2.soundBank = w >>> 0;
         this.m2.soundEnabled = Boolean(l);
+        await this.soundMessage(211, l);
         if (this.m2.soundEnabled) await this.installLip();
         else {
           this.model?.external.lip.stop();
@@ -287,12 +291,14 @@ export class M2Task extends NativeGraphicTask {
         }
         return undefined;
       case 541:
+        if (!this.model) return undefined;
         this.m2.blink = Boolean(l);
-        this.configure();
+        this.configure({ resetBlink: true });
         return undefined;
       case 542:
+        if (!this.model) return undefined;
         this.m2.lip = Boolean(l);
-        this.configure();
+        this.configure({ resetLip: true });
         return undefined;
       case 543:
         this.model?.external.spline.start(name(l) ?? '');
@@ -301,6 +307,7 @@ export class M2Task extends NativeGraphicTask {
         this.model?.external.spline.stop();
         return undefined;
       case 545: {
+        if (!this.model) return undefined;
         this.m2.fadeFrames = l >>> 0;
         if (this.model?.lastFrame != null) {
           const obsolete = this.oldModel;

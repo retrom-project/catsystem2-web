@@ -18,7 +18,7 @@ function clipboardLineBreaks(input) {
     }
   return input;
 }
-async function writeClipboard(services, task, text) {
+export async function writeNativeClipboard(services, task, text) {
   const clipboard = services.nativeClipboard;
   for (const method of ['open', 'empty', 'write', 'close'])
     if (typeof clipboard?.[method] !== 'function')
@@ -43,12 +43,12 @@ function formattedInput(args, machine, services) {
 }
 function nativeNarrowClipboard(args, machine, services, task) {
   const bytes = clipboardLineBreaks(formattedInput(args, machine, services));
-  return writeClipboard(services, task, () => new TextDecoder('shift_jis').decode(bytes));
+  return writeNativeClipboard(services, task, () => new TextDecoder('shift_jis').decode(bytes));
 }
 export async function nativeUnicodeOutput(operation, args, machine, services, task) {
   const input = formattedInput(args, machine, services);
   if (operation === 'clipboard.copyUTF8') {
-    return writeClipboard(services, task, () => {
+    return writeNativeClipboard(services, task, () => {
       const text = nativeUTF16(clipboardLineBreaks(input));
       if (text.length >= 2048)
         throw RangeError('Native Unicode clipboard exceeds its conversion buffer');

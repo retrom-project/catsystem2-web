@@ -232,6 +232,11 @@ export class JSTextWriter {
     }
     return count;
   }
+  async complete() {
+    // Early STRING receivers inspect already parsed records without parsing
+    // pending source. A drawn record is complete once its draw flag is nonzero.
+    return this.parser.rows.every((r) => !textVisible(r) || r[15] !== 0);
+  }
   async speed(value) {
     value >>>= 0;
     let result = value;
@@ -263,6 +268,9 @@ export class JSTextWriter {
       image =
         typeof selector === 'number' ? this.decodedFonts?.find((f) => f.id === selector) : selector;
     if (selector !== undefined && (!image || image.bpp !== 4)) {
+      // The UTF-8 writer returns before raster/record writes when its selected
+      // image glyph is absent. CP932's distinct branch renders a space instead.
+      if (this.mode === 'utf8') return null;
       const space = record.slice(),
         narrowSpace = narrowPunctuation(this.runtime.narrowEncoding).space;
       space[1] =
@@ -281,6 +289,7 @@ export class JSTextWriter {
   raster(record, parser = this.parser, offset = [0, 0]) {
     if (!this.pixels) return;
     const shape = this.shape(parser, record);
+    if (!shape) return;
     record.set(shape.rect, 16);
     compositeTextGlyph(this.pixels, shape, record[4] + offset[0], record[5] + offset[1]);
     this.touch([
@@ -760,8 +769,9 @@ export class JSNVTextWriter extends JSTextWriter {
         character: (r) => parser.character(r),
         font: (r) => ({ ...parser.font(r), weight: mainFont.weight, fixed: mainFont.fixed }),
       },
-      shape = this.shape(context, record),
-      at = secondary ? 24 + this.parserSize : 8,
+      shape = this.shape(context, record);
+    if (!shape) return;
+    const at = secondary ? 24 + this.parserSize : 8,
       v = this.configView,
       x = record[4] + section.x + v.getInt32(at, true),
       y = record[5] + section.y + v.getInt32(at + 4, true);

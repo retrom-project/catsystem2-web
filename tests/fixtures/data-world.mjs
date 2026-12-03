@@ -10,11 +10,13 @@ export async function dataWorld(
   files = {},
   {
     initialize = true,
+    World = NativeWorld,
     storage = { read: async () => null, write: async () => true },
     glyphs,
     startup,
     soundConfiguration,
     frameSource,
+    bootstrapOwner,
   } = {},
 ) {
   const game = memoryGame({
@@ -22,7 +24,7 @@ export async function dataWorld(
       ...files,
     }),
     random = new ParticleRandom(),
-    world = new NativeWorld({
+    world = new World({
       profile,
       game,
       random,
@@ -31,12 +33,14 @@ export async function dataWorld(
       configuration: new NativeConfiguration({ profile, startup }),
       soundConfiguration,
       frameSource,
+      bootstrapOwner,
       motionLibrary: new MotionLibrary(game, { profile, random }),
       storage,
     });
-  world.ensureNativeEngine = () => {
-    throw new Error('JS data native attempted to load the EXE');
-  };
+  if (World === NativeWorld)
+    world.ensureNativeEngine = () => {
+      throw new Error('JS data native attempted to load the EXE');
+    };
   if (initialize) await world.initialize('case.kcs');
   return world;
 }

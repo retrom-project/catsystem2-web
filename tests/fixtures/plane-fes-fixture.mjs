@@ -44,6 +44,8 @@ export async function exercisePlaneFlow(make, assert) {
     assert.equal(child.nativeTaskID, undefined);
     assert.equal(p.load(child.nativeObjectPointer + 12), parent.nativeObjectPointer);
     await task.tick();
+    // The native motion request is consumed on the next owned frame.
+    await world.tick();
     const size = async (id) => {
         const packet = new NativeGraphicsPacket();
         await send(world, id, 75, 0, 4, packet);
@@ -52,14 +54,30 @@ export async function exercisePlaneFlow(make, assert) {
       attachment = (current, id) => current.graphics.attachment(current.nativeTaskID(id)),
       graph = (id) => world.graphics.get(id).graph;
     assert.deepEqual(await size(parent.nativeTaskID), [10, 8]);
-    assert.equal(graph(parent.nativeTaskID).colors[0], 0x80403020);
+    // Mounted receivers own the actual model instead of a JavaScript graph.
+    // Its manager descriptor selects geometry before texture models; the original
+    // model stores its scale at +24 and material color at +352.
+    const platform = await world.getNativeFeature('graphics-platform'),
+      model = (id) => {
+        const descriptor = platform.descriptor(world.nativeTaskID(id));
+        assert.ok(descriptor, 'original plane has a manager descriptor');
+        const pointer = [16, 20, 24, 12, 8].map((at) => p.load(descriptor + at)).find(Boolean);
+        assert.ok(pointer, 'original plane has a geometry model');
+        return pointer;
+      };
+    assert.equal(
+      graph(parent.nativeTaskID)?.colors[0] ?? p.load(model(parent.nativeTaskID) + 352),
+      0x80403020,
+    );
     assert.deepEqual(await size(child.nativeTaskID), [12, 7]);
     assert.deepEqual(attachment(world, child.nativeTaskID).pos, [9, 11, 13]);
     assert.deepEqual(attachment(world, child.nativeTaskID).base, [2, 3, 60]);
     const childGraph = graph(child.nativeTaskID);
     assert.deepEqual(
       Array.from({ length: 3 }, (_, i) =>
-        new DataView(childGraph.kx2.buffer).getFloat32(100 + i * 4, true),
+        childGraph
+          ? new DataView(childGraph.kx2.buffer).getFloat32(100 + i * 4, true)
+          : bitsFloat(p.load(model(child.nativeTaskID) + 24 + i * 4)),
       ),
       [2, 3, 1],
     );

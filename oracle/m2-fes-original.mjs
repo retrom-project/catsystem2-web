@@ -21,6 +21,10 @@ export class NativeFESM2 {
   async runtime() {
     return this.world.getNativeFeature('fes-objects');
   }
+  async initialize(instance, object) {
+    if (object.deleted) return this.close(object);
+    await (await this.runtime()).create(instance, object);
+  }
   async prepare() {
     if (!nativeABI(this.world.profile).capabilities.emoteFes) return;
     await (await this.world.getNativeFeature('m2')).initialize();

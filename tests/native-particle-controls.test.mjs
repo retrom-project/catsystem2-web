@@ -209,7 +209,7 @@ for (const [profile, variable, receiver, offset] of [
         }),
         make = () => {
           const random = new ParticleRandom();
-          return new NativeWorld({
+          const world = new NativeWorld({
             particleRegistry: new PPIRegistry({ implementations: { emitter: authoredPPI } }),
             game,
             profile,
@@ -220,6 +220,8 @@ for (const [profile, variable, receiver, offset] of [
             motionLibrary: new MotionLibrary(game, { profile, random }),
             storage: { read: (name) => game.read(name) },
           });
+          world.graphics.createLogicalDevice();
+          return world;
         },
         world = make();
       let fresh;
@@ -234,6 +236,7 @@ for (const [profile, variable, receiver, offset] of [
         assert.deepEqual(await call(world, 0x112, missing), { control: 1, value: 0 });
         assert.deepEqual(await call(world, 0x113, missing, 0xffffffff), { control: 2 });
         await world.ensureNativeEngine();
+        await (await world.getNativeFeature('graphics-platform')).ensureRenderer();
         const { process: p } = world.nativeEngine,
           raw = p.allocate(0x600, true),
           payload = p.allocate(128, true),
@@ -252,11 +255,21 @@ for (const [profile, variable, receiver, offset] of [
             const position = field === 'alpha' ? 852 : 812;
             assert.equal(particleTask.state[field] >>> 0, p.load(raw + position));
           }
+        // Starting is a live-family operation. The ordinary JS endpoint must
+        // load its authored script bank before its start/query/restore probe.
+        // The raw counterpart above is deliberately zero initialized too.
+        particleTask.state.atlas = { width: 0, height: 0, priority: 0, near: 0 };
+        world.main.machine.writeString('emitter', 160);
+        world.main.machine.writeString('', 192);
+        assert.deepEqual(await call(world, 0x10f, target, 160, 192, 2, floatBits(12.25), 256), {
+          control: 1,
+          value: 1,
+        });
         assert.deepEqual(await call(world, 0x110, target), { control: 2 });
         assert.equal(send(315, 0), 0);
         assert.equal(send(318, 0), 0);
         assert.deepEqual(await call(world, 0x112, target), { control: 1, value: p.load(out) });
-        const writer = await world.spawnScript('controls.kcs'),
+        const writer = await world.spawnScript('controls.kcs', { initialExecute: false }),
           input = writer.machine.allocate(128),
           words = Uint8Array.from({ length: 128 }, (_, i) => (i * 139 + 97) & 255);
         writer.machine.store(48, target);
@@ -267,15 +280,15 @@ for (const [profile, variable, receiver, offset] of [
         const deliver = world.sendNativeEngine.bind(world),
           receipts = [];
         world.sendNativeEngine = async (target, sender, message, w, l, context) => {
-          if (message === 319)
+          if (message === 319 - offset)
             receipts.push([
-              [world.nativeTaskID(sender), target, message - offset, w],
+              [world.nativeTaskID(sender), target, message, w],
               context.flags,
               context.payload.bytes(l, 128).slice(),
             ]);
           return deliver(target, sender, message, w, l, context);
         };
-        await world.tick();
+        await world.runtime.scheduler.execute(writer);
         assert.deepEqual(receipts, [
           [[world.nativeTaskID(writer.id), target, 319 - offset, 0], 0, p.read(raw + 396, 128)],
         ]);

@@ -23,6 +23,10 @@
 - [E-mote JavaScript 实现](emote-js.md)
 - [原生 M2 / E-mote Oracle](emote-oracle.md)
 
+## 音频
+
+- [可选 Open JTalk 合成后端](openjtalk.md)
+
 ## 粒子插件（PTCL / PPI）
 
 - [粒子与插件兼容性总览](ppi-compatibility.md)

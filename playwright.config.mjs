@@ -7,6 +7,7 @@ export default defineConfig({
   testDir: rootPath('./tests/browser'),
   testMatch: [
     'public.spec.mjs',
+    'openjtalk.spec.mjs',
     'native-task-dump.spec.mjs',
     'emote-js.spec.mjs',
     'effekseer-gpu.spec.mjs',

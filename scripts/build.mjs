@@ -9,6 +9,10 @@ import { checkNativeEntry } from './check-native-entry.mjs';
 import { walk } from './node-files.mjs';
 import { NATIVE_ZLIB_FILES, NATIVE_ZLIB_SHA256 } from '../src/native/zlib-artifact.mjs';
 import { NATIVE_FREETYPE_FILES, NATIVE_FREETYPE_SHA256 } from '../src/native/freetype-artifact.mjs';
+import {
+  NATIVE_OPENJTALK_FILES,
+  NATIVE_OPENJTALK_SHA256,
+} from '../src/native/openjtalk-artifact.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);
 if (args.length && (args.length !== 2 || args[0] !== '--output' || !isAbsolute(args[1])))
@@ -54,6 +58,23 @@ for (const [name, artifact] of Object.entries(fontManifest.artifacts)) {
 }
 for (const name of NATIVE_FREETYPE_FILES)
   await cp(join(fontRoot, name), join(output, 'vendor', name));
+const jtalkRoot = join(root, '.local/vendor/openjtalk'),
+  jtalkManifest = JSON.parse(await readFile(join(jtalkRoot, 'openjtalk-manifest.json'), 'utf8'));
+for (const [name, sha256] of Object.entries(NATIVE_OPENJTALK_SHA256))
+  if (jtalkManifest.artifacts[name].sha256 !== sha256)
+    throw new Error('Open JTalk manifest differs: ' + name);
+for (const [name, artifact] of Object.entries(jtalkManifest.artifacts)) {
+  if (!NATIVE_OPENJTALK_FILES.includes(name))
+    throw new Error('Unexpected Open JTalk artifact: ' + name);
+  const bytes = await readFile(join(jtalkRoot, name));
+  if (
+    bytes.length !== artifact.bytes ||
+    createHash('sha256').update(bytes).digest('hex') !== artifact.sha256
+  )
+    throw new Error('Open JTalk artifact differs: ' + name);
+}
+for (const name of NATIVE_OPENJTALK_FILES)
+  await cp(join(jtalkRoot, name), join(output, 'vendor', name));
 const files = [];
 for (const entry of (await walk(output)).sort((a, b) => a.path.localeCompare(b.path)))
   files.push({

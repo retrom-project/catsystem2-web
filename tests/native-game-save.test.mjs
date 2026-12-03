@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
 import { CatSystem2 } from '../src/engine.mjs';
+import { NativeConfiguration } from '../src/native/config.mjs';
+import { applyNativePreferences, serializeNativePreferences } from '../src/native/preferences.mjs';
 import { NativeHandles } from '../src/native/handles.mjs';
 import { NativeGlobalFile, nativePersistence } from '../src/native/persistence.mjs';
 import { NativeSaveSlots } from '../src/native/save-slots.mjs';
@@ -633,6 +635,124 @@ test('gameSaveStatus tracks slotRevision separately from savegen.dat-only update
     });
   } finally {
     storage.close();
+    environment.restore();
+  }
+});
+
+test('native global preferences travel with progress and remain isolated from the account', async () => {
+  await loadNativeZlib();
+  const environment = startupEnvironment(),
+    storages = [];
+  const open = async (namespace) => {
+    const storage = new NativeFileStorage({ lookup: () => null }, namespace);
+    storages.push(storage);
+    await storage.open();
+    return storage;
+  };
+  try {
+    const profile = 'amakano2-engine-2.6.1.90',
+      config = new NativeConfiguration({ profile });
+    config.setField('scene.useJtalk', 1);
+    config.setField('tts.id', 'w04');
+    config.setField('tts.speed', 1.25);
+    config.setField('tts.tone', -2.5);
+    const setup = serializeNativePreferences(config),
+      original = await open('account:first');
+    await original.prepareGameSave(null);
+    await original.write('setup.xml', setup);
+    assert.deepEqual(original.gameSaveStatus(), {
+      progress: false,
+      revision: '0',
+      slotRevision: '0',
+    });
+    assert.equal(original.exportGameSave(), null);
+    await original.write('save0000.dat', await nativeSave(12).file());
+    const saved = original.exportGameSave();
+    assert.deepEqual(
+      saved.files.map((f) => f.path),
+      ['save0000.dat', 'setup.xml'],
+    );
+    const cold = await open('account:empty-browser');
+    await cold.prepareGameSave(saved.files);
+    const restored = new NativeConfiguration({ profile });
+    assert(applyNativePreferences(restored, await cold.readSaved('setup.xml')));
+    for (const field of ['scene.useJtalk', 'tts.id', 'tts.speed', 'tts.tone'])
+      assert.equal(restored.getField(field), config.getField(field));
+    const before = cold.gameSaveStatus();
+    restored.setField('scene.useJtalk', 0);
+    await cold.write('setup.xml', serializeNativePreferences(restored));
+    assert.notEqual(cold.gameSaveStatus().revision, before.revision);
+    assert.equal(cold.gameSaveStatus().slotRevision, before.slotRevision);
+    assert.deepEqual(await original.readSaved('setup.xml'), setup);
+    const next = await open('account:another-empty-browser');
+    await next.prepareGameSave(cold.exportGameSave().files);
+    assert(applyNativePreferences(config, await next.readSaved('setup.xml')));
+    assert.equal(config.getField('scene.useJtalk'), 0);
+  } finally {
+    for (const storage of storages) storage.close();
+    environment.restore();
+  }
+});
+
+test('a CSS-only selection retains valid account preferences without admitting arbitrary XML', async () => {
+  await loadNativeZlib();
+  const environment = startupEnvironment(),
+    storage = new NativeFileStorage({ lookup: () => null }, 'account:old');
+  try {
+    await storage.open();
+    const config = new NativeConfiguration({ profile: 'sdk-4.01-engine-2.6.1.74' }),
+      setup = serializeNativePreferences(config),
+      slot = entry('save0004.dat', await nativeSave(4).file());
+    for (const [path, bytes] of [
+      ['other.xml', setup],
+      ['save/setup.xml', setup],
+      ['other/setup.xml', setup],
+      [
+        'setup.xml',
+        new TextEncoder().encode('<?xml version="1.0" encoding="UTF-8"?><unrelated></unrelated>'),
+      ],
+      ['setup.xml', new Uint8Array(4 * 1024 * 1024 + 1)],
+    ])
+      await assert.rejects(storage.prepareGameSave([slot, entry(path, bytes)]));
+    await storage.write('setup.xml', setup);
+    await storage.prepareGameSave([slot]);
+    assert.deepEqual(await storage.readSaved('setup.xml'), setup);
+    assert.deepEqual(await storage.readSaved('save0004.dat'), slot.bytes);
+  } finally {
+    storage.close();
+    environment.restore();
+  }
+});
+
+test('ordinary startup applies selected native preferences before running the guest', async () => {
+  await loadNativeZlib();
+  const environment = startupEnvironment(),
+    profile = 'sdk-4.01-engine-2.6.1.74';
+  let core;
+  try {
+    const config = new NativeConfiguration({ profile });
+    config.setField('font.name', 'Authored selected font');
+    const game = await ordinaryStartupGame(profile, { sound: false });
+    core = new CatSystem2({
+      game,
+      nativeProfile: profile,
+      canvas: new StartupCanvas(),
+      audioContext: audioFixture().context,
+    });
+    await core.initialize({
+      gameSave: [
+        entry('save0000.dat', await nativeSave(1).file()),
+        entry('setup.xml', serializeNativePreferences(config)),
+      ],
+    });
+    assert.equal(core.world.configuration.getField('font.name'), 'Authored selected font');
+    assert.equal(core.gameSaveStatus().slotRevision, '0');
+    assert.deepEqual(
+      (await core.exportGameSave()).files.find((f) => f.path === 'setup.xml').bytes,
+      serializeNativePreferences(config),
+    );
+  } finally {
+    await core?.dispose();
     environment.restore();
   }
 });

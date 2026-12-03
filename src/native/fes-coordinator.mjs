@@ -56,6 +56,7 @@ import { encodeCP932 } from '../kcs/strings.mjs';
 import { fesNarrowText } from '../fes/tokens.mjs';
 import { fesRawTail } from '../fes/source.mjs';
 import { nativeABI, nativeFESCommonHead } from './abi/index.mjs';
+import { lookupFESCommonHead } from './abi/fes-common-heads.mjs';
 import { replaceFESToneTable, clearFESToneTable } from './fes-tone-table.mjs';
 import { readNativeResource } from './resource-file.mjs';
 import { nativeDataString } from './data-text.mjs';
@@ -449,7 +450,9 @@ export class FESCoordinator {
   }
   commonHead(token, args, row) {
     const bytes = nativeDataString(this.instance.argumentBytes(token)),
-      member = nativeFESCommonHead(this.world.profile, bytes),
+      member = this.world.fesCommonHeads
+        ? lookupFESCommonHead(this.world.fesCommonHeads, bytes)
+        : nativeFESCommonHead(this.world.profile, bytes),
       name = fesByteView(bytes);
     if (member.kind === 'unreviewed') throw new Error('Unreviewed FES common command: ' + name);
     if (member.kind === 'absent') {
@@ -706,7 +709,23 @@ export class FESCoordinator {
         await this.world.dataFES.loadStringTable(this.instance, object, fields.get('FILE'));
       return true;
     }
-    if (type === 33) return this.world.m2FES.applyDefinition(this.instance, object, record, index);
+    if (type === 33) {
+      if (!this.world.m2FES) {
+        try {
+          this.world.runtime?.observeExistingFESFailure({
+            script: this.instance.name ?? '',
+            entry: 'definition.applySpecial',
+            stack: [...(this.instance.player.stack ?? [])],
+            type,
+            object: object.key ?? object.name ?? '',
+            index,
+          });
+        } catch {
+          // Keep the original missing-driver failure at this exact FES entry.
+        }
+      }
+      return this.world.m2FES.applyDefinition(this.instance, object, record, index);
+    }
     return false;
   }
   get closed() {

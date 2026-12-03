@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import { KCSMachine, nativeReply } from './vm.mjs';
+import { snapshotKCSScheduler } from './checkpoint.mjs';
 
 // Browser I/O is awaited inside the current logical frame. Guest frame yields
 // remain distinct, so disk/cache speed cannot become an extra game frame.
@@ -26,26 +27,40 @@ export class KCSScheduler {
     load,
     native,
     diagnostic,
+    nativeCallSites = false,
     shared = new Uint8Array(1024 * 1024),
     budget = 5000000 /* instruction budget  */,
   }) {
     this.load = load;
     this.dispatch = native;
     this.diagnostic = diagnostic;
+    this.nativeCallSites = nativeCallSites;
     this.shared = shared;
     this.budget = budget;
     this.programs = new Map();
+    /** @type {Map<number, import('../../types/kcs.d.ts').KCSTask>} */
     this.tasks = new Map();
+    /** @type {import('../../types/kcs.d.ts').KCSEvent[]} */
     this.events = [];
     this.frame = 0;
     this.nextID = 1;
     this.nextEvent = 1;
     this.running = false;
   }
+  /**
+   * @param {string} name
+   * @param {import('../../types/kcs.d.ts').KCSTaskOptions} options
+   * @returns {Promise<import('../../types/kcs.d.ts').KCSTask>}
+   */
   async spawn(name, options) {
     if (!this.programs.has(name)) this.programs.set(name, await this.load(name));
     return this.add(this.programs.get(name), { ...options, name });
   }
+  /**
+   * @param {unknown} program
+   * @param {import('../../types/kcs.d.ts').KCSTaskOptions} [options]
+   * @returns {import('../../types/kcs.d.ts').KCSTask}
+   */
   add(
     program,
     { name = program.name, abi, context = {}, parent = null, priority = 0, id = this.nextID } = {},
@@ -73,7 +88,8 @@ export class KCSScheduler {
     task.machine = new KCSMachine(
       program,
       {
-        native: (nativeID, args, machine) => this.native(task, nativeID, args, machine),
+        nativeCallSites: this.nativeCallSites,
+        native: (nativeID, args, machine, site) => this.native(task, nativeID, args, machine, site),
         diagnostic: (detail) => this.diagnostic?.(detail, task),
       },
       this.shared,
@@ -84,7 +100,7 @@ export class KCSScheduler {
     this.tasks.set(id, task);
     return task;
   }
-  native(task, id, args, machine) {
+  native(task, id, args, machine, site) {
     if (task.io) {
       if (task.io.pc !== machine.pc || task.io.native !== id)
         throw new Error(`KCS task ${task.id} resumed at a different I/O call`);
@@ -94,7 +110,7 @@ export class KCSScheduler {
       if (error) throw error;
       return reply;
     }
-    const reply = this.dispatch(task.abi, id, args, machine, task, this);
+    const reply = this.dispatch(task.abi, id, args, machine, task, this, site);
     if (!reply || typeof reply.then !== 'function') return reply;
     const io = {
       pc: machine.pc,
@@ -244,40 +260,11 @@ export class KCSScheduler {
       this.running = false;
     }
   }
+  /** @returns {import('../../types/kcs.d.ts').KCSSchedulerCheckpoint} */
   snapshot() {
-    if (this.running || [...this.tasks.values()].some((task) => task.io && !task.io.ready))
-      throw new Error('KCS checkpoint requires settled, serialized I/O');
-    return {
-      frame: this.frame,
-      nextID: this.nextID,
-      nextEvent: this.nextEvent,
-      shared: this.shared.slice(),
-      events: structuredClone(this.events),
-      tasks: [...this.tasks.values()].map((task) => ({
-        id: task.id,
-        name: task.name,
-        abi: task.abi,
-        context: structuredClone(task.context),
-        parent: task.parent,
-        priority: task.priority,
-        status: task.status,
-        createdFrame: task.createdFrame,
-        finishedFrame: task.finishedFrame,
-        error: task.error,
-        messages: structuredClone(task.messages),
-        io: task.io
-          ? {
-              pc: task.io.pc,
-              native: task.io.native,
-              ready: true,
-              reply: structuredClone(task.io.reply),
-              error: task.io.error ? task.io.error.message : null,
-            }
-          : null,
-        machine: task.machine.snapshot(),
-      })),
-    };
+    return snapshotKCSScheduler(this);
   }
+  /** @param {import('../../types/kcs.d.ts').KCSSchedulerCheckpoint} state */
   async restore(state) {
     if (this.running) throw new Error('Cannot restore a running KCS scheduler');
     const next = new KCSScheduler({
@@ -323,7 +310,8 @@ export class KCSScheduler {
         task.machine.bindShared(task.defaultSharedBinding);
       }
       task.machine.host = {
-        native: (id, args, machine) => this.native(task, id, args, machine),
+        nativeCallSites: this.nativeCallSites,
+        native: (id, args, machine, site) => this.native(task, id, args, machine, site),
         diagnostic: (detail) => this.diagnostic?.(detail, task),
       };
     }

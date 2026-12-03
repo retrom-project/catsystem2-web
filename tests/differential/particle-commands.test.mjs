@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { engineFixtureSet } from '../fixtures/oracle-fixtures.mjs';
 import { imageOwnerFixture } from '../fixtures/image-owner-fixture.mjs';
 import { dataWorld } from '../fixtures/data-world.mjs';
+import { nativeParticleMessageOffset } from '../../src/native/particle-commands.mjs';
 import { NativeParticleCommands as OriginalCommands } from '../../oracle/particle-commands-original.mjs';
 for (const fixture of await engineFixtureSet())
   test(
@@ -36,7 +37,17 @@ for (const fixture of await engineFixtureSet())
         return message === 318 ? undefined : 0;
       };
       oracle.world.sendNativeEngine = receive;
-      js.sendNativeEngine = receive;
+      // The current World transport uses the reviewed profile offset. The
+      // original reference presents canonical packets at this capture seam.
+      js.sendNativeEngine = (target, sender, message, w, l, context) =>
+        receive(
+          target,
+          sender,
+          message - nativeParticleMessageOffset(fixture.profile),
+          w,
+          l,
+          context,
+        );
       try {
         for (const machine of [oracle.machine, js.main.machine]) {
           machine.writeString('emitter', 64);

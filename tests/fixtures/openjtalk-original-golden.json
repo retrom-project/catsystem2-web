@@ -1,0 +1,286 @@
+{
+  "source": "Open JTalk DLL 1.11 wrapper, actual stream +72, private exact dictionary/models; authored Japanese input",
+  "rows": [
+    {
+      "voice": "normal",
+      "text": "こんにちは。",
+      "speed": 1,
+      "pitch": 0,
+      "volume": 0,
+      "samples": 55920,
+      "sampleRate": 48000,
+      "pcmSHA256": "232924ec2326720ab2ac1d9b00b443ec8353dae36148e718ce7445458af8a2c2",
+      "original": {
+        "dllSHA256": "37e6a76238b00230690c82c86e7ae8537234f9ec452fcac65f94cf66ac066c27",
+        "harnessSHA256": "0a75f0104970617e5c15a892f7c795216f19ec1ca20f115928b19cc5cccdcf1b",
+        "wine": "sha256:81080f23de3472eb80c335daad91f187fdd1d78e678a0a630fee90677d3359a8",
+        "voiceSHA256": "b19e8e5ddef4d9d9559d654f395818e2bb3c0bbdbbca533f96086de21ac5db2b",
+        "dictionary": {
+          "char.bin": "888ee94c5a8a7a26d24ab3f1b7155441351954fd51ea06b4a2f78bd742492b2f",
+          "matrix.bin": "62fd16b4f64c851d5dc352ef0d5740c5fc83ddc7c203b2b0b1fc5271969a14ce",
+          "sys.dic": "0842dda81d1f4940087e9db63c12e8e14a908c46483e7e9a4611fa867c2cb32b",
+          "unk.dic": "0e5ea329729ea0cc7989701d64dd5049493d1889361fc0aa9795fdd52d9ce467"
+        },
+        "text": "こんにちは。",
+        "parameters": {
+          "speed": 1,
+          "pitch": 0,
+          "volume": 0
+        },
+        "request": {
+          "offset": 0,
+          "count": 4294967295
+        },
+        "totalSamples": 55920,
+        "samples": 55920,
+        "sampleRate": 48000,
+        "channels": 1,
+        "bitsPerSample": 16,
+        "controlWord": 639,
+        "mxcsr": 8096,
+        "pcmSHA256": "232924ec2326720ab2ac1d9b00b443ec8353dae36148e718ce7445458af8a2c2"
+      }
+    },
+    {
+      "voice": "angry",
+      "text": "こんにちは。",
+      "speed": 1,
+      "pitch": 0,
+      "volume": 0,
+      "samples": 53280,
+      "sampleRate": 48000,
+      "pcmSHA256": "a0fba3cff93bcff570c6136ed0c706067cefc3c820aa7167bf2ed5729aaa0607",
+      "original": {
+        "dllSHA256": "37e6a76238b00230690c82c86e7ae8537234f9ec452fcac65f94cf66ac066c27",
+        "harnessSHA256": "0a75f0104970617e5c15a892f7c795216f19ec1ca20f115928b19cc5cccdcf1b",
+        "wine": "sha256:81080f23de3472eb80c335daad91f187fdd1d78e678a0a630fee90677d3359a8",
+        "voiceSHA256": "56a0759a4723cec340e3bba26199b64b9df786f36c2851f7a15fb3d6d32b9471",
+        "dictionary": {
+          "char.bin": "888ee94c5a8a7a26d24ab3f1b7155441351954fd51ea06b4a2f78bd742492b2f",
+          "matrix.bin": "62fd16b4f64c851d5dc352ef0d5740c5fc83ddc7c203b2b0b1fc5271969a14ce",
+          "sys.dic": "0842dda81d1f4940087e9db63c12e8e14a908c46483e7e9a4611fa867c2cb32b",
+          "unk.dic": "0e5ea329729ea0cc7989701d64dd5049493d1889361fc0aa9795fdd52d9ce467"
+        },
+        "text": "こんにちは。",
+        "parameters": {
+          "speed": 1,
+          "pitch": 0,
+          "volume": 0
+        },
+        "request": {
+          "offset": 0,
+          "count": 4294967295
+        },
+        "totalSamples": 53280,
+        "samples": 53280,
+        "sampleRate": 48000,
+        "channels": 1,
+        "bitsPerSample": 16,
+        "controlWord": 639,
+        "mxcsr": 8096,
+        "pcmSHA256": "a0fba3cff93bcff570c6136ed0c706067cefc3c820aa7167bf2ed5729aaa0607"
+      }
+    },
+    {
+      "voice": "bashful",
+      "text": "こんにちは。",
+      "speed": 1,
+      "pitch": 0,
+      "volume": 0,
+      "samples": 56640,
+      "sampleRate": 48000,
+      "pcmSHA256": "5848f9e4a368d9d5c6cbe9b80c9fd8d748bfd19977e796b4188ce2121914f387",
+      "original": {
+        "dllSHA256": "37e6a76238b00230690c82c86e7ae8537234f9ec452fcac65f94cf66ac066c27",
+        "harnessSHA256": "0a75f0104970617e5c15a892f7c795216f19ec1ca20f115928b19cc5cccdcf1b",
+        "wine": "sha256:81080f23de3472eb80c335daad91f187fdd1d78e678a0a630fee90677d3359a8",
+        "voiceSHA256": "20f7ecd45e3de5d9c43f28e4d9175c8dfefb7a002cf4f03208d1431443626fbb",
+        "dictionary": {
+          "char.bin": "888ee94c5a8a7a26d24ab3f1b7155441351954fd51ea06b4a2f78bd742492b2f",
+          "matrix.bin": "62fd16b4f64c851d5dc352ef0d5740c5fc83ddc7c203b2b0b1fc5271969a14ce",
+          "sys.dic": "0842dda81d1f4940087e9db63c12e8e14a908c46483e7e9a4611fa867c2cb32b",
+          "unk.dic": "0e5ea329729ea0cc7989701d64dd5049493d1889361fc0aa9795fdd52d9ce467"
+        },
+        "text": "こんにちは。",
+        "parameters": {
+          "speed": 1,
+          "pitch": 0,
+          "volume": 0
+        },
+        "request": {
+          "offset": 0,
+          "count": 4294967295
+        },
+        "totalSamples": 56640,
+        "samples": 56640,
+        "sampleRate": 48000,
+        "channels": 1,
+        "bitsPerSample": 16,
+        "controlWord": 639,
+        "mxcsr": 8096,
+        "pcmSHA256": "5848f9e4a368d9d5c6cbe9b80c9fd8d748bfd19977e796b4188ce2121914f387"
+      }
+    },
+    {
+      "voice": "happy",
+      "text": "こんにちは。",
+      "speed": 1,
+      "pitch": 0,
+      "volume": 0,
+      "samples": 55200,
+      "sampleRate": 48000,
+      "pcmSHA256": "01cb0f64d8245a26133fc55ec5492984647b703d2a7f287783770c7f00602276",
+      "original": {
+        "dllSHA256": "37e6a76238b00230690c82c86e7ae8537234f9ec452fcac65f94cf66ac066c27",
+        "harnessSHA256": "0a75f0104970617e5c15a892f7c795216f19ec1ca20f115928b19cc5cccdcf1b",
+        "wine": "sha256:81080f23de3472eb80c335daad91f187fdd1d78e678a0a630fee90677d3359a8",
+        "voiceSHA256": "93ec37412999548074249841c6339880e5ed34e946eee1b4dfc19460307f8b2d",
+        "dictionary": {
+          "char.bin": "888ee94c5a8a7a26d24ab3f1b7155441351954fd51ea06b4a2f78bd742492b2f",
+          "matrix.bin": "62fd16b4f64c851d5dc352ef0d5740c5fc83ddc7c203b2b0b1fc5271969a14ce",
+          "sys.dic": "0842dda81d1f4940087e9db63c12e8e14a908c46483e7e9a4611fa867c2cb32b",
+          "unk.dic": "0e5ea329729ea0cc7989701d64dd5049493d1889361fc0aa9795fdd52d9ce467"
+        },
+        "text": "こんにちは。",
+        "parameters": {
+          "speed": 1,
+          "pitch": 0,
+          "volume": 0
+        },
+        "request": {
+          "offset": 0,
+          "count": 4294967295
+        },
+        "totalSamples": 55200,
+        "samples": 55200,
+        "sampleRate": 48000,
+        "channels": 1,
+        "bitsPerSample": 16,
+        "controlWord": 639,
+        "mxcsr": 8096,
+        "pcmSHA256": "01cb0f64d8245a26133fc55ec5492984647b703d2a7f287783770c7f00602276"
+      }
+    },
+    {
+      "voice": "sad",
+      "text": "こんにちは。",
+      "speed": 1,
+      "pitch": 0,
+      "volume": 0,
+      "samples": 56880,
+      "sampleRate": 48000,
+      "pcmSHA256": "ad59684434f31809972f5220bfdc99b5d49b483883fc029e5927f1ead489e992",
+      "original": {
+        "dllSHA256": "37e6a76238b00230690c82c86e7ae8537234f9ec452fcac65f94cf66ac066c27",
+        "harnessSHA256": "0a75f0104970617e5c15a892f7c795216f19ec1ca20f115928b19cc5cccdcf1b",
+        "wine": "sha256:81080f23de3472eb80c335daad91f187fdd1d78e678a0a630fee90677d3359a8",
+        "voiceSHA256": "c06f110f7832c6e970b8e1d0870ff4f68a4f4d06ceabf8b7190a3c3892cb65f2",
+        "dictionary": {
+          "char.bin": "888ee94c5a8a7a26d24ab3f1b7155441351954fd51ea06b4a2f78bd742492b2f",
+          "matrix.bin": "62fd16b4f64c851d5dc352ef0d5740c5fc83ddc7c203b2b0b1fc5271969a14ce",
+          "sys.dic": "0842dda81d1f4940087e9db63c12e8e14a908c46483e7e9a4611fa867c2cb32b",
+          "unk.dic": "0e5ea329729ea0cc7989701d64dd5049493d1889361fc0aa9795fdd52d9ce467"
+        },
+        "text": "こんにちは。",
+        "parameters": {
+          "speed": 1,
+          "pitch": 0,
+          "volume": 0
+        },
+        "request": {
+          "offset": 0,
+          "count": 4294967295
+        },
+        "totalSamples": 56880,
+        "samples": 56880,
+        "sampleRate": 48000,
+        "channels": 1,
+        "bitsPerSample": 16,
+        "controlWord": 639,
+        "mxcsr": 8096,
+        "pcmSHA256": "ad59684434f31809972f5220bfdc99b5d49b483883fc029e5927f1ead489e992"
+      }
+    },
+    {
+      "voice": "normal",
+      "text": "今日は、2026年12月3日です。",
+      "speed": 1.5,
+      "pitch": 2,
+      "volume": -6,
+      "samples": 116880,
+      "sampleRate": 48000,
+      "pcmSHA256": "9d4f08fc45c830de74b9ebcd61073b635512008ba71cb2136fbd2c7f81ed8b05",
+      "original": {
+        "dllSHA256": "37e6a76238b00230690c82c86e7ae8537234f9ec452fcac65f94cf66ac066c27",
+        "harnessSHA256": "0a75f0104970617e5c15a892f7c795216f19ec1ca20f115928b19cc5cccdcf1b",
+        "wine": "sha256:81080f23de3472eb80c335daad91f187fdd1d78e678a0a630fee90677d3359a8",
+        "voiceSHA256": "b19e8e5ddef4d9d9559d654f395818e2bb3c0bbdbbca533f96086de21ac5db2b",
+        "dictionary": {
+          "char.bin": "888ee94c5a8a7a26d24ab3f1b7155441351954fd51ea06b4a2f78bd742492b2f",
+          "matrix.bin": "62fd16b4f64c851d5dc352ef0d5740c5fc83ddc7c203b2b0b1fc5271969a14ce",
+          "sys.dic": "0842dda81d1f4940087e9db63c12e8e14a908c46483e7e9a4611fa867c2cb32b",
+          "unk.dic": "0e5ea329729ea0cc7989701d64dd5049493d1889361fc0aa9795fdd52d9ce467"
+        },
+        "text": "今日は、2026年12月3日です。",
+        "parameters": {
+          "speed": 1.5,
+          "pitch": 2,
+          "volume": -6
+        },
+        "request": {
+          "offset": 0,
+          "count": 4294967295
+        },
+        "totalSamples": 116880,
+        "samples": 116880,
+        "sampleRate": 48000,
+        "channels": 1,
+        "bitsPerSample": 16,
+        "controlWord": 639,
+        "mxcsr": 8096,
+        "pcmSHA256": "9d4f08fc45c830de74b9ebcd61073b635512008ba71cb2136fbd2c7f81ed8b05"
+      }
+    },
+    {
+      "voice": "normal",
+      "text": "これは合成音声のテストです。",
+      "speed": 0.8,
+      "pitch": -3,
+      "volume": 3,
+      "samples": 154320,
+      "sampleRate": 48000,
+      "pcmSHA256": "06ba567aeffd076a417d08f706181ad9651b76448427c62c28d9a70a293f9308",
+      "original": {
+        "dllSHA256": "37e6a76238b00230690c82c86e7ae8537234f9ec452fcac65f94cf66ac066c27",
+        "harnessSHA256": "0a75f0104970617e5c15a892f7c795216f19ec1ca20f115928b19cc5cccdcf1b",
+        "wine": "sha256:81080f23de3472eb80c335daad91f187fdd1d78e678a0a630fee90677d3359a8",
+        "voiceSHA256": "b19e8e5ddef4d9d9559d654f395818e2bb3c0bbdbbca533f96086de21ac5db2b",
+        "dictionary": {
+          "char.bin": "888ee94c5a8a7a26d24ab3f1b7155441351954fd51ea06b4a2f78bd742492b2f",
+          "matrix.bin": "62fd16b4f64c851d5dc352ef0d5740c5fc83ddc7c203b2b0b1fc5271969a14ce",
+          "sys.dic": "0842dda81d1f4940087e9db63c12e8e14a908c46483e7e9a4611fa867c2cb32b",
+          "unk.dic": "0e5ea329729ea0cc7989701d64dd5049493d1889361fc0aa9795fdd52d9ce467"
+        },
+        "text": "これは合成音声のテストです。",
+        "parameters": {
+          "speed": 0.8,
+          "pitch": -3,
+          "volume": 3
+        },
+        "request": {
+          "offset": 0,
+          "count": 4294967295
+        },
+        "totalSamples": 154320,
+        "samples": 154320,
+        "sampleRate": 48000,
+        "channels": 1,
+        "bitsPerSample": 16,
+        "controlWord": 639,
+        "mxcsr": 8096,
+        "pcmSHA256": "06ba567aeffd076a417d08f706181ad9651b76448427c62c28d9a70a293f9308"
+      }
+    }
+  ],
+  "pitchPlus2": "480c2cc412f1439fc3fde68d878a815e2dbcad7274ded945304c779ecb4cc2e6"
+}

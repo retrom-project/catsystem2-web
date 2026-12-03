@@ -268,7 +268,7 @@ export function installNativeScreenEffects(world) {
     NativeScreenEffects.open(engine, world),
   );
   for (const kind of kinds)
-    world.objects.register(kind, async (record, _objects, options) =>
+    world.objects.factories.set(kind, async (record, _objects, options) =>
       (await world.getNativeFeature('screen-effects')).create(record, options),
     );
 }

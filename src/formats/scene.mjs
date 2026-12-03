@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Adapted from CatSystemKit CatScene, SceneTranslation and FESScript (OWCramer).
 import { Binary, inflate, decodeText, boundedCount } from '../binary.mjs';
+import { readSceneBody } from './cst-body.mjs';
 
 export async function readScene(bytes) {
   const b = new Binary(bytes, 'CatScene');
   if (!b.magic('CatScene')) throw new Error('Expected CatScene');
-  const packed = b.u32(8),
-    size = b.u32(12);
-  const body = new Binary(
-    packed ? await inflate(b.range(16, packed), size) : b.range(16, size),
-    'CatScene body',
-  );
+  const body = new Binary(await readSceneBody(bytes), 'CatScene body');
   const blocks = boundedCount(body.u32(4), 1000000, 'Scene blocks');
   const offsets = 16 + body.u32(8),
     strings = 16 + body.u32(12);

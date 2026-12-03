@@ -2,6 +2,7 @@
 // @ts-check
 import { CHECKPOINT_LIMIT } from '../checkpoint.mjs';
 import { nativeFileTime } from './file-time.mjs';
+import { parseNativeXML } from './xml.mjs';
 import { NativeGlobalFile, nativeSaveSlotName } from './persistence.mjs';
 /** @typedef {import('../../types/checkpoint.d.ts').GameSaveFileKind} GameSaveFileKind */
 /** @typedef {import('../../types/checkpoint.d.ts').NativeGameSaveFile} NativeGameSaveFile */
@@ -13,6 +14,7 @@ import { NativeGlobalFile, nativeSaveSlotName } from './persistence.mjs';
 
 const MAX_SAVE_BYTES = 64 * 1024 * 1024;
 const MAX_SAVE_FILES = 4096;
+const MAX_PREFERENCE_BYTES = 4 * 1024 * 1024;
 // Budget for the JS record, its byte array and an array slot, even when empty.
 const MAX_SAVE_FILE_RECORDS = MAX_SAVE_BYTES / 256;
 
@@ -21,6 +23,7 @@ const MAX_SAVE_FILE_RECORDS = MAX_SAVE_BYTES / 256;
  * @returns {GameSaveFileKind | null}
  */
 export function gameSaveFileKind(name) {
+  if (name === 'setup.xml') return 'preferences';
   const basename = name.slice(name.lastIndexOf('/') + 1);
   if (!basename.startsWith('save') && !basename.startsWith('tmp_save_')) return null;
   if (
@@ -51,7 +54,9 @@ function progressFiles(records) {
   if (!folders.size) return new Map();
   // The root index can be shared by multiple slot directories.
   return new Map(
-    [...records].filter(([name]) => name === 'savegen.dat' || folders.has(directory(name))),
+    [...records].filter(
+      ([name]) => name === 'setup.xml' || name === 'savegen.dat' || folders.has(directory(name)),
+    ),
   );
 }
 
@@ -87,14 +92,20 @@ function checkGameSaveBudget(records, signal) {
   if (records.size > MAX_SAVE_FILES) throw new Error('Native game save has too many files');
   let fileBytes = 0,
     expandedBytes = 0;
-  for (const {
-    data: { bytes },
-  } of records.values()) {
+  for (const [
+    name,
+    {
+      data: { bytes },
+    },
+  ] of records) {
     signal?.throwIfAborted();
     fileBytes += bytes.length;
     if (fileBytes > MAX_SAVE_BYTES) throw new Error('Native game save exceeds its file budget');
     // The same CSS reader checks the stream against this length during validation.
-    const expanded = NativeGlobalFile.declaredFilePayloadLength(bytes);
+    const expanded =
+      gameSaveFileKind(name) === 'preferences'
+        ? bytes.length
+        : NativeGlobalFile.declaredFilePayloadLength(bytes);
     if (expanded > MAX_SAVE_BYTES)
       throw new Error('Native game save CSS file exceeds its expanded byte limit');
     expandedBytes += expanded;
@@ -108,8 +119,17 @@ function checkGameSaveBudget(records, signal) {
  * @param {Uint8Array} bytes
  * @param {AbortSignal} [signal]
  */
-async function validateCSS(name, bytes, signal) {
+async function validateGameSaveFile(name, bytes, signal) {
   const kind = gameSaveFileKind(name);
+  if (kind === 'preferences') {
+    signal?.throwIfAborted();
+    if (!bytes.length || bytes.length > MAX_PREFERENCE_BYTES)
+      throw new Error('Invalid native game save preferences size');
+    const document = parseNativeXML(bytes);
+    if (document.name !== 'document' || !document.node('GAME') || !document.node('CONFIG'))
+      throw new Error('Invalid native game save preferences document');
+    return;
+  }
   if ((kind !== 'slot' && kind !== 'index') || !bytes.length || bytes.length > MAX_SAVE_BYTES)
     throw new Error('Invalid native game save CSS file');
   const count = await NativeGlobalFile.countFileEntries(bytes, {
@@ -126,9 +146,9 @@ async function validateCSS(name, bytes, signal) {
  * @param {AbortSignal} [signal]
  * @returns {Promise<boolean>}
  */
-async function validCSS(name, bytes, signal) {
+async function validGameSaveFile(name, bytes, signal) {
   try {
-    await validateCSS(name, bytes, signal);
+    await validateGameSaveFile(name, bytes, signal);
     return true;
   } catch {
     signal?.throwIfAborted();
@@ -140,9 +160,10 @@ async function validCSS(name, bytes, signal) {
  * @param {readonly NativeGameSaveFile[]} files
  * @param {(name: string) => string} normalize
  * @param {AbortSignal} [signal]
+ * @param {ReadonlyMap<string | number, import('../../types/checkpoint.d.ts').SaveRecord<NativeFileRecordData>>} [localRecords]
  * @returns {Promise<Map<string, NativeFileRecord>>}
  */
-export async function selectedGameSave(files, normalize, signal) {
+export async function selectedGameSave(files, normalize, signal, localRecords) {
   signal?.throwIfAborted();
   if (!Array.isArray(files) || !files.length || files.length > MAX_SAVE_FILES)
     throw new Error('Invalid native game save file set');
@@ -154,7 +175,7 @@ export async function selectedGameSave(files, normalize, signal) {
     if (
       typeof path !== 'string' ||
       normalize(path) !== path ||
-      (kind !== 'slot' && kind !== 'index') ||
+      (kind !== 'slot' && kind !== 'index' && kind !== 'preferences') ||
       records.has(path) ||
       !(bytes instanceof Uint8Array) ||
       !bytes.length ||
@@ -169,8 +190,18 @@ export async function selectedGameSave(files, normalize, signal) {
   checkGameSaveBudget(records, signal);
   for (const [name, record] of records) {
     signal?.throwIfAborted();
-    await validateCSS(name, record.data.bytes, signal);
+    await validateGameSaveFile(name, record.data.bytes, signal);
   }
+  // A slot-only selection does not reset the account's existing preferences.
+  // Copy into this Launch's isolated view; later writes never mutate the base.
+  const local = localRecords?.get('setup.xml');
+  if (
+    !records.has('setup.xml') &&
+    local &&
+    (await validGameSaveFile('setup.xml', local.data.bytes, signal))
+  )
+    records.set('setup.xml', /** @type {NativeFileRecord} */ (local));
+  checkGameSaveBudget(records, signal);
   return records;
 }
 
@@ -241,7 +272,7 @@ export class NativeGameSaveProgress {
     const valid = new Map();
     for (const [name, record] of records) {
       if (typeof name !== 'string' || !gameSaveFileKind(name)) continue;
-      if (await validCSS(name, record.data.bytes, signal))
+      if (await validGameSaveFile(name, record.data.bytes, signal))
         valid.set(name, /** @type {NativeFileRecord} */ (record));
       signal?.throwIfAborted();
     }
@@ -255,7 +286,7 @@ export class NativeGameSaveProgress {
    */
   async accepts(name, bytes) {
     const old = this.#valid.get(name)?.data.bytes;
-    return (old && sameBytes(old, bytes)) || (await validCSS(name, bytes));
+    return (old && sameBytes(old, bytes)) || (await validGameSaveFile(name, bytes));
   }
   /**
    * @param {readonly [string, NativeFileRecord | null][]} changes

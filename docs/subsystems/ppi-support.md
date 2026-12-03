@@ -1,6 +1,6 @@
 # PPI support boundary
 
-The JS registry implements the twelve [reviewed names](ppi-js.md#reviewed-implementations).
+The JS registry implements the [reviewed names](ppi-js.md#reviewed-implementations).
 A different version or digest with one of these names warns once and continues
 with that implementation. This is the approved diagnostic policy, rather than
 a certification of another build's behavior. Missing JS implementations fail
@@ -14,8 +14,7 @@ returns1.0. The adjacent SDK C++ describes2.1 and is not evidence of the binary'
 No verified cross-version host/record equivalence has been established, so it
 is not renamed or mapped to the unrelated reviewed NEKO rain algorithm.
 
-Amakano2's matrix_rain, matrix_snow, sakura, sample and spark implementations
-are deferred until the overall migration is complete. Its different steam2.1
+Amakano2's sample implementation remains deferred. Its different steam2.1
 build (ad564d7eb6ed6ac271dd5f8dfd0bbf1e0ada699a87f54c671cd9194fde6faedc)
 is also deferred for certification: same-name selection warns and uses steam-js,
 without claiming equivalence. Its rain bytes are identical to the verified
@@ -26,8 +25,9 @@ assessment/data documentation. It receives no dedicated implementation in this
 phase. Unverified available metadata warns and continues with the same JS path;
 unsupported operations retain explicit errors.
 
-OpenJTalk/TTS has no implementation. The runtime does not substitute browser
-speech synthesis, execute a DLL, or manufacture a successful speech task.
-Unregistered engine versions and native IDs retain their existing explicit
-errors. Passing a TTS/provider name through the plugin host also returns the
-same explicit missing-implementation diagnostic.
+[Open JTalk text streams](openjtalk.md) use a separate sound capability and
+original mounted dictionaries/models, with original-DLL PCM comparisons. They
+do not substitute browser speech synthesis or execute a game DLL in production.
+Passing a TTS/provider name through the PPI host retains its explicit
+missing-implementation diagnostic. Unregistered native operations retain their
+existing errors.

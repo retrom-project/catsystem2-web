@@ -126,3 +126,13 @@ independent-reference results accompany its tests. Sources, exact data hashes
 and scope are recorded in `licenses/startup-blowfish.txt` and
 `tests/fixtures/startup-blowfish/README.md`. No original game data, key file,
 native cipher code or independent C reference source is included.
+
+The optional Japanese synthesis backend compiles Open JTalk 1.11 (Nagoya
+Institute of Technology), its bundled MeCab (Taku Kudo and NTT), and HTS Engine
+API 1.10 (Nagoya Institute of Technology and Tokyo Institute of Technology)
+under their modified BSD licenses. The complete notices and corresponding
+code accompany the player in `vendor/OPENJTALK-LICENSE.txt` and
+`vendor/openjtalk-source.tar.gz`. Rebuild with
+`scripts/prepare-native-openjtalk.py`. Source identities are pinned to the
+official Open JTalk and HTS Engine release archives. No dictionary, voice
+model, original DLL or game installation is included.

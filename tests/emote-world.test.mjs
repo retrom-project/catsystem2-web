@@ -514,7 +514,7 @@ test('JS M2PLANE binds common motion and owns model commands without a guest rec
   }
 });
 
-test('shared M2 documents survive sibling release and an active cache refresh', async () => {
+test('M2 reconfiguration preserves shared live documents and their final-owner release', async () => {
   const world = await make(emoteM2Cases().find((entry) => entry.name === 'curves'));
   try {
     await world.initialize('main.kcs');
@@ -531,7 +531,7 @@ test('shared M2 documents survive sibling release and an active cache refresh', 
     assert.equal(world.m2.documents.size, 1);
     await world.m2.command(932);
     await tasks[2].load(program);
-    assert.notEqual(tasks[1].model.document, tasks[2].model.document);
+    assert.equal(tasks[1].model.document, tasks[2].model.document);
     tasks[1].unloadModel();
     assert.equal(world.m2.documents.size, 1);
     assert.equal(await world.m2.document('authored'), tasks[2].model.document);

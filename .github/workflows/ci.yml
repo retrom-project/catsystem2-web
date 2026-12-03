@@ -30,6 +30,7 @@ jobs:
           python3 scripts/prepare-ppi-backend.py --emsdk .local/emsdk --jobs 2
           python3 scripts/prepare-native-zlib.py --emsdk .local/emsdk
           python3 scripts/prepare-native-freetype.py --emsdk .local/emsdk
+          python3 scripts/prepare-native-openjtalk.py --emsdk .local/emsdk
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
@@ -44,6 +45,11 @@ jobs:
           path: |
             .local/vendor/zlib/
             .local/vendor/freetype/
+            .local/vendor/openjtalk/native_openjtalk.mjs
+            .local/vendor/openjtalk/native_openjtalk.wasm
+            .local/vendor/openjtalk/OPENJTALK-LICENSE.txt
+            .local/vendor/openjtalk/openjtalk-source.tar.gz
+            .local/vendor/openjtalk/openjtalk-manifest.json
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1

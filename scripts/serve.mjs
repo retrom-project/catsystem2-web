@@ -8,10 +8,11 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { nativeEntryGraph } from './check-native-entry.mjs';
 import { walk, NodeFile } from './node-files.mjs';
-import { sourceIdentity } from '../src/identity.mjs';
+import { GameFiles } from '../src/files.mjs';
 import { PPI_BACKEND_FILES } from '../oracle/ppi-backend-artifact.mjs';
 import { NATIVE_ZLIB_FILES } from '../src/native/zlib-artifact.mjs';
 import { NATIVE_FREETYPE_FILES } from '../src/native/freetype-artifact.mjs';
+import { NATIVE_OPENJTALK_FILES } from '../src/native/openjtalk-artifact.mjs';
 const args = process.argv.slice(2),
   option = (key, fallback) => (args.includes(key) ? args[args.indexOf(key) + 1] : fallback);
 const root = fileURLToPath(new URL('..', import.meta.url)),
@@ -21,9 +22,9 @@ const gameRoot = option('--game') ? await realpath(option('--game')) : null;
 const gameFiles = gameRoot ? await walk(gameRoot) : [];
 const files = new Map(gameFiles.map((f) => [f.path, f]));
 const identity = gameRoot
-  ? await sourceIdentity(
+  ? await new GameFiles(
       new Map(gameFiles.map((f) => [f.path, new NodeFile(resolve(gameRoot, f.path), f.size)])),
-    )
+    ).fingerprint()
   : null;
 const mediaRoot = identity ? resolve(root, '.local/media', identity) : null;
 let mediaFiles = [];
@@ -59,6 +60,7 @@ try {
 }
 const mime = {
   '.mjs': 'text/javascript',
+  '.wasm': 'application/wasm',
   '.js': 'text/javascript',
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css',
@@ -101,7 +103,9 @@ const server = createServer(async (request, response) => {
           ? 'zlib'
           : NATIVE_FREETYPE_FILES.includes(name)
             ? 'freetype'
-            : null;
+            : NATIVE_OPENJTALK_FILES.includes(name)
+              ? 'openjtalk'
+              : null;
       if (!vendor) {
         response.writeHead(404);
         response.end();

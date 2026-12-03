@@ -35,6 +35,37 @@ also advances its PLV at 75 FPS, then restores an external-clock checkpoint to
 a fresh World. Advancing the restored clock changes only that instance.
 Reports and raw disassembly remain in ignored local storage.
 
+## Vorbis decoder prefixes
+
+The original sound load packet converts a frame-count option to milliseconds
+with unsigned `frames * 1000 / 60`. The Vorbis reader uses the same source-rate
+silence prefix as PCM: `floor(milliseconds * rate / 1000) * channels * 2` bytes.
+The reader consumes that prefix before decoded samples, includes it in its total
+length, and does not replenish it when the compressed source rewinds.
+
+The browser Vorbis backend retains its `browser-decoder` precision. A prefix
+owner requires a complete single logical stream, valid page checksums and
+sequence, three ordered Vorbis headers, decoded source rate, mono or stereo
+layout, and matching frame/byte lengths. At least three packets on the first
+audio page exclude the separate initial-offset shape described by
+[Vorbis I encapsulation](https://www.xiph.org/vorbis/doc/Vorbis_I_spec.html).
+The final granule bounds the source even when decoded overlap after it is
+nonzero. Excess no longer than that stream's declared maximum block is removed
+before native capacity, loop, seek and completion accounting. Missing frames,
+chained streams and incomplete or ambiguous boundaries remain guarded.
+Full boundary and checksum validation runs only when a decoder-option owner
+needs it, and caches its result on that decoded buffer. Ordinary decoding and
+voice preparation do not run this second scan or retain compressed bytes for
+it. A later prefix request decodes a fresh owner from the same bytes as its
+boundary proof, including during cold reconstruction. Changed source bytes
+cannot qualify a previously decoded waveform.
+Static playback copies the existing
+floating-point waveform after the zeros; stream playback retains the source
+waveform through its final granule and uses the existing queue to delay its start. PCM byte projections still
+supply native activity and queue accounting. This adds no claim that browser
+Vorbis decoding is sample-identical to the original codec. Other codecs,
+resampling and inconsistent lengths retain the decoder guard.
+
 ## Audio playback checkpoints
 
 Cold reconstruction preserves the mixer's next playback sequence. The snapshot

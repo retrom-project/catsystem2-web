@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
-// Diagnostic identity only. This never maps or executes a plugin image, and a
-// failed version read never prevents a same-name JS implementation from running.
+// Unreviewed identities are diagnostic only. Reviewed identities can select a
+// proved JS variant. This never maps or executes a plugin image, and a failed
+// version read never prevents a same-name JS implementation from running.
 import { VERIFIED_PPI_VERSIONS } from './verified-versions.mjs';
 export function ppiName(path) {
   return path
@@ -53,7 +54,7 @@ export async function ppiIdentity(bytes, name, verified = []) {
     sha256 = [...digest].map((n) => n.toString(16).padStart(2, '0')).join(''),
     key = ppiName(name),
     known = verified.find((entry) => entry.name === key && entry.sha256 === sha256);
-  return { name: key, path: name, version: known?.version ?? ppiVersion(bytes), sha256 };
+  return { name: key, path: name, version: ppiVersion(bytes) ?? known?.version ?? null, sha256 };
 }
 export function describePPI(identity) {
   const version =
@@ -67,11 +68,20 @@ export class PPIRegistry {
     this.verified = verified;
     this.warned = new Set();
   }
-  implementation(identity) {
-    const implementation = this.implementations.get(identity.name);
+  reviewed(identity) {
+    return this.verified.find(
+      (entry) =>
+        entry.name === identity.name &&
+        entry.version === identity.version &&
+        entry.sha256 === identity.sha256,
+    );
+  }
+  implementation(identity, reviewed = this.reviewed(identity)) {
+    const definition = this.implementations.get(identity.name),
+      implementation = reviewed?.variant ? definition?.variants?.[reviewed.variant] : definition;
     if (!implementation) {
       const error = new Error(
-        `Unsupported PPI: ${describePPI(identity)}; no JavaScript implementation`,
+        `Unsupported PPI: ${describePPI(identity)}; no JavaScript implementation${reviewed?.variant ? ' for reviewed variant ' + reviewed.variant : ''}`,
       );
       error.code = 'CATSYSTEM2_PPI_UNSUPPORTED';
       error.plugin = identity;
@@ -83,20 +93,19 @@ export class PPIRegistry {
     return this.select(await ppiIdentity(bytes, name, this.verified), warn);
   }
   select(identity, warn = (message) => console.warn(message)) {
-    const implementation = this.implementation(identity),
-      verified = this.verified.some(
-        (entry) =>
-          entry.name === identity.name &&
-          entry.version === identity.version &&
-          entry.sha256 === identity.sha256,
-      );
-    if (!verified) {
+    const reviewed = this.reviewed(identity),
+      implementation = this.implementation(identity, reviewed);
+    if (!reviewed) {
       const key = `${identity.name}/${identity.version}/${identity.sha256}`;
       if (!this.warned.has(key)) {
         this.warned.add(key);
         warn(`Unverified PPI ${describePPI(identity)}; continuing with ${implementation.name}`);
       }
     }
-    return { identity, implementation };
+    return {
+      identity,
+      implementation,
+      moduleKey: reviewed?.variant ? `${identity.name}::${reviewed.variant}` : identity.name,
+    };
   }
 }

@@ -193,12 +193,12 @@ export class JSPluginRuntime {
   async create(bytes, options) {
     if (this.closed) throw new Error('PPI runtime is closed');
     if (this.current) throw new Error('PPI host cannot create an instance during a callback');
-    const { identity, implementation } = await this.registry.resolve(
+    const { identity, implementation, moduleKey } = await this.registry.resolve(
         bytes,
         options.name,
         this.options.warn,
       ),
-      key = identity.name;
+      key = moduleKey;
     if (this.closed) throw new Error('PPI runtime is closed');
     if (![0x20001, 0x20002].includes(implementation.apiVersion))
       throw new Error('JS PPI implementation requires host API 2.1 or 2.2');
@@ -274,8 +274,7 @@ export class JSPluginRuntime {
     this.modules.clear();
     for (const state of saved.instances) {
       const identity = state.pluginIdentity,
-        { implementation } = this.registry.select(identity, this.options.warn),
-        key = state.moduleKey;
+        { implementation, moduleKey: key } = this.registry.select(identity, this.options.warn);
       let module = this.modules.get(key);
       if (!module)
         this.modules.set(
@@ -283,7 +282,9 @@ export class JSPluginRuntime {
           (module = {
             key,
             implementation,
-            shared: structuredClone(saved.modules.find((item) => item.key === key).shared),
+            shared: structuredClone(
+              saved.modules.find((item) => item.key === state.moduleKey).shared,
+            ),
             references: 0,
           }),
         );

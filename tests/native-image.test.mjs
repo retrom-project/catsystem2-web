@@ -5,7 +5,7 @@ import { KCSMachine, readKCS } from '../src/kcs.mjs';
 import { NativeBitmap, NativeImages, nativeImage, resampleBitmap } from '../src/native/image.mjs';
 import { NativeHandles } from '../src/native/handles.mjs';
 import { dataWorld } from './fixtures/data-world.mjs';
-import { kcsProgram } from './helpers.mjs';
+import { kcsProgram, hg3 } from './helpers.mjs';
 
 const bitmap = (pixels, width, height) =>
   new NativeBitmap(null, {
@@ -23,6 +23,66 @@ const bitmap = (pixels, width, height) =>
     rgba: new Uint8ClampedArray(pixels),
     source: null,
   });
+
+test('Script resize bounds the cropped backing independently of its larger virtual canvas', async (t) => {
+  const color = [23, 57, 89, 255],
+    pixels = Uint8Array.from(Array.from({ length: 4 }, () => color).flat()),
+    bytes = hg3(2, 2, pixels),
+    header = new DataView(bytes.buffer);
+  header.setUint32(56, 10000, true);
+  header.setUint32(60, 10000, true);
+  const world = await dataWorld('harukaze-engine-2.6.1.68', {
+    'small.hg3': bytes,
+    'resize.kcs': kcsProgram(
+      [
+        [37, 256],
+        [43, 710, 4],
+        [38, 80],
+        [37, [0x13, 80]],
+        [37, 20000],
+        [37, 20000],
+        [43, 730, 12],
+        [59],
+      ],
+      [[256, 'small.hg3']],
+    ),
+  });
+  t.after(() => world.close({ flushFiles: false }));
+  const task = await world.spawnScript('resize.kcs');
+  await world.runtime.scheduler.execute(task);
+  const image = world.graphics.images.get(world.imageOwners.get(task.machine.load(80)).bitmap);
+  assert.deepEqual([image.width, image.height], [4, 4]);
+  assert.deepEqual([image.state.canvasWidth, image.state.canvasHeight], [20000, 20000]);
+  assert.equal(image.state.rgba.length, 64);
+  assert.deepEqual(
+    await image.pixels(),
+    Uint8ClampedArray.from(Array.from({ length: 16 }, () => color).flat()),
+  );
+  await world.objects.release(task.id);
+});
+
+test('resize retains actual backing limits and invalid virtual extent guards before allocation', async () => {
+  for (const legacyCells of [false, true]) {
+    const image = bitmap(new Uint8Array(16), 2, 2),
+      before = image.snapshot();
+    for (const dimensions of [
+      [-1, 2],
+      [2, NaN],
+      [2.5, 2],
+      [20000, 20000],
+    ]) {
+      await assert.rejects(
+        image.resize(...dimensions, { legacyCells }),
+        /Invalid native bitmap size/,
+      );
+      assert.deepEqual(image.snapshot(), before);
+    }
+    image.state.canvasWidth = 10000;
+    image.state.canvasHeight = 10000;
+    await image.resize(20000, 20000, { legacyCells });
+    assert.deepEqual([image.width, image.height, image.state.rgba.length], [4, 4, 64]);
+  }
+});
 
 test('bulk bitmap copies preserve cropped flipped rows and forward overlapping-alias writes', async () => {
   const backing = new Uint8ClampedArray(80).fill(0xa5),

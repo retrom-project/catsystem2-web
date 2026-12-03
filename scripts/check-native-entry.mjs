@@ -33,6 +33,23 @@ export async function nativeEntryGraph(
                           if (node.source) facts.imports.push(node.source.value);
                         },
                         ExportAllDeclaration: (node) => facts.imports.push(node.source.value),
+                        NewExpression(node) {
+                          const target = node.arguments[0];
+                          if (
+                            node.callee.type === 'Identifier' &&
+                            node.callee.name === 'Worker' &&
+                            target?.type === 'NewExpression' &&
+                            target.callee.name === 'URL' &&
+                            target.arguments[0]?.type === 'Literal' &&
+                            typeof target.arguments[0].value === 'string' &&
+                            target.arguments[1]?.type === 'MemberExpression' &&
+                            target.arguments[1].object?.type === 'MetaProperty' &&
+                            target.arguments[1].object.meta.name === 'import' &&
+                            target.arguments[1].object.property.name === 'meta' &&
+                            target.arguments[1].property.name === 'url'
+                          )
+                            facts.imports.push(target.arguments[0].value);
+                        },
                         ImportExpression: (node) => {
                           if (typeof node.source.value === 'string')
                             facts.imports.push(node.source.value);

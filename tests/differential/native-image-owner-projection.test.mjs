@@ -5,7 +5,7 @@ import { dataWorld } from '../fixtures/data-world.mjs';
 import { engineFixtureSet } from '../fixtures/oracle-fixtures.mjs';
 import { imageOwnerFiles } from '../fixtures/image-files.mjs';
 import { imageOwnerFixture } from '../fixtures/image-owner-fixture.mjs';
-import { transitionalExe } from '../../web/transitional-entry.mjs';
+import { NativeWorld } from '../../web/transitional-entry.mjs';
 import { installFESProjectionOracle } from '../../oracle/fes-projection-world.mjs';
 const fixtures = await engineFixtureSet(),
   sdk = fixtures.find((f) => f.profile.startsWith('sdk-'));
@@ -19,10 +19,8 @@ test(
     files['engine.exe'] = sdk.bytes;
     const make = async () => {
       const w = installFESProjectionOracle(
-        await dataWorld(sdk.profile, files, { initialize: false }),
+        await dataWorld(sdk.profile, files, { initialize: false, World: NativeWorld }),
       );
-      delete w.ensureNativeEngine;
-      w.transitionalExe = transitionalExe;
       return w;
     };
     const world = await make(),

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { installFESProjectionOracle } from '../oracle/fes-projection-world.mjs';
 import { NativeWorld } from '../web/transitional-entry.mjs';
 import { NativeConfiguration } from '../src/native/config.mjs';
 import { MotionLibrary } from '../src/motion/library.mjs';
@@ -41,16 +42,18 @@ test(
         game.resolveCategory = (name, category) =>
           game.has(name) ? name : `@cat/${category}/${name}`;
         game.readCategory = (name, category) => game.read(game.resolveCategory(name, category));
-        return new NativeWorld({
-          game,
-          profile,
-          images: {},
-          host: {},
-          configuration,
-          random,
-          motionLibrary: new MotionLibrary(game, { profile, random }),
-          storage: { read: async () => null, write: async () => true },
-        });
+        return installFESProjectionOracle(
+          new NativeWorld({
+            game,
+            profile,
+            images: {},
+            host: {},
+            configuration,
+            random,
+            motionLibrary: new MotionLibrary(game, { profile, random }),
+            storage: { read: async () => null, write: async () => true },
+          }),
+        );
       },
       world = make();
     let fresh;
@@ -70,8 +73,8 @@ test(
       await call(0x104, [nativeSurface, 2, 3]);
       machine.writeString('panel.hg2', 256);
       const handle = (await call(0x2c6, [256])).value,
-        owners = await world.getNativeFeature('image-owners'),
-        pointer = await owners.materialize(handle),
+        owners = await world.getNativeFeature('image-owner-projection'),
+        pointer = await owners.prepare(handle),
         p = world.nativeEngine.process;
       assert.equal(p.load(pointer), 1);
       const reference = p.allocate(60, true),

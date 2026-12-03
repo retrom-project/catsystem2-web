@@ -21,6 +21,7 @@ import {
 import { kif, kcsProgram } from './helpers.mjs';
 import { ParticleRandom } from '../src/ppi/random.mjs';
 import { nativeABI, NATIVE_ABIS } from '../src/native/abi/index.mjs';
+import { NativeRuntime } from '../src/native/runtime.mjs';
 
 for (const fixture of await engineFixtureSet()) {
   test(`production admission binds reviewed bytes, checkpoint authority and startup resources: ${fixture.profile}`, async (t) => {
@@ -30,6 +31,7 @@ for (const fixture of await engineFixtureSet()) {
       selected = await selectNativeProfile(game),
       state = { configuration: { profile: fixture.profile }, nativeModule: selected.module };
     assert.equal(selected.profile, fixture.profile);
+    assert.equal(selected.executable.abiObservation, undefined);
     assert.equal(selected.executable.name, 'engine.exe');
     assert.deepEqual(selected.executable.bytes, fixture.bytes);
     assert.notEqual(selected.executable.bytes, fixture.bytes);
@@ -67,7 +69,27 @@ for (const fixture of await engineFixtureSet()) {
     // A structurally intact unreviewed build of the same version is admitted via Tier 2 fallback,
     // while a version-only or corrupted-table PE still fails closed.
     records['engine.exe'] = changed;
-    assert.equal((await selectNativeProfile(game)).profile, fixture.profile);
+    const stranger = await selectNativeProfile(game);
+    assert.equal(stranger.profile, fixture.profile);
+    assert.equal(stranger.executable.abiObservation.route, 'structural');
+    assert.notEqual(stranger.executable.abiObservation.executableSha256, fixture.sha256);
+    // Keep a real reviewed build as an unregistered fingerprint, execute its
+    // ordinary GCALL and compare the result to its registered admission.
+    for (const admitted of [selected, stranger]) {
+      const runtime = new NativeRuntime({
+        profile: admitted.profile,
+        abiObservation: admitted.executable.abiObservation,
+        read: async () => kcsProgram([[37, 128], [43, 0x11, 4], [59]], [[128, 'abi-proof']]),
+      });
+      const task = await runtime.spawn('withheld-fingerprint.kcs');
+      assert.equal(runtime.abiObservations.snapshot().records.length, 0);
+      await runtime.tick();
+      assert.equal(task.machine.pop(), 9);
+      assert.equal(
+        runtime.abiObservations.snapshot().records.length,
+        admitted === stranger ? 1 : 0,
+      );
+    }
     assert.equal((await selectNativeProfile(game, fixture.profile)).profile, fixture.profile);
     assert.equal((await selectNativeCheckpointProfile(game, state)).profile, fixture.profile);
     const broken = fixture.bytes.slice(0, 1024);
@@ -75,7 +97,7 @@ for (const fixture of await engineFixtureSet()) {
     for (const explicit of [undefined, fixture.profile])
       await assert.rejects(
         selectNativeProfile(game, explicit),
-        /SHA-256 .*version unreadable|unreviewed/,
+        /version unreadable, SHA-256 [0-9a-f]{64}/,
       );
 
     // Resource verification consumes the exact selected byte copy. It neither

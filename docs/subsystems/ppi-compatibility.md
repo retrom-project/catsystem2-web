@@ -12,8 +12,9 @@ and SHA-256. A recognized name with another version or digest warns once with
 identity and implementation, then continues with the same JS algorithm.
 Names without an implementation fail explicitly. This is not a game-specific
 allowlist, content firewall or automatic claim of another build's equivalence.
-See the [support boundary](ppi-support.md) for sample_rain1.0, deferred Amakano2
-implementations and unsupported OpenJTalk/TTS.
+See the [support boundary](ppi-support.md) for sample_rain1.0 and deferred
+identities. [Open JTalk text streams](openjtalk.md) use the ordinary sound
+consumer and original mounted dictionaries/models; they are not PPI plugins.
 
 The public SDK record remains148 bytes with float32 fields; the host exposes
 the reviewed2.1/2.2 named services. Private velocity, lifetime, spline and emitter

@@ -120,8 +120,18 @@ export class EmoteProfiles {
     if (this.profiles.has(name)) return this.profiles.get(name);
     if (!this.profileFiles[name]) throw new Error(`Missing E-mote profile: ${name}`);
     const s = sections(this.text(this.profileFiles[name])),
-      p = { bodies: {}, expressions: {}, expressionDescriptors: {}, bodyFile: null, idles: {} };
-    for (const [n, rest] of s.charaname || []) p.bodies[Number(n)] = rest.at(-1);
+      p = {
+        bodies: {},
+        characters: {},
+        expressions: {},
+        expressionDescriptors: {},
+        bodyFile: null,
+        idles: {},
+      };
+    for (const [n, rest] of s.charaname || []) {
+      p.bodies[Number(n)] = rest.at(-1);
+      p.characters[Number(n)] = rest.length >= 2 ? rest[0] : '';
+    }
     for (const [n, rest] of s.motname || []) {
       if (rest.length >= 2 && /^-?\d+$/.test(rest[0]))
         (p.idles[Number(n)] ||= {})[Number(rest[0])] = rest[1];
@@ -160,6 +170,8 @@ export class EmoteProfiles {
       }
     }
     for (const [name, rest] of s.defval || []) e.defaults[name] = Number(rest[0]);
+    for (const [digit] of s.dif || [])
+      if (Number.isInteger(Number(digit)) && Number(digit) > 0) e.patterns[Number(digit)] ??= {};
     let pattern;
     for (const [head, rest] of s.pattern || []) {
       if (head.startsWith('%')) {
@@ -308,6 +320,8 @@ export class EmoteProfiles {
     apply(bodyProfile, body, bodyCodes);
     return {
       model,
+      character: profile.characters[n] ?? '',
+      motion: profile.idles[n]?.[idle] ?? '',
       variables,
       codes,
       bodyCodes,

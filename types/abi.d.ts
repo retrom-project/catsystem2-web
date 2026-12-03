@@ -421,6 +421,7 @@ export interface NativeABIText {
       readonly utf8: number | null;
     };
     readonly clearCategory?: boolean;
+    readonly cp932RemainingIsComplete?: boolean;
     readonly maxOperation?: number;
   };
   readonly [key: string]: unknown;
@@ -477,6 +478,8 @@ export interface NativeABIInput {
 }
 
 export interface NativeABISound {
+  readonly textToSpeech?: boolean;
+  readonly m2LevelArrayMessage?: number;
   readonly legacyTypes: readonly string[];
   readonly legacyVolumeAliases: Readonly<Record<string, number>>;
   readonly filenamePolicy: {
@@ -677,13 +680,50 @@ export interface RuntimeNativeAnchors {
   readonly particleTaskMessageStart: number | null;
   readonly controlFirst: number | null;
   readonly scriptNotifications: Readonly<Record<number, number>> | null;
+  readonly observedScriptNotifications?: Readonly<Record<number, number | null>>;
   readonly textCp932First: number | null;
   readonly screenMosaicFirst: number | null;
   readonly hasUtf8FromCP932At1063: boolean;
+  readonly textToSpeech?: boolean;
+  readonly midEmote?: {
+    readonly driver: boolean;
+    readonly soundLevels?: boolean;
+    readonly mainSlots: readonly number[];
+    readonly voiceSelector: boolean;
+    readonly pathIndex: boolean;
+    readonly soundQueries: boolean;
+    readonly soundKeyQueries?: readonly number[];
+    readonly history: boolean;
+    readonly activeFes: boolean;
+  } | null;
+  readonly wrapperEvidence?: {
+    readonly drawRasterGate: {
+      readonly rawMessage: number;
+      readonly canonicalMessage: number;
+      readonly contract: string;
+      readonly wrapper: string;
+      readonly receiver: string;
+    } | null;
+    readonly camera: {
+      readonly reset: number;
+      readonly attach: number;
+      readonly detach: number;
+      readonly contract: string;
+    } | null;
+  };
 }
 
 export interface DeriveRuntimeNativeABIInput {
   readonly engineVersion: string;
   readonly executableSha256: string;
   readonly anchors: RuntimeNativeAnchors;
+}
+
+export interface NativeABIObservationOrigin {
+  readonly route: 'structural' | 'dynamic';
+  readonly executableSha256: string;
+  readonly name?: string;
+  readonly templateProfile?: string;
+  readonly anchors: RuntimeNativeAnchors | null;
+  readonly structure?: { readonly mainCount: number; readonly blockSizes: readonly number[] };
 }

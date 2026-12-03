@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { imageFileFixture, IMAGE_FILE_LAYOUTS } from './fixtures/image-file-fixture.mjs';
+import { NativeImageFiles as OriginalImageFiles } from '../oracle/image-file.mjs';
 import { NativeWorld } from '../web/transitional-entry.mjs';
 import { NativeConfiguration } from '../src/native/config.mjs';
 import { ParticleRandom } from '../src/ppi/random.mjs';
@@ -133,6 +134,10 @@ test(
           motionLibrary: new MotionLibrary(game, { profile, random }),
           storage: { read: async () => null, write: async () => true },
         });
+        world.nativeFeatureFactories.set(
+          'image-files',
+          (engine) => new OriginalImageFiles(engine, world),
+        );
         return { world, requests };
       },
       original = make(),
@@ -149,10 +154,36 @@ test(
       assert.equal((await query(world, 'second.hg3')).value, 0);
       const platform = await world.getNativeFeature('graphics-platform'),
         p = world.nativeEngine.process,
+        renderer = await platform.ensureRenderer(),
+        reference = new OriginalImageFiles(world.nativeEngine, world),
         view = platform.refs.view,
-        map = p.load(view + layout.mapOffset),
+        map = p.allocate(4, true);
+      // The remaining consumer view is lazy. Project its independent map from
+      // the already frozen JS input, just as the standalone original predicate
+      // fixture does, before comparing the real native query.
+      await world.nativeEngine.call(layout.mapConstruct, [], map);
+      const table = world.imageFiles.bytes,
+        inputTable = p.allocate(table.length, true);
+      try {
+        p.write(inputTable, table);
+        assert.equal(
+          await world.nativeEngine.call(layout.mapLoad, [inputTable, table.length], map),
+          1,
+        );
+      } finally {
+        p.free(inputTable);
+      }
+      p.store(view + layout.mapOffset, map);
+      world.main.machine.writeString('source.hg3', 512);
+      const originalReply = await reference.apply(0x1ae, [512], world.main.machine, world.main),
         memory = await world.getNativeFeature('task-memory');
-      assert.notEqual(map, 0, 'the original view constructor owns the loaded table');
+      assert.equal(
+        originalReply.value,
+        1,
+        'the real original ANM query reads its independent table',
+      );
+      assert.equal(renderer.initialized, true);
+      assert.notEqual(map, 0, 'the initialized original view owns its loaded table');
       assert.equal(p.load((await memory.pointer(world.main.id)) + 116), view);
       assert(original.requests.some((name) => name.endsWith('anmtable.csv')));
 

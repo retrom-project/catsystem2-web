@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import test from 'node:test';
-import assert from 'node:assert/strict';
+import { compareEmoteRecording } from '../fixtures/emote-recorder-provenance.mjs';
 import { readFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -28,7 +28,11 @@ test(
         ],
         { timeout: 15000 },
       );
-      assert.deepEqual(JSON.parse(await readFile(output)), expected);
+      await compareEmoteRecording(
+        JSON.parse(await readFile(output)),
+        expected,
+        'record-emote-geometry.mjs',
+      );
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

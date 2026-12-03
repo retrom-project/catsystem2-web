@@ -10,6 +10,18 @@ and the frozen SDK 4.01. Compiled SDK scenes are additional evidence: labels com
 resources, and a selection table consists of consecutive command records after its selection command.
 SDK/private scripts and raw native comparisons remain in ignored `.local/fes-audit/`.
 
+## Stored scene bodies
+
+Both source inspection and `NativeSceneReader` use the same CatScene body
+reader. Ordinary zlib and uncompressed members retain their normal paths. If a
+bounded compressed member fails, the reader can restore one omitted final zero
+byte of Adler-32 only when the resulting complete stream passes its checksum,
+exact declared output length and the full CST table, block and terminated-line
+validation. It does not use partial inflate output or disable checksum checks.
+The independently recognized DWORD-masked representation has the same bounds
+and structure validation. Truncated or corrupt candidates retain the original
+decoder error.
+
 ## Normal command owner
 
 Normal Core startup runs the mounted main/system KCS programs in `NativeWorld`.

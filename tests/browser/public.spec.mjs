@@ -4,6 +4,75 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { hg3, kcsProgram, kif } from '../helpers.mjs';
 import { startupXML } from '../fixtures/ordinary-startup.mjs';
+import {
+  installationStartup,
+  installedScene,
+  installedStoryMain,
+} from '../fixtures/installation-media.mjs';
+
+test('normal browser startup reports missing installed resources without requesting FWP bytes', async ({
+  page,
+}) => {
+  const files = new Map([
+      ['startup.xml', Uint8Array.from(installationStartup)],
+      ['kcs.int', kif([['main.kcs', installedStoryMain]])],
+      ['scene.int.FWP', kif([['start.cst', installedScene('readable installer story')]])],
+    ]),
+    requests = [],
+    reported = [];
+  await page.route('**/game.json', (route) =>
+    route.fulfill({
+      json: {
+        files: [...files].map(([path, bytes]) => ({
+          path,
+          size: bytes.length,
+          url: '/installation-test/' + path,
+        })),
+      },
+    }),
+  );
+  await page.route('**/installation-test/**', (route) => {
+    const name = decodeURIComponent(
+        new URL(route.request().url()).pathname.slice('/installation-test/'.length),
+      ),
+      bytes = files.get(name),
+      range = route
+        .request()
+        .headers()
+        .range?.match(/^bytes=(\d+)-(\d+)$/);
+    requests.push(name);
+    return route.fulfill({
+      status: range ? 206 : 200,
+      headers: range ? { 'Content-Range': `bytes ${range[1]}-${range[2]}/${bytes.length}` } : {},
+      body: Buffer.from(range ? bytes.subarray(Number(range[1]), Number(range[2]) + 1) : bytes),
+    });
+  });
+  page.on('console', (event) => {
+    if (event.type() === 'error' && event.args()[0])
+      event
+        .args()[0]
+        .evaluate((error) => ({
+          isError: error instanceof Error,
+          message: error?.message,
+          stack: error?.stack,
+        }))
+        .then((value) => reported.push(value));
+  });
+  await page.goto('/');
+  await page.click('#start');
+  await expect(page.locator('#error')).toBeVisible();
+  await expect(page.locator('#error')).toContainText(
+    'Missing installed CatSystem2 resource "scene.int"',
+  );
+  const message = await page.locator('#error').textContent();
+  expect(message).toMatch(/scene\.int\.FWP.*Install.*import/);
+  await expect
+    .poll(() => reported.find((row) => row.message === message))
+    .toMatchObject({ isError: true, message });
+  expect(reported.find((row) => row.message === message).stack).toContain('/src/files.mjs');
+  expect(requests.filter((name) => /\.fwp$/i.test(name))).toEqual([]);
+  expect(await page.evaluate(() => window.catSystem2?.mode)).not.toBe('running');
+});
 
 test('embedded browser preparation keeps first native text and compression available offline', async ({
   page,
