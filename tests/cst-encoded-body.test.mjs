@@ -155,3 +155,47 @@ test('tiny, truncated and oversized encoded candidates cannot bypass the CST bou
   await assert.rejects(readScene(file), /Invalid inflated size/);
   await assert.rejects(new NativeSceneReader().load(file), /Invalid inflated size/);
 });
+
+function omitFinalChecksumZero(file) {
+  assert.equal(file.at(-1), 0);
+  const shortened = file.slice(0, -1);
+  new DataView(shortened.buffer).setUint32(8, shortened.length - 16, true);
+  return shortened;
+}
+
+test('CST missing only a final zero checksum byte retains full stream and structure validation', async () => {
+  // Pick two independent authored bodies whose Adler-32 low byte is zero.
+  const bodies = [];
+  for (let n = 0; bodies.length < 2; n++) {
+    const body = sceneBody(n),
+      file = scene(body, { level: 6 });
+    if (file.at(-1) === 0) bodies.push({ n, body, file });
+  }
+  for (const { n, body, file } of bodies) {
+    await assertBoth(file, n);
+    const shortened = omitFinalChecksumZero(file),
+      buffer = Buffer.concat([Buffer.alloc(7), shortened]),
+      source = buffer.subarray(7),
+      snapshot = Buffer.from(buffer);
+    await assertBoth(source, n);
+    await assertBoth(source, n);
+    assert.deepEqual(buffer, snapshot);
+    const corrupt = shortened.slice();
+    corrupt[corrupt.length - 1] ^= 1;
+    for (const invalid of [corrupt, shortened.slice(0, -1)]) {
+      new DataView(invalid.buffer).setUint32(8, invalid.length - 16, true);
+      await assert.rejects(readScene(invalid));
+      await assert.rejects(new NativeSceneReader().load(invalid));
+    }
+    const badBody = body.slice();
+    badBody[0]++;
+    badBody[badBody.length - 2]--;
+    const malformed = omitFinalChecksumZero(scene(badBody, { level: 6 }));
+    await assert.rejects(readScene(malformed));
+    await assert.rejects(new NativeSceneReader().load(malformed));
+    const oversized = shortened.slice();
+    new DataView(oversized.buffer).setUint32(12, 256 * 1024 * 1024 + 1, true);
+    await assert.rejects(readScene(oversized));
+    await assert.rejects(new NativeSceneReader().load(oversized));
+  }
+});

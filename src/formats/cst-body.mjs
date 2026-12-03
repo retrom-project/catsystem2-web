@@ -88,6 +88,21 @@ export async function readSceneBody(bytes) {
     // Keep the normal decoder's error, including size-limit failures. A
     // fallback may neither reinterpret a partial member nor relax its limit.
     if (bytes.length !== 16 + packed || size > 256 * 1024 * 1024) throw error;
+    // Some distributed members omit the last zero byte of Adler-32. The
+    // original reader uses the completed output even when zlib awaits that
+    // byte. Restore only this one value, then require the complete checksum,
+    // declared output length and CST structure; never accept partial output.
+    if (payload.length >= 5) {
+      const terminated = new Uint8Array(payload.length + 1);
+      terminated.set(payload);
+      try {
+        const body = await inflate(terminated, size);
+        validateEncodedBody(body);
+        return body;
+      } catch {
+        // Other corruption must still satisfy the independent masked format.
+      }
+    }
     const steps =
       Math.floor(bytes.length / 16) === 4 && size >= 16 && file.u32(16) === size
         ? shortMaskSteps(size)
