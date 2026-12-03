@@ -21,6 +21,7 @@ import { ring, wc_aoi } from './wc-rings.mjs';
 import { wc_dark } from './wc-fields.mjs';
 import { wc_thunder } from './wc-thunder.mjs';
 import { wc_mirror, wc_prism } from './wc-mirror.mjs';
+import { wc_roundy, wc_roundz } from './wc-round.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
   rain,
@@ -45,6 +46,8 @@ const definitions = {
   wc_thunder,
   wc_mirror,
   wc_prism,
+  wc_roundy,
+  wc_roundz,
   filmnoise,
   em_note,
   em_notice,
