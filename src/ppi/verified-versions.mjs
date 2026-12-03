@@ -227,4 +227,14 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     version: 131073,
     sha256: '8a15830795d59628ea2228d2f1e9a8b9ce8238eba87c45490f92c2ec451d7277',
   },
+  {
+    name: 'wc_slash',
+    version: 131073,
+    sha256: '567d5cf7e75b897451cb085187da24b98f6150f3da755d5e952b293beec5bc0f',
+  },
+  {
+    name: 'wc_steam',
+    version: 131073,
+    sha256: '5265655bec679ebf7e6537b93e44ff52d3aa7f3a147e80318fb036c21862a334',
+  },
 ]);
