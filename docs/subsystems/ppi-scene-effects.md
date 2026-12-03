@@ -69,10 +69,16 @@ two more particles per callback. Centre and size are captured by Init, while
 each recycle regenerates the original colour and depth without touching its
 unused private spline storage.
 
+`s_arrow` moves an oriented leader between Init-supplied endpoints and emits
+small shrinking four-point spline trails. It preserves the original atlas
+quadrants, random early exit from emission, shared activation counter and the
+leader-spin field written during emission. The fixed absolute 60-frame second
+phase boundary is retained even when travel time differs.
+
 The private original fixtures are optional for normal tests. To run the lifecycle
 comparison, set `CATSYSTEM2_PPI_SCENE_FIXTURES` to a directory containing
 `<sha256>.ppi` files, then run
-`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs tests/ppi-exprode.test.mjs tests/ppi-prism.test.mjs tests/ppi-a-light.test.mjs`.
+`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs tests/ppi-exprode.test.mjs tests/ppi-prism.test.mjs tests/ppi-a-light.test.mjs tests/ppi-s-arrow.test.mjs`.
 The test verifies the fixture digest before executing it in the oracle. It checks
 public particle records, owned per-particle state, host callback counts, RNG state,
 checkpoint continuation, stop/restart and release. Scenarios include the real

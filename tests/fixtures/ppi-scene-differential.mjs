@@ -29,7 +29,8 @@ export function curveOwnedLayout(stride, extraFields = []) {
 }
 export function compareOwnedState(instance, native, layout, label) {
   const actual = new Uint8Array(instance.count * layout.stride),
-    data = new DataView(actual.buffer);
+    data = new DataView(actual.buffer),
+    pointOffset = layout.pointOffset ?? 12;
   for (const [n, node] of instance.state.particles.entries()) {
     const base = n * layout.stride;
     for (const [type, at, key] of layout.fields) {
@@ -43,10 +44,18 @@ export function compareOwnedState(instance, native, layout, label) {
     if (layout.spline)
       for (let k = 0; k < 20; k++) {
         for (let axis = 0; axis < 3; axis++) {
-          data.setFloat32(base + 12 + k * 32 + axis * 4, node.path.positions[k * 3 + axis], true);
-          data.setFloat32(base + 24 + k * 32 + axis * 4, node.path.tangents[k * 3 + axis], true);
+          data.setFloat32(
+            base + pointOffset + k * 32 + axis * 4,
+            node.path.positions[k * 3 + axis],
+            true,
+          );
+          data.setFloat32(
+            base + pointOffset + 12 + k * 32 + axis * 4,
+            node.path.tangents[k * 3 + axis],
+            true,
+          );
         }
-        data.setFloat32(base + 40 + k * 32, node.path.lengths[k], true);
+        data.setFloat32(base + pointOffset + 28 + k * 32, node.path.lengths[k], true);
       }
   }
   const expected = Uint8Array.from(
@@ -57,7 +66,8 @@ export function compareOwnedState(instance, native, layout, label) {
     // reader review shows no consumer: position/tangent/distance are the fields.
     const raw = new DataView(expected.buffer);
     for (let n = 0; n < instance.count; n++)
-      for (let k = 0; k < 20; k++) raw.setUint32(n * layout.stride + 36 + k * 32, 0, true);
+      for (let k = 0; k < 20; k++)
+        raw.setUint32(n * layout.stride + pointOffset + 24 + k * 32, 0, true);
   }
   assert.deepEqual(actual, expected, label + ' owned state');
 }
