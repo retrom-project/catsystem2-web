@@ -6,6 +6,10 @@ export const delta = (i) => integer(f((i.frame - i.before) >>> 0));
 export const alpha = (p, value) => {
   for (const vertex of p.vertices) vertex.color = (((integer(value) & 255) << 24) | 0xffffff) >>> 0;
 };
+export const opacity = (p, value) => {
+  const a = (integer(value) & 255) << 24;
+  for (const vertex of p.vertices) vertex.color = ((vertex.color & 0xffffff) | a) >>> 0;
+};
 export function uv(p, x, y, w, h) {
   p.vertices[0].u = x;
   p.vertices[0].v = y;

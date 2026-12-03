@@ -27,6 +27,11 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     sha256: '5d8481e8a9f58d631ac630f502f50a927e2e53e48e6bd8e342b88c811504543b',
   },
   {
+    name: 'asease',
+    version: 131073,
+    sha256: '1f6dd7f3e84b831fb0b947ab5ef2d6eeb57ba8118fff5ab9df87469699c92a3a',
+  },
+  {
     name: 'blur',
     version: 131074,
     sha256: 'ee4c3f91688794c30dae4947fa5b1fc7a5c0a240e5640bc6d595fc738595bd91',
@@ -47,9 +52,39 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     sha256: '384f720f7f2a061a5080c1d98d5015edc3f24bcc046d7272d1d29a1133446ae7',
   },
   {
+    name: 'em_angry',
+    version: 131073,
+    sha256: '5c0c3c13f28a46828d493be147e99597f1b74a078538d91930d70b44c3013c96',
+  },
+  {
+    name: 'em_common',
+    version: 131073,
+    sha256: '0a2e3b242202e591593b8ab371ed8956bdc3fbdcb42a4c12f73af6d9ae8f98d2',
+  },
+  {
+    name: 'em_dis',
+    version: 131073,
+    sha256: '9b1e199e26217702659acc11e5ed16b594172f39a289d41e237a21867e258426',
+  },
+  {
+    name: 'em_down',
+    version: 131074,
+    sha256: '447d653b6db379a9f560a3a359fb483807b5852badb9ae0507ba4ecff8a5277c',
+  },
+  {
     name: 'em_double',
     version: 131074,
     sha256: '5d207cb0eeb89891369c0f72aab080cf808ef2b71127aba360b693baaa059e22',
+  },
+  {
+    name: 'em_exclamation',
+    version: 131073,
+    sha256: 'de23455414987fa6ba5978aa6b0882bb57a2aa0c3017d7f59fa0f670f9846b88',
+  },
+  {
+    name: 'em_kyupin',
+    version: 131074,
+    sha256: 'd23634d199719cad9a1e7d49981becb878a9d7251941d0a09c74572855f66ee9',
   },
   {
     name: 'em_note',
@@ -57,9 +92,29 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     sha256: '58bd95795fd711379de18e13084112069ea048a88e095052001bca279fdb8a4e',
   },
   {
+    name: 'em_note',
+    version: 131073,
+    sha256: '1694c7df3333180e9ee93cf533729604472c425f3c0ffb9121534ed000190695',
+  },
+  {
+    name: 'em_notice',
+    version: 131073,
+    sha256: 'fa95fceeb172bd53894154f26820f0691f8d304613e9c432ad11b0b5e212fe03',
+  },
+  {
+    name: 'em_oko',
+    version: 131073,
+    sha256: '1972b79a62760a6c4bbd28cc2c0f09d15f95b2ae6c52f789ed896a56287ec035',
+  },
+  {
     name: 'em_question',
     version: 131074,
     sha256: 'de9de8d2b26be6e1896dd4d078eac461778cd15fe019497f5bf1cb240cbe741e',
+  },
+  {
+    name: 'em_question',
+    version: 131073,
+    sha256: 'f9c6468d0196fe58533b0a35a109f5c4a3ecc66b4775ac396c334cd180861a82',
   },
   {
     name: 'em_question_a',
@@ -67,9 +122,34 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     sha256: '3a412a08bf5e94e50cff7302af620574da7e6503d4d8a039087ad744a7b09594',
   },
   {
+    name: 'em_shy',
+    version: 131074,
+    sha256: '39bf02953903ad0b7e3e94e2af8eab6d41c4ef7869bfae98ac831551603cfbca',
+  },
+  {
+    name: 'em_sigh',
+    version: 131073,
+    sha256: 'afc0eb43679ca0fb1c9456b0a437f62eb562b0499ad00fe8854ffd7b85c031d4',
+  },
+  {
+    name: 'em_silent',
+    version: 131074,
+    sha256: 'd369d7d50dcee6516407f3ad8f2257fe17c8388b1cdb924663827c1dc422ffe0',
+  },
+  {
+    name: 'em_suprise',
+    version: 131073,
+    sha256: '96d268e1876c6f9dd4fb6578632f3f05f7271a7143657c81dea06c626803f33c',
+  },
+  {
     name: 'em_sweat',
     version: 131074,
     sha256: 'cb791b30afea7024ca4ef833a23977d2913edfa7a7cd630bb05c5a64b13e44b8',
+  },
+  {
+    name: 'em_sweat',
+    version: 131073,
+    sha256: 'f4d7ac621f9caa492842163251111522ce79243f1d84b62e3b3f6b504f3ebd3d',
   },
   {
     name: 'filmnoise',
@@ -77,9 +157,24 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     sha256: '7aff22d2b0389c32cfa6c4edd06e3ab43d4ce5f30a53c27f933f73dba9bb2da8',
   },
   {
+    name: 'kirakira',
+    version: 131073,
+    sha256: '7b868e2a1ba46620337aeef5038df7dc4c61c4c5d86787e3483bd6546d6b0dd1',
+  },
+  {
+    name: 'ohanaburst',
+    version: 131073,
+    sha256: 'edc067e7cd7051920bba27b51df38d4d0b396a8d641dd69bc9513b0778da3369',
+  },
+  {
     name: 'rain',
     version: 131073,
     sha256: '6ab38b54395c896d3e07dbee014bb5d3aa95d0e2d3f26c9b70aaf976e1d1c256',
+  },
+  {
+    name: 'warukira',
+    version: 131073,
+    sha256: 'aaddc494561e30df9056908a162009b3879982a26b44049f36ae57ab70649948',
   },
   {
     name: 'steam',
