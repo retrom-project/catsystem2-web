@@ -50,7 +50,30 @@ import { s_040103 } from './numeric-fan.mjs';
 import { s_080107, s_020402 } from './numeric-wander.mjs';
 import { a_080102, a_080101 } from './numeric-radial.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
+import { a_light } from './a-light.mjs';
+import { s_arrow } from './s-arrow.mjs';
+import { swordspark } from './swordspark.mjs';
+import { rolling } from './rolling.mjs';
+import { rising4 } from './rising4.mjs';
+import { a_wind } from './a-wind.mjs';
+import { hadou } from './hadou.mjs';
+import { concent, concent_captured } from './concent.mjs';
+import { createsquare } from './createsquare.mjs';
+import { a_spark } from './a-spark.mjs';
+import { spark2 } from './spark2.mjs';
 const definitions = {
+  spark2,
+  a_spark,
+  createsquare,
+  concent_o: { ...concent, variants: { 'captured-settings': concent_captured } },
+  concent: { ...concent, variants: { 'captured-settings': concent_captured } },
+  hadou,
+  a_wind,
+  rising4,
+  rolling,
+  swordspark,
+  s_arrow,
+  a_light,
   rain: { ...rain, variants: { 'rain-origin-scale': rain_line } },
   energy,
   dark_tri,

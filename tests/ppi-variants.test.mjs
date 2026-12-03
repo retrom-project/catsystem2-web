@@ -196,3 +196,21 @@ test('restore selects the current proved implementation while reading the saved 
     runtime.close();
   }
 });
+
+test('only the reviewed captured concent identity selects frozen settings, while unknown bytes use live settings', () => {
+  const entry = VERIFIED_PPI_VERSIONS.find((row) => row.variant === 'captured-settings'),
+    registry = new PPIRegistry({ implementations: PPI_IMPLEMENTATIONS }),
+    selected = registry.select({ ...entry, path: 'ptclpi/concent.ppi' }),
+    warnings = [];
+  assert.equal(selected.implementation, PPI_IMPLEMENTATIONS.concent.variants['captured-settings']);
+  assert.equal(selected.moduleKey, 'concent::captured-settings');
+  assert.equal(
+    registry.select({ ...entry, sha256: '04'.repeat(32) }, (message) => warnings.push(message))
+      .implementation,
+    PPI_IMPLEMENTATIONS.concent,
+  );
+  assert.equal(warnings.length, 1);
+  const live = VERIFIED_PPI_VERSIONS.find((row) => row.name === 'concent' && !row.variant);
+  assert.equal(registry.select(live).moduleKey, 'concent');
+  assert.notEqual(registry.select(live).implementation, selected.implementation);
+});

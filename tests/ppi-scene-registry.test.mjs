@@ -14,7 +14,39 @@ const geometry = JSON.parse(
 const numeric = JSON.parse(
   await readFile(new URL('./fixtures/ppi-numeric-golden.json', import.meta.url)),
 );
-for (const [name, count, registers, exits = false] of [
+const scene = JSON.parse(
+  await readFile(new URL('./fixtures/ppi-scene-golden.json', import.meta.url)),
+);
+const sceneSHA = new Set();
+for (const [name, count, registers, exits = false, sha256] of [
+  ...scene.rows
+    .filter((row) => {
+      const key = row.name + '/' + row.originalSHA256;
+      if (sceneSHA.has(key)) return false;
+      sceneSHA.add(key);
+      return [
+        'a_light',
+        's_arrow',
+        'swordspark',
+        'rolling',
+        'rising4',
+        'a_wind',
+        'hadou',
+        'concent',
+        'concent_captured',
+        'createsquare',
+        'a_spark',
+        'spark2',
+      ].includes(row.name);
+    })
+    .map((row) => [
+      row.name === 'concent_captured' ? 'concent' : row.name,
+      row.options.count,
+      row.options.registers,
+      false,
+      row.originalSHA256,
+    ]),
+  ['concent_o', 100, [5, 20, 640, 360, 1280, 720]],
   ['modify', 200, [40, 70, 30]],
   ['hanabi', 600, [640, 360, 250, 5, 800, 0, 15]],
   ['rising3', 50, [480, 770, 0, 400, 1, 20, 480, -400, 0]],
@@ -67,7 +99,9 @@ for (const [name, count, registers, exits = false] of [
     `${name} original identity enters the ordinary CST host and resumes its drawing bank`,
     { skip: !root },
     async () => {
-      const expected = VERIFIED_PPI_VERSIONS.find((entry) => entry.name === name),
+      const expected = VERIFIED_PPI_VERSIONS.find(
+          (entry) => entry.name === name && (!sha256 || entry.sha256 === sha256),
+        ),
         bytes = new Uint8Array(await readFile(join(root, expected.sha256 + '.ppi')));
       function make() {
         const particles = new Particles(

@@ -4,6 +4,72 @@
 // against the raw image and existing NativePluginModule getter by the tests.
 export const VERIFIED_PPI_VERSIONS = Object.freeze([
   {
+    name: 'spark2',
+    version: 0x20001,
+    sha256: '76f5294c4ad8e3c35c4954496cd9a695216381f341edefa20977fda5c4129120',
+  },
+  {
+    name: 'a_spark',
+    version: 0x20001,
+    sha256: '583e8604a5f271ffde32d68e871f2e667ef9a638e28c0bea2772ea528672a747',
+  },
+  {
+    name: 'createsquare',
+    version: 0x20001,
+    sha256: '1e0d8267b8a7714bffd8b5f3242013d9e4530bd4d3d26de3b8fa4dbc632c7186',
+  },
+  {
+    name: 'concent',
+    version: 0x20001,
+    sha256: '069aa47909418337c6457923a55fcf7d54e1bb8914c8a045cf1136bc97a58e74',
+    variant: 'captured-settings',
+  },
+  {
+    name: 'concent_o',
+    version: 0x20001,
+    sha256: '621941872d7aeb0575a7415af69cba43163f39148858a7c68ee1cf8b34e0837e',
+  },
+  {
+    name: 'concent',
+    version: 0x20001,
+    sha256: '621941872d7aeb0575a7415af69cba43163f39148858a7c68ee1cf8b34e0837e',
+  },
+  {
+    name: 'hadou',
+    version: 0x20001,
+    sha256: '18a9829b45f3ab4fd3cf0196878fe89fde9bec282a2b7d7335d5e38267301f9a',
+  },
+  {
+    name: 'a_wind',
+    version: 0x20001,
+    sha256: '2f1dd4383294b71ee4305e62da34717408564a0ffafb2072731b85dba7cc37ad',
+  },
+  {
+    name: 'rising4',
+    version: 0x20001,
+    sha256: 'c87ddc357d116570a6167e720c9b093713382db677aebc52820ef04e576bfc42',
+  },
+  {
+    name: 'rolling',
+    version: 0x20001,
+    sha256: 'da3dc13eb05b4e7360549535663d474a54e759164819b58f5613fd3763d9048b',
+  },
+  {
+    name: 'swordspark',
+    version: 0x20001,
+    sha256: '13f33daed17e24e42438e195b06282e492643511fce9eb433e3e61902713346b',
+  },
+  {
+    name: 's_arrow',
+    version: 0x20001,
+    sha256: 'dc936c427712811478627ce24ca121faed48a5bd9259bd66a549f374f9f8b66f',
+  },
+  {
+    name: 'a_light',
+    version: 0x20001,
+    sha256: 'aec7008652dc87f3e7d7c90bf4a40fbba8fd7e53d356a462de53a7ca57ed3654',
+  },
+  {
     name: 'rain',
     version: 0x20001,
     sha256: '350e23b794da6953f5ee47a4780331871321bd130302176c10c65e2db61d9eb7',

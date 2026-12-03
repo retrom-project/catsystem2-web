@@ -173,3 +173,11 @@ New differential cases can use `runPPIDifferential` with input schedules and an
 owned-field layout. The driver performs the same digest, public/private state,
 callback, RNG, fresh restore, stop/restart and release checks for each identity;
 algorithm-specific state is described separately from the run sequence.
+
+The default production registry includes the complete reviewed scene family.
+`concent` uses the live-settings definition; only the separately reviewed bytes
+select `captured-settings`, with a distinct module-state key. Unknown same-name
+bytes retain the established default implementation and diagnostic. Production
+entry regressions use original DLL inputs through CST particle loading, drawing,
+fresh restore and release; raw ordinal-3 and native getter audits remain
+independent of the registration metadata.
