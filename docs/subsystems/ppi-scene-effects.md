@@ -41,10 +41,15 @@ register as the initial opacity and skips those stages. These differences are
 selected by the independently registered implementation, not by a filename
 test in the lifecycle. Each variant retains its own original identity.
 
+`bang2` emits a radial burst with one full-velocity stage, a slower stage and a
+final fade. Motion and spin advance per callback while phase timing uses frame
+deltas. It retains the original quantised angle, alpha-byte wrapping, optional
+four-cell atlas, additive blend and strict transition boundaries.
+
 The private original fixtures are optional for normal tests. To run the lifecycle
 comparison, set `CATSYSTEM2_PPI_SCENE_FIXTURES` to a directory containing
 `<sha256>.ppi` files, then run
-`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs`.
+`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs`.
 The test verifies the fixture digest before executing it in the oracle. It checks
 public particle records, owned per-particle state, host callback counts, RNG state,
 checkpoint continuation, stop/restart and release. Scenarios include the real

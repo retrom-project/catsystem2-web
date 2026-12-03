@@ -12,12 +12,13 @@ import { rising3 } from '../src/ppi/plugins/rising3.mjs';
 import { spiral } from '../src/ppi/plugins/spiral.mjs';
 import { spark, spark_ex } from '../src/ppi/plugins/spark.mjs';
 import { ice, ice2 } from '../src/ppi/plugins/ice.mjs';
+import { bang2 } from '../src/ppi/plugins/bang2.mjs';
 import { nativeParticleFixture } from './fixtures/ppi-native-fixture.mjs';
 
 const golden = JSON.parse(
   await readFile(new URL('./fixtures/ppi-scene-golden.json', import.meta.url), 'utf8'),
 );
-const implementations = { modify, hanabi, rising3, spiral, spark, spark_ex, ice, ice2 };
+const implementations = { modify, hanabi, rising3, spiral, spark, spark_ex, ice, ice2, bang2 };
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 for (const row of golden.rows) {
   test(`${row.name} keeps original active records and RNG without private DLLs`, async () => {
