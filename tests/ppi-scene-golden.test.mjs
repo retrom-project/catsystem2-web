@@ -18,6 +18,7 @@ import { exprode } from '../src/ppi/plugins/exprode.mjs';
 import { prism } from '../src/ppi/plugins/prism.mjs';
 import { a_light } from '../src/ppi/plugins/a-light.mjs';
 import { s_arrow } from '../src/ppi/plugins/s-arrow.mjs';
+import { swordspark } from '../src/ppi/plugins/swordspark.mjs';
 import { nativeParticleFixture } from './fixtures/ppi-native-fixture.mjs';
 
 const golden = JSON.parse(
@@ -38,6 +39,7 @@ const implementations = {
   prism,
   a_light,
   s_arrow,
+  swordspark,
 };
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 for (const row of golden.rows) {

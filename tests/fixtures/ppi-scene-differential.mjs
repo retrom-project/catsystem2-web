@@ -35,8 +35,9 @@ export function compareOwnedState(instance, native, layout, label) {
     const base = n * layout.stride;
     for (const [type, at, key] of layout.fields) {
       const value = valueAt(node, key);
-      if (type === 'vector')
-        for (let k = 0; k < 3; k++) data.setFloat32(base + at + k * 4, value[k], true);
+      if (type === 'vector' || type === 'f32-array')
+        for (let k = 0; k < (type === 'vector' ? 3 : value.length); k++)
+          data.setFloat32(base + at + k * 4, value[k], true);
       else if (type === 'f32') data.setFloat32(base + at, value, true);
       else if (type === 'i32') data.setInt32(base + at, value, true);
       else throw new Error('Unknown owned particle field ' + type);

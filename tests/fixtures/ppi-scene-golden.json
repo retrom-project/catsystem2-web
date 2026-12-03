@@ -1310,6 +1310,115 @@
           "blendMode": 1
         }
       ]
+    },
+    {
+      "name": "swordspark",
+      "originalSHA256": "13f33daed17e24e42438e195b06282e492643511fce9eb433e3e61902713346b",
+      "originalVersion": 131073,
+      "options": {
+        "name": "swordspark.ppi",
+        "count": 24,
+        "width": 256,
+        "height": 256,
+        "screenWidth": 1280,
+        "screenHeight": 720,
+        "registers": [640, 360, 15, 18, 1, 1, 10, 80, 110]
+      },
+      "schedule": {
+        "first": 0,
+        "last": 120
+      },
+      "captures": [
+        {
+          "frame": null,
+          "recordsSHA256": "0ae9f03bcb9333a54df4b0924f5206b8c2ab666428e6c6bd9a63370e63dbcbe9",
+          "randomSHA256": "bc45bd098cc4f04b4ac1b622a4aae8766cd94960eeb0a15142053cd9466eb6e4",
+          "calls": [
+            [2, 96],
+            [3, 192],
+            [4, 24],
+            [7, 24],
+            [6, 24],
+            [28, 24]
+          ],
+          "blendMode": 0
+        },
+        {
+          "frame": 0,
+          "recordsSHA256": "ea01505d0e06cebd982b1c09df07e4de0c61ce313df0828aab71808a89072e35",
+          "randomSHA256": "bc45bd098cc4f04b4ac1b622a4aae8766cd94960eeb0a15142053cd9466eb6e4",
+          "calls": [
+            [2, 96],
+            [3, 192],
+            [4, 24],
+            [7, 24],
+            [6, 24],
+            [28, 24],
+            [29, 24]
+          ],
+          "blendMode": 0
+        },
+        {
+          "frame": 10,
+          "recordsSHA256": "4e53ce64203507f69d7058fc8bca7bff2b1b872895bce84992d5d56809e6e3f7",
+          "randomSHA256": "bc45bd098cc4f04b4ac1b622a4aae8766cd94960eeb0a15142053cd9466eb6e4",
+          "calls": [
+            [2, 96],
+            [3, 192],
+            [4, 24],
+            [7, 24],
+            [6, 24],
+            [28, 24],
+            [29, 264]
+          ],
+          "blendMode": 0
+        },
+        {
+          "frame": 40,
+          "recordsSHA256": "5a7ed12d5e311ee4feddc22a7b0fd046db50cfb6f8f9a8d8dd237150c8394028",
+          "randomSHA256": "bc45bd098cc4f04b4ac1b622a4aae8766cd94960eeb0a15142053cd9466eb6e4",
+          "calls": [
+            [2, 96],
+            [3, 192],
+            [4, 24],
+            [7, 24],
+            [6, 24],
+            [28, 24],
+            [29, 984]
+          ],
+          "blendMode": 0
+        },
+        {
+          "frame": 100,
+          "recordsSHA256": "8b0d34c4390788fbf004fc5d049dc3804bc6c1aeaa0f713f455ea24d5d3e7f9b",
+          "randomSHA256": "bc45bd098cc4f04b4ac1b622a4aae8766cd94960eeb0a15142053cd9466eb6e4",
+          "calls": [
+            [2, 96],
+            [3, 192],
+            [4, 24],
+            [7, 24],
+            [6, 24],
+            [28, 24],
+            [29, 2880]
+          ],
+          "blendMode": 0
+        },
+        {
+          "frame": 120,
+          "recordsSHA256": "1fa197e313abc13b23ec7f326ac935de1c79e99a3bbb7d1606ff0f648ee41a8d",
+          "randomSHA256": "bc45bd098cc4f04b4ac1b622a4aae8766cd94960eeb0a15142053cd9466eb6e4",
+          "calls": [
+            [2, 96],
+            [3, 192],
+            [4, 24],
+            [7, 24],
+            [6, 24],
+            [28, 24],
+            [29, 3624]
+          ],
+          "blendMode": 0
+        }
+      ]
     }
   ]
 }
