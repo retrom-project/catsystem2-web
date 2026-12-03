@@ -40,7 +40,8 @@ extern "C" void start() {
   ((void (__thiscall*)(void*, double))table[7])(instance, input.speed);
   ((void (__thiscall*)(void*, double))table[8])(instance, input.pitch);
   ((void (__thiscall*)(void*, double))table[11])(instance, input.volume);
-  if (!((int (__thiscall*)(void*, char const*))table[14])(instance, text)) ExitProcess(15);
+  U synthesized = ((int (__thiscall*)(void*, char const*))table[14])(instance, text);
+  if (!synthesized) { U empty[6] = {0, 0, ((U (__thiscall*)(void*))table[17])(instance), 0, 0, 0}; unsigned short word; __asm__ volatile("fnstcw %0" : "=m"(word)); empty[4] = word; __asm__ volatile("stmxcsr %0" : "=m"(empty[5])); write(empty, sizeof(empty)); release(instance); ExitProcess(0); }
   U size = ((U (__thiscall*)(void*, void*))table[16])(instance, 0);
   if (size > sizeof(wave) || size < 44) ExitProcess(16);
   // +64 supplies the WAVE format header. The real game's stream Read uses
@@ -51,9 +52,9 @@ extern "C" void start() {
   if (count > (sizeof(wave) - 44) / 2) ExitProcess(17);
   U actual = ((U (__thiscall*)(void*, void*, U, U))table[18])(instance, wave + 44, input.offset, count);
   if (actual > count) ExitProcess(18);
-  U report[5] = {size, samples, actual, 0, 0}; unsigned short word;
-  __asm__ volatile("fnstcw %0" : "=m"(word)); report[3] = word;
-  __asm__ volatile("stmxcsr %0" : "=m"(report[4]));
+  U report[6] = {1, size, samples, actual, 0, 0}; unsigned short word;
+  __asm__ volatile("fnstcw %0" : "=m"(word)); report[4] = word;
+  __asm__ volatile("stmxcsr %0" : "=m"(report[5]));
   write(report, sizeof(report)); write(wave, 44 + actual * 2);
   release(instance); ExitProcess(0);
 }

@@ -54,11 +54,11 @@ def main():
     finally:
         subprocess.run(['docker', 'stop', '--timeout', '1', container], capture_output=True)
     (output / 'stderr.log').write_bytes(result.stderr)
-    if len(result.stdout) < 64:
+    if len(result.stdout) < 24:
         raise ValueError('Original PCM probe returned no format/payload')
-    size, samples, actual, word, sse = struct.unpack('<5I', result.stdout[:20])
-    header, pcm = result.stdout[20:64], result.stdout[64:]
-    if len(pcm) != actual * 2 or size != samples * 2 + 44 or header[:4] != b'RIFF':
+    synthesized, size, samples, actual, word, sse = struct.unpack('<6I', result.stdout[:24])
+    header, pcm = (result.stdout[24:68], result.stdout[68:]) if synthesized else (b'', b'')
+    if len(pcm) != actual * 2 or (synthesized and (size != samples * 2 + 44 or header[:4] != b'RIFF')):
         raise ValueError('Original stream result is incomplete')
     (output / 'pcm.bin').write_bytes(pcm)
     (output / 'wave-format.bin').write_bytes(header)
@@ -67,8 +67,8 @@ def main():
               'dictionary': {name: digest(args.dictionary / name) for name in ['char.bin', 'matrix.bin', 'sys.dic', 'unk.dic']},
               'text': args.text, 'parameters': {'speed': args.speed, 'pitch': args.pitch, 'volume': args.volume},
               'request': {'offset': args.offset, 'count': args.count},
-              'totalSamples': samples, 'samples': actual, 'sampleRate': struct.unpack('<I', header[24:28])[0],
-              'channels': struct.unpack('<H', header[22:24])[0], 'bitsPerSample': struct.unpack('<H', header[34:36])[0],
+              'synthesized': bool(synthesized), 'totalSamples': samples, 'samples': actual, 'sampleRate': struct.unpack('<I', header[24:28])[0] if header else None,
+              'channels': struct.unpack('<H', header[22:24])[0] if header else None, 'bitsPerSample': struct.unpack('<H', header[34:36])[0] if header else None,
               'controlWord': word, 'mxcsr': sse, 'pcmSHA256': hashlib.sha256(pcm).hexdigest()}
     (output / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps(report, ensure_ascii=False))

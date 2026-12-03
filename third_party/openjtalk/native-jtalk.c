@@ -42,18 +42,21 @@ int cs2_jtalk_voice(CS2JTalk *s,const char *path) {
   return HTS_Engine_load(&s->engine,&voice,1) && strcmp(HTS_Engine_get_fullcontext_label_format(&s->engine),"HTS_TTS_JPN")==0;
 }
 int cs2_jtalk_synthesize(CS2JTalk *s,const char *text,double speed,double pitch,double volume) {
-  char *input=(char*)malloc(strlen(text)*3+8);
-  if(!input)return 0;
   cs2_jtalk_refresh(s);
+  char *input=(char*)malloc(strlen(text)*3+8);
+  if(!input)return -2;
   HTS_Engine_set_speed(&s->engine,speed);HTS_Engine_add_half_tone(&s->engine,pitch);HTS_Engine_set_volume(&s->engine,volume);
   text2mecab(input,text); Mecab_analysis(&s->mecab,input);
   mecab2njd(&s->njd,Mecab_get_feature(&s->mecab),Mecab_get_size(&s->mecab));
   njd_set_pronunciation(&s->njd);njd_set_digit(&s->njd);njd_set_accent_phrase(&s->njd);njd_set_accent_type(&s->njd);njd_set_unvoiced_vowel(&s->njd);
   njd2jpcommon(&s->jpcommon,&s->njd);JPCommon_make_label(&s->jpcommon);free(input);
   if(JPCommon_get_label_size(&s->jpcommon)<=2)return 0;
-  if(!HTS_Engine_synthesize_from_strings(&s->engine,JPCommon_get_label_feature(&s->jpcommon),JPCommon_get_label_size(&s->jpcommon)))return 0;
-  s->count=HTS_Engine_get_nsamples(&s->engine);
-  s->pcm=(int16_t*)malloc(s->count*sizeof(int16_t));if(!s->pcm)return 0;
+  if(!HTS_Engine_synthesize_from_strings(&s->engine,JPCommon_get_label_feature(&s->jpcommon),JPCommon_get_label_size(&s->jpcommon)))return -1;
+  size_t count=HTS_Engine_get_nsamples(&s->engine);
+  if(!count)return 0;
+  if(count>SIZE_MAX/sizeof(int16_t))return -2;
+  s->pcm=(int16_t*)malloc(count*sizeof(int16_t));if(!s->pcm)return -2;
+  s->count=count;
   for(size_t n=0;n<s->count;n++){double x=HTS_Engine_get_generated_speech(&s->engine,n);s->pcm[n]=x>32767.0?32767:x< -32768.0?-32768:(int16_t)x;}
   return 1;
 }

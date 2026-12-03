@@ -68,6 +68,9 @@ export async function createOpenJTalkBackend({ dictionary }) {
         ).join('');
         if (!module) throw new Error('Open JTalk session is closed');
         if (digest !== voiceIdentity) {
+          // A failed replacement clears the native engine. The next request
+          // must reload even if it returns to the previous voice.
+          voiceIdentity = undefined;
           module.FS.writeFile('/voice.htsvoice', voice);
           const path = string(new TextEncoder().encode('/voice.htsvoice'));
           try {
@@ -80,9 +83,18 @@ export async function createOpenJTalkBackend({ dictionary }) {
         }
         const input = string(encodeNativeCP932(text));
         try {
-          module._cs2_jtalk_synthesize(owner, input, speed, pitch, volume);
+          const status = module._cs2_jtalk_synthesize(owner, input, speed, pitch, volume);
+          if (status < 0)
+            throw new Error(
+              status === -2 ? 'Open JTalk PCM allocation failed' : 'Open JTalk synthesis failed',
+            );
           const count = module._cs2_jtalk_samples(owner),
             pointer = module._cs2_jtalk_pcm(owner);
+          if (
+            (status === 0 && (count !== 0 || pointer !== 0)) ||
+            (status !== 0 && (!count || !pointer))
+          )
+            throw new Error('Open JTalk returned an inconsistent PCM result');
           return {
             sampleRate: module._cs2_jtalk_rate(owner),
             channels: 1,

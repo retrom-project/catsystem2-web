@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
+import { nativeEntryGraph } from '../scripts/check-native-entry.mjs';
+import { fileURLToPath } from 'node:url';
 import {
   NATIVE_OPENJTALK_SHA256,
   NATIVE_OPENJTALK_FILES,
@@ -58,4 +60,15 @@ test('dictionary charset admission rejects a different table encoding before sta
     createOpenJTalkBackend({ dictionary }),
     /Unsupported Open JTalk dictionary charset: UTF-8/,
   );
+});
+
+test('the finite dedicated Worker entry and its backend belong to the ordinary module closure', async () => {
+  const modules = await nativeEntryGraph(
+    fileURLToPath(new URL('..', import.meta.url)),
+    'src/audio/openjtalk.mjs',
+    new Map(),
+    { strict: true },
+  );
+  assert.ok(modules.includes('src/audio/openjtalk-worker.mjs'));
+  assert.ok(modules.includes('src/audio/openjtalk-backend.mjs'));
 });

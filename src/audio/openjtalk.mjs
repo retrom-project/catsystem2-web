@@ -5,7 +5,7 @@ export async function createOpenJTalk({ dictionary }) {
     const { createOpenJTalkBackend } = await import('./openjtalk-backend.mjs');
     return createOpenJTalkBackend({ dictionary });
   }
-  const worker = new Worker(new URL('./openjtalk.mjs', import.meta.url), { type: 'module' }),
+  const worker = new Worker(new URL('./openjtalk-worker.mjs', import.meta.url), { type: 'module' }),
     pending = new Map();
   let next = 0,
     closed = false;
@@ -62,30 +62,5 @@ export async function createOpenJTalk({ dictionary }) {
       return send('synthesize', { options: { ...options, voice: bytes } }, [bytes.buffer]);
     },
     close,
-  };
-}
-// The same finite module is the dedicated worker entry; the normal import does
-// not load WASM, a dictionary or a model until createOpenJTalk is invoked.
-if (
-  typeof globalThis.WorkerGlobalScope !== 'undefined' &&
-  globalThis instanceof globalThis.WorkerGlobalScope
-) {
-  let session,
-    queue = Promise.resolve();
-  globalThis.onmessage = ({ data }) => {
-    queue = queue.then(async () => {
-      try {
-        if (data.type === 'open') {
-          const { createOpenJTalkBackend } = await import('./openjtalk-backend.mjs');
-          session = await createOpenJTalkBackend({ dictionary: new Map(data.dictionary) });
-          globalThis.postMessage({ id: data.id, result: null });
-        } else if (data.type === 'synthesize') {
-          const result = await session.synthesize(data.options);
-          globalThis.postMessage({ id: data.id, result }, [result.pcm16.buffer]);
-        } else throw new Error('Unknown Open JTalk worker operation');
-      } catch (error) {
-        globalThis.postMessage({ id: data.id, error: error.message });
-      }
-    });
   };
 }
