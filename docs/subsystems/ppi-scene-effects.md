@@ -46,10 +46,16 @@ final fade. Motion and spin advance per callback while phase timing uses frame
 deltas. It retains the original quantised angle, alpha-byte wrapping, optional
 four-cell atlas, additive blend and strict transition boundaries.
 
+`photon` (also shipped as the identical `a_photon` DLL) fades particles in around
+an ellipsoid, follows a two-point path to the supplied centre and fades out.
+Initial parameters, activation batches and optional restart are retained in the
+checkpoint. Allocated followers remain untouched, as in the original callback.
+Later register changes do not replace the settings captured by Init.
+
 The private original fixtures are optional for normal tests. To run the lifecycle
 comparison, set `CATSYSTEM2_PPI_SCENE_FIXTURES` to a directory containing
 `<sha256>.ppi` files, then run
-`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs`.
+`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs`.
 The test verifies the fixture digest before executing it in the oracle. It checks
 public particle records, owned per-particle state, host callback counts, RNG state,
 checkpoint continuation, stop/restart and release. Scenarios include the real
