@@ -709,7 +709,8 @@ async function selectNativeProfileInner(game, explicit) {
     const raw =
         (typeof game.takeCachedExe === 'function' && game.takeCachedExe(name)) ||
         (await game.require(name)),
-      bytes = raw instanceof Uint8Array ? raw : Uint8Array.from(raw),
+      // Bind verification and later resource reads to this owned snapshot.
+      bytes = Uint8Array.from(raw),
       sha256 = await binaryIdentity(bytes);
     /** @type {string | null} */
     let version;
