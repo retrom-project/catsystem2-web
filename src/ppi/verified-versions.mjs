@@ -157,6 +157,11 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     sha256: '1bab19a92effece581e665a6a39c338a3829c070d10d18d3905dda7a23925a3a',
   },
   {
+    name: 'wc_dark',
+    version: 131073,
+    sha256: 'fa9e19b5ae623f3fe83f7b93c2afb467ad7574d0e5a610c925ee34d03e2d4186',
+  },
+  {
     name: 'wc_aoi',
     version: 131073,
     sha256: '1bab19a92effece581e665a6a39c338a3829c070d10d18d3905dda7a23925a3a',

@@ -13,6 +13,7 @@ import { em_down, em_silent } from './emote-streaks.mjs';
 import { em_sigh, em_kyupin, kirakira } from './emote-trails.mjs';
 import { em_shy } from './emote-shy.mjs';
 import { ring, wc_aoi } from './wc-rings.mjs';
+import { wc_dark } from './wc-fields.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
   rain,
@@ -28,6 +29,7 @@ const definitions = {
   em_shy,
   ring,
   wc_aoi,
+  wc_dark,
   filmnoise,
   em_note,
   em_notice,
