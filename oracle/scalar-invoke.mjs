@@ -13,7 +13,9 @@ export async function invokeNative(operation, { engine, world, args, machine, ta
   const spec = {
     words: entry.signature.argumentWords,
     control: entry.controlCodes[0],
-    memory: entry.parameters.some((parameter) => parameter.startsWith('VMptr ')),
+    memory: entry.parameters.some(
+      ({ type }) => type.kind === 'pointer' && type.addressSpace === 'vm',
+    ),
   };
   const words = Array.from(args);
   while (words.length < spec.words) words.push(machine.nativeArgument(words.length));
