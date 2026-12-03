@@ -1134,6 +1134,86 @@
           "blendMode": 1
         }
       ]
+    },
+    {
+      "name": "a_light",
+      "originalSHA256": "aec7008652dc87f3e7d7c90bf4a40fbba8fd7e53d356a462de53a7ca57ed3654",
+      "originalVersion": 131073,
+      "options": {
+        "name": "a_light.ppi",
+        "count": 24,
+        "width": 256,
+        "height": 256,
+        "screenWidth": 1280,
+        "screenHeight": 720,
+        "registers": [330, 180, 1200]
+      },
+      "schedule": {
+        "first": 0,
+        "last": 200
+      },
+      "captures": [
+        {
+          "frame": null,
+          "recordsSHA256": "b5ae3751164d8dfc4a5cccfc874c1b23ec1e09e00eb426bb5b2c084955d7f003",
+          "randomSHA256": "bf224cb8a3b153c842ff3e95e59216bc8018b25650864f08d791bb0fb3fc31a9",
+          "calls": [
+            [3, 96],
+            [29, 96]
+          ],
+          "blendMode": 1
+        },
+        {
+          "frame": 0,
+          "recordsSHA256": "7bda97878a85aa8f704fced000d9472eb29ef1abb23733d571cb82402bfbd0f5",
+          "randomSHA256": "bf224cb8a3b153c842ff3e95e59216bc8018b25650864f08d791bb0fb3fc31a9",
+          "calls": [
+            [3, 96],
+            [29, 99]
+          ],
+          "blendMode": 1
+        },
+        {
+          "frame": 20,
+          "recordsSHA256": "0468c50675b43a6d62f654147abc196c932173840fde5b836a9d8ff0ae8775b1",
+          "randomSHA256": "bf224cb8a3b153c842ff3e95e59216bc8018b25650864f08d791bb0fb3fc31a9",
+          "calls": [
+            [3, 96],
+            [29, 479]
+          ],
+          "blendMode": 1
+        },
+        {
+          "frame": 120,
+          "recordsSHA256": "b9d43ac5646c3134b34ecbae3c5be7ed4d660aff642980bb16cd9ad0e368e8ea",
+          "randomSHA256": "bf224cb8a3b153c842ff3e95e59216bc8018b25650864f08d791bb0fb3fc31a9",
+          "calls": [
+            [3, 96],
+            [29, 2879]
+          ],
+          "blendMode": 1
+        },
+        {
+          "frame": 160,
+          "recordsSHA256": "c6436d4c87177d9adc6112194a524b6a4861921d97cd4a8cb3439e6b88a23ba7",
+          "randomSHA256": "a88793224bbf8a3ecbd6ee14fbba9ebe7e50527d70270f33e22d19a5bd5c0017",
+          "calls": [
+            [3, 164],
+            [29, 3890]
+          ],
+          "blendMode": 1
+        },
+        {
+          "frame": 200,
+          "recordsSHA256": "45d59be9d304081a0af19d033b6e7604f50d482bc62ed2435a6146344ee60b67",
+          "randomSHA256": "74867a1a114b623d3da57cc687e121de92e4dc5623ecc83957de32fc4fa1e826",
+          "calls": [
+            [3, 192],
+            [29, 4871]
+          ],
+          "blendMode": 1
+        }
+      ]
     }
   ]
 }

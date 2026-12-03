@@ -63,10 +63,16 @@ lifetime and copy the leader's current position. Its Init mode can leave all
 groups inactive; that original path remains inactive. Restart direction and
 initial path state are deliberately distinct and checked against owned records.
 
+`a_light` samples an initial position around a fixed centre, derives the colour
+gradient from its distance and reuses a slow rising/fading cycle. It activates
+two more particles per callback. Centre and size are captured by Init, while
+each recycle regenerates the original colour and depth without touching its
+unused private spline storage.
+
 The private original fixtures are optional for normal tests. To run the lifecycle
 comparison, set `CATSYSTEM2_PPI_SCENE_FIXTURES` to a directory containing
 `<sha256>.ppi` files, then run
-`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs tests/ppi-exprode.test.mjs tests/ppi-prism.test.mjs`.
+`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs tests/ppi-exprode.test.mjs tests/ppi-prism.test.mjs tests/ppi-a-light.test.mjs`.
 The test verifies the fixture digest before executing it in the oracle. It checks
 public particle records, owned per-particle state, host callback counts, RNG state,
 checkpoint continuation, stop/restart and release. Scenarios include the real
