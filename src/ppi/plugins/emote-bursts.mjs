@@ -170,3 +170,96 @@ export const em_oko = {
     }
   },
 };
+
+function resetWarukira(instance, index) {
+  const s = instance.state,
+    h = instance.host,
+    v = s.particles[index],
+    p = instance.particle(index);
+  p.base.x = f(instance.parameters.width * 0.5);
+  p.base.y = f(instance.parameters.height * 0.5);
+  p.pos.set([...s.anchor, 0]);
+  v.size = f(f(f(f(h.frand()) * s.size) * 0.5) + f(s.size * 0.5));
+  p.scale.set([v.size, v.size, 1]);
+  alpha(p, 0);
+  const direction = index % 2 === 0 ? 1 : -1,
+    theta = h.Deg2Rad(s.angle),
+    minus = h.Deg2Rad(f(-s.angle)),
+    leftX = f(h.cos(minus) * direction),
+    leftY = f(h.sin(minus) * direction),
+    rightX = f(h.cos(theta) * direction),
+    rightY = f(h.sin(theta) * direction),
+    rangeX = h.sqrt(h.pow(f(rightX - leftX), 2)),
+    rangeY = h.sqrt(h.pow(f(rightY - leftY), 2)),
+    x = f(f(f(f(h.frand()) * rangeX) - f(rangeX * 0.5)) + direction),
+    y = f(f(f(f(h.frand()) * rangeY) - f(rangeY * 0.5)) + 0),
+    norm = f(Math.sqrt(f(f(f(x * x) + f(y * y)) + 0))),
+    normalized = norm > 0 ? [f(x / norm), f(y / norm), f(0 / norm)] : [x, y, 0],
+    distance = f(h.frand() * s.distance + s.distance);
+  clearSpline(v.path);
+  addPoint(v.path, [...s.anchor, 0]);
+  addPoint(
+    v.path,
+    normalized.map((value, n) => f(f(value * distance) + (n < 2 ? s.anchor[n] : 0))),
+  );
+  prepareSpline(v.path, f((s.durations[0] + s.durations[1] + s.durations[2]) | 0), 1);
+  v.tick = s.durations[0];
+  v.mark = 0;
+  v.mode = 0;
+}
+export const warukira = {
+  name: 'warukira-js',
+  apiVersion: 0x20001,
+  init(instance) {
+    const s = instance.state,
+      r = instance.parameters.values;
+    s.anchor = [r[0], r[1]];
+    s.size = Math.max(f(0.001), f(r[2] / 100));
+    s.distance = r[3];
+    s.angle = r[4];
+    s.durations = [r[5], r[6], r[7]].map((x) => Math.max(0, integer(x)));
+    s.active = 1;
+    s.particles = Array.from({ length: instance.count }, () => ({ path: spline() }));
+    for (let n = 0; n < instance.count; n++) resetWarukira(instance, n);
+  },
+  exec(instance) {
+    const s = instance.state,
+      h = instance.host,
+      step = delta(instance),
+      offset = anchorOffset(instance);
+    if (h.rand() % 5 === 0) s.active++;
+    s.active = Math.min(s.active, instance.count);
+    for (let n = 0; n < s.active; n++) {
+      const p = instance.particle(n),
+        v = s.particles[n],
+        elapsed = (v.tick - v.mark) | 0;
+      if (v.mode < 3) {
+        p.pos.set(sampleSpline(v.path, f(v.tick)));
+        if (v.mode !== 0) {
+          p.scale.x = f(h.TriWave(f(v.tick), 30) / 5 + v.size);
+          p.scale.y = f(v.size - h.TriWave(f(v.tick), 30) / 10);
+          p.scale.z = 1;
+          const a =
+            integer(
+              h.LinearInt(
+                v.mode === 1 ? 0 : 255,
+                v.mode === 1 ? 255 : 0,
+                0,
+                f(s.durations[v.mode]),
+                f(elapsed),
+              ),
+            ) & 255;
+          for (const vertex of p.vertices)
+            vertex.color = ((vertex.color & 0xffffff) | (a << 24)) >>> 0;
+        }
+        if ((v.mode === 0 ? v.tick : elapsed) > s.durations[v.mode]) {
+          v.mode++;
+          v.mark = v.tick;
+        }
+      } else resetWarukira(instance, n);
+      p.pos.x = f(p.pos.x + offset[0]);
+      p.pos.y = f(p.pos.y + offset[1]);
+      v.tick = (v.tick + step) | 0;
+    }
+  },
+};

@@ -8,12 +8,13 @@ import { blur } from './blur.mjs';
 import { dash } from './dash.mjs';
 import { em_note } from './emote-note.mjs';
 import { em_notice, em_common, em_suprise, em_dis, em_exclamation } from './emote-comic.mjs';
-import { asease, em_oko } from './emote-bursts.mjs';
+import { asease, em_oko, warukira } from './emote-bursts.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
   rain,
   asease,
   em_oko,
+  warukira,
   filmnoise,
   em_note,
   em_notice,

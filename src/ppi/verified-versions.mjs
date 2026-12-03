@@ -92,6 +92,11 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     sha256: '6ab38b54395c896d3e07dbee014bb5d3aa95d0e2d3f26c9b70aaf976e1d1c256',
   },
   {
+    name: 'warukira',
+    version: 131073,
+    sha256: 'aaddc494561e30df9056908a162009b3879982a26b44049f36ae57ab70649948',
+  },
+  {
     name: 'steam',
     version: 131073,
     sha256: '940362f102707ae6098ea8517d1f7940e6499dbf62e9369050100b5158e989bd',
