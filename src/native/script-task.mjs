@@ -217,6 +217,9 @@ export function createNativeScriptTask(world, record) {
         stringBankInherited: previousContext?.stringBankInherited ?? false,
         allowVariableInitialization: previousContext?.allowVariableInitialization ?? true,
         sceneData: previousContext?.sceneData || 0,
+        ...(previousContext?.emotionDefinition
+          ? { emotionDefinition: previousContext.emotionDefinition }
+          : {}),
         contextName: '',
         contextNameBytes: new Uint8Array(),
       };

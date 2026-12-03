@@ -153,3 +153,17 @@ test('emotion tables stop at the first sequence gap and retain native defaults a
     stop: 'stop_label',
   });
 });
+
+test('replacing a Script program retains that Script emotion tables without loading them again', async (t) => {
+  const world = await dataWorld(profile, {
+    ...files([[43, 1055, 0], ...resolveCode()]),
+    'next.kcs': kcsProgram(resolveCode().concat([[59]]), [[256, 'em_13']]),
+  });
+  t.after(() => world.close({ flushFiles: false }));
+  const record = world.objects.objects.get(world.main.id),
+    before = structuredClone(world.main.context.emotionDefinition);
+  await record.implementation.loadScript('next.kcs', { initialExecute: true });
+  assert.deepEqual(world.main.context.emotionDefinition, before);
+  assert.equal(world.main.machine.string(512), 'texture_full');
+  assert.equal(world.runtime.calls.get('main:1055'), 1);
+});
