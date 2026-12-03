@@ -91,6 +91,7 @@ export async function runPPIDifferential({
   const oracle = await sceneOracle(bytes, options),
     native = oracle.native,
     phases = new Set();
+  assert.equal(instance.version, native.version, 'original ordinal3 identity version');
   const compare = (label) => {
     assert.deepEqual(instance.records(), native.records(), label + ' complete public records');
     assert.equal(instance.blendMode, native.blendMode, label + ' blend mode');

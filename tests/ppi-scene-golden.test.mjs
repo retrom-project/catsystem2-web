@@ -29,7 +29,11 @@ for (const row of golden.rows) {
       warn: () => {},
     });
     // This public authored PE is only identity data. No native execution occurs.
-    let instance = await runtime.create(nativeParticleFixture({ version: 0x20001 }), row.options);
+    let instance = await runtime.create(
+      nativeParticleFixture({ version: row.originalVersion }),
+      row.options,
+    );
+    assert.equal(instance.version, row.originalVersion);
     const compare = (expected) => {
       assert.equal(
         hash(instance.records()),

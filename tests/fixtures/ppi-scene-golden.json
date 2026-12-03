@@ -67,7 +67,8 @@
             [29, 20200]
           ]
         }
-      ]
+      ],
+      "originalVersion": 131073
     },
     {
       "name": "hanabi",
@@ -155,7 +156,8 @@
             [29, 735816]
           ]
         }
-      ]
+      ],
+      "originalVersion": 131073
     },
     {
       "name": "rising3",
@@ -216,7 +218,8 @@
             [29, 7756]
           ]
         }
-      ]
+      ],
+      "originalVersion": 131072
     },
     {
       "name": "spiral",
@@ -311,7 +314,8 @@
             [27, 4227]
           ]
         }
-      ]
+      ],
+      "originalVersion": 131072
     },
     {
       "name": "spark",
@@ -406,7 +410,8 @@
             [29, 11700]
           ]
         }
-      ]
+      ],
+      "originalVersion": 131073
     },
     {
       "name": "spark_ex",
@@ -501,7 +506,8 @@
             [29, 90000]
           ]
         }
-      ]
+      ],
+      "originalVersion": 131073
     },
     {
       "name": "ice",
@@ -619,7 +625,8 @@
           ],
           "blendMode": 1
         }
-      ]
+      ],
+      "originalVersion": 131073
     },
     {
       "name": "ice2",
@@ -737,7 +744,8 @@
           ],
           "blendMode": 0
         }
-      ]
+      ],
+      "originalVersion": 131073
     },
     {
       "name": "bang2",
@@ -842,7 +850,8 @@
           ],
           "blendMode": 0
         }
-      ]
+      ],
+      "originalVersion": 131073
     }
   ]
 }

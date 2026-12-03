@@ -71,7 +71,9 @@ thread precision: each capture hashes all particle record bytes and both full
 RNG streams, alongside host callback counts. The JS driver replays every callback
 between the captures and restores a fresh runtime midway. The original digest
 identifies the reference; the runtime receives only an independently authored
-identity fixture. These active-stage checks keep the ordinary JS test group
+identity fixture with the recorded original ordinal-3 version. This metadata is
+separate from the JS implementation's host API version; the original `rising3`
+and `spiral` export 2.0. These active-stage checks keep the ordinary JS test group
 sensitive to algorithm regressions even when private oracle tests are skipped.
 New differential cases can use `runPPIDifferential` with input schedules and an
 owned-field layout. The driver performs the same digest, public/private state,
