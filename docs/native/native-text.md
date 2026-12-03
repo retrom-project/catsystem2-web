@@ -411,3 +411,12 @@ texture pages against JS after normal bitmap output, including the output row
 adapter. This is COM-memory copy evidence, not physical GPU presentation. Two
 fresh cold continuations per build preserve the GDI raster and subsequent
 updates. The shared raster implementation and other SDK policies are unchanged.
+
+## Missing image glyphs
+
+A registered image selector which cannot resolve to a 32-bit glyph is distinct
+from an ordinary unmapped character. The reviewed UTF-8 writer completes the
+character without rasterizing it or rewriting its bounds. CP932 keeps its
+separate space fallback. The original image-font differential compares complete
+88-byte records and RGBA for both reviewed engines, valid/missing selectors,
+24/32-bit fonts, both draw types and five frame values.
