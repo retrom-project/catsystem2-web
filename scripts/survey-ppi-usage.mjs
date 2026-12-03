@@ -207,6 +207,29 @@ function kcsContainer(game, path) {
   if (roles.size > 1) return { container: '', basis: 'ambiguous-startup-mount-role' };
   return { container: path, basis: 'physical-container-name' };
 }
+function shadowedKCSNamespaces(game) {
+  const members = new Map();
+  for (const entry of game.nativeResources?.entries ?? []) {
+    if (!['kcs', 'mot', 'ptcl'].includes(entry.name.toLowerCase())) continue;
+    const archive = entry.archive.replaceAll('\\', '/').toLowerCase(),
+      table = game.nativeSearch?.archives?.get(archive);
+    for (const name of table?.entries.keys() ?? []) {
+      if (!name.endsWith('.kcs')) continue;
+      const contexts = members.get(name) ?? [];
+      contexts.push({ role: entry.name, archive: entry.archive });
+      members.set(name, contexts);
+    }
+  }
+  return [...members]
+    .filter(([, contexts]) => new Set(contexts.map((row) => row.archive.toLowerCase())).size > 1)
+    .map(([source, contexts]) => ({
+      source,
+      kind: 'kcs-shadowed-namespaces',
+      contexts,
+      reason:
+        'Bare resource names cannot inventory all KCS mount namespaces; inspect the qualified containers',
+    }));
+}
 async function resource(game, name, kind) {
   if (kind === 'ppi' && game.nativeResources && game.readLoose) {
     const path = game.nativeResources.resolveLoose(name, 'ptclpi');
@@ -251,6 +274,7 @@ export async function surveyPPIUsage(
       errors: [],
     },
     texts = new Map();
+  result.unresolved.push(...shadowedKCSNamespaces(game));
   for (const name of game.names('ppi')) {
     try {
       const loaded = await resource(game, name, 'ppi');

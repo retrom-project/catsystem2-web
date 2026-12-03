@@ -29,6 +29,9 @@ The report keeps separate evidence levels:
   game-use counts. A unique startup mount role can establish a custom KCS
   container's namespace. Global patch archives and ambiguous mounts still need
   caller evidence; unknown namespaces and decode errors remain visible.
+  Duplicate bare KCS names across mounted tables also remain unresolved instead
+  of silently claiming that every namespace was read. Use the existing qualified
+  container corpus survey to inspect those alternatives.
 - `plugins` distinguishes file-only, example-only and scene-command use. Name
   implementation availability and exact verified identity are separate fields;
   an implemented but unverified body appears in `unverifiedImplementations`.

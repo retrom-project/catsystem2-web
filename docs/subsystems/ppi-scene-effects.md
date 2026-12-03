@@ -66,10 +66,84 @@ lifetime and copy the leader's current position. Its Init mode can leave all
 groups inactive; that original path remains inactive. Restart direction and
 initial path state are deliberately distinct and checked against owned records.
 
+`a_light` samples an initial position around a fixed centre, derives the colour
+gradient from its distance and reuses a slow rising/fading cycle. It activates
+two more particles per callback. Centre and size are captured by Init, while
+each recycle regenerates the original colour and depth without touching its
+unused private spline storage.
+
+`s_arrow` moves an oriented leader between Init-supplied endpoints and emits
+small shrinking four-point spline trails. It preserves the original atlas
+quadrants, random early exit from emission, shared activation counter and the
+leader-spin field written during emission. The fixed absolute 60-frame second
+phase boundary is retained even when travel time differs.
+
+`swordspark` uses private positions and Euler angles to transform each quad in
+three dimensions, then derives vertex brightness from the transformed normal.
+It reuses the reviewed mesh matrix arithmetic, with separately retained XYZ
+accumulation orders for its own vertex callback. The original phase-dependent
+movement, angular speed, atlas and alpha-byte rules are checked together with all
+180 owned bytes, including the complete matrix and template quad.
+
+`rolling` fades groups in, rolls them between staggered Init endpoints and fades
+them out. It emits one shrinking spline follower per movement callback, updating
+the leader's spin rather than the follower's spin as in the original. Its real
+script obtains endpoints from the model owner; differential fixtures state that
+dynamic position input explicitly instead of claiming a captured story state.
+
+`rising4` continuously spins one leader and reuses shrinking spline followers.
+Its original Init path has no automatic phase-zero travel transition, even when
+endpoint or wait registers are supplied. This differs from `rising3` and is
+preserved. Original comparisons cover that naturally reachable phase-zero path
+and follower lifetimes; they do not claim a naturally entered travel branch.
+
+`a_wind` samples a frozen line, builds directed random spline walks and emits
+oriented segments between successive leader positions. Group activation and the
+sixty-frame segment lifecycle retain their separate RNG and timing rules.
+Differential checks include the full owned instance settings, initial line and
+activation state, in addition to every meaningful private curve field. Vertical
+modes, frozen Init settings, reset and fresh runtime continuation are covered.
+
+`hadou` emits staggered expanding rings with fade-in, fade-out, pause and recycle.
+It retains the original callback counter, minimum scale, attachment offset and
+forty-callback follower opacity. Followers become invisible without becoming
+reusable until the group resets; that lifecycle is preserved.
+
+`concent` (also shipped under `concent_o` with identical bytes) builds inward
+paths from a rectangular spawn area and emits oriented segments. A module-owned
+activation counter and both engine RNG streams survive checkpoints and restarts.
+The travel duration and spawn region remain live register inputs at recycle.
+The independently qualified `concent_captured` body captures its settings in
+Init, adds a scale register and a fixed depth of 500, and retains a floating
+cutoff without the older body’s rounding callback. Each original identity selects
+its own definition and module state through the registry; the lifecycle never
+looks at a hash or game profile.
+
+`createsquare` fades a fixed quarter-atlas quad through a captured three-dimensional
+transform. Its staggered module counter, both fade boundaries and complete private
+matrix/quad state are checked against the original. The second fade retains the
+original absolute timer because the transition does not reset its mark.
+
+`a_spark` uses a captured line and directed spline walks, with independently
+randomised green vertex channels, three atlas cells and optional initial prewarm.
+Its native allocator creates only leaders and ignores the first register; the
+unreachable follower branches are not treated as an enabled feature. Recycled
+shorter paths retain unused prior point storage, while the active point count
+continues to bound evaluation. Tests compare this storage and every owned path,
+line, settings and activation field through naturally reached recycle stages.
+
+`spark2` independently captures its line, scale, clamped stage durations,
+activation interval/increment, blend mode and three angular velocity ranges.
+It uses four atlas cells and the same bounded directed-walk mathematics, with
+its own tangent magnitude, prewarm phase/mark rules and rotation updates.
+Original tests include both real 800/1600-particle command shapes and all three
+angular axes. Complete private path, angular, instance and RNG state survive
+fresh runtime continuation; the naturally allocated particles are all leaders.
+
 The private original fixtures are optional for normal tests. To run the lifecycle
 comparison, set `CATSYSTEM2_PPI_SCENE_FIXTURES` to a directory containing
 `<sha256>.ppi` files, then run
-`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs tests/ppi-exprode.test.mjs tests/ppi-prism.test.mjs`.
+`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs tests/ppi-exprode.test.mjs tests/ppi-prism.test.mjs tests/ppi-a-light.test.mjs tests/ppi-s-arrow.test.mjs tests/ppi-swordspark.test.mjs tests/ppi-rolling.test.mjs tests/ppi-rising4.test.mjs tests/ppi-a-wind.test.mjs tests/ppi-hadou.test.mjs tests/ppi-concent.test.mjs tests/ppi-createsquare.test.mjs tests/ppi-a-spark.test.mjs tests/ppi-spark2.test.mjs`.
 The test verifies the fixture digest before executing it in the oracle. It checks
 public particle records, owned per-particle state, host callback counts, RNG state,
 checkpoint continuation, stop/restart and release. Scenarios include the real
