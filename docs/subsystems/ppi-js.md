@@ -41,11 +41,19 @@ heap. A restore in a fresh registry warns about an unverified identity once.
 The current checkpoint contract is edited in place; there are no old readers
 or development snapshot migrations.
 
-Identity handling is diagnostic. The basename selects an implementation; the
-small verified list records name, PPI version and SHA-256. Other versions or
-hashes produce one console warning and use the same implementation. A bounded,
+The basename selects the default implementation. The small verified list records
+name, PPI version and SHA-256, with an optional stable `variant` key for a proved
+behavioral difference. That complete identity selects the definition's matching
+`variants` entry; a version number alone cannot select a variant. Algorithms do
+not inspect file hashes. Other versions or hashes produce one console warning
+and use the default implementation. A bounded,
 best-effort file read recognizes the export3 constant for diagnostics; unfamiliar
 or truncated version data reports `unknown` and still continues a known name.
+Verified variants have separate module statics and the same Exec-before-Init
+guard. Default module keys remain the basename. Fresh restore selects the current
+proved definition from the saved identity, reads shared data through the saved
+module key and runs neither construct nor Init. Variant keys are implementation
+metadata, not extra supported file basenames or a new checkpoint format.
 This never maps an executable, resolves imports, runs initialization or validates
 a complete component/format contract. Missing implementations fail explicitly,
 including their name, observed version and digest. Unregistered engine/native

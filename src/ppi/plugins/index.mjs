@@ -35,14 +35,19 @@ const definitions = {
 
 // The original constructors leave the private particle array absent until Init.
 // Reloading an already-active task can call Exec before an explicit start.
-export const PPI_IMPLEMENTATIONS = Object.fromEntries(
-  Object.entries(definitions).map(([name, definition]) => [
-    name,
-    {
-      ...definition,
-      exec(instance) {
-        if (instance.state.particles) definition.exec(instance);
-      },
+function guarded(definition) {
+  return {
+    ...definition,
+    ...(definition.variants && {
+      variants: Object.fromEntries(
+        Object.entries(definition.variants).map(([key, variant]) => [key, guarded(variant)]),
+      ),
+    }),
+    exec(instance) {
+      if (instance.state.particles) definition.exec(instance);
     },
-  ]),
+  };
+}
+export const PPI_IMPLEMENTATIONS = Object.fromEntries(
+  Object.entries(definitions).map(([name, definition]) => [name, guarded(definition)]),
 );
