@@ -255,3 +255,131 @@ export const warukira = {
     }
   },
 };
+
+function flowerAtlas(p, column, row) {
+  for (const [n, vertex] of p.vertices.entries()) {
+    vertex.u = f(column + (n % 2) * 0.5);
+    vertex.v = f(row + (n < 2 ? 0 : 0.5));
+  }
+}
+function flowerOpacity(p, value) {
+  const a = integer(value) & 255;
+  for (const vertex of p.vertices) vertex.color = ((vertex.color & 0xffffff) | (a << 24)) >>> 0;
+}
+function resetFlower(instance, index) {
+  const s = instance.state,
+    h = instance.host,
+    v = s.particles[index],
+    p = instance.particle(index),
+    tile = h.rand() % 3;
+  p.base.x = f(instance.parameters.width * 0.5);
+  p.base.y = f(instance.parameters.height * 0.5);
+  flowerAtlas(p, tile === 1 ? 0.5 : 0, tile === 2 ? 0.5 : 0);
+  v.size = f(f(h.frand() * s.size) + f(s.size * 0.5));
+  p.scale.set([0, 0, 1]);
+  const sign = h.rand() & 1 ? 1 : -1;
+  p.rot.set([0, 0, f(f(f(f(h.frand()) * 0.5) + 0.5) * sign)]);
+  alpha(p, 0);
+  let x = f(h.frand() - 0.5),
+    y = f(h.frand() - 0.5);
+  const length = f(Math.sqrt(f(f(f(y * y) + f(x * x)) + 0)));
+  if (length > 0) {
+    x = f(x / length);
+    y = f(y / length);
+  }
+  const factorX = f(f(f(h.frand()) * f(1 - s.inner[0])) + s.inner[0]),
+    factorY = f(f(f(h.frand()) * f(1 - s.inner[1])) + s.inner[1]);
+  v.pos = [
+    f(f(f(s.extent[0] * x) * factorX) + s.anchor[0]),
+    f(f(f(s.extent[1] * y) * factorY) + s.anchor[1]),
+    f(v.size + 0),
+  ];
+  p.pos.set(v.pos);
+  v.tick = 0;
+  v.mark = 0;
+  v.mode = 0;
+}
+export const ohanaburst = {
+  name: 'ohanaburst-js',
+  apiVersion: 0x20001,
+  init(instance) {
+    const s = instance.state,
+      r = instance.parameters.values;
+    s.anchor = [r[0], r[1]];
+    s.size = f(r[2] / 100);
+    s.extent = [r[3], r[4]];
+    s.inner = [f(r[5] / 100), f(r[6] / 100)];
+    s.durations = Array.from({ length: 5 }, (_, n) => r[n + 7]);
+    s.active = 0;
+    s.particles = Array.from({ length: instance.count }, () => ({}));
+    for (let n = 0; n < instance.count; n++) resetFlower(instance, n);
+  },
+  exec(instance) {
+    const s = instance.state,
+      h = instance.host,
+      step = delta(instance),
+      offset = anchorOffset(instance);
+    if ((h.rand() & 1) === 0) s.active++;
+    s.active = Math.min(s.active, instance.count);
+    for (let n = 0; n < s.active; n++) {
+      const p = instance.particle(n),
+        v = s.particles[n],
+        e = f((v.tick - v.mark) | 0),
+        size = v.size,
+        d = s.durations;
+      if (v.mode < 5) {
+        p.pos.set(v.pos);
+        switch (v.mode) {
+          case 0:
+            p.scale.x = p.scale.y = h.LinearInt(0, f(size * f(1.3)), 0, d[0], f(v.tick));
+            p.scale.z = 1;
+            flowerOpacity(p, h.LinearInt(0, 255, 0, d[0], f(v.tick)));
+            if (f(v.tick) > d[0]) {
+              v.mode = 1;
+              v.mark = v.tick;
+            }
+            break;
+          case 1:
+            p.rot.z = f(p.rot.z + f(0.1));
+            p.scale.x = p.scale.y = h.LinearInt(f(size * f(1.3)), size, 0, d[1], e);
+            p.scale.z = 1;
+            if (e > d[1]) {
+              v.mode = 2;
+              v.mark = v.tick;
+            }
+            break;
+          case 2:
+            if (e > d[2]) {
+              flowerAtlas(p, 0.5, 0.5);
+              flowerOpacity(p, 0);
+              v.mode = 3;
+              v.mark = v.tick;
+            }
+            break;
+          case 3:
+            p.scale.x = p.scale.y = h.LinearInt(f(size * f(0.8)), f(size * f(1.2)), 0, d[3], e);
+            p.scale.z = 1;
+            flowerOpacity(p, h.LinearInt(0, 255, 0, d[3], e));
+            if (e > d[3]) {
+              v.mode = 4;
+              v.mark = v.tick;
+            }
+            break;
+          case 4:
+            p.rot.z = f(p.rot.z + f(0.05));
+            p.scale.x = p.scale.y = h.LinearInt(f(size * f(1.2)), f(size * f(0.1)), 0, d[4], e);
+            p.scale.z = 1;
+            flowerOpacity(p, h.LinearInt(170, 0, 0, d[4], e));
+            if (e > d[4]) {
+              v.mode = 5;
+              v.mark = v.tick;
+            }
+            break;
+        }
+      } else resetFlower(instance, n);
+      p.pos.x = f(p.pos.x + offset[0]);
+      p.pos.y = f(p.pos.y + offset[1]);
+      v.tick = (v.tick + step) | 0;
+    }
+  },
+};

@@ -8,7 +8,7 @@ import { blur } from './blur.mjs';
 import { dash } from './dash.mjs';
 import { em_note } from './emote-note.mjs';
 import { em_notice, em_common, em_suprise, em_dis, em_exclamation } from './emote-comic.mjs';
-import { asease, em_oko, warukira } from './emote-bursts.mjs';
+import { asease, em_oko, warukira, ohanaburst } from './emote-bursts.mjs';
 import { em_down, em_silent } from './emote-streaks.mjs';
 import { em_sigh, em_kyupin, kirakira } from './emote-trails.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
@@ -17,6 +17,7 @@ const definitions = {
   asease,
   em_oko,
   warukira,
+  ohanaburst,
   em_down,
   em_silent,
   em_sigh,
