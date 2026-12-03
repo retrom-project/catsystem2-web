@@ -8,6 +8,9 @@ import { PPI_IMPLEMENTATIONS } from '../src/ppi/plugins/index.mjs';
 import { VERIFIED_PPI_VERSIONS } from '../src/ppi/verified-versions.mjs';
 
 const root = process.env.CATSYSTEM2_PPI_SCENE_FIXTURES;
+const numeric = JSON.parse(
+  await readFile(new URL('./fixtures/ppi-numeric-golden.json', import.meta.url)),
+);
 for (const [name, count, registers, exits = false] of [
   ['modify', 200, [40, 70, 30]],
   ['hanabi', 600, [640, 360, 250, 5, 800, 0, 15]],
@@ -20,6 +23,18 @@ for (const [name, count, registers, exits = false] of [
   ['dust', 30, [640, 360, 30, 100]],
   ['matrix_rain', 500, [640, 360, 100, 20, 40, 10, 1000, 500, 0, 0, 0, 0, 0]],
   ['matrix_snow', 400, [640, 360, 10, 10, 4, 2, 2000, 2000, 0, 0, 0, 0, 0]],
+  ['ice', 400, [2, 1000, 2, 1, 1, -500, 0]],
+  ['ice2', 400, [2, 1000, 2, 1, 1, -500, 200]],
+  ['bang2', 400, [1080, 230, 25, 40, 50, 0, 20, 100, 300]],
+  ['photon', 75, [1, 505, 355, 800, 600, 300, 30, 30, 5, 60, 1, 1, 1]],
+  ['a_photon', 75, [1, 505, 355, 800, 600, 300, 30, 30, 5, 60, 1, 1, 1]],
+  ['exprode', 50, [640, 300, 100, 50, 5, 20, 15]],
+  ['prism', 200, [1, 1600, 1, 0]],
+  ...numeric.plugins.map((plugin) => [
+    plugin.name,
+    plugin.schedules[0].options.count,
+    plugin.schedules[0].options.registers,
+  ]),
   ['spark', 300, [130, 640, 880, 200, 2, 0]],
   ['spark_ex', 600, [500, 640, 720, 900, 4]],
   ['ring', 20, [5, 640, 360, 1, 500, 5, 1, 25]],

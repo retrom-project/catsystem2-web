@@ -116,6 +116,12 @@ the warning policy.
 | paper                       | Coloured falling paths, grouped fading trails and a separate module CRT random stream          |
 | sakura                      | Random-length atlas petal paths, rotating leaders and shrinking depth-ordered trails           |
 | star                        | Seven fan paths, reusable atlas tails, randomized opacity and finite private retirement        |
+| dust                        | Finite rise/fall paths, biased atlas selection and retained completed records                  |
+| matrix_rain / matrix_snow   | Layered scalar mesh transforms, warm emission, spin and depth recycling                        |
+| ice / ice2                  | Grouped random paths, independent CRT stream, flash stages and distinct opacity policies       |
+| bang2 / photon / a_photon   | Radial velocity phases or ellipsoid-to-centre paths and cached activation                      |
+| exprode / prism             | Animated cloud stages or line groups with recycled followers                                   |
+| numeric story effects       | Reviewed atlas meshes, fan/envelope trails, radial/wandering emission and lit moving boxes     |
 | fall_spark                  | Additive falling paths, per-vertex tints and short shrinking trails                            |
 | filmnoise                   | Flicker, scratch and noise record groups                                                       |
 | rain                        | Atlas selection, warm start, emission, velocity and lifetime                                   |

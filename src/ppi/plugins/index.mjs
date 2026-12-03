@@ -4,6 +4,11 @@ import { happy } from './happy.mjs';
 import { paper } from './paper.mjs';
 import { sakura } from './sakura.mjs';
 import { fall_spark } from './fall-spark.mjs';
+import { ice, ice2 } from './ice.mjs';
+import { bang2 } from './bang2.mjs';
+import { photon } from './photon.mjs';
+import { exprode } from './exprode.mjs';
+import { prism } from './prism.mjs';
 import { star } from './star.mjs';
 import { dust } from './dust.mjs';
 import { matrix_rain, matrix_snow } from './matrix-precipitation.mjs';
@@ -47,6 +52,13 @@ const definitions = {
   fall_spark,
   dust,
   star,
+  ice,
+  ice2,
+  bang2,
+  photon,
+  a_photon: photon,
+  exprode,
+  prism,
   matrix_rain,
   matrix_snow,
   spark,

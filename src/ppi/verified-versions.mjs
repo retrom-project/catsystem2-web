@@ -4,6 +4,42 @@
 // against the raw image and existing NativePluginModule getter by the tests.
 export const VERIFIED_PPI_VERSIONS = Object.freeze([
   {
+    name: 'ice',
+    version: 0x20001,
+    sha256: '3af77041d4c053d13c3b28cf342972ff06c187de721bfb13ec00c188cb532acf',
+  },
+  {
+    name: 'ice2',
+    version: 0x20001,
+    sha256: '8abc13c57199383dcb95b8eb7599c2d0b722881eceb9577ab4b4507cdd9024e8',
+  },
+  {
+    name: 'bang2',
+    version: 0x20001,
+    sha256: '9bbce135f74477cc287127ad41031922be36c64dae7622941e0d47e76a4731b8',
+  },
+  {
+    name: 'photon',
+    version: 0x20001,
+    sha256: '0c5f361cff47927384a8d1c8eb8f322dd60510963d9962e06afb74b1bdb38e14',
+  },
+  {
+    name: 'a_photon',
+    version: 0x20001,
+    sha256: '0c5f361cff47927384a8d1c8eb8f322dd60510963d9962e06afb74b1bdb38e14',
+  },
+  {
+    name: 'exprode',
+    version: 0x20001,
+    sha256: 'b91ed75154730c2807b8d8d42ec37f9a5674d7e34bbc0e7bd9fd83c756b3fb4b',
+  },
+  {
+    name: 'prism',
+    version: 0x20001,
+    sha256: 'a52b9e01131618b990865f9b9ef9ca20b871435bfbe4b7aed774c4385748cf95',
+  },
+
+  {
     name: 'star',
     version: 0x20001,
     sha256: 'd05283f4aaa1966976f787f87289613787463d959f1dcefb7655a5cf44144561',
