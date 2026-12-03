@@ -312,4 +312,14 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     version: 131074,
     sha256: 'bddb1bf517e00dd04625b2f312eb3b7a085b51f65342e710e37348dc5d5ec5d4',
   },
+  {
+    name: 'digi',
+    version: 131074,
+    sha256: 'e2a6044a983c3074dd75bb8fe2bd0884f2d7e6b691524adbb4e4812be86850cc',
+  },
+  {
+    name: 'digiring',
+    version: 131074,
+    sha256: '418b15c6971f19ee8abeabc7870b3347609ee694b0b0f9b7a4ef382400e0a3cb',
+  },
 ]);
