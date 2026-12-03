@@ -184,22 +184,22 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
   },
   {
     name: 'ring',
-    version: 131073,
+    version: 131074,
     sha256: '1bab19a92effece581e665a6a39c338a3829c070d10d18d3905dda7a23925a3a',
   },
   {
     name: 'wc_mirror',
-    version: 131073,
+    version: 131074,
     sha256: 'd0d41a95f6a7eaf2f9fd470867ed14a87f162b8c8e0ac32f7ea33ae5fde20726',
   },
   {
     name: 'wc_prism',
-    version: 131073,
+    version: 131074,
     sha256: '8b8bbe1635eb4993cbe24c280586a187fd50946b5a3c5be8e7d4abd9482ef1a4',
   },
   {
     name: 'wc_thunder',
-    version: 131073,
+    version: 131074,
     sha256: 'd27cab387eeb841b122f2a99870b87ed05aa465d4dddf68cb8d3a10328a06e71',
   },
   {
@@ -209,7 +209,7 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
   },
   {
     name: 'wc_aoi',
-    version: 131073,
+    version: 131074,
     sha256: '1bab19a92effece581e665a6a39c338a3829c070d10d18d3905dda7a23925a3a',
   },
   {
@@ -229,12 +229,12 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
   },
   {
     name: 'wc_slash',
-    version: 131073,
+    version: 131074,
     sha256: '567d5cf7e75b897451cb085187da24b98f6150f3da755d5e952b293beec5bc0f',
   },
   {
     name: 'wc_steam',
-    version: 131073,
+    version: 131074,
     sha256: '5265655bec679ebf7e6537b93e44ff52d3aa7f3a147e80318fb036c21862a334',
   },
   {
@@ -271,5 +271,20 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     name: 's_040103',
     version: 131073,
     sha256: 'edfeadddb51cfa123a75010ad601eacdb68630cde36bb67fa9c60653d452ba0e',
+  },
+  {
+    name: 's_080107',
+    version: 131073,
+    sha256: 'cf89ee777749a2c2283fda0de8f2c17b00c6c0f14d322fc2bb48c5d60890c989',
+  },
+  {
+    name: 's_020402',
+    version: 131073,
+    sha256: '8b0d66e708a5d55dafd409837f7b75b08e888a38282fcf7f65ed050ab2d6df7d',
+  },
+  {
+    name: 'a_080102',
+    version: 131073,
+    sha256: '495af92e38378bc20c094cf2e05163c0d133a2c71180f05d13940a94106f0ea2',
   },
 ]);

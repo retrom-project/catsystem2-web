@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { PPIRegistry } from '../src/ppi/plugin-identity.mjs';
+import { VERIFIED_PPI_VERSIONS } from '../src/ppi/verified-versions.mjs';
 import { em_double_21 } from '../src/ppi/plugins/emote-symbols.mjs';
 import { JSPluginRuntime } from '../src/ppi/js-runtime.mjs';
 import { nativeParticleFixture } from './fixtures/ppi-native-fixture.mjs';
@@ -18,6 +19,14 @@ const goldens = await Promise.all(
     ),
   ),
   hash = (x) => createHash('sha256').update(x).digest('hex');
+test('verified identities retain the original ordinal3 version independently of the JS host API', () => {
+  for (const plugin of goldens.flatMap((golden) => golden.plugins)) {
+    const entries = VERIFIED_PPI_VERSIONS.filter((entry) => entry.sha256 === plugin.originalSHA256);
+    assert.ok(entries.length, plugin.name + ' original identity is registered');
+    for (const entry of entries)
+      assert.equal(entry.version, plugin.version, entry.name + ' original ordinal3');
+  }
+});
 for (const plugin of goldens.flatMap((golden) => golden.plugins))
   for (const schedule of plugin.schedules)
     test(`PPI original CW0x${plugin.floatingPointControl.toString(16)} output ${plugin.name}/${schedule.name}`, async () => {

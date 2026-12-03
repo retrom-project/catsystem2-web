@@ -28,6 +28,8 @@ import { s_040102 } from './numeric-paths.mjs';
 import { o_150102 } from './numeric-trails.mjs';
 import { s_040101, erase } from './numeric-envelopes.mjs';
 import { s_040103 } from './numeric-fan.mjs';
+import { s_080107, s_020402 } from './numeric-wander.mjs';
+import { a_080102 } from './numeric-radial.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
   rain,
@@ -62,6 +64,9 @@ const definitions = {
   o_150102,
   s_040101,
   s_040103,
+  s_080107,
+  s_020402,
+  a_080102,
   erase,
   filmnoise,
   em_note,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { f, integer, delta, alpha, opacity, uv } from './common.mjs';
 import { spline, clearSpline, addPoint, prepareSpline, sampleSpline } from './spline.mjs';
+import { appendWander } from './path-wander.mjs';
 function normalize(v) {
   const length = f(Math.sqrt(f(f(f(v[1] * v[1]) + f(v[0] * v[0])) + f(v[2] * v[2]))));
   return length > 0 ? v.map((x) => f(x / length)) : v;
@@ -38,29 +39,7 @@ function reset(instance, index, atlas) {
     previous = direction.map((x, k) => f(p.pos[k] + f(distance * x)));
   addPoint(v.path, previous);
   direction = normalize(previous.map((x, k) => f(x - p.pos[k])));
-  const negative = h.Deg2Rad(-20),
-    positive = h.Deg2Rad(20),
-    minus = [
-      f(f(h.cos(negative) * direction[0]) - f(h.sin(negative) * direction[1])),
-      f(f(h.sin(negative) * direction[0]) + f(h.cos(negative) * direction[1])),
-    ],
-    plus = [
-      f(f(h.cos(positive) * direction[0]) - f(h.sin(positive) * direction[1])),
-      f(f(h.sin(positive) * direction[0]) + f(h.cos(positive) * direction[1])),
-    ];
-  for (let k = 0; k < 4; k++) {
-    const widthX = h.sqrt(h.pow(f(plus[0] - minus[0]), 2)),
-      widthY = h.sqrt(h.pow(f(plus[1] - minus[1]), 2));
-    const nextDirection = normalize([
-      f(direction[0] + f(f(h.frand() * widthX) - f(widthX * 0.5))),
-      f(f(f(h.frand() * widthY) - f(widthY * 0.5)) + direction[1]),
-      0,
-    ]);
-    distance = f(f(h.frand() * s.distance) + s.distance);
-    previous = nextDirection.map((x, a) => f(f(distance * x) + previous[a]));
-    addPoint(v.path, previous);
-    if (h.rand() % 15 === 0) break;
-  }
+  appendWander(h, v.path, previous, direction, s.distance, 20);
   prepareSpline(v.path, f((s.durations[0] + s.durations[1] + s.durations[2]) | 0), s.tangent);
 }
 function envelope(atlas) {
