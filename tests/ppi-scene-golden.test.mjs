@@ -19,6 +19,7 @@ import { prism } from '../src/ppi/plugins/prism.mjs';
 import { a_light } from '../src/ppi/plugins/a-light.mjs';
 import { s_arrow } from '../src/ppi/plugins/s-arrow.mjs';
 import { swordspark } from '../src/ppi/plugins/swordspark.mjs';
+import { rolling } from '../src/ppi/plugins/rolling.mjs';
 import { nativeParticleFixture } from './fixtures/ppi-native-fixture.mjs';
 
 const golden = JSON.parse(
@@ -40,6 +41,7 @@ const implementations = {
   a_light,
   s_arrow,
   swordspark,
+  rolling,
 };
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 for (const row of golden.rows) {
