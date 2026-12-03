@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import { transitionalExe } from '../web/transitional-entry.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -6,11 +7,12 @@ import { NativeEngineProcess } from '../oracle/engine-process.mjs';
 import { NativeObjects } from '../src/native/objects.mjs';
 import { NativeHandles } from '../src/native/handles.mjs';
 import { installNativeGraphics } from '../src/native/graphics.mjs';
-import { NativePlaneMovies } from '../src/native/plane-movie-session.mjs';
 import { installNativeM2, NativeM2Task } from '../oracle/m2-original.mjs';
 import { NativeScreenEffectRenderer } from '../src/native/screen-effect-render.mjs';
 import { initialMotionObject } from '../src/motion/abi.mjs';
 import { NativeDataBuffers } from '../oracle/data-buffer.mjs';
+import { installNativeTaskMemory } from '../oracle/task-memory.mjs';
+import { NativeGraphicsPlatform } from '../oracle/graphics-consumer-projection.mjs';
 import { installNativeBitmapMemory } from '../src/native/bitmap-memory.mjs';
 import { FESPlayer } from '../src/fes/player.mjs';
 import { ImageStore } from '../src/formats/hg3.mjs';
@@ -89,14 +91,20 @@ async function sdkWorld(bytes) {
       return this.engine.features.get(name) || factories.get(name)(this.engine, this);
     },
   };
+  world.transitionalExe = transitionalExe;
   world.engine = await NativeEngineProcess.open({ profile: world.profile, bytes });
+  world.nativeEngine = world.engine;
   world.registerNativeFeature(
     'data-buffers',
     (engine) => new NativeDataBuffers(engine, { handles: world.runtime.handles }),
   );
-  world.planeMovies = new NativePlaneMovies(world);
   installNativeGraphics(world);
   installNativeBitmapMemory(world);
+  installNativeTaskMemory(world);
+  world.registerNativeFeature(
+    'graphics-platform',
+    (engine) => new NativeGraphicsPlatform(engine, world),
+  );
   installNativeM2(world);
   world.objects.register(34, () => ({ message() {}, snapshot: () => ({}), restore() {} }));
   world.player = new FESPlayer(game, world.images);

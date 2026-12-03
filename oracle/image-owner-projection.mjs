@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import { nativeRectangleDefinitions } from '../src/native/windows-rectangles.mjs';
 // FES IMAGEEX refex retains 64-byte PE collections and independent wrappers.
 // JS owns image collections,
 // animation and composition. This projection is removed in phase 7.
@@ -27,6 +28,8 @@ export class NativeImageOwnerProjection {
     engine.refs.imageOwners ??= { pointers: new Set(), models: new Map() };
     this.releaseAddress = imageOwnerReleaseAddress(engine);
     this.internal = 0;
+    for (const [name, definition] of nativeRectangleDefinitions(this.process))
+      engine.registerWindows('USER32.dll', name, definition);
     engine.registerFeature('image-owner-projection', this);
   }
   get refs() {
