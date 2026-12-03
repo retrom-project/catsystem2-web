@@ -20,6 +20,8 @@ import { PPI_IMPLEMENTATIONS } from '../src/ppi/plugins/index.mjs';
 import { VERIFIED_PPI_VERSIONS } from '../src/ppi/verified-versions.mjs';
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const errorReason = (error) =>
+  error.message || `Decoder failed without a message (${error.name ?? typeof error})`;
 const controls = new Set(['stop', 'set', 'alpha', 'fade', 'blend', 'start', 'pause', 'disp']);
 const sampleSource = (name) => /(?:^|[/\\])sample[^/\\]*\.cst$/i.test(name);
 const literalName = (value) => Boolean(value) && !/[#$%{}()[\]]/.test(value);
@@ -178,7 +180,7 @@ export function inspectParticleCST(lines, source) {
       } else state.clear();
     } catch (error) {
       state.clear();
-      errors.push({ ...at, reason: error.message });
+      errors.push({ ...at, reason: errorReason(error) });
     }
   }
   return { sites, edges, dynamic, errors };
@@ -186,6 +188,24 @@ export function inspectParticleCST(lines, source) {
 
 function hitInfo(hit) {
   return hit ? { path: hit.path, offset: hit.offset, size: hit.size } : null;
+}
+function kcsContainer(game, path) {
+  const normalize = (value) => value.replaceAll('\\', '/').toLowerCase(),
+    source = normalize(path),
+    roles = new Set();
+  for (const entry of game.nativeResources?.entries ?? []) {
+    if (!['kcs', 'mot', 'ptcl'].includes(entry.name.toLowerCase())) continue;
+    const archive = normalize(entry.archive),
+      directory = normalize(entry.directory);
+    if ((archive && source === archive) || (directory && source.startsWith(`${directory}/`)))
+      roles.add(entry.name.toLowerCase());
+  }
+  if (roles.size === 1)
+    return { container: `${[...roles][0]}.int`, basis: 'unique-startup-mount-role' };
+  // A global update archive can replace all three namespaces. Its physical
+  // filename does not identify the caller, even when it contains main scripts.
+  if (roles.size > 1) return { container: '', basis: 'ambiguous-startup-mount-role' };
+  return { container: path, basis: 'physical-container-name' };
 }
 async function resource(game, name, kind) {
   if (kind === 'ppi' && game.nativeResources && game.readLoose) {
@@ -254,7 +274,7 @@ export async function surveyPPIUsage(
         verified: verified.some((row) => row.name === key && row.sha256 === sha256),
       });
     } catch (error) {
-      result.errors.push({ source: name, reason: error.message });
+      result.errors.push({ source: name, reason: errorReason(error) });
     }
   }
   for (const kind of ['cst', 'fes', 'h', 'kcs'])
@@ -279,7 +299,8 @@ export async function surveyPPIUsage(
         } else if (kind === 'fes' || kind === 'h')
           texts.set(name.toLowerCase(), await readFES(loaded.bytes));
         else {
-          const inspection = await inspectKCS(loaded.bytes, loaded.source?.path ?? name),
+          const namespace = kcsContainer(game, loaded.source?.path ?? name),
+            inspection = await inspectKCS(loaded.bytes, namespace.container),
             table = inspection.table;
           for (const call of inspection.calls) {
             const semantic = abi.tables[table]?.entries[call.id]?.name;
@@ -308,9 +329,10 @@ export async function surveyPPIUsage(
               calls: inspection.calls.length,
             });
           script.table = table;
+          script.tableBasis = namespace.basis;
         }
       } catch (error) {
-        result.errors.push({ source: name, reason: error.message });
+        result.errors.push({ source: name, reason: errorReason(error) });
       }
     }
   const scenes = new Set(result.scripts.filter((s) => s.kind === 'cst').map((s) => stem(s.name)));
@@ -337,7 +359,9 @@ export async function surveyPPIUsage(
         for (const [position, raw] of rows.entries()) {
           const body = commandBody(replaceFESMacros(raw, macros));
           if (!/^(?:particle3|strvar)\s/i.test(body)) continue;
-          const tokens = words(body);
+          // FES strvar owns a raw string tail, not CST's balanced parameter
+          // grammar. Only an exact bare scene assignment contributes an edge.
+          const tokens = body.split(/\s+/);
           if (tokens[0]?.toLowerCase() === 'particle3')
             result.unresolved.push({
               source: name,
@@ -347,7 +371,11 @@ export async function surveyPPIUsage(
               body,
               reason: 'Expanded FES command requires a proved external command receiver',
             });
-          if (tokens[0]?.toLowerCase() === 'strvar' && scenes.has(stem(tokens[2] ?? '')))
+          if (
+            tokens[0]?.toLowerCase() === 'strvar' &&
+            tokens.length === 3 &&
+            scenes.has(stem(tokens[2] ?? ''))
+          )
             result.roots.push({
               source: name,
               block,
@@ -357,7 +385,7 @@ export async function surveyPPIUsage(
             });
         }
     } catch (error) {
-      result.errors.push({ source: name, reason: error.message });
+      result.errors.push({ source: name, reason: errorReason(error) });
     }
   }
   const reachable = new Set(result.roots.map((root) => stem(root.target)));

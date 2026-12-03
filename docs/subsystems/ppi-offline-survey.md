@@ -26,7 +26,9 @@ The report keeps separate evidence levels:
 - FES includes and macros expand through the existing parser. A resulting
   `particle3` row is a forwarding candidate until its external receiver is proved.
   KCS native loader definitions and string-pool mentions are references, not
-  game-use counts. Unknown KCS namespaces and decode errors remain visible.
+  game-use counts. A unique startup mount role can establish a custom KCS
+  container's namespace. Global patch archives and ambiguous mounts still need
+  caller evidence; unknown namespaces and decode errors remain visible.
 - `plugins` distinguishes file-only, example-only and scene-command use. Name
   implementation availability and exact verified identity are separate fields;
   an implemented but unverified body appears in `unverifiedImplementations`.

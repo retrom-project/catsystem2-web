@@ -35,10 +35,41 @@ duration times 0.55 for `spark_ex`. They share an implementation while retaining
 separate names and original identities. Their native activation counter consumes
 RNG and persists across callbacks, although it does not bound the particle loop.
 
+`ice` and `ice2` build downward random spline walks with a module-owned CRT
+stream for each first segment and the engine MT streams for later segments.
+Groups activate gradually and can restart after fading. Followers retain the
+original larger scale and copy their leader's position. `ice` has three extra
+flash/fade stages and an optional additive blend; `ice2` uses its seventh
+register as the initial opacity and skips those stages. These differences are
+selected by the independently registered implementation, not by a filename
+test in the lifecycle. Each variant retains its own original identity.
+
+`bang2` emits a radial burst with one full-velocity stage, a slower stage and a
+final fade. Motion and spin advance per callback while phase timing uses frame
+deltas. It retains the original quantised angle, alpha-byte wrapping, optional
+four-cell atlas, additive blend and strict transition boundaries.
+
+`photon` (also shipped as the identical `a_photon` DLL) fades particles in around
+an ellipsoid, follows a two-point path to the supplied centre and fades out.
+Initial parameters, activation batches and optional restart are retained in the
+checkpoint. Allocated followers remain untouched, as in the original callback.
+Later register changes do not replace the settings captured by Init.
+
+`exprode` animates a five-by-five cloud atlas across fade-in, drift and shrinking
+rise/fade stages. Its shared activation counter grows by ten per callback and
+persists across owners and restarts. The seven Init settings retain the original
+minimum stage durations, frozen values and callback-based rise.
+
+`prism` moves groups down a line with random sparkle opacity, an optional depth
+range and probabilistic restart. Followers reuse their original callback-based
+lifetime and copy the leader's current position. Its Init mode can leave all
+groups inactive; that original path remains inactive. Restart direction and
+initial path state are deliberately distinct and checked against owned records.
+
 The private original fixtures are optional for normal tests. To run the lifecycle
 comparison, set `CATSYSTEM2_PPI_SCENE_FIXTURES` to a directory containing
 `<sha256>.ppi` files, then run
-`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs`.
+`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs tests/ppi-exprode.test.mjs tests/ppi-prism.test.mjs`.
 The test verifies the fixture digest before executing it in the oracle. It checks
 public particle records, owned per-particle state, host callback counts, RNG state,
 checkpoint continuation, stop/restart and release. Scenarios include the real
@@ -60,7 +91,9 @@ thread precision: each capture hashes all particle record bytes and both full
 RNG streams, alongside host callback counts. The JS driver replays every callback
 between the captures and restores a fresh runtime midway. The original digest
 identifies the reference; the runtime receives only an independently authored
-identity fixture. These active-stage checks keep the ordinary JS test group
+identity fixture with the recorded original ordinal-3 version. This metadata is
+separate from the JS implementation's host API version; the original `rising3`
+and `spiral` export 2.0. These active-stage checks keep the ordinary JS test group
 sensitive to algorithm regressions even when private oracle tests are skipped.
 New differential cases can use `runPPIDifferential` with input schedules and an
 owned-field layout. The driver performs the same digest, public/private state,
