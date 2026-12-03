@@ -20,6 +20,7 @@ import { a_light } from '../src/ppi/plugins/a-light.mjs';
 import { s_arrow } from '../src/ppi/plugins/s-arrow.mjs';
 import { swordspark } from '../src/ppi/plugins/swordspark.mjs';
 import { rolling } from '../src/ppi/plugins/rolling.mjs';
+import { hadou } from '../src/ppi/plugins/hadou.mjs';
 import { a_wind } from '../src/ppi/plugins/a-wind.mjs';
 import { rising4 } from '../src/ppi/plugins/rising4.mjs';
 import { nativeParticleFixture } from './fixtures/ppi-native-fixture.mjs';
@@ -46,6 +47,7 @@ const implementations = {
   rolling,
   rising4,
   a_wind,
+  hadou,
 };
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 for (const row of golden.rows) {

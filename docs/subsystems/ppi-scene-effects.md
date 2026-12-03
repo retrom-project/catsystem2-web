@@ -101,10 +101,15 @@ Differential checks include the full owned instance settings, initial line and
 activation state, in addition to every meaningful private curve field. Vertical
 modes, frozen Init settings, reset and fresh runtime continuation are covered.
 
+`hadou` emits staggered expanding rings with fade-in, fade-out, pause and recycle.
+It retains the original callback counter, minimum scale, attachment offset and
+forty-callback follower opacity. Followers become invisible without becoming
+reusable until the group resets; that lifecycle is preserved.
+
 The private original fixtures are optional for normal tests. To run the lifecycle
 comparison, set `CATSYSTEM2_PPI_SCENE_FIXTURES` to a directory containing
 `<sha256>.ppi` files, then run
-`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs tests/ppi-exprode.test.mjs tests/ppi-prism.test.mjs tests/ppi-a-light.test.mjs tests/ppi-s-arrow.test.mjs tests/ppi-swordspark.test.mjs tests/ppi-rolling.test.mjs tests/ppi-rising4.test.mjs tests/ppi-a-wind.test.mjs`.
+`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs tests/ppi-exprode.test.mjs tests/ppi-prism.test.mjs tests/ppi-a-light.test.mjs tests/ppi-s-arrow.test.mjs tests/ppi-swordspark.test.mjs tests/ppi-rolling.test.mjs tests/ppi-rising4.test.mjs tests/ppi-a-wind.test.mjs tests/ppi-hadou.test.mjs`.
 The test verifies the fixture digest before executing it in the oracle. It checks
 public particle records, owned per-particle state, host callback counts, RNG state,
 checkpoint continuation, stop/restart and release. Scenarios include the real
