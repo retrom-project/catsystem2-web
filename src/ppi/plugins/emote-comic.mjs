@@ -193,3 +193,108 @@ export const em_common = {
     }
   },
 };
+
+function atlasQuarter(particle, column, flipX, flipY = false) {
+  for (const [index, vertex] of particle.vertices.entries()) {
+    vertex.u = f(column + ((index % 2 === 0) === flipX ? 0.5 : 0));
+    vertex.v = index < 2 === flipY ? 0.5 : 0;
+  }
+}
+
+export const em_dis = {
+  name: 'em-dis-js',
+  apiVersion: 0x20001,
+  init(instance) {
+    const state = instance.state,
+      values = instance.parameters.values;
+    state.anchor = [values[0], values[1]];
+    state.orientation = integer(values[2]) !== 0;
+    state.size = Math.max(f(0.001), f(values[3] / 100));
+    state.durations = Array.from({ length: 4 }, (_, n) => integer(values[n + 4]));
+    state.particles = Array.from({ length: instance.count }, (_, index) => {
+      const angle = f(state.orientation ? 0.7 : -0.7),
+        quantized = f(integer(f(angle * 1000)) / 1000),
+        direction = [f(Math.sin(quantized)), f(-f(Math.cos(quantized)))],
+        peak = direction.map((value, n) => f(f(f(value * state.size) * 50) + state.anchor[n])),
+        particle = instance.particle(index);
+      particle.base.x = f(instance.parameters.width * 0.5);
+      particle.base.y = f(instance.parameters.height * 0.5);
+      atlasQuarter(particle, index === 0 ? 0 : 0.5, state.orientation);
+      particle.pos.set([...state.anchor, 0]);
+      particle.scale.set([state.size, state.size, 1]);
+      alpha(particle, 0);
+      return { tick: 0, mark: 0, mode: 0, peak, held: [0, 0] };
+    });
+  },
+  exec(instance) {
+    const state = instance.state,
+      host = instance.host,
+      step = delta(instance),
+      offset = anchorOffset(instance);
+    for (let index = 0; index < instance.count; index++) {
+      const particle = instance.particle(index),
+        phase = state.particles[index],
+        elapsed = (phase.tick - phase.mark) | 0;
+      if (phase.mode === 0 || phase.mode === 1) {
+        const first = phase.mode === 0,
+          duration = f(state.durations[phase.mode]);
+        particle.pos.x = host.LinearInt(
+          first ? state.anchor[0] : phase.peak[0],
+          first ? phase.peak[0] : state.anchor[0],
+          0,
+          duration,
+          f(elapsed),
+        );
+        particle.pos.y = host.LinearInt(
+          first ? state.anchor[1] : phase.peak[1],
+          first ? phase.peak[1] : state.anchor[1],
+          0,
+          duration,
+          f(elapsed),
+        );
+        particle.scale.x = particle.scale.y = host.LinearInt(
+          first ? state.size : f(state.size * f(1.2)),
+          first ? f(state.size * f(1.2)) : state.size,
+          0,
+          duration,
+          f(elapsed),
+        );
+        alphaByte(
+          particle,
+          integer(host.LinearInt(first ? 0 : 190, first ? 190 : 255, 0, duration, f(elapsed))) &
+            255,
+        );
+        if (elapsed > state.durations[phase.mode]) {
+          phase.mode++;
+          phase.mark = phase.tick;
+        }
+      } else if (phase.mode === 2) {
+        phase.held = [...state.anchor];
+        if (index === 1) {
+          phase.held = state.anchor.map((value) => f(f(f(f(host.frand()) * 6) - 3) + value));
+          host.frand();
+          particle.rot.z = f(host.frand() * f(Math.PI * 2));
+          const flip = host.rand() & 3;
+          atlasQuarter(particle, 0.5, (flip & 1) !== 0, (flip & 2) !== 0);
+        }
+        particle.pos.x = phase.held[0];
+        particle.pos.y = phase.held[1];
+        phase.mode = 3;
+        phase.mark = phase.tick;
+      } else if (phase.mode === 3) {
+        particle.pos.x = phase.held[0];
+        particle.pos.y = phase.held[1];
+        if (elapsed > state.durations[3]) {
+          phase.mode = 2;
+          phase.mark = phase.tick;
+        }
+      } else {
+        particle.pos.x = state.anchor[0];
+        particle.pos.y = state.anchor[1];
+      }
+      particle.pos.x = f(particle.pos.x + offset[0]);
+      particle.pos.y = f(particle.pos.y + offset[1]);
+      phase.tick = (phase.tick + step) | 0;
+    }
+  },
+};
