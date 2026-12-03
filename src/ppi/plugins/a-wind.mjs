@@ -9,7 +9,7 @@ import {
   sampleSpline,
   normalize,
 } from './spline.mjs';
-import { trailGroups, trailOpacity, rotateTrailDirection } from './trail.mjs';
+import { trailGroups, trailOpacity, rotateTrailDirection, emitTrailSegment } from './trail.mjs';
 
 function reset(instance, group) {
   const { parameters, state, host } = instance,
@@ -68,33 +68,6 @@ function reset(instance, group) {
     for (const vertex of tail.vertices) vertex.color = 0xff1e1e;
   }
 }
-function emit(instance, group, n) {
-  const { state, host } = instance,
-    node = state.particles[group.head],
-    head = instance.particle(group.head),
-    tail = instance.particle(n),
-    direction = Array.from(head.pos, (value, axis) => f(value - node.previous[axis])),
-    length = host.sqrt(
-      f(
-        f(f(direction[0] * direction[0]) + f(direction[1] * direction[1])) +
-          f(direction[2] * direction[2]),
-      ),
-    );
-  tail.base.set(head.base);
-  tail.scale.set(head.scale);
-  if (length === 0) tail.pos.set(head.pos);
-  else {
-    const unit = [...direction];
-    host.VecNormalize(unit);
-    let angle = host.acos(f(f(f(unit[0] * 0) + unit[1]) + f(unit[2] * 0)));
-    if (f(f(f(direction[1] * 0) + direction[0]) + f(direction[2] * 0)) > 0) angle = f(-angle);
-    tail.rot.z = angle;
-    const distance = host.VecGetDistance(Array.from(head.pos), node.previous);
-    tail.pos.set(Array.from(head.pos, (value, axis) => f(f(node.previous[axis] + value) * 0.5)));
-    tail.scale.y = f(f(distance * f(0.7)) * tail.scale.y);
-  }
-  state.particles[n].phase = 1;
-}
 export const a_wind = {
   name: 'a-wind-js',
   apiVersion: 0x20001,
@@ -146,7 +119,7 @@ export const a_wind = {
         const n = group.tails.find((n) => !state.particles[n].phase);
         if (n !== undefined) {
           if (n === group.tails.at(-1)) node.emission = 2;
-          emit(instance, group, n);
+          emitTrailSegment(instance, group, n);
         }
       }
       for (const [index, n] of group.tails.entries()) {
