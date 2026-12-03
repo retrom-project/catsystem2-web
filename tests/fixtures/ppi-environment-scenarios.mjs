@@ -1,6 +1,54 @@
 // SPDX-License-Identifier: MPL-2.0
 const frames = (count) => Array.from({ length: count }, (_, frame) => ({ frame }));
 export const PPI_ENVIRONMENT_SCENARIOS = [
+  ...[0, 1].map((warm) => ({
+    name: 'fall_spark',
+    label: `resolved 605-particle scene shape, warm=${warm}`,
+    pluginSHA256: '287be05745459d69f5d93b41f1767cf4bca538a8d1025cb050c3d24aa33ac9ad',
+    options: { count: 605, width: 48, height: 48, registers: [5, 400, 25, 50, 5, warm, 1] },
+    actions: [
+      { frame: 0 },
+      { frame: 1 },
+      { frame: 100 },
+      { frame: 360 },
+      { frame: 400 },
+      { frame: 401 },
+      { frame: 402 },
+      { frame: 403 },
+      { stop: true },
+    ],
+  })),
+  {
+    name: 'fall_spark',
+    label: 'short grouped paths, six-callback tails, repeated Init and respawn',
+    pluginSHA256: '287be05745459d69f5d93b41f1767cf4bca538a8d1025cb050c3d24aa33ac9ad',
+    options: { count: 15, width: 31, height: 81, registers: [3, 20, 15, 60, 1, 1, 1] },
+    actions: [...frames(61), { stop: true }, { start: true }, { frame: 0 }, { frame: 3 }],
+  },
+  {
+    name: 'fall_spark',
+    label: 'finite completion, cached inputs and unsigned frame wrap',
+    pluginSHA256: '287be05745459d69f5d93b41f1767cf4bca538a8d1025cb050c3d24aa33ac9ad',
+    options: { count: 10, width: 32, height: 64, registers: [2, 5, 10, 60, 5, 0, 0] },
+    actions: [
+      { frame: 0 },
+      { frame: 1 },
+      { frame: 1 },
+      { frame: 10 },
+      { frame: 11 },
+      { frame: 12, registers: [1, 1, 1, 1, 1, 1, 1] },
+      { frame: 0xffffffff },
+      { frame: 0 },
+      { stop: true },
+    ],
+  },
+  {
+    name: 'fall_spark',
+    label: 'zero-count emission still preserves its blend and cached settings',
+    pluginSHA256: '287be05745459d69f5d93b41f1767cf4bca538a8d1025cb050c3d24aa33ac9ad',
+    options: { count: 0, width: 0, height: 0, registers: [0, 5, 10, 60, 1, 0, 0] },
+    actions: [{ frame: 0 }, { frame: 1 }, { stop: true }],
+  },
   {
     name: 'sakura',
     label: 'fractional cached scale, step length and lifespan',

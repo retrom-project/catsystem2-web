@@ -3,12 +3,14 @@
 // never enter goldens or production; unused spline stack words are excluded.
 import { floatBits } from '../src/kcs.mjs';
 
-function curveRecords(instance) {
+function curveRecords(instance, privatePointer = 60) {
   const stride = 692;
   if (instance.process) {
     const p = instance.process,
       bytes = instance.count
-        ? Uint8Array.from(p.read(p.load(instance.instance + 60), stride * instance.count))
+        ? Uint8Array.from(
+            p.read(p.load(instance.instance + privatePointer), stride * instance.count),
+          )
         : new Uint8Array(),
       view = new DataView(bytes.buffer);
     for (let n = 0; n < instance.count; n++)
@@ -85,6 +87,32 @@ export function sakuraOwnedState(instance) {
           state.warm >>> 0,
           state.active >>> 0,
         ],
+    records: curveRecords(instance),
+  };
+}
+export function fallSparkOwnedState(instance) {
+  const state = instance.state;
+  if (instance.process) {
+    const p = instance.process,
+      tls = instance.runtime.services.tlsSlot(p.load(instance.module.base + 0x113b8), false),
+      thread = tls ? p.load(tls) : 0;
+    return {
+      cache: [60, 64, 68, 72, 76, 80, 88].map((offset) => p.load(instance.instance + offset)),
+      crtSeed: thread ? p.load(thread + 20) : 1,
+      records: curveRecords(instance, 84),
+    };
+  }
+  return {
+    cache: [
+      state.life >>> 0,
+      floatBits(state.scale),
+      state.frequency >>> 0,
+      state.batch >>> 0,
+      state.repeat >>> 0,
+      state.warm >>> 0,
+      state.active >>> 0,
+    ],
+    crtSeed: instance.module.shared.crtSeed ?? 1,
     records: curveRecords(instance),
   };
 }

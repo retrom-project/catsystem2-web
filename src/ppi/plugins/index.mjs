@@ -3,6 +3,7 @@ import { rain } from './rain.mjs';
 import { happy } from './happy.mjs';
 import { paper } from './paper.mjs';
 import { sakura } from './sakura.mjs';
+import { fall_spark } from './fall-spark.mjs';
 import { modify } from './modify.mjs';
 import { hanabi } from './hanabi.mjs';
 import { rising3 } from './rising3.mjs';
@@ -25,6 +26,7 @@ const definitions = {
   happy,
   paper,
   sakura,
+  fall_spark,
   modify,
   hanabi,
   rising3,

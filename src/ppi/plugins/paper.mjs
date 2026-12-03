@@ -1,15 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
-import { f, integer, delta, opacity } from './common.mjs';
+import { f, integer, delta, opacity, crtRand } from './common.mjs';
 import { prepareSpline, sampleSpline, normalize } from './spline.mjs';
 import { trailGroups } from './trail.mjs';
 import { randomWalkPath } from './random-walk.mjs';
 
 const palette = [0xf0f0f0, 0xffff6e, 0xff6eff, 0x6effff, 0xff6e6e, 0x6eff6e, 0x6e6eff];
-function localRand(instance) {
-  const shared = instance.module.shared;
-  shared.crtSeed = (Math.imul(shared.crtSeed ?? 1, 214013) + 2531011) >>> 0;
-  return (shared.crtSeed >>> 16) & 32767;
-}
 function reset(instance, group) {
   const { state, parameters, host } = instance,
     node = state.particles[group.head],
@@ -26,7 +21,7 @@ function reset(instance, group) {
   node.phase = 0;
   node.previous = Array.from(particle.pos);
   const direction = normalize([0, 0, 0], f(host.frand() - 0.5), host.frand(), 0, true),
-    distance = f(f((localRand(instance) % 500) / 10) + 50);
+    distance = f(f((crtRand(instance) % 500) / 10) + 50);
   randomWalkPath(
     instance,
     node,

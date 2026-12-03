@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Particles } from '../src/particles.mjs';
+import { PPI_IMPLEMENTATIONS } from '../src/ppi/plugins/index.mjs';
 import { VERIFIED_PPI_VERSIONS } from '../src/ppi/verified-versions.mjs';
 
 const root = process.env.CATSYSTEM2_PPI_SCENE_FIXTURES;
@@ -14,6 +15,7 @@ for (const [name, count, registers] of [
   ['spiral', 300, [10, 640, 260, 250, 200, 5, 50, 80, 0]],
   ['paper', 75, [1, 1000, 10, 50, 1, 1, 1]],
   ['sakura', 400, [1, 10, 100, 600, 1]],
+  ['fall_spark', 605, [5, 400, 25, 50, 5, 1, 1]],
 ]) {
   test(
     `${name} original identity enters the ordinary CST host and resumes its drawing bank`,
@@ -54,7 +56,7 @@ for (const [name, count, registers] of [
         const bank = particles.get(0);
         assert.equal(bank.instance.pluginIdentity.sha256, expected.sha256);
         assert.equal(bank.instance.pluginIdentity.version, expected.version);
-        assert.equal(bank.instance.module.implementation.name, name + '-js');
+        assert.equal(bank.instance.module.implementation, PPI_IMPLEMENTATIONS[name]);
         const initial = bank.instance.records().slice();
         let visible = false;
         for (let frame = 0; frame <= 90; frame++) {

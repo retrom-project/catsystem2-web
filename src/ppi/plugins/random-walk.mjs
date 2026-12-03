@@ -14,7 +14,7 @@ function rotated(host, vector, degrees) {
     ),
   ];
 }
-// The two reviewed kernels share this fixed-heading random walk. Length draws,
+// The reviewed kernels share this fixed-heading random walk. Length draws,
 // angular spread and early termination remain the caller's recovered policy.
 export function randomWalkPath(
   instance,
@@ -23,7 +23,7 @@ export function randomWalkPath(
   direction,
   firstLength,
   nextLength,
-  { spread, stop } = {},
+  { spread, stop, steps = 12 } = {},
 ) {
   const { host } = instance,
     path = node.path;
@@ -44,7 +44,7 @@ export function randomWalkPath(
     ...point.map((value, axis) => f(value - start[axis])),
     true,
   );
-  for (let k = 0; k < 12; k++) {
+  for (let k = 0; k < steps; k++) {
     const lo = rotated(host, node.direction, -spread),
       hi = rotated(host, node.direction, spread),
       range = lo.map((value, axis) => host.sqrt(host.pow(f(hi[axis] - value), 2))),

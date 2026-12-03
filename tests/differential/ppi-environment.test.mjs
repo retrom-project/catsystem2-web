@@ -8,6 +8,7 @@ import { ParticleRandom } from '../../src/ppi/random.mjs';
 import { PPIRegistry } from '../../src/ppi/plugin-identity.mjs';
 import { paper } from '../../src/ppi/plugins/paper.mjs';
 import { sakura } from '../../src/ppi/plugins/sakura.mjs';
+import { fall_spark } from '../../src/ppi/plugins/fall-spark.mjs';
 import { nativeParticleFixture } from '../fixtures/ppi-native-fixture.mjs';
 import {
   PPI_ENVIRONMENT_SCENARIOS,
@@ -26,7 +27,7 @@ const golden = JSON.parse(
     await readFile(new URL('../fixtures/ppi-environment-golden.json', import.meta.url)),
   ),
   carrier = nativeParticleFixture(),
-  definitions = { paper, sakura },
+  definitions = { paper, sakura, fall_spark },
   root = process.env.CATSYSTEM2_PPI_ENVIRONMENT_FIXTURES;
 const runtimeOptions = () => ({
   registry: new PPIRegistry({ implementations: definitions, verified: [] }),
@@ -99,61 +100,64 @@ for (const [index, scenario] of PPI_ENVIRONMENT_SCENARIOS.entries()) {
   );
 }
 
-test(
-  'paper keeps its independent CRT stream shared through two owners, restore and final module release',
-  { skip: !root },
-  async () => {
-    const scenario = PPI_ENVIRONMENT_SCENARIOS.find(
-        (row) => row.name === 'paper' && row.options.registers[0] === 2,
-      ),
-      bytes = new Uint8Array(await readFile(resolve(root, scenario.pluginSHA256 + '.ppi'))),
-      options = { ...environmentPPIOptions(scenario), count: 4 },
-      oracle = await openPPIProbe(bytes, options, golden.seeds);
-    let runtime = new JSPluginRuntime(runtimeOptions());
-    try {
-      let a = await runtime.create(bytes, options),
-        b = await runtime.create(bytes, options);
-      const na = oracle.instance,
-        nb = await na.runtime.create(bytes, options),
-        compare = (js, native) =>
-          assert.deepEqual(
-            ppiProbeState(js, 'observe', environmentPrivateState.paper),
-            ppiProbeState(native, 'observe', environmentPrivateState.paper),
-          );
-      assert.equal(a.module, b.module);
-      compare(a, na);
-      compare(b, nb);
-      const saved = runtime.snapshot(),
-        fresh = await JSPluginRuntime.fromSnapshot(saved, runtimeOptions());
-      runtime.close();
-      runtime = fresh;
-      [a, b] = [...runtime.instances.values()];
-      for (let frame = 0; frame <= 35; frame++) {
-        a.update(frame);
-        na.update(frame);
+for (const name of ['paper', 'fall_spark'])
+  test(
+    `${name} keeps its independent CRT stream shared through two owners, restore and final module release`,
+    { skip: !root },
+    async () => {
+      const scenario = PPI_ENVIRONMENT_SCENARIOS.find(
+          (row) => row.name === name && row.options.registers[0] === 2,
+        ),
+        bytes = new Uint8Array(await readFile(resolve(root, scenario.pluginSHA256 + '.ppi'))),
+        options = { ...environmentPPIOptions(scenario), count: 4 },
+        oracle = await openPPIProbe(bytes, options, golden.seeds);
+      let runtime = new JSPluginRuntime(runtimeOptions());
+      try {
+        let a = await runtime.create(bytes, options),
+          b = await runtime.create(bytes, options);
+        const na = oracle.instance,
+          nb = await na.runtime.create(bytes, options),
+          compare = (js, native) => {
+            oracle.assertPrecision();
+            assert.deepEqual(
+              ppiProbeState(js, 'observe', environmentPrivateState[name]),
+              ppiProbeState(native, 'observe', environmentPrivateState[name]),
+            );
+          };
+        assert.equal(a.module, b.module);
         compare(a, na);
-        b.update(frame);
-        nb.update(frame);
         compare(b, nb);
+        const saved = runtime.snapshot(),
+          fresh = await JSPluginRuntime.fromSnapshot(saved, runtimeOptions());
+        runtime.close();
+        runtime = fresh;
+        [a, b] = [...runtime.instances.values()];
+        for (let frame = 0; frame <= 35; frame++) {
+          a.update(frame);
+          na.update(frame);
+          compare(a, na);
+          b.update(frame);
+          nb.update(frame);
+          compare(b, nb);
+        }
+        a.close();
+        na.close();
+        compare(b, nb);
+        b.close();
+        nb.close();
+        assert.equal(runtime.modules.size, 0);
+        assert.equal(na.runtime.modules.size, 0);
+        const c = await runtime.create(bytes, options),
+          nc = await na.runtime.create(bytes, options);
+        compare(c, nc);
+        assert.equal(
+          c.module.shared.crtSeed,
+          3357800067,
+          'a fresh two-leader module consumes the first two CRT samples',
+        );
+      } finally {
+        runtime.close();
+        oracle.close();
       }
-      a.close();
-      na.close();
-      compare(b, nb);
-      b.close();
-      nb.close();
-      assert.equal(runtime.modules.size, 0);
-      assert.equal(na.runtime.modules.size, 0);
-      const c = await runtime.create(bytes, options),
-        nc = await na.runtime.create(bytes, options);
-      compare(c, nc);
-      assert.equal(
-        c.module.shared.crtSeed,
-        3357800067,
-        'a fresh two-leader module consumes the first two CRT samples',
-      );
-    } finally {
-      runtime.close();
-      oracle.close();
-    }
-  },
-);
+    },
+  );

@@ -24,6 +24,16 @@ when a new path is shorter. Cases include the resolved 400-particle shape,
 fractional settings, grouped tails, warm/cold emission, equal/unsigned frames,
 restart, zero particles and cold restore.
 
+`fall_spark` shares the path and independent CRT primitives, with eight random
+segments, fifteen-degree spread, path-length-based tangents, additive blending
+and separate random green values on the four vertices. It rotates one axis,
+fades its leaders from opacity190 and emits shrinking trails that retire after
+six callbacks. The public lifecycle enters leader states0,1,10; the original's
+additional states2–4 have no producer on this path. The tests compare both
+resolved cold/warm 605-particle scene shapes with the real48×48 cell dimensions,
+plus shorter grouped paths, finite completion, restart, unsigned frames and zero
+particles. They preserve the original otherwise-unused integer random draw.
+
 The shared `oracle/ppi-probe.mjs` drives existing public DLL lifecycle callbacks
 under the real engine's `0x007f` floating-point control word. Environment scenarios
 retain only complete-state frame fingerprints in Git. Each fingerprint covers

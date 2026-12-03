@@ -160,6 +160,7 @@ const PLUGIN_MODULES = Object.freeze([
   'src/ppi/plugins/happy.mjs',
   'src/ppi/plugins/paper.mjs',
   'src/ppi/plugins/sakura.mjs',
+  'src/ppi/plugins/fall-spark.mjs',
   'src/ppi/plugins/random-walk.mjs',
   'src/ppi/plugins/modify.mjs',
   'src/ppi/plugins/hanabi.mjs',

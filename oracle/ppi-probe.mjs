@@ -51,6 +51,7 @@ export async function openPPIProbe(bytes, options, seeds = [1, 2]) {
     precision();
     return {
       instance,
+      assertPrecision: precision,
       capture(entry, readPrivate) {
         precision();
         return ppiProbeState(instance, entry, readPrivate);
