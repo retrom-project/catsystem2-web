@@ -1,0 +1,41 @@
+# Offline particle plugin inventory
+
+Run `npm run corpus:ppi -- /path/to/game --output .local/ppi-usage.json` before
+choosing plugin work or acceptance scenes. This complements the existing format
+corpus survey. It opens the normal `GameFiles` mounts and patch order, reads
+scripts and PPI identity data, and performs no script/native execution or image,
+audio or movie decoding. Normal startup does not invoke it.
+
+`surveyPPIUsage(game, options)` also accepts an already opened resource provider,
+including a range-backed ZIP provider. Tests may provide a known ABI `profile`;
+ordinary directory use selects the executable profile normally. The optional
+`implementations` and `verified` inputs describe the registry being reviewed.
+
+The report keeps separate evidence levels:
+
+- `sites` includes literal CST loads, controls, constant-false guards and names
+  still requiring runtime state. Each load retains its source row, argument
+  tokens, partially resolved input and effective plugin digest.
+- Contiguous numeric assignments, known conditions, `str`/`strn` and single-pass
+  `$str` concatenation can resolve inputs. Unknown values remain `null`; unrelated
+  commands and flow boundaries discard local knowledge rather than invent zero.
+- `example-name-hint` records a sample filename convention. An explicit entry
+  path can still promote such a source into `scene-command` usage. Entry paths
+  follow literal FES scene assignments and CST calls/transitions conservatively;
+  they do not prove that runtime conditions are feasible.
+- FES includes and macros expand through the existing parser. A resulting
+  `particle3` row is a forwarding candidate until its external receiver is proved.
+  KCS native loader definitions and string-pool mentions are references, not
+  game-use counts. Unknown KCS namespaces and decode errors remain visible.
+- `plugins` distinguishes file-only, example-only and scene-command use. Name
+  implementation availability and exact verified identity are separate fields;
+  an implemented but unverified body appears in `unverifiedImplementations`.
+
+`--check` exits unsuccessfully for missing libraries/implementations, unresolved
+analysis or parse errors. This is an explicit offline check, not a new admission
+rule for playing a game. Static source evidence still needs a suitable short
+runtime/scene test before it becomes gameplay or rendering acceptance.
+
+Reports can contain private script rows and source paths. Keep real-game inputs,
+reports and raw oracle evidence in ignored local storage. Public regression
+fixtures use only authored scenes, archives, macros and PPI identity data.

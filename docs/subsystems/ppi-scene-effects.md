@@ -25,10 +25,17 @@ positions. Its final register chooses a single cycle or repeated paths. Both
 reuse the existing Hermite spline arithmetic, with their own parameter layouts,
 initialisation, phase boundaries and tail lifetime rules.
 
+`spark` and `spark_ex` create upward random multi-segment paths, choose one of
+three atlas cells, rotate while active and fade into an inert final phase.
+Complete original callbacks differ in tangent magnitude: fixed 400 for `spark`,
+duration times 0.55 for `spark_ex`. They share an implementation while retaining
+separate names and original identities. Their native activation counter consumes
+RNG and persists across callbacks, although it does not bound the particle loop.
+
 The private original fixtures are optional for normal tests. To run the lifecycle
 comparison, set `CATSYSTEM2_PPI_SCENE_FIXTURES` to a directory containing
 `<sha256>.ppi` files, then run
-`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs`.
+`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs`.
 The test verifies the fixture digest before executing it in the oracle. It checks
 public particle records, owned per-particle state, host callback counts, RNG state,
 checkpoint continuation, stop/restart and release. Scenarios include the real
@@ -43,3 +50,16 @@ contents there, and no curve reader consumes it. The JS checkpoint stores the
 owned positions, tangents, distances and timing rather than native scratch data.
 The spiral test interleaves two instances, restores the shared counter and RNG,
 releases one owner, then checks that a fresh module resets after the last release.
+
+`node --test tests/ppi-scene-golden.test.mjs` runs without private files or native
+execution. Its small public golden records come from the same original DLLs and
+thread precision: each capture hashes all particle record bytes and both full
+RNG streams, alongside host callback counts. The JS driver replays every callback
+between the captures and restores a fresh runtime midway. The original digest
+identifies the reference; the runtime receives only an independently authored
+identity fixture. These active-stage checks keep the ordinary JS test group
+sensitive to algorithm regressions even when private oracle tests are skipped.
+New differential cases can use `runPPIDifferential` with input schedules and an
+owned-field layout. The driver performs the same digest, public/private state,
+callback, RNG, fresh restore, stop/restart and release checks for each identity;
+algorithm-specific state is described separately from the run sequence.
