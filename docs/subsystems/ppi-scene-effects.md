@@ -110,8 +110,11 @@ reusable until the group resets; that lifecycle is preserved.
 paths from a rectangular spawn area and emits oriented segments. A module-owned
 activation counter and both engine RNG streams survive checkpoints and restarts.
 The travel duration and spawn region remain live register inputs at recycle.
-This definition describes one original identity; other same-name bodies require
-separate identity qualification.
+The independently qualified `concent_captured` body captures its settings in
+Init, adds a scale register and a fixed depth of 500, and retains a floating
+cutoff without the older body’s rounding callback. Each original identity selects
+its own definition and module state through the registry; the lifecycle never
+looks at a hash or game profile.
 
 The private original fixtures are optional for normal tests. To run the lifecycle
 comparison, set `CATSYSTEM2_PPI_SCENE_FIXTURES` to a directory containing
