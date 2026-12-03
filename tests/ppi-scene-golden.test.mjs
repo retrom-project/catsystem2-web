@@ -11,12 +11,13 @@ import { hanabi } from '../src/ppi/plugins/hanabi.mjs';
 import { rising3 } from '../src/ppi/plugins/rising3.mjs';
 import { spiral } from '../src/ppi/plugins/spiral.mjs';
 import { spark, spark_ex } from '../src/ppi/plugins/spark.mjs';
+import { ice, ice2 } from '../src/ppi/plugins/ice.mjs';
 import { nativeParticleFixture } from './fixtures/ppi-native-fixture.mjs';
 
 const golden = JSON.parse(
   await readFile(new URL('./fixtures/ppi-scene-golden.json', import.meta.url), 'utf8'),
 );
-const implementations = { modify, hanabi, rising3, spiral, spark, spark_ex };
+const implementations = { modify, hanabi, rising3, spiral, spark, spark_ex, ice, ice2 };
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 for (const row of golden.rows) {
   test(`${row.name} keeps original active records and RNG without private DLLs`, async () => {
@@ -44,6 +45,8 @@ for (const row of golden.rows) {
         expected.calls,
         `frame ${expected.frame} host callbacks`,
       );
+      if (expected.blendMode !== undefined)
+        assert.equal(instance.blendMode, expected.blendMode, `frame ${expected.frame} blend mode`);
     };
     try {
       compare(row.captures.find((c) => c.frame === null));

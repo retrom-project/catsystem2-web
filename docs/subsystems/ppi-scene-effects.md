@@ -32,10 +32,19 @@ duration times 0.55 for `spark_ex`. They share an implementation while retaining
 separate names and original identities. Their native activation counter consumes
 RNG and persists across callbacks, although it does not bound the particle loop.
 
+`ice` and `ice2` build downward random spline walks with a module-owned CRT
+stream for each first segment and the engine MT streams for later segments.
+Groups activate gradually and can restart after fading. Followers retain the
+original larger scale and copy their leader's position. `ice` has three extra
+flash/fade stages and an optional additive blend; `ice2` uses its seventh
+register as the initial opacity and skips those stages. These differences are
+selected by the independently registered implementation, not by a filename
+test in the lifecycle. Each variant retains its own original identity.
+
 The private original fixtures are optional for normal tests. To run the lifecycle
 comparison, set `CATSYSTEM2_PPI_SCENE_FIXTURES` to a directory containing
 `<sha256>.ppi` files, then run
-`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs`.
+`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs`.
 The test verifies the fixture digest before executing it in the oracle. It checks
 public particle records, owned per-particle state, host callback counts, RNG state,
 checkpoint continuation, stop/restart and release. Scenarios include the real

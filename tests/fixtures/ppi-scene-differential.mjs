@@ -93,6 +93,7 @@ export async function runPPIDifferential({
     phases = new Set();
   const compare = (label) => {
     assert.deepEqual(instance.records(), native.records(), label + ' complete public records');
+    assert.equal(instance.blendMode, native.blendMode, label + ' blend mode');
     if (owned) compareOwnedState(instance, native, owned, label);
     assert.deepEqual([...instance.calls], [...native.calls], label + ' callbacks');
     assert.deepEqual(
