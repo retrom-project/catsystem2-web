@@ -4,6 +4,7 @@ import { happy } from './happy.mjs';
 import { paper } from './paper.mjs';
 import { sakura } from './sakura.mjs';
 import { fall_spark } from './fall-spark.mjs';
+import { star } from './star.mjs';
 import { dust } from './dust.mjs';
 import { matrix_rain, matrix_snow } from './matrix-precipitation.mjs';
 import { spark, spark_ex } from './spark.mjs';
@@ -37,6 +38,7 @@ const definitions = {
   sakura,
   fall_spark,
   dust,
+  star,
   matrix_rain,
   matrix_snow,
   spark,

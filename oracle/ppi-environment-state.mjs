@@ -5,7 +5,14 @@ import { floatBits } from '../src/kcs.mjs';
 
 function curveRecords(
   instance,
-  { privatePointer = 60, stride = 692, pathOffset = 12, vectors = true, spinOffset } = {},
+  {
+    privatePointer = 60,
+    stride = 692,
+    pathOffset = 12,
+    vectors = true,
+    spinOffset,
+    phaseOffset = 8,
+  } = {},
 ) {
   if (instance.process) {
     const p = instance.process,
@@ -27,7 +34,7 @@ function curveRecords(
     for (const [offset, value] of [
       [0, node.tick],
       [4, node.mark],
-      [8, node.phase],
+      [phaseOffset, node.phase],
       [pathOffset + 648, node.pathLimit],
       [pathOffset + 652, node.path.count],
     ])
@@ -212,3 +219,36 @@ function matrixPrecipitationOwnedState(instance, snow) {
 }
 export const matrixRainOwnedState = (instance) => matrixPrecipitationOwnedState(instance, false);
 export const matrixSnowOwnedState = (instance) => matrixPrecipitationOwnedState(instance, true);
+
+export function starOwnedState(instance) {
+  let records = curveRecords(instance, {
+    privatePointer: 100,
+    stride: 708,
+    pathOffset: 16,
+    spinOffset: 696,
+    phaseOffset: 12,
+  });
+  if (!instance.process) {
+    const bytes = Buffer.from(records, 'hex'),
+      view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    instance.state.particles.forEach((node, n) => {
+      view.setFloat32(n * 708 + 700, node.size, true);
+      view.setUint8(n * 708 + 704, node.alpha);
+    });
+    records = bytes.toString('hex');
+  }
+  const s = instance.state;
+  return {
+    cache: instance.process
+      ? Array.from({ length: 10 }, (_, k) => instance.process.load(instance.instance + 60 + k * 4))
+      : [
+          ...s.origin.map(floatBits),
+          ...s.target.map(floatBits),
+          floatBits(s.scale),
+          s.travel >>> 0,
+          floatBits(s.fan),
+          s.batch >>> 0,
+        ],
+    records,
+  };
+}

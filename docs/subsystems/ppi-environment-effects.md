@@ -57,6 +57,17 @@ matrix and meaningful owner cache, real500/400-particle shapes, real256/512-cell
 dimensions, moving attachments, warm/cold phases, respawn, restart, zero count
 and unsigned frame wrap. Dust's two original cells are also tested at512×512.
 
+`star` sends seven fan-shaped leader paths toward a cached target. Its group
+size is particle-count divided by seven, so the real630-record command has
+89 reusable tails per leader. The four-cell atlas, seven colours, reversed
+moving-head direction, forward stationary fallback, per-tail paths, randomized
+opacity, strict travel boundary and delayed private retirement match the original.
+It shrinks on every callback, emits up to batch+1 free tails and retains an
+active bank after the particles fade until Stop. Cases include the real scene
+shape, opposite origin, unequal image dimensions, repeated frames, cached inputs,
+restart, zero travel, leaders without tails, zero particles and cold resume.
+Inputs which would exceed the original's seven-entry colour table fail explicitly.
+
 The shared `oracle/ppi-probe.mjs` drives existing public DLL lifecycle callbacks
 under the real engine's `0x007f` floating-point control word. Environment scenarios
 retain only complete-state frame fingerprints in Git. Each fingerprint covers

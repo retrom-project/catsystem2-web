@@ -4,6 +4,11 @@
 // against the raw image and existing NativePluginModule getter by the tests.
 export const VERIFIED_PPI_VERSIONS = Object.freeze([
   {
+    name: 'star',
+    version: 0x20001,
+    sha256: 'd05283f4aaa1966976f787f87289613787463d959f1dcefb7655a5cf44144561',
+  },
+  {
     name: 'matrix_rain',
     version: 131074,
     sha256: '095b70ad5875f48643e40cf718d8f829efc32aae7756d82541c6baa2a615e2d7',

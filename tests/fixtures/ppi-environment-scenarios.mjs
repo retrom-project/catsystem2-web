@@ -2,6 +2,73 @@
 const frames = (count) => Array.from({ length: count }, (_, frame) => ({ frame }));
 export const PPI_ENVIRONMENT_SCENARIOS = [
   ...[
+    {
+      label: 'scene fan with seven leaders and 89 tails each',
+      options: {
+        count: 630,
+        width: 505,
+        height: 494,
+        registers: [0, 620, 640, 100, 15, 10, 100, 5],
+      },
+      actions: [
+        ...frames(15),
+        { frame: 75 },
+        { frame: 199 },
+        { frame: 200 },
+        { frame: 215 },
+        { stop: true },
+      ],
+    },
+    {
+      label: 'reverse fan, repeated frames, cached settings and restart',
+      options: {
+        count: 35,
+        width: 37,
+        height: 81,
+        registers: [1280, 620, 640, 100, 40, 3, 100, 0],
+      },
+      actions: [
+        { frame: 0 },
+        { frame: 1 },
+        { frame: 1 },
+        { frame: 2, registers: [0, 0, 0, 0, 0, 0, 0, 0] },
+        { frame: 4 },
+        { frame: 65 },
+        { frame: 205 },
+        { stop: true },
+        { start: true },
+        { frame: 0 },
+        { frame: 1 },
+        { stop: true },
+      ],
+    },
+    {
+      label: 'seven leaders without tails and zero travel',
+      options: { count: 7, width: 1, height: 2, registers: [1, 2, 1, 2, 50, 0, 0, -2] },
+      actions: [
+        { frame: 0 },
+        { frame: 1 },
+        { frame: 2 },
+        { frame: 80 },
+        { stop: true },
+        { start: true },
+        { frame: 0 },
+        { frame: 0xffffffff },
+        { frame: 0 },
+        { stop: true },
+      ],
+    },
+    {
+      label: 'zero count caches without host calls',
+      options: { count: 0, width: 0, height: 0, registers: [0, 620, 640, 100, 15, 10, 100, 5] },
+      actions: [{ frame: 0 }, { frame: 1 }, { stop: true }],
+    },
+  ].map((scenario) => ({
+    name: 'star',
+    pluginSHA256: 'd05283f4aaa1966976f787f87289613787463d959f1dcefb7655a5cf44144561',
+    ...scenario,
+  })),
+  ...[
     [
       'matrix_rain',
       '095b70ad5875f48643e40cf718d8f829efc32aae7756d82541c6baa2a615e2d7',

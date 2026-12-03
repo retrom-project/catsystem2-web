@@ -11,6 +11,7 @@ import {
   ppiProbeFingerprint,
 } from '../oracle/ppi-probe.mjs';
 import {
+  starOwnedState,
   paperOwnedState,
   sakuraOwnedState,
   fallSparkOwnedState,
@@ -24,6 +25,7 @@ import {
 } from '../tests/fixtures/ppi-environment-scenarios.mjs';
 
 export const environmentPrivateState = {
+  star: starOwnedState,
   paper: paperOwnedState,
   sakura: sakuraOwnedState,
   fall_spark: fallSparkOwnedState,
