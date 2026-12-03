@@ -14,7 +14,7 @@ for (const scenario of [
   {
     name: 'independent groups, frozen config and live variable writes',
     options: { count: 24, width: 31, height: 67, registers: [6, -50, 80, 300, -50, 25, 10] },
-    updates: [{ frame: 5, registers: [1, 900, 900, -500, -500, 100, 100] }],
+    updates: [{ frame: 5, registers: [6, 900, 900, -500, -500, 100, 100] }],
     frames: Array.from({ length: 75 }, (_, n) => n),
   },
   {

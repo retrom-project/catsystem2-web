@@ -19,7 +19,7 @@ for (const scenario of [
       height: 67,
       registers: [6, -50, 80, 300, -100, 25, 2, 5, 3, 60, -20],
     },
-    updates: [{ frame: 5, registers: [1, 900, 900, -900, -900, 100, 10, 20, 30] }],
+    updates: [{ frame: 5, registers: [6, 900, 900, -900, -900, 100, 10, 20, 30] }],
     frames: Array.from({ length: 25 }, (_, n) => n),
     phases: [0, 1, 2, 3],
   },

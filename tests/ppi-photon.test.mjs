@@ -24,7 +24,7 @@ for (const scenario of [
       height: 71,
       registers: [3, -30, 80, 100, 50, 20, 25, 2, 4, 5, 0, 0, 1],
     },
-    updates: [{ frame: 3, registers: [1, 900, 900, 1, 1, 1, 200, 30, 40, 50] }],
+    updates: [{ frame: 3, registers: [3, 900, 900, 1, 1, 1, 200, 30, 40, 50] }],
     frames: [0, 1, 2, 3, 4, 6, 10, 12, 16, 20, 25, 30],
   },
 ])
