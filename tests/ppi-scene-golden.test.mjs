@@ -15,6 +15,7 @@ import { ice, ice2 } from '../src/ppi/plugins/ice.mjs';
 import { bang2 } from '../src/ppi/plugins/bang2.mjs';
 import { photon } from '../src/ppi/plugins/photon.mjs';
 import { exprode } from '../src/ppi/plugins/exprode.mjs';
+import { prism } from '../src/ppi/plugins/prism.mjs';
 import { nativeParticleFixture } from './fixtures/ppi-native-fixture.mjs';
 
 const golden = JSON.parse(
@@ -32,6 +33,7 @@ const implementations = {
   bang2,
   photon,
   exprode,
+  prism,
 };
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 for (const row of golden.rows) {
