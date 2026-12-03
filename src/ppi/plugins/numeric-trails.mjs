@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import { f, integer, delta, opacity, uv } from './common.mjs';
-import { spline, addPoint, prepareSpline, sampleSpline } from './spline.mjs';
+import { spline, clearSpline, addPoint, prepareSpline, sampleSpline } from './spline.mjs';
 import { identity } from '../../motion/matrix.mjs';
 import { rotate } from './mesh-math.mjs';
 const colors = [
@@ -39,7 +39,12 @@ export const o_150102 = {
     s.end = [r[2], r[3], 0];
     s.size = f(r[4] / 100);
     s.duration = integer(r[5]);
-    s.particles = Array.from({ length: instance.count }, () => ({ tick: 0, mark: 0, mode: 0 }));
+    s.particles = Array.from({ length: instance.count }, (_, index) => ({
+      tick: 0,
+      mark: 0,
+      mode: 0,
+      path: spline(index < s.heads ? 5 : 2),
+    }));
     instance.blendMode = 1;
     const vector = s.end.map((x, a) => f(x - s.start[a])),
       radius = f(
@@ -63,7 +68,7 @@ export const o_150102 = {
       p.pos.set(s.start);
       v.previous = [...s.start];
       v.size = s.size;
-      v.path = spline();
+      clearSpline(v.path);
       addPoint(v.path, s.start);
       let distance = radius;
       for (let k = 0; k < 4; k++) {
@@ -120,7 +125,7 @@ export const o_150102 = {
           f(f(f(h.frand() * 60) * width) + p.pos.z),
         ]);
         tail.rot.z = p.rot.z;
-        node.path = spline(2);
+        clearSpline(node.path);
         addPoint(node.path, [...tail.pos]);
         let direction = v.previous.map((x, a) => f(x - p.pos[a]));
         const length = f(

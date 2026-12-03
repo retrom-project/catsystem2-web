@@ -26,6 +26,7 @@ import { wc_slash } from './wc-slash.mjs';
 import { s_080103, s_080102 } from './numeric-mesh.mjs';
 import { s_040102 } from './numeric-paths.mjs';
 import { o_150102 } from './numeric-trails.mjs';
+import { s_040101, erase } from './numeric-envelopes.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
   rain,
@@ -58,6 +59,8 @@ const definitions = {
   s_080102,
   s_040102,
   o_150102,
+  s_040101,
+  erase,
   filmnoise,
   em_note,
   em_notice,

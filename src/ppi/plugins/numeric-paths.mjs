@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import { f, integer, delta, opacity, uv } from './common.mjs';
-import { spline, addPoint, prepareSpline, sampleSpline } from './spline.mjs';
+import { spline, clearSpline, addPoint, prepareSpline, sampleSpline } from './spline.mjs';
 import { identity } from '../../motion/matrix.mjs';
 import { rotate } from './mesh-math.mjs';
 
@@ -41,7 +41,7 @@ function reset(instance, index) {
   if (length > 0) direction = direction.map((x) => f(x / length));
   const half = f(f(Math.sqrt(f(f(f(d[1] * d[1]) + f(d[0] * d[0])) + f(d[2] * d[2])))) * 0.5),
     distance = f(f(h.frand() * half) + half);
-  v.path = spline(2);
+  clearSpline(v.path);
   addPoint(v.path, s.start);
   addPoint(
     v.path,
@@ -63,7 +63,7 @@ export const s_040102 = {
     const warm = integer(r[9]) !== 0;
     s.active = warm ? instance.count >>> 1 : 1;
     instance.blendMode = 1;
-    s.particles = Array.from({ length: instance.count }, () => ({}));
+    s.particles = Array.from({ length: instance.count }, () => ({ path: spline(2) }));
     for (let n = 0; n < instance.count; n++) {
       reset(instance, n);
       if (warm && n < s.active)
