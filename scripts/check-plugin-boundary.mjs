@@ -165,6 +165,12 @@ const PLUGIN_MODULES = Object.freeze([
   'src/ppi/plugins/dust.mjs',
   'src/ppi/plugins/star.mjs',
   'src/ppi/plugins/rubble.mjs',
+  'src/ppi/plugins/energy.mjs',
+  'src/ppi/plugins/dark-tri.mjs',
+  'src/ppi/plugins/digi.mjs',
+  'src/ppi/plugins/protect.mjs',
+  'src/ppi/plugins/radiate.mjs',
+
   'src/ppi/plugins/bang2.mjs',
   'src/ppi/plugins/exprode.mjs',
   'src/ppi/plugins/ice.mjs',

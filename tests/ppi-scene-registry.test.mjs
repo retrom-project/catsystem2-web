@@ -8,6 +8,9 @@ import { PPI_IMPLEMENTATIONS } from '../src/ppi/plugins/index.mjs';
 import { VERIFIED_PPI_VERSIONS } from '../src/ppi/verified-versions.mjs';
 
 const root = process.env.CATSYSTEM2_PPI_SCENE_FIXTURES;
+const geometry = JSON.parse(
+  await readFile(new URL('./fixtures/ppi-geometry-golden.json', import.meta.url)),
+);
 const numeric = JSON.parse(
   await readFile(new URL('./fixtures/ppi-numeric-golden.json', import.meta.url)),
 );
@@ -32,6 +35,12 @@ for (const [name, count, registers, exits = false] of [
   ['a_photon', 75, [1, 505, 355, 800, 600, 300, 30, 30, 5, 60, 1, 1, 1]],
   ['exprode', 50, [640, 300, 100, 50, 5, 20, 15]],
   ['prism', 200, [1, 1600, 1, 0]],
+  ['wc_energy', 80, [-40, 390, 640, 780, 90, 30, 600, 120, 1, 20, 30]],
+  ...geometry.plugins.map((plugin) => [
+    plugin.name,
+    plugin.schedules[0].options.count,
+    plugin.schedules[0].options.registers,
+  ]),
   ...numeric.plugins.map((plugin) => [
     plugin.name,
     plugin.schedules[0].options.count,
