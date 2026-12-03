@@ -203,8 +203,58 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     sha256: 'aaddc494561e30df9056908a162009b3879982a26b44049f36ae57ab70649948',
   },
   {
+    name: 'ring',
+    version: 131073,
+    sha256: '1bab19a92effece581e665a6a39c338a3829c070d10d18d3905dda7a23925a3a',
+  },
+  {
+    name: 'wc_mirror',
+    version: 131073,
+    sha256: 'd0d41a95f6a7eaf2f9fd470867ed14a87f162b8c8e0ac32f7ea33ae5fde20726',
+  },
+  {
+    name: 'wc_prism',
+    version: 131073,
+    sha256: '8b8bbe1635eb4993cbe24c280586a187fd50946b5a3c5be8e7d4abd9482ef1a4',
+  },
+  {
+    name: 'wc_thunder',
+    version: 131073,
+    sha256: 'd27cab387eeb841b122f2a99870b87ed05aa465d4dddf68cb8d3a10328a06e71',
+  },
+  {
+    name: 'wc_dark',
+    version: 131073,
+    sha256: 'fa9e19b5ae623f3fe83f7b93c2afb467ad7574d0e5a610c925ee34d03e2d4186',
+  },
+  {
+    name: 'wc_aoi',
+    version: 131073,
+    sha256: '1bab19a92effece581e665a6a39c338a3829c070d10d18d3905dda7a23925a3a',
+  },
+  {
     name: 'steam',
     version: 131073,
     sha256: '940362f102707ae6098ea8517d1f7940e6499dbf62e9369050100b5158e989bd',
+  },
+  {
+    name: 'wc_roundy',
+    version: 131073,
+    sha256: '33f5204837d4cfb92bb6c5d52ff94ed956e1600fd5f96a2b6b8a43c0bb921e4a',
+  },
+  {
+    name: 'wc_roundz',
+    version: 131073,
+    sha256: '8a15830795d59628ea2228d2f1e9a8b9ce8238eba87c45490f92c2ec451d7277',
+  },
+  {
+    name: 'wc_slash',
+    version: 131073,
+    sha256: '567d5cf7e75b897451cb085187da24b98f6150f3da755d5e952b293beec5bc0f',
+  },
+  {
+    name: 'wc_steam',
+    version: 131073,
+    sha256: '5265655bec679ebf7e6537b93e44ff52d3aa7f3a147e80318fb036c21862a334',
   },
 ]);

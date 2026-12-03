@@ -12,7 +12,7 @@ import { spiral } from './spiral.mjs';
 import { filmnoise } from './filmnoise.mjs';
 import { em_angry, em_double, em_double_21, em_question, em_question_a } from './emote-symbols.mjs';
 import { em_sweat } from './emote-sweat.mjs';
-import { steam } from './steam.mjs';
+import { steam, wc_steam } from './steam.mjs';
 import { blur } from './blur.mjs';
 import { dash } from './dash.mjs';
 import { em_note } from './emote-note.mjs';
@@ -21,6 +21,12 @@ import { asease, em_oko, warukira, ohanaburst } from './emote-bursts.mjs';
 import { em_down, em_silent } from './emote-streaks.mjs';
 import { em_sigh, em_kyupin, kirakira } from './emote-trails.mjs';
 import { em_shy } from './emote-shy.mjs';
+import { ring, wc_aoi } from './wc-rings.mjs';
+import { wc_dark } from './wc-fields.mjs';
+import { wc_thunder } from './wc-thunder.mjs';
+import { wc_mirror, wc_prism } from './wc-mirror.mjs';
+import { wc_roundy, wc_roundz } from './wc-round.mjs';
+import { wc_slash } from './wc-slash.mjs';
 import { cmnptcl } from './cmnptcl.mjs';
 const definitions = {
   rain,
@@ -43,6 +49,16 @@ const definitions = {
   em_kyupin,
   kirakira,
   em_shy,
+  ring,
+  wc_aoi,
+  wc_dark,
+  wc_thunder,
+  wc_mirror,
+  wc_prism,
+  wc_roundy,
+  wc_roundz,
+  wc_slash,
+  wc_steam,
   filmnoise,
   em_note,
   em_notice,

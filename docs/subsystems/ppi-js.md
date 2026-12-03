@@ -75,13 +75,13 @@ probe is used by the public host differential.
 
 ## Reviewed implementations
 
-The default JS registry contains the twelve reviewed NEKOPARA plugin names,
-happy 2.1, and the [four reviewed scene effects](ppi-scene-effects.md).
-The additional comic/emission definitions are covered by the compact
-[comic records](../../tests/fixtures/ppi-comic-golden.json).
-[Environment effects](ppi-environment-effects.md) reuse the same host and spline primitives.
-Selection uses only the plugin basename; this is an implementation registry,
-not a game allowlist. Unknown versions continue under the warning policy.
+The JS registry contains the twelve reviewed NEKOPARA plugin names, happy 2.1,
+the [scene effects](ppi-scene-effects.md), the
+[expression and spell families](ppi-expression-effects.md) and the
+[environment effects](ppi-environment-effects.md). They share the same host and
+proved algorithm primitives. Selection follows the default/verified-variant
+identity policy above, with no game allowlist. Unknown versions continue under
+the warning policy.
 
 | Implementation              | State owned by JS                                                                              |
 | --------------------------- | ---------------------------------------------------------------------------------------------- |
