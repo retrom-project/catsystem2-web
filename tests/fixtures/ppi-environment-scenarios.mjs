@@ -1,6 +1,50 @@
 // SPDX-License-Identifier: MPL-2.0
 const frames = (count) => Array.from({ length: count }, (_, frame) => ({ frame }));
 export const PPI_ENVIRONMENT_SCENARIOS = [
+  ...[30, 10].map((count) => ({
+    name: 'dust',
+    label: `scene command shape with ${count} independently launched records`,
+    pluginSHA256: '8e0528946bc29332879a636eb169b07370e08e1739ba1f60bb6a3543e0e6bec9',
+    options: { count, width: 64, height: 64, registers: [640, 360, 30, 100] },
+    actions: [
+      { frame: 0 },
+      { frame: 1 },
+      { frame: 40 },
+      { frame: 100 },
+      { frame: 160 },
+      { frame: 161 },
+      { frame: 1000 },
+      { frame: 1001 },
+      { stop: true },
+    ],
+  })),
+  {
+    name: 'dust',
+    label: 'fractional life, biased atlas, cached live inputs, equal frames and restart',
+    pluginSHA256: '8e0528946bc29332879a636eb169b07370e08e1739ba1f60bb6a3543e0e6bec9',
+    options: { count: 4, width: 31, height: 81, registers: [123.5, -34.25, 22.5, 6.5] },
+    actions: [
+      { frame: 0 },
+      { frame: 1 },
+      { frame: 1 },
+      { frame: 5, registers: [0, 0, 5, 10] },
+      { frame: 30 },
+      { frame: 90 },
+      { frame: 91 },
+      { stop: true },
+      { start: true },
+      { frame: 0 },
+      { frame: 1 },
+      { stop: true },
+    ],
+  },
+  {
+    name: 'dust',
+    label: 'zero-count callbacks consume neither engine stream',
+    pluginSHA256: '8e0528946bc29332879a636eb169b07370e08e1739ba1f60bb6a3543e0e6bec9',
+    options: { count: 0, width: 0, height: 0, registers: [0, 0, 30, 100] },
+    actions: [{ frame: 0 }, { frame: 1 }, { stop: true }],
+  },
   ...[0, 1].map((warm) => ({
     name: 'fall_spark',
     label: `resolved 605-particle scene shape, warm=${warm}`,

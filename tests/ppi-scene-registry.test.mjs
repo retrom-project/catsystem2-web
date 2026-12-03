@@ -16,6 +16,7 @@ for (const [name, count, registers] of [
   ['paper', 75, [1, 1000, 10, 50, 1, 1, 1]],
   ['sakura', 400, [1, 10, 100, 600, 1]],
   ['fall_spark', 605, [5, 400, 25, 50, 5, 1, 1]],
+  ['dust', 30, [640, 360, 30, 100]],
 ]) {
   test(
     `${name} original identity enters the ordinary CST host and resumes its drawing bank`,

@@ -34,6 +34,16 @@ resolved cold/warm 605-particle scene shapes with the real48×48 cell dimensions
 plus shorter grouped paths, finite completion, restart, unsigned frames and zero
 particles. They preserve the original otherwise-unused integer random draw.
 
+The reviewed `dust` identity launches independent three-point rise/fall paths,
+uses a biased four-cell atlas and signed angular drift, then retains the final
+records in a completed state. The bank remains active until its owner stops it.
+Its four cached registers hold two origin fields, scale percentage and lifetime;
+the recovered launch bounds remain fixed. Tests include both real30/10-record
+command shapes, fractional settings, equal frames, cached input changes,
+restart and zero records. A different same-name sample identity remains
+uncertified: it receives the existing warning/default behavior rather than a
+dedicated variant or a claim of algorithm equivalence.
+
 The shared `oracle/ppi-probe.mjs` drives existing public DLL lifecycle callbacks
 under the real engine's `0x007f` floating-point control word. Environment scenarios
 retain only complete-state frame fingerprints in Git. Each fingerprint covers

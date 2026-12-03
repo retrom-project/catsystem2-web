@@ -9,6 +9,7 @@ import { PPIRegistry } from '../../src/ppi/plugin-identity.mjs';
 import { paper } from '../../src/ppi/plugins/paper.mjs';
 import { sakura } from '../../src/ppi/plugins/sakura.mjs';
 import { fall_spark } from '../../src/ppi/plugins/fall-spark.mjs';
+import { dust } from '../../src/ppi/plugins/dust.mjs';
 import { nativeParticleFixture } from '../fixtures/ppi-native-fixture.mjs';
 import {
   PPI_ENVIRONMENT_SCENARIOS,
@@ -27,7 +28,7 @@ const golden = JSON.parse(
     await readFile(new URL('../fixtures/ppi-environment-golden.json', import.meta.url)),
   ),
   carrier = nativeParticleFixture(),
-  definitions = { paper, sakura, fall_spark },
+  definitions = { paper, sakura, fall_spark, dust },
   root = process.env.CATSYSTEM2_PPI_ENVIRONMENT_FIXTURES;
 const runtimeOptions = () => ({
   registry: new PPIRegistry({ implementations: definitions, verified: [] }),

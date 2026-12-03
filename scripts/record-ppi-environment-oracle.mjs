@@ -14,6 +14,7 @@ import {
   paperOwnedState,
   sakuraOwnedState,
   fallSparkOwnedState,
+  dustOwnedState,
 } from '../oracle/ppi-environment-state.mjs';
 import {
   PPI_ENVIRONMENT_SCENARIOS,
@@ -24,6 +25,7 @@ export const environmentPrivateState = {
   paper: paperOwnedState,
   sakura: sakuraOwnedState,
   fall_spark: fallSparkOwnedState,
+  dust: dustOwnedState,
 };
 export async function recordEnvironmentPPI({ root, output, raw }) {
   const result = { controlWord: 0x7f, seeds: [1, 2], cases: [] },

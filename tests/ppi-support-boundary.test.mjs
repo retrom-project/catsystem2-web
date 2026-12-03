@@ -107,3 +107,27 @@ test('an unstarted happy bank does not invent native private state or consume RN
     runtime.close();
   }
 });
+
+test('the distinct sample dust identity remains unreviewed under the existing same-name warning policy', () => {
+  const registry = new PPIRegistry({ implementations: PPI_IMPLEMENTATIONS }),
+    warnings = [],
+    known = VERIFIED_PPI_VERSIONS.find(
+      (entry) =>
+        entry.name === 'dust' &&
+        entry.sha256 === '8e0528946bc29332879a636eb169b07370e08e1739ba1f60bb6a3543e0e6bec9',
+    ),
+    sample = {
+      ...known,
+      path: 'ptclpi/dust.ppi',
+      sha256: '431411cb40d0c49f61b900de7f9005be9e625b03b4afa22313d28f1db512bc28',
+    };
+  assert.ok(known);
+  for (let n = 0; n < 2; n++) {
+    const selected = registry.select(sample, (message) => warnings.push(message));
+    assert.equal(selected.implementation, PPI_IMPLEMENTATIONS.dust);
+    assert.equal(selected.moduleKey, 'dust');
+  }
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Unverified PPI.*continuing with dust-js/);
+  assert.equal(registry.reviewed(sample), undefined);
+});
