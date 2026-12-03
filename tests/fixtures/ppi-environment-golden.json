@@ -3,6 +3,213 @@
   "seeds": [1, 2],
   "cases": [
     {
+      "name": "rubble",
+      "label": "resolved 500-particle 3D line to 280/1000",
+      "pluginSHA256": "e79cf1aae2c1f0e63f267201a352fe09bb7b4ceb7bd25eadbc3d96a9a3a3460d",
+      "version": 131073,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "ca2132779c41be51dfb5f71c602bc2676e0d5614f736d9e08aea0346e4544bfa"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "643508ceac7228e0c5d85a5ff3789760f6a945db66e49860efcef00c8fc99909"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "500e32ae8ac8de1f41632ce840aa600592fa15a87bd0e67e570e86fb173e1925"
+        },
+        {
+          "entry": "Exec",
+          "frame": 10,
+          "stateSHA256": "35cc44b2f81780bfd692ecf6e1d94ee9b55648df4f5a7659e2c8be96856316f1"
+        },
+        {
+          "entry": "Exec",
+          "frame": 100,
+          "stateSHA256": "f1b9beb54a907307b6213257e3c288d8f7e942c573fdcffb84c2b373b2b018cb"
+        },
+        {
+          "entry": "Exec",
+          "frame": 300,
+          "stateSHA256": "2717236f7a458e3210823608866880a9c92c1c3c2b6d6e5c453feeae31211e54"
+        },
+        {
+          "entry": "Exec",
+          "frame": 601,
+          "stateSHA256": "7c28d3760223e3f72782adc1861c8a5ed53db16e43420b3043a20d7de8f480da"
+        },
+        {
+          "entry": "Exec",
+          "frame": 650,
+          "stateSHA256": "460263fd95e6594189118a4010227e35280fe722696b7cb531a922e4d6ec8aea"
+        },
+        {
+          "entry": "Stop",
+          "frame": 650,
+          "stateSHA256": "6b74b295d35a93e349760ce42f017267993379029872d7d955f9754c12419b79"
+        }
+      ]
+    },
+    {
+      "name": "rubble",
+      "label": "resolved 500-particle 3D line to 430/1200",
+      "pluginSHA256": "e79cf1aae2c1f0e63f267201a352fe09bb7b4ceb7bd25eadbc3d96a9a3a3460d",
+      "version": 131073,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "7ab11e10f479f29b2719332efc98f6d4558dd86cd258ed23e6bb57b6a5f5cfaf"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "7fec4ca69e83d3b88a34c70a2007d179dae17f0a90679167788000c7e4892b59"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "513e41cf1119a6259a99a2bb738ed61d91bf4a5ee35e9d78283c740e58faafe0"
+        },
+        {
+          "entry": "Exec",
+          "frame": 10,
+          "stateSHA256": "1de962883d9f54a21078c62cb89e7ab8bdd0925053f71d4bfa8c171eea493ea4"
+        },
+        {
+          "entry": "Exec",
+          "frame": 100,
+          "stateSHA256": "90ee22fa9cedd89551a740d1691977ecf59382f9c5cc2eb1c8993a919e10f8c1"
+        },
+        {
+          "entry": "Exec",
+          "frame": 300,
+          "stateSHA256": "d7ed42fb52dc81c0dd2e186f64cc600c2088fcceee688b60ce1d243b27dd6b34"
+        },
+        {
+          "entry": "Exec",
+          "frame": 601,
+          "stateSHA256": "455f1c3754a445e46ed8554f4d12c6bf25af91d47f362f302ee7153547600f05"
+        },
+        {
+          "entry": "Exec",
+          "frame": 650,
+          "stateSHA256": "294e0b2e94173409b1af72dffbed801b7541d6115822254b03ac636012b252b6"
+        },
+        {
+          "entry": "Stop",
+          "frame": 650,
+          "stateSHA256": "4e06ada081b5f830425c6c8f9e9af83e7cc6b91964c60abc87501e4c251a7cd4"
+        }
+      ]
+    },
+    {
+      "name": "rubble",
+      "label": "cached fractional settings, callback spin, finite completion and restart",
+      "pluginSHA256": "e79cf1aae2c1f0e63f267201a352fe09bb7b4ceb7bd25eadbc3d96a9a3a3460d",
+      "version": 131073,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "7ae6e5ac7648738cb341afbc7cd2d2a9716ad6a31b42878b18390bc30476c153"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "ad17e7d72e50231bfb5a443e8881984d8d2f752c2201c9fca3c488d61163cf83"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "239c5ad2b556f6d20944163df00b5e02944a62824f1defd4f953e2c624d84963"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "5e48d31facea1ead7c510c127dd04e9fbbdc8ebf5e06c3c0b5586293e0243c55"
+        },
+        {
+          "entry": "Exec",
+          "frame": 2,
+          "stateSHA256": "00c477a95c0dc3622dfa3811e6b6d96a638da231dff95155eb2f372b5673ad94"
+        },
+        {
+          "entry": "Exec",
+          "frame": 5,
+          "stateSHA256": "f66a3e6e5e5a204a021a23acb77918b907a07cd490aae2671151a93b1922a3ef"
+        },
+        {
+          "entry": "Exec",
+          "frame": 8,
+          "stateSHA256": "8fcd576e45297cf49261f7110a65fc21c08d433231a4b307d31f44010c3a5adb"
+        },
+        {
+          "entry": "Exec",
+          "frame": 30,
+          "stateSHA256": "36963c0c9dbc1696a3a8cd91b211b31627c089f0592043d7c5da144f872ca530"
+        },
+        {
+          "entry": "Stop",
+          "frame": 30,
+          "stateSHA256": "15da1a186d1deaddccd2d347dd400dd545de3a8faaf23bc95e651948c1750248"
+        },
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "2024dbade9aa0564a62b14b1bcd70c9890a1eb8408ea401e0d535770452a8546"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "633e97d91bb3475ce8ab28846155df6eefe22068f38dbecf68ef922447f86ee7"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "48513905dc3b1b2e08939626182c5a1b936eb9a9419b0f49a4cdb9c5a8cb9143"
+        },
+        {
+          "entry": "Stop",
+          "frame": 1,
+          "stateSHA256": "264573b1ba0fcd5adac16caff844471f031c62094d8340973fd24ea62c006d50"
+        }
+      ]
+    },
+    {
+      "name": "rubble",
+      "label": "zero particles retain the cached launch line",
+      "pluginSHA256": "e79cf1aae2c1f0e63f267201a352fe09bb7b4ceb7bd25eadbc3d96a9a3a3460d",
+      "version": 131073,
+      "frames": [
+        {
+          "entry": "Init",
+          "frame": 0,
+          "stateSHA256": "27aaf56c96b67b85b70f28fa9e86d28a1747f343e0abbc6965f2624c170bee68"
+        },
+        {
+          "entry": "Exec",
+          "frame": 0,
+          "stateSHA256": "f255b14785fe35e069abee9616888a59d39a57068cc907b3e66d484328d5f308"
+        },
+        {
+          "entry": "Exec",
+          "frame": 1,
+          "stateSHA256": "d933b38d0b94eb400a0064dbd039c0f640c4fa8b9ef73653872d38244fe9fcdc"
+        },
+        {
+          "entry": "Stop",
+          "frame": 1,
+          "stateSHA256": "6b471fb6dbfe39680c90162a08294dbc40c1ece2510c02983f913a77cdd01bed"
+        }
+      ]
+    },
+    {
       "name": "star",
       "label": "scene fan with seven leaders and 89 tails each",
       "pluginSHA256": "d05283f4aaa1966976f787f87289613787463d959f1dcefb7655a5cf44144561",

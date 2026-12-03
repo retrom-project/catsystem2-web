@@ -3,6 +3,19 @@
 // never enter goldens or production; unused spline stack words are excluded.
 import { floatBits } from '../src/kcs.mjs';
 
+function writeSpline(view, at, path, limit) {
+  for (let k = 0; k < 20; k++) {
+    for (let axis = 0; axis < 3; axis++) {
+      view.setFloat32(at + k * 32 + axis * 4, path.positions[k * 3 + axis], true);
+      view.setFloat32(at + 12 + k * 32 + axis * 4, path.tangents[k * 3 + axis], true);
+    }
+    view.setFloat32(at + 28 + k * 32, path.lengths[k], true);
+  }
+  view.setFloat32(at + 640, path.duration, true);
+  view.setFloat32(at + 644, path.total, true);
+  view.setInt32(at + 648, limit, true);
+  view.setInt32(at + 652, path.count, true);
+}
 function curveRecords(
   instance,
   {
@@ -35,30 +48,9 @@ function curveRecords(
       [0, node.tick],
       [4, node.mark],
       [phaseOffset, node.phase],
-      [pathOffset + 648, node.pathLimit],
-      [pathOffset + 652, node.path.count],
     ])
       view.setInt32(at + offset, value, true);
-    for (let k = 0; k < 20; k++) {
-      for (let axis = 0; axis < 3; axis++) {
-        view.setFloat32(
-          at + pathOffset + k * 32 + axis * 4,
-          node.path.positions[k * 3 + axis],
-          true,
-        );
-        view.setFloat32(
-          at + pathOffset + 12 + k * 32 + axis * 4,
-          node.path.tangents[k * 3 + axis],
-          true,
-        );
-      }
-      view.setFloat32(at + pathOffset + 28 + k * 32, node.path.lengths[k], true);
-    }
-    for (const [offset, value] of [
-      [pathOffset + 640, node.path.duration],
-      [pathOffset + 644, node.path.total],
-    ])
-      view.setFloat32(at + offset, value, true);
+    writeSpline(view, at + pathOffset, node.path, node.pathLimit);
     if (vectors)
       for (let axis = 0; axis < 3; axis++) {
         view.setFloat32(at + pathOffset + 656 + axis * 4, node.previous[axis], true);
@@ -250,5 +242,28 @@ export function starOwnedState(instance) {
           s.batch >>> 0,
         ],
     records,
+  };
+}
+
+export function rubbleOwnedState(instance) {
+  const bytes = instance.process
+      ? Uint8Array.from(instance.process.read(instance.instance + 76, 656))
+      : new Uint8Array(656),
+    view = new DataView(bytes.buffer);
+  if (!instance.process) writeSpline(view, 0, instance.state.launch, 20);
+  for (let k = 0; k < 20; k++) view.setUint32(24 + k * 32, 0, true);
+  const s = instance.state;
+  return {
+    launch: Buffer.from(bytes).toString('hex'),
+    cache: instance.process
+      ? [60, 64, 68, 72].map((offset) => instance.process.load(instance.instance + offset))
+      : [s.active >>> 0, floatBits(s.scale), floatBits(s.life), s.batch >>> 0],
+    records: curveRecords(instance, {
+      privatePointer: 732,
+      stride: 684,
+      pathOffset: 28,
+      vectors: false,
+      spinOffset: 24,
+    }),
   };
 }

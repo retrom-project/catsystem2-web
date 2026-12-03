@@ -9,6 +9,7 @@ import { bang2 } from './bang2.mjs';
 import { photon } from './photon.mjs';
 import { exprode } from './exprode.mjs';
 import { prism } from './prism.mjs';
+import { rubble } from './rubble.mjs';
 import { star } from './star.mjs';
 import { dust } from './dust.mjs';
 import { matrix_rain, matrix_snow } from './matrix-precipitation.mjs';
@@ -52,6 +53,7 @@ const definitions = {
   fall_spark,
   dust,
   star,
+  rubble,
   ice,
   ice2,
   bang2,

@@ -11,6 +11,7 @@ import {
   ppiProbeFingerprint,
 } from '../oracle/ppi-probe.mjs';
 import {
+  rubbleOwnedState,
   starOwnedState,
   paperOwnedState,
   sakuraOwnedState,
@@ -25,6 +26,7 @@ import {
 } from '../tests/fixtures/ppi-environment-scenarios.mjs';
 
 export const environmentPrivateState = {
+  rubble: rubbleOwnedState,
   star: starOwnedState,
   paper: paperOwnedState,
   sakura: sakuraOwnedState,

@@ -164,6 +164,7 @@ const PLUGIN_MODULES = Object.freeze([
   'src/ppi/plugins/fall-spark.mjs',
   'src/ppi/plugins/dust.mjs',
   'src/ppi/plugins/star.mjs',
+  'src/ppi/plugins/rubble.mjs',
   'src/ppi/plugins/bang2.mjs',
   'src/ppi/plugins/exprode.mjs',
   'src/ppi/plugins/ice.mjs',

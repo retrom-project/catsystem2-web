@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { JSPluginRuntime } from '../../src/ppi/js-runtime.mjs';
 import { ParticleRandom } from '../../src/ppi/random.mjs';
 import { PPIRegistry } from '../../src/ppi/plugin-identity.mjs';
+import { rubble } from '../../src/ppi/plugins/rubble.mjs';
 import { star } from '../../src/ppi/plugins/star.mjs';
 import { paper } from '../../src/ppi/plugins/paper.mjs';
 import { sakura } from '../../src/ppi/plugins/sakura.mjs';
@@ -30,7 +31,7 @@ const golden = JSON.parse(
     await readFile(new URL('../fixtures/ppi-environment-golden.json', import.meta.url)),
   ),
   carrier = nativeParticleFixture(),
-  definitions = { star, paper, sakura, fall_spark, dust, matrix_rain, matrix_snow },
+  definitions = { rubble, star, paper, sakura, fall_spark, dust, matrix_rain, matrix_snow },
   root = process.env.CATSYSTEM2_PPI_ENVIRONMENT_FIXTURES;
 const runtimeOptions = () => ({
   registry: new PPIRegistry({ implementations: definitions, verified: [] }),

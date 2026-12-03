@@ -2,6 +2,67 @@
 const frames = (count) => Array.from({ length: count }, (_, frame) => ({ frame }));
 export const PPI_ENVIRONMENT_SCENARIOS = [
   ...[
+    ...[
+      [280, 1000],
+      [430, 1200],
+    ].map(([y, z]) => ({
+      label: `resolved 500-particle 3D line to ${y}/${z}`,
+      options: {
+        count: 500,
+        width: 512,
+        height: 512,
+        registers: [1080, 230, 0, y, 510, z, 10, 600, 50],
+      },
+      actions: [
+        { frame: 0 },
+        { frame: 1 },
+        { frame: 10 },
+        { frame: 100 },
+        { frame: 300 },
+        { frame: 601 },
+        { frame: 650 },
+        { stop: true },
+      ],
+    })),
+    {
+      label: 'cached fractional settings, callback spin, finite completion and restart',
+      options: {
+        count: 8,
+        width: 31,
+        height: 67,
+        registers: [120, 200, 20, 300, 400, -100, 20.5, 7.25, 2],
+      },
+      actions: [
+        { frame: 0 },
+        { frame: 1 },
+        { frame: 1 },
+        { frame: 2, registers: [0, 0, 0, 100, 100, 1, 10, 20, 1] },
+        { frame: 5 },
+        { frame: 8 },
+        { frame: 30 },
+        { stop: true },
+        { start: true },
+        { frame: 0 },
+        { frame: 1 },
+        { stop: true },
+      ],
+    },
+    {
+      label: 'zero particles retain the cached launch line',
+      options: {
+        count: 0,
+        width: 0,
+        height: 0,
+        registers: [1080, 230, 0, 280, 510, 1000, 10, 600, 50],
+      },
+      actions: [{ frame: 0 }, { frame: 1 }, { stop: true }],
+    },
+  ].map((scenario) => ({
+    name: 'rubble',
+    pluginSHA256: 'e79cf1aae2c1f0e63f267201a352fe09bb7b4ceb7bd25eadbc3d96a9a3a3460d',
+    ...scenario,
+  })),
+  ...[
     {
       label: 'scene fan with seven leaders and 89 tails each',
       options: {

@@ -100,32 +100,33 @@ proved algorithm primitives. Selection follows the default/verified-variant
 identity policy above, with no game allowlist. Unknown versions continue under
 the warning policy.
 
-| Implementation              | State owned by JS                                                                              |
-| --------------------------- | ---------------------------------------------------------------------------------------------- |
-| blur                        | Slice vertices, transform, jitter, colors and counters                                         |
-| cmnptcl                     | Plist configuration, emission, private position/velocity, lifetime and compacting active array |
-| dash                        | Head/tail records, travel, fading and module-wide activation count                             |
-| em_angry                    | Scale/rotation stages and growing trails                                                       |
-| em_double                   | Timed four-direction displacement                                                              |
-| em_note                     | Random Hermite paths and activation                                                            |
-| em_question / em_question_a | Distinct state machines, including the A build's permanent state3                              |
-| em_sweat                    | Hermite motion and fading trails                                                               |
-| happy                       | Random activation, directed velocity, angular drift and absolute-frame fade phases             |
-| modify / hanabi             | Leader/tail or radial emission, cached velocity and opacity phases                             |
-| rising3 / spiral            | Hermite trails, leader grouping, module counter and finite record reuse                        |
-| paper                       | Coloured falling paths, grouped fading trails and a separate module CRT random stream          |
-| sakura                      | Random-length atlas petal paths, rotating leaders and shrinking depth-ordered trails           |
-| star                        | Seven fan paths, reusable atlas tails, randomized opacity and finite private retirement        |
-| dust                        | Finite rise/fall paths, biased atlas selection and retained completed records                  |
-| matrix_rain / matrix_snow   | Layered scalar mesh transforms, warm emission, spin and depth recycling                        |
-| ice / ice2                  | Grouped random paths, independent CRT stream, flash stages and distinct opacity policies       |
-| bang2 / photon / a_photon   | Radial velocity phases or ellipsoid-to-centre paths and cached activation                      |
-| exprode / prism             | Animated cloud stages or line groups with recycled followers                                   |
-| numeric story effects       | Reviewed atlas meshes, fan/envelope trails, radial/wandering emission and lit moving boxes     |
-| fall_spark                  | Additive falling paths, per-vertex tints and short shrinking trails                            |
-| filmnoise                   | Flicker, scratch and noise record groups                                                       |
-| rain                        | Atlas selection, warm start, emission, velocity and lifetime                                   |
-| steam                       | Random emission line/path, warm start and alpha phases                                         |
+| Implementation              | State owned by JS                                                                                 |
+| --------------------------- | ------------------------------------------------------------------------------------------------- |
+| blur                        | Slice vertices, transform, jitter, colors and counters                                            |
+| cmnptcl                     | Plist configuration, emission, private position/velocity, lifetime and compacting active array    |
+| dash                        | Head/tail records, travel, fading and module-wide activation count                                |
+| em_angry                    | Scale/rotation stages and growing trails                                                          |
+| em_double                   | Timed four-direction displacement                                                                 |
+| em_note                     | Random Hermite paths and activation                                                               |
+| em_question / em_question_a | Distinct state machines, including the A build's permanent state3                                 |
+| em_sweat                    | Hermite motion and fading trails                                                                  |
+| happy                       | Random activation, directed velocity, angular drift and absolute-frame fade phases                |
+| modify / hanabi             | Leader/tail or radial emission, cached velocity and opacity phases                                |
+| rising3 / spiral            | Hermite trails, leader grouping, module counter and finite record reuse                           |
+| paper                       | Coloured falling paths, grouped fading trails and a separate module CRT random stream             |
+| sakura                      | Random-length atlas petal paths, rotating leaders and shrinking depth-ordered trails              |
+| star                        | Seven fan paths, reusable atlas tails, randomized opacity and finite private retirement           |
+| rubble                      | Randomized fragment splines from a three-dimensional launch line, spin and retained final records |
+| dust                        | Finite rise/fall paths, biased atlas selection and retained completed records                     |
+| matrix_rain / matrix_snow   | Layered scalar mesh transforms, warm emission, spin and depth recycling                           |
+| ice / ice2                  | Grouped random paths, independent CRT stream, flash stages and distinct opacity policies          |
+| bang2 / photon / a_photon   | Radial velocity phases or ellipsoid-to-centre paths and cached activation                         |
+| exprode / prism             | Animated cloud stages or line groups with recycled followers                                      |
+| numeric story effects       | Reviewed atlas meshes, fan/envelope trails, radial/wandering emission and lit moving boxes        |
+| fall_spark                  | Additive falling paths, per-vertex tints and short shrinking trails                               |
+| filmnoise                   | Flicker, scratch and noise record groups                                                          |
+| rain                        | Atlas selection, warm start, emission, velocity and lifetime                                      |
+| steam                       | Random emission line/path, warm start and alpha phases                                            |
 
 The kernels retain observed quirks: centered quads' third Y uses texture width,
 cmnptcl color deltas wrap as bytes, dead records compact from the end, rain/dash

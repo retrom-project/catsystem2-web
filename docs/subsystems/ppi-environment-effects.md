@@ -68,6 +68,16 @@ shape, opposite origin, unequal image dimensions, repeated frames, cached inputs
 restart, zero travel, leaders without tails, zero particles and cold resume.
 Inputs which would exceed the original's seven-entry colour table fail explicitly.
 
+`rubble` distributes the particles along a cached three-dimensional launch line,
+then gives each fragment a separate randomized upward spline, signed spin and
+fade-in. Its nine registers supply the two launch-line endpoints, scale
+percentage, lifetime range and activation batch. It keeps the original final
+visible records after its strict lifetime boundary, with Stop owned by the
+caller. Tests cover both real500-record line shapes, the global launch spline,
+all684-byte per-record state, fractional settings, equal/skipped frames, cached
+input changes, finite completion, restart, zero count and cold continuation.
+The original's alternate fading phase has no producer in the public lifecycle.
+
 The shared `oracle/ppi-probe.mjs` drives existing public DLL lifecycle callbacks
 under the real engine's `0x007f` floating-point control word. Environment scenarios
 retain only complete-state frame fingerprints in Git. Each fingerprint covers
