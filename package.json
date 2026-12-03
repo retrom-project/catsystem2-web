@@ -19,6 +19,7 @@
     "test:native-sdk": "playwright test --config config/playwright/native-sdk.config.mjs",
     "test": "node scripts/test-native.mjs",
     "corpus": "node scripts/corpus.mjs",
+    "corpus:ppi": "node scripts/survey-ppi-usage.mjs",
     "prepare:media": "node scripts/prepare-media.mjs",
     "test:route": "playwright test --config config/playwright/route.config.mjs",
     "test:js": "node scripts/test-native.mjs --group js",
