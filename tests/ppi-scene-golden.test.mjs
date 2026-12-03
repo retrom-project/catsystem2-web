@@ -14,6 +14,7 @@ import { spark, spark_ex } from '../src/ppi/plugins/spark.mjs';
 import { ice, ice2 } from '../src/ppi/plugins/ice.mjs';
 import { bang2 } from '../src/ppi/plugins/bang2.mjs';
 import { photon } from '../src/ppi/plugins/photon.mjs';
+import { exprode } from '../src/ppi/plugins/exprode.mjs';
 import { nativeParticleFixture } from './fixtures/ppi-native-fixture.mjs';
 
 const golden = JSON.parse(
@@ -30,6 +31,7 @@ const implementations = {
   ice2,
   bang2,
   photon,
+  exprode,
 };
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 for (const row of golden.rows) {

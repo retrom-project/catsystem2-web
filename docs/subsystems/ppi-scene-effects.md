@@ -52,10 +52,15 @@ Initial parameters, activation batches and optional restart are retained in the
 checkpoint. Allocated followers remain untouched, as in the original callback.
 Later register changes do not replace the settings captured by Init.
 
+`exprode` animates a five-by-five cloud atlas across fade-in, drift and shrinking
+rise/fade stages. Its shared activation counter grows by ten per callback and
+persists across owners and restarts. The seven Init settings retain the original
+minimum stage durations, frozen values and callback-based rise.
+
 The private original fixtures are optional for normal tests. To run the lifecycle
 comparison, set `CATSYSTEM2_PPI_SCENE_FIXTURES` to a directory containing
 `<sha256>.ppi` files, then run
-`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs`.
+`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs tests/ppi-exprode.test.mjs`.
 The test verifies the fixture digest before executing it in the oracle. It checks
 public particle records, owned per-particle state, host callback counts, RNG state,
 checkpoint continuation, stop/restart and release. Scenarios include the real

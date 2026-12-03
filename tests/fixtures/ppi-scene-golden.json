@@ -942,6 +942,88 @@
           "blendMode": 1
         }
       ]
+    },
+    {
+      "name": "exprode",
+      "originalSHA256": "b91ed75154730c2807b8d8d42ec37f9a5674d7e34bbc0e7bd9fd83c756b3fb4b",
+      "originalVersion": 131073,
+      "options": {
+        "name": "exprode.ppi",
+        "count": 50,
+        "width": 256,
+        "height": 256,
+        "screenWidth": 1280,
+        "screenHeight": 720,
+        "registers": [640, 300, 100, 50, 5, 20, 15]
+      },
+      "schedule": {
+        "first": 0,
+        "last": 50
+      },
+      "captures": [
+        {
+          "frame": null,
+          "recordsSHA256": "73ac5033b5525d12e0c67897f934ca0f111036181fcb0020cc1da643a3a1ec7b",
+          "randomSHA256": "744511ee3dd0d4625f85769ec3de5b7980ba91d1c2a7cc228657faa190ffa916",
+          "calls": [[3, 150]],
+          "blendMode": 0
+        },
+        {
+          "frame": 0,
+          "recordsSHA256": "4e3259ffd61473568c8f379ae94e47f0ea82b4d1801d17950034f2bab6a482bc",
+          "randomSHA256": "5621f7279df505d438d6ef69f21d9c02e8dad24c36dc30bc4d11d03a7188d0ee",
+          "calls": [
+            [3, 161],
+            [29, 22],
+            [20, 11]
+          ],
+          "blendMode": 0
+        },
+        {
+          "frame": 5,
+          "recordsSHA256": "930320120e54bdbd4ee4fc385f44febd5f6649e6333cb2da6725c9efd1570276",
+          "randomSHA256": "2ebbf32b59a6c2f843680ab9f2b7fed78db0e42624df01f4a74be67b2319436c",
+          "calls": [
+            [3, 354],
+            [29, 408],
+            [20, 204]
+          ],
+          "blendMode": 0
+        },
+        {
+          "frame": 20,
+          "recordsSHA256": "927f5481993e96765d42de1bbab0b1643aeb6552997341266547ece7d3e9c516",
+          "randomSHA256": "fe57a28f73a05d0ab0f51d6a341d6844b2774c2be7a4d637a96b6c28f8312427",
+          "calls": [
+            [3, 1104],
+            [29, 1304],
+            [20, 954]
+          ],
+          "blendMode": 0
+        },
+        {
+          "frame": 35,
+          "recordsSHA256": "650deef7197f4bef8d6c786691759ca087afd1a6683863d87df15451882d4859",
+          "randomSHA256": "0c92188085066fd498fd27ed8136198fa0a99c9b5ef0a14cb66d0041905a18e5",
+          "calls": [
+            [3, 2158],
+            [29, 2662],
+            [20, 1704]
+          ],
+          "blendMode": 0
+        },
+        {
+          "frame": 50,
+          "recordsSHA256": "43ecc834a41f588cbdfde3a7bb7a8bae4bd89c59ce652ab7420af2af33c27e25",
+          "randomSHA256": "c650c026c89e229a1c26fd1f7f7d1995d2ad85676387839afcea7bdd4d7dfe40",
+          "calls": [
+            [3, 3150],
+            [29, 4150],
+            [20, 2200]
+          ],
+          "blendMode": 0
+        }
+      ]
     }
   ]
 }
