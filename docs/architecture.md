@@ -162,7 +162,8 @@ await player.dispose();
 
 - HTTP manifest 的 `files` 为 `{ path, size, url }` 数组，可另提供 `identity` 和 `media`。Range 必须准确返回 `206`、`Content-Range` 与精确字节数。
 - 宿主可用 `src/files.mjs` 的 `RangeFile(size, readAt, modifiedMs?)` 挂载只读文件。`readAt(offset, count, signal?)` 返回正好 `count` 字节的独占 `Uint8Array` 并转交所有权。
-- `GameFiles(files, { identity })` 可接收宿主已校验的内容身份（采用 `src/identity.mjs` 的排序路径、字节数与 4 MiB 分块 SHA-256 目录树算法）。宿主需在挂载期间保持源内容不变，再调用 `await game.open()` 解析 `.int` / `.int.FWP` / `update*.int` 归档。
+- `GameFiles(files, { identity })` 可接收宿主已校验的内容身份（采用 `src/identity.mjs` 的排序路径、字节数与 4 MiB 分块 SHA-256 目录树算法）。宿主需在挂载期间保持源内容不变，再调用 `await game.open()` 解析已安装的 `.int` / `update*.int` 归档。
+- `.FWP` 是安装介质，不进入运行索引、覆盖、列表/启动别名或游戏根目录判断，其载荷不会被当作 KIF 打开。启动配置要求的挂载缺少已安装资源、且只有对应介质时，加载通过公开异常说明缺少的资源和正常安装后导入的操作。有效的同名 `.int`、正规更新资源或配置中的松散布局仍可供运行；未被挂载需求引用的可选介质不阻止启动。
 
 ### 离线模块预备、转码影片与存储隔离
 

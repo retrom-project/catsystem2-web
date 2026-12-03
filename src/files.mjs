@@ -538,6 +538,8 @@ export class GameFiles {
     this.nativeResources = undefined;
     /** @type {Uint8Array | null} */
     this.startupBytes = null;
+    /** @type {string[]} */
+    this.installationMediaPaths = [];
     /** @type {NativeResourceSearch | undefined} */
     this.nativeSearch = undefined;
     if (identity !== undefined) {
@@ -626,12 +628,18 @@ export class GameFiles {
     const isPatchPath = (path) => /(^|\/)patch\//i.test(path);
     /** @param {string} path */
     const pathDepth = (path) => resourcePath(path).split('/').length - 1;
-    const ordered = resolveGameRootEntries([...this.input]).sort(
+    const entries = resolveGameRootEntries([...this.input]).sort(
       ([a], [b]) =>
         Number(isPatchPath(a)) - Number(isPatchPath(b)) ||
         pathDepth(a) - pathDepth(b) ||
         a.toLowerCase().localeCompare(b.toLowerCase()),
     );
+    // FWP is installer input, even when its bytes happen to form a valid KIF.
+    // Retain names only for diagnostics; never open or index its payload.
+    this.installationMediaPaths = entries
+      .filter(([path]) => isInstallationMediaPath(path))
+      .map(([path]) => path);
+    const ordered = entries.filter(([path]) => !isInstallationMediaPath(path));
     this.archives = [];
     /** @type {Map<string, MountedArchiveTable>} */
     const nativeArchives = new Map(),
@@ -700,15 +708,7 @@ export class GameFiles {
       })();
       return resolvedVCode2Promise;
     };
-    const intEntries = ordered
-      .filter(([p, file]) => isArchivePath(p) && file.size >= 8)
-      .sort(
-        ([a], [b]) =>
-          Number(isPatchPath(a)) - Number(isPatchPath(b)) ||
-          (isPatchPath(a)
-            ? Number(isFwpArchivePath(b)) - Number(isFwpArchivePath(a))
-            : Number(isFwpArchivePath(a)) - Number(isFwpArchivePath(b))),
-      );
+    const intEntries = ordered.filter(([p, file]) => isArchivePath(p) && file.size >= 8);
     /** @type {(KIFArchive | null)[]} */
     const openedArchives = new Array(intEntries.length).fill(null);
     if (intEntries.length) {
@@ -748,6 +748,7 @@ export class GameFiles {
       const archivePath = logicalArchive,
         archiveStem = archivePath.replace(/\.int$/i, '');
       for (const entry of archive.entries) {
+        if (isInstallationMediaPath(entry.name)) continue;
         const entryResource = resourcePath(entry.name),
           slash = entryResource.lastIndexOf('/'),
           key = slash >= 0 ? entryResource.slice(slash + 1) : entryResource,
@@ -831,8 +832,11 @@ export class GameFiles {
         for (const [alias, hit] of pendingArchive) add(alias, hit, false);
       }
     }
-    if (!this.archives.length && !this.index.has('main.kcs'))
+    if (!this.archives.length && !this.index.has('main.kcs')) {
+      const media = this.installationMediaPaths[0];
+      if (media) throw installationRequired(media.replace(/\.fwp$/i, ''), media);
       throw new Error('No CatSystem2 archives or scripts found');
+    }
     const overrides = [...nativeArchives.values()]
       .filter((archive) => nativeUpdatePriority(archive.name) !== null)
       .sort((a, b) => (nativeUpdatePriority(b.name) ?? 0) - (nativeUpdatePriority(a.name) ?? 0));
@@ -900,7 +904,8 @@ export class GameFiles {
         this.height = dimension('v_height', 600);
         this.nativeResources = new NativeResources(configuration);
         for (const entry of this.nativeResources.entries) {
-          if (!entry.archive || !entry.directory) continue;
+          if (!entry.archive || !entry.directory || isInstallationMediaPath(entry.archive))
+            continue;
           const prefix = `${resourcePath(entry.directory)}/`,
             archivePrefix = `${resourcePath(entry.archive)}/`,
             snapshotLoose = [...this.looseQualifiedKeys];
@@ -926,11 +931,29 @@ export class GameFiles {
       lists: sources.lists,
       overrides: sources.overrides,
       mounts: this.nativeResources
-        ? this.nativeResources.entries.filter((entry) => entry.archive)
+        ? this.nativeResources.entries.filter(
+            (entry) => entry.archive && !isInstallationMediaPath(entry.archive),
+          )
         : [...sources.archives.values()]
             .filter((archive) => nativeUpdatePriority(archive.name) === null)
             .map((archive) => ({ archive: archive.name, directory: '' })),
     });
+    for (const entry of this.nativeResources?.entries ?? []) {
+      if (!entry.archive || sources.archives.has(resourcePath(entry.archive))) continue;
+      const media = this.installationMediaPaths.find(
+        (path) => logicalArchiveName(path) === `${resourcePath(entry.archive)}.fwp`,
+      );
+      if (!media) continue;
+      const prefix = entry.directory ? `${resourcePath(entry.directory)}/` : '',
+        suffix = entry.extension ? `.${entry.extension.toLowerCase()}` : '',
+        loose = [...sources.loose.keys()].some(
+          (path) => path.startsWith(prefix) && (!suffix || path.endsWith(suffix)),
+        ),
+        patch = sources.overrides.some((archive) =>
+          [...archive.entries.keys()].some((path) => !suffix || path.endsWith(suffix)),
+        );
+      if (!loose && !patch) throw installationRequired(entry.archive, media);
+    }
   }
   /** @param {NarrowEncoding | null} narrowEncoding */
   applyStartupTitleEncoding(narrowEncoding) {
@@ -993,7 +1016,8 @@ export class GameFiles {
    * @returns {NativeSearchCandidate[]}
    */
   nativeCandidates(name, mode = 3) {
-    resourcePath(name);
+    const path = resourcePath(name);
+    if (/\.fwp(?:\/|$)/i.test(path)) return [];
     if (!this.nativeSearch) throw new Error('Native resource mounts have not been initialized');
     return this.nativeSearch.candidates(name, mode);
   }
@@ -1299,15 +1323,26 @@ function escapeRegExp(text) {
  * @returns {boolean}
  */
 function isArchivePath(path) {
-  return /\.int(?:\.fwp)?$/i.test(path);
+  return /\.int$/i.test(path);
 }
 
 /**
  * @param {string} path
  * @returns {boolean}
  */
-function isFwpArchivePath(path) {
-  return /\.int\.fwp$/i.test(path);
+function isInstallationMediaPath(path) {
+  return /\.fwp$/i.test(path);
+}
+
+/**
+ * @param {string} missing
+ * @param {string} media
+ * @returns {Error}
+ */
+function installationRequired(missing, media) {
+  return new Error(
+    `Missing installed CatSystem2 resource "${missing}". Found installation media "${media}". Install the game, then import its installed game folder.`,
+  );
 }
 
 /**
@@ -1323,9 +1358,7 @@ function isArchiveHit(hit) {
  * @returns {string}
  */
 function logicalArchiveName(path) {
-  return resourcePath(path)
-    .replace(/^patch\//i, '')
-    .replace(/\.fwp$/i, '');
+  return resourcePath(path).replace(/^patch\//i, '');
 }
 
 /**
@@ -1338,7 +1371,8 @@ function resolveGameRootEntries(entries) {
     return (
       normalized === 'startup.xml' ||
       normalized === 'config/startup.xml' ||
-      /^(?:config|kcs|scene)\.int(?:\.fwp)?$/i.test(normalized)
+      normalized === 'main.kcs' ||
+      /^(?:config|kcs|scene)\.int$/i.test(normalized)
     );
   });
   if (hasRootMarkers) return entries;
@@ -1353,7 +1387,10 @@ function resolveGameRootEntries(entries) {
       /^(.+)\/config\/startup\.xml$/i.exec(normalized) ?? /^(.+)\/startup\.xml$/i.exec(normalized);
     if (startupMatch && !/(?:^|\/)(?:patch|backup)$/i.test(startupMatch[1]))
       startupDirs.add(startupMatch[1]);
-    const archiveMatch = /^(.+)\/[^/]+\.int(?:\.fwp)?$/i.exec(normalized);
+    const archiveMatch =
+      /^(.+)\/[^/]+\.int$/i.exec(normalized) ??
+      /^(.+)\/kcs\/main\.kcs$/i.exec(normalized) ??
+      /^(.+)\/main\.kcs$/i.exec(normalized);
     if (archiveMatch && !/(?:^|\/)(?:patch|backup)$/i.test(archiveMatch[1]))
       archiveDirs.add(archiveMatch[1]);
   }

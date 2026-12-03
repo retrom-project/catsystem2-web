@@ -16,7 +16,17 @@ import { readNativeStartupVCode2 } from '../src/native/startup-resources.mjs';
 import { selectNativeProfile } from '../src/native/profile.mjs';
 import { encodeCP932 } from '../src/kcs.mjs';
 import { sourceIdentity } from '../src/identity.mjs';
+import { NativeSceneData } from '../src/native/scene-data.mjs';
+import { NativeWorld } from '../src/native/world.mjs';
+import { NativeConfiguration } from '../src/native/config.mjs';
+import { MotionLibrary } from '../src/motion/library.mjs';
+import { ParticleRandom } from '../src/ppi/random.mjs';
 import { ascii, kif, u32 } from './helpers.mjs';
+import {
+  installationStartup,
+  installedScene,
+  installedStoryMain,
+} from './fixtures/installation-media.mjs';
 import { startupVersionImage } from './fixtures/ordinary-startup.mjs';
 
 // Independent Blowfish-LE32 encryption helper for authored test KIF fixtures.
@@ -383,85 +393,226 @@ test('GameFiles prefers alphanumeric V_CODE2 tokens over garbled DRM-wrapped exe
   assert.equal(new TextDecoder().decode(await game.require('kcs.int/main.kcs')), 'ok-kcs');
 });
 
-test('GameFiles opens .int.FWP KIF archives under logical .int names and prefers exact .int when both exist', async () => {
-  const file = (bytes) => new BlobFile(new Blob([bytes])),
-    fwpOnly = new GameFiles(
-      new Map([
-        ['scene.int.FWP', file(kif([['mic01.cst', ascii('from-fwp')]]))],
-        ['not_kif.int.FWP', file(ascii('plain-non-kif-file'))],
-      ]),
+async function readInstalledDialogue(game, expected) {
+  const scene = new NativeSceneData();
+  assert.equal(
+    await scene.load('start.cst', (name, category) => game.readCategory(name, category), null, {
+      translations: false,
+    }),
+    true,
+  );
+  assert.equal(new TextDecoder('shift_jis').decode(scene.reader.text(0, 0)), expected);
+  const profile = 'bokutomo-engine-2.6.1.67',
+    random = new ParticleRandom(),
+    world = new NativeWorld({
+      game,
+      profile,
+      images: {},
+      host: {},
+      configuration: new NativeConfiguration({ profile }),
+      random,
+      motionLibrary: new MotionLibrary(game, { profile, random }),
+      storage: { read: async () => null, write: async () => true },
+    });
+  world.ensureNativeEngine = () => {
+    throw new Error('Ordinary startup must not execute a PE');
+  };
+  try {
+    await world.initialize('main.kcs');
+    assert.equal(world.main.machine.load(68), 1, 'ordinary main KCS successfully loads the story');
+    assert.equal(
+      world.main.machine.string(512),
+      expected,
+      'ordinary KCS receives the actual CST dialogue',
     );
-  await fwpOnly.open();
-  assert.equal(new TextDecoder().decode(await fwpOnly.require('mic01.cst')), 'from-fwp');
-  assert.equal(new TextDecoder().decode(await fwpOnly.require('scene.int/mic01.cst')), 'from-fwp');
-  assert.equal(new TextDecoder().decode(await fwpOnly.require('scene/mic01.cst')), 'from-fwp');
-  assert.equal(
-    new TextDecoder().decode(await fwpOnly.readNative('scene.int/mic01.cst', 3)),
-    'from-fwp',
-  );
-  assert.equal(fwpOnly.archives.length, 1);
-  assert.equal(fwpOnly.has('not_kif.int.fwp'), false);
-  assert.equal(fwpOnly.looseIndex.has('not_kif.int.fwp'), false);
+  } finally {
+    await world.close({ flushFiles: false });
+  }
+}
+function installationFixture(extra) {
+  const file = (bytes) => new BlobFile(new Blob([Uint8Array.from(bytes)])),
+    media = kif([['start.cst', installedScene('readable but uninstalled')]]),
+    reads = [],
+    mediaFile = (name, bytes) =>
+      new RangeFile(bytes.length, async (at, size) => {
+        reads.push([name, at, size]);
+        return Uint8Array.from(bytes.slice(at, at + size));
+      }),
+    input = new Map([
+      ['startup.xml', file(installationStartup)],
+      ['kcs.int', file(kif([['main.kcs', installedStoryMain]]))],
+      ['scene.int.FWP', mediaFile('scene.int.FWP', media)],
+      ...extra.map(([name, bytes]) => [
+        name,
+        /\.fwp$/i.test(name) ? mediaFile(name, bytes) : file(bytes),
+      ]),
+    ]);
+  return { game: new GameFiles(input), reads, media };
+}
 
-  const both = new GameFiles(
-    new Map([
-      ['scene.int.FWP', file(kif([['mic01.cst', ascii('from-fwp')]]))],
-      ['scene.int', file(kif([['mic01.cst', ascii('from-int')]]))],
-    ]),
-  );
-  await both.open();
-  assert.equal(new TextDecoder().decode(await both.require('scene.int/mic01.cst')), 'from-int');
-
-  const patchBoth = new GameFiles(
-    new Map([
-      ['scene.int', file(kif([['mic01.cst', ascii('base-int')]]))],
-      ['patch/scene.int', file(kif([['mic01.cst', ascii('patch-int')]]))],
-      ['patch/scene.int.FWP', file(kif([['mic01.cst', ascii('patch-fwp')]]))],
-    ]),
-  );
-  await patchBoth.open();
+test('GameFiles rejects missing installed scene.int before reading a valid FWP story', async () => {
+  const { game, reads, media } = installationFixture([]),
+    original = await KIFArchive.open(new BlobFile(new Blob([media])), 'authored.int'),
+    story = new NativeSceneData();
   assert.equal(
-    new TextDecoder().decode(await patchBoth.require('scene.int/mic01.cst')),
-    'patch-int',
+    await story.load('start.cst', () => original.read(original.entries[0]), null, {
+      translations: false,
+    }),
+    true,
   );
   assert.equal(
-    new TextDecoder().decode(await patchBoth.readNative('scene.int/mic01.cst', 3)),
-    'patch-int',
+    new TextDecoder('shift_jis').decode(story.reader.text(0, 0)),
+    'readable but uninstalled',
   );
-
-  const patchFwpOnly = new GameFiles(
-    new Map([
-      ['scene.int', file(kif([['mic01.cst', ascii('base-int')]]))],
-      ['patch/scene.int.FWP', file(kif([['mic01.cst', ascii('patch-fwp')]]))],
-    ]),
-  );
-  await patchFwpOnly.open();
-  assert.equal(
-    new TextDecoder().decode(await patchFwpOnly.require('scene.int/mic01.cst')),
-    'patch-fwp',
-  );
+  await assert.rejects(async () => {
+    await game.open();
+    await readInstalledDialogue(game, 'readable but uninstalled');
+  }, /Missing installed.*scene\.int.*scene\.int\.FWP.*[Ii]nstall.*import/);
+  assert.deepEqual(reads, [], 'rejects from file names and configured mounts, without opening FWP');
+  assert.equal(game.has('scene.int/start.cst'), false);
+  assert.equal(game.has('scene.int.FWP'), false);
 });
 
-test('GameFiles keeps .int.FWP archive entries out of looseQualifiedKeys and recognizes .int.FWP in root resolution', async () => {
+for (const [name, extra, expected] of [
+  [
+    'installed INT beside FWP',
+    [['scene.int', kif([['start.cst', installedScene('installed')]])]],
+    'installed',
+  ],
+  [
+    'regular patch INT beside patch FWP',
+    [
+      ['scene.int', kif([['start.cst', installedScene('base')]])],
+      ['patch/scene.int', kif([['start.cst', installedScene('patch')]])],
+      ['patch/scene.int.FWP', kif([['start.cst', installedScene('media patch')]])],
+    ],
+    'patch',
+  ],
+  [
+    'patch FWP cannot override installed INT',
+    [
+      ['scene.int', kif([['start.cst', installedScene('base')]])],
+      ['patch/scene.int.FWP', kif([['start.cst', installedScene('media patch')]])],
+    ],
+    'base',
+  ],
+  [
+    'UPDATE supplies installed scene resources',
+    [['update01.int', kif([['start.cst', installedScene('update')]])]],
+    'update',
+  ],
+  [
+    'configured loose installed scene beside FWP',
+    [['scene/start.cst', installedScene('loose')]],
+    'loose',
+  ],
+])
+  test(`GameFiles preserves ${name}`, async () => {
+    const { game, reads } = installationFixture(extra);
+    await game.open();
+    await readInstalledDialogue(game, expected);
+    assert.deepEqual(reads, []);
+    assert.deepEqual(game.names('fwp'), []);
+    assert.equal(await game.readLoose('scene.int.FWP'), null);
+    assert.equal(await game.readNative('scene.int.FWP/start.cst', 3), null);
+    assert.ok(game.archives.every((archive) => !/\.fwp$/i.test(archive.name)));
+  });
+
+test('GameFiles ignores unrelated optional FWP during ordinary story startup', async () => {
+  const { game, reads } = installationFixture([
+    [
+      'scene.int',
+      kif([
+        ['start.cst', installedScene('ordinary story')],
+        ['bundled.FWP', ascii('installer data')],
+      ]),
+    ],
+    ['bonus.int.FWP', kif([['start.cst', installedScene('optional media')]])],
+    ['patch/notes.FWP', ascii('not a runtime resource')],
+  ]);
+  await game.open();
+  await readInstalledDialogue(game, 'ordinary story');
+  assert.deepEqual(reads, []);
+  assert.deepEqual(game.names('fwp'), []);
+  for (const name of ['bonus.int.FWP', 'notes.FWP', 'bundled.FWP']) {
+    assert.equal(game.has(name), false);
+    assert.equal(await game.readNative(name, 3), null);
+  }
+});
+
+for (const marker of ['scene.int.FWP', 'config.int.FWP', 'kcs.int.FWP'])
+  test(`GameFiles does not use ${marker} as a playable root marker`, async () => {
+    const { game: source, reads } = installationFixture([
+        ['scene.int', kif([['start.cst', installedScene('nested installed')]])],
+      ]),
+      game = new GameFiles(
+        new Map(
+          [...source.input].map(([path, file]) => [
+            /\.fwp$/i.test(path) ? marker : `wrapped/${path}`,
+            file,
+          ]),
+        ),
+      );
+    await game.open();
+    await readInstalledDialogue(game, 'nested installed');
+    assert.deepEqual(reads, []);
+    assert.equal(game.has('scene.int.FWP'), false);
+  });
+
+test('GameFiles starts an ordinary installed story without any FWP input', async () => {
+  const { game } = installationFixture([
+    ['scene.int', kif([['start.cst', installedScene('ordinary installed story')]])],
+  ]);
+  game.input.delete('scene.int.FWP');
+  await game.open();
+  await readInstalledDialogue(game, 'ordinary installed story');
+});
+
+test('GameFiles preserves a nested loose installed layout beside installation media', async () => {
+  const { game: source, reads } = installationFixture([
+    ['kcs/main.kcs', installedStoryMain],
+    ['scene/start.cst', installedScene('nested loose')],
+  ]);
+  source.input.delete('kcs.int');
+  const game = new GameFiles(
+    new Map([...source.input].map(([path, file]) => [`wrapped/${path}`, file])),
+  );
+  await game.open();
+  await readInstalledDialogue(game, 'nested loose');
+  assert.deepEqual(reads, []);
+});
+
+test('GameFiles rejects FWP-only input instead of reporting a playable archive', async () => {
+  const { game, reads } = installationFixture([]);
+  game.input.delete('startup.xml');
+  game.input.delete('kcs.int');
+  await assert.rejects(
+    game.open(),
+    /Missing installed.*scene\.int.*scene\.int\.FWP.*[Ii]nstall.*import/,
+  );
+  assert.deepEqual(reads, []);
+  assert.deepEqual(game.archives, []);
+});
+
+test('GameFiles keeps archive list aliases distinct from configured loose startup aliases', async () => {
   const file = (bytes) =>
       new BlobFile(new Blob([bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes)])),
     startupWithMounts = ascii(
       '<?xml version="1.0" encoding="utf-8"?><document><SCREEN><v_width>800</v_width><v_height>600</v_height></SCREEN><INT><int00><name>scene</name><int>scene.int</int><dir>override</dir><ext>cst</ext></int00><int01><name>leak</name><int>leak.int</int><dir>a.lst</dir><ext>cst</ext></int01></INT></document>',
     );
 
-  // 1. .lst aliases to .int.FWP entries must not be classified as loose files,
-  //    and restoring a startup override over a .int.FWP entry must clear looseQualifiedKeys.
+  // Archive/list entries stay distinct from a temporary loose startup alias.
   const game = new GameFiles(
     new Map([
       ['startup.xml', file(startupWithMounts)],
-      ['scene.int.FWP', file(kif([['mic01.cst', ascii('from-fwp')]]))],
+      ['scene.int', file(kif([['mic01.cst', ascii('from-archive')]]))],
       ['patch/override/mic01.cst', file(ascii('from-patch'))],
       ['a.lst', file(ascii('/scene.int\n'))],
       ['b.lst', file(ascii('a.lst\n'))],
     ]),
   );
   await game.open();
-  assert.equal(new TextDecoder().decode(await game.require('a.lst/mic01.cst')), 'from-fwp');
+  assert.equal(new TextDecoder().decode(await game.require('a.lst/mic01.cst')), 'from-archive');
   assert.equal(game.looseQualifiedKeys.has('a.lst/mic01.cst'), false);
   assert.equal(game.has('b.lst/mic01.cst'), false);
   assert.equal(game.has('leak.int/mic01.cst'), false);
@@ -469,36 +620,9 @@ test('GameFiles keeps .int.FWP archive entries out of looseQualifiedKeys and rec
   assert.equal(game.looseQualifiedKeys.has('scene.int/mic01.cst'), true);
 
   const restored = game.withStartup(null);
-  assert.equal(new TextDecoder().decode(await restored.require('scene.int/mic01.cst')), 'from-fwp');
-  assert.equal(restored.looseQualifiedKeys.has('scene.int/mic01.cst'), false);
-
-  // 2. Nested game root containing startup.xml + only .int.FWP archives must rebase to root.
-  const nested = new GameFiles(
-    new Map([
-      ['wrapped/startup.xml', file(ascii('<startup><title>Nested FWP</title></startup>'))],
-      ['wrapped/scene.int.FWP', file(kif([['mic01.cst', ascii('nested-fwp')]]))],
-    ]),
+  assert.equal(
+    new TextDecoder().decode(await restored.require('scene.int/mic01.cst')),
+    'from-archive',
   );
-  await nested.open();
-  assert.equal(nested.title, 'Nested FWP');
-  assert.equal(new TextDecoder().decode(await nested.require('scene.int/mic01.cst')), 'nested-fwp');
-
-  // 3. Root scene.int.FWP / config.int.FWP / kcs.int.FWP counts as a root marker and prevents rebasing.
-  for (const marker of ['scene.int.FWP', 'config.int.FWP', 'kcs.int.FWP']) {
-    const rootMarker = new GameFiles(
-      new Map([
-        [marker, file(kif([['mic01.cst', ascii('root-fwp')]]))],
-        ['decoy/startup.xml', file(ascii('<startup><title>Decoy</title></startup>'))],
-        ['decoy/other.int', file(kif([['other.cst', ascii('decoy')]]))],
-      ]),
-    );
-    await rootMarker.open();
-    const logical = marker.replace(/\.fwp$/i, '').toLowerCase();
-    assert.equal(
-      new TextDecoder().decode(await rootMarker.require(`${logical}/mic01.cst`)),
-      'root-fwp',
-    );
-    assert.equal(rootMarker.has('other.int/other.cst'), false);
-    assert.equal(rootMarker.has('decoy/other.int/other.cst'), true);
-  }
+  assert.equal(restored.looseQualifiedKeys.has('scene.int/mic01.cst'), false);
 });
