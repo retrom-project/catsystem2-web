@@ -116,10 +116,15 @@ cutoff without the older body’s rounding callback. Each original identity sele
 its own definition and module state through the registry; the lifecycle never
 looks at a hash or game profile.
 
+`createsquare` fades a fixed quarter-atlas quad through a captured three-dimensional
+transform. Its staggered module counter, both fade boundaries and complete private
+matrix/quad state are checked against the original. The second fade retains the
+original absolute timer because the transition does not reset its mark.
+
 The private original fixtures are optional for normal tests. To run the lifecycle
 comparison, set `CATSYSTEM2_PPI_SCENE_FIXTURES` to a directory containing
 `<sha256>.ppi` files, then run
-`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs tests/ppi-exprode.test.mjs tests/ppi-prism.test.mjs tests/ppi-a-light.test.mjs tests/ppi-s-arrow.test.mjs tests/ppi-swordspark.test.mjs tests/ppi-rolling.test.mjs tests/ppi-rising4.test.mjs tests/ppi-a-wind.test.mjs tests/ppi-hadou.test.mjs tests/ppi-concent.test.mjs`.
+`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs tests/ppi-exprode.test.mjs tests/ppi-prism.test.mjs tests/ppi-a-light.test.mjs tests/ppi-s-arrow.test.mjs tests/ppi-swordspark.test.mjs tests/ppi-rolling.test.mjs tests/ppi-rising4.test.mjs tests/ppi-a-wind.test.mjs tests/ppi-hadou.test.mjs tests/ppi-concent.test.mjs tests/ppi-createsquare.test.mjs`.
 The test verifies the fixture digest before executing it in the oracle. It checks
 public particle records, owned per-particle state, host callback counts, RNG state,
 checkpoint continuation, stop/restart and release. Scenarios include the real

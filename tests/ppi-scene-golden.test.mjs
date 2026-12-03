@@ -21,6 +21,7 @@ import { s_arrow } from '../src/ppi/plugins/s-arrow.mjs';
 import { swordspark } from '../src/ppi/plugins/swordspark.mjs';
 import { rolling } from '../src/ppi/plugins/rolling.mjs';
 import { concent, concent_captured } from '../src/ppi/plugins/concent.mjs';
+import { createsquare } from '../src/ppi/plugins/createsquare.mjs';
 import { hadou } from '../src/ppi/plugins/hadou.mjs';
 import { a_wind } from '../src/ppi/plugins/a-wind.mjs';
 import { rising4 } from '../src/ppi/plugins/rising4.mjs';
@@ -49,6 +50,7 @@ const implementations = {
   rising4,
   a_wind,
   hadou,
+  createsquare,
   concent,
   concent_captured,
 };
