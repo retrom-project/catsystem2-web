@@ -92,7 +92,14 @@ export async function readSceneBody(bytes) {
     // original reader uses the completed output even when zlib awaits that
     // byte. Restore only this one value, then require the complete checksum,
     // declared output length and CST structure; never accept partial output.
-    if (payload.length >= 5) {
+    // Reject non-zlib/masked headers before copying or retrying the payload.
+    if (
+      payload.length >= 5 &&
+      (payload[0] & 15) === 8 &&
+      payload[0] >>> 4 <= 7 &&
+      ((payload[0] << 8) | payload[1]) % 31 === 0 &&
+      !(payload[1] & 0x20)
+    ) {
       const terminated = new Uint8Array(payload.length + 1);
       terminated.set(payload);
       try {
