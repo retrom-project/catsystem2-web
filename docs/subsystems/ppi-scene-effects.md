@@ -129,10 +129,18 @@ shorter paths retain unused prior point storage, while the active point count
 continues to bound evaluation. Tests compare this storage and every owned path,
 line, settings and activation field through naturally reached recycle stages.
 
+`spark2` independently captures its line, scale, clamped stage durations,
+activation interval/increment, blend mode and three angular velocity ranges.
+It uses four atlas cells and the same bounded directed-walk mathematics, with
+its own tangent magnitude, prewarm phase/mark rules and rotation updates.
+Original tests include both real 800/1600-particle command shapes and all three
+angular axes. Complete private path, angular, instance and RNG state survive
+fresh runtime continuation; the naturally allocated particles are all leaders.
+
 The private original fixtures are optional for normal tests. To run the lifecycle
 comparison, set `CATSYSTEM2_PPI_SCENE_FIXTURES` to a directory containing
 `<sha256>.ppi` files, then run
-`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs tests/ppi-exprode.test.mjs tests/ppi-prism.test.mjs tests/ppi-a-light.test.mjs tests/ppi-s-arrow.test.mjs tests/ppi-swordspark.test.mjs tests/ppi-rolling.test.mjs tests/ppi-rising4.test.mjs tests/ppi-a-wind.test.mjs tests/ppi-hadou.test.mjs tests/ppi-concent.test.mjs tests/ppi-createsquare.test.mjs tests/ppi-a-spark.test.mjs`.
+`node --test tests/ppi-scene-effects.test.mjs tests/ppi-curve-trails.test.mjs tests/ppi-spark.test.mjs tests/ppi-ice.test.mjs tests/ppi-bang.test.mjs tests/ppi-photon.test.mjs tests/ppi-exprode.test.mjs tests/ppi-prism.test.mjs tests/ppi-a-light.test.mjs tests/ppi-s-arrow.test.mjs tests/ppi-swordspark.test.mjs tests/ppi-rolling.test.mjs tests/ppi-rising4.test.mjs tests/ppi-a-wind.test.mjs tests/ppi-hadou.test.mjs tests/ppi-concent.test.mjs tests/ppi-createsquare.test.mjs tests/ppi-a-spark.test.mjs tests/ppi-spark2.test.mjs`.
 The test verifies the fixture digest before executing it in the oracle. It checks
 public particle records, owned per-particle state, host callback counts, RNG state,
 checkpoint continuation, stop/restart and release. Scenarios include the real
