@@ -56,6 +56,7 @@ for (const plugin of fixture.plugins) {
           }
           instance.process.write(instance.particleAddress, data);
         }
+        if (schedule.registerEdits?.[index]) instance.setRegisters(schedule.registerEdits[index]);
         instance.update(frame);
         schedule.expected.push(sample());
       }

@@ -60,6 +60,7 @@ for (const plugin of goldens.flatMap((golden) => golden.plugins))
               view.setFloat32(n * 148 + 16, 0.125, true);
             }
           }
+          if (schedule.registerEdits?.[index]) p.setRegisters(schedule.registerEdits[index]);
           p.update(frame);
           assert.deepEqual(read(), schedule.expected[index], `Exec ${index}, frame${frame}`);
         }
