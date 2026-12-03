@@ -3,6 +3,8 @@ import { rain } from './rain.mjs';
 import { energy } from './energy.mjs';
 import { dark_tri } from './dark-tri.mjs';
 import { digi, digiring } from './digi.mjs';
+import { protect } from './protect.mjs';
+import { radiate } from './radiate.mjs';
 import { happy } from './happy.mjs';
 import { modify } from './modify.mjs';
 import { hanabi } from './hanabi.mjs';
@@ -41,6 +43,8 @@ const definitions = {
   dark_tri,
   digi,
   digiring,
+  protect,
+  radiate,
   wc_energy: energy,
   happy,
   modify,

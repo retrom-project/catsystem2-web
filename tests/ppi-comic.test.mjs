@@ -48,6 +48,10 @@ for (const plugin of goldens.flatMap((golden) => golden.plugins))
           active: p.active,
           blendMode: p.blendMode,
           ...(plugin.captureZShifts && { zShifts: [...p.zShifts] }),
+          ...(plugin.captureDrawStates && {
+            renderStates: [...p.renderStates],
+            samplerStates: [...p.samplerStates],
+          }),
         });
         assert.deepEqual(read(), schedule.initial, 'Init output');
         for (const [index, frame] of schedule.frames.entries()) {

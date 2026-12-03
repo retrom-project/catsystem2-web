@@ -42,6 +42,10 @@ for (const plugin of fixture.plugins) {
         active: instance.active,
         blendMode: instance.blendMode,
         ...(plugin.captureZShifts && { zShifts: [...instance.zShifts] }),
+        ...(plugin.captureDrawStates && {
+          renderStates: [...instance.renderStates],
+          samplerStates: [...instance.samplerStates],
+        }),
       });
       schedule.initial = sample();
       schedule.expected = [];
