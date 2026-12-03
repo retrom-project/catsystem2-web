@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { NativeEngineProcess } from '../oracle/engine-process.mjs';
-import { NativeTextRuntime } from '../src/native/text.mjs';
+import { NativeTextRuntime } from '../oracle/text.mjs';
 import { nativePlainText } from '../src/native/text-plain.mjs';
 import { KCSMachine } from '../src/kcs/vm.mjs';
 import { formatNativeAt, encodeCP932 } from '../src/kcs.mjs';
