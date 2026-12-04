@@ -178,6 +178,61 @@ test('native path restoration prepares the following dialogue without playing or
   assert.strictEqual(audio.buffers.get('second.ogg'), audio.decoded[0]);
 });
 
+test('demand can finish an in-flight decode qualified by the same mounted bytes', async (t) => {
+  const { prep, owner, scene, audio, runIdle } = setup(t);
+  audio.game.nativeSearch = {};
+  let finish;
+  const ready = new Promise((resolve) => {
+    finish = resolve;
+  });
+  audio.decodeBuffer = async (bytes) => {
+    const buffer = { id: bytes.at(-1) };
+    audio.decoded.push(buffer);
+    await ready;
+    return buffer;
+  };
+  assert.equal(prep.hint(scene, owner.id, 0), true);
+  await runIdle();
+  assert.equal(audio.decoded.length, 1);
+  const demand = prep.take('first.ogg', owner.id);
+  assert(demand);
+  assert.equal(demand.waiting, true);
+  const settled = prep.settle(demand);
+  assert.equal(audio.buffers.size, 0);
+  finish();
+  assert.equal(await settled, true);
+  assert.equal(audio.decoded.length, 1);
+  assert.strictEqual(audio.buffers.get('first.ogg'), audio.decoded[0]);
+  prep.continued(demand);
+  await runIdle();
+  assert.deepEqual(audio.decoded, [{ id: 3 }, { id: 5 }]);
+});
+
+test('an in-flight claim never caches a waveform after its mount generation changes', async (t) => {
+  const { prep, owner, scene, audio, runIdle } = setup(t);
+  audio.game.nativeSearch = {};
+  let finish;
+  const ready = new Promise((resolve) => {
+    finish = resolve;
+  });
+  audio.decodeBuffer = async (bytes) => {
+    const buffer = { id: bytes.at(-1) };
+    audio.decoded.push(buffer);
+    await ready;
+    return buffer;
+  };
+  prep.hint(scene, owner.id, 0);
+  await runIdle();
+  const demand = prep.take('first.ogg', owner.id);
+  assert.equal(demand.waiting, true);
+  const settled = prep.settle(demand);
+  audio.game.nativeSearch = {};
+  finish();
+  assert.equal(await settled, false);
+  assert.equal(audio.buffers.size, 0);
+  assert.equal(prep.take('first.ogg', owner.id), null);
+});
+
 test('voiced dialogue preparation uses the host-file range and the current mount', async (t) => {
   const { prep, scene, owner, audio, mount, runIdle } = setup(t),
     voice = ogg(7),

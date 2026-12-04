@@ -440,6 +440,7 @@ export class NativeSound {
     )
       return false;
     if (speech) file = `\0native-speech:${++this.#speechSequence}`;
+    if (voice?.waiting) await this.sceneVoicePreparation.settle(voice);
     const loaded = speech
       ? this.audio.registerNativePCM(file, pcm)
       : await this.audio.preload(file);

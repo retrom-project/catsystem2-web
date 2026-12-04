@@ -215,9 +215,13 @@ export class SceneVoicePreparation {
         idle: null,
         buffer: null,
         opened: null,
+        pending: null,
+        waiting: false,
       };
       if (!this.#active(job)) return false;
-      job.idle = requestIdleCallback(() => void this.#prepare(job));
+      job.idle = requestIdleCallback(() => {
+        job.pending = this.#prepare(job);
+      });
       this.#job = job;
       return true;
     } catch {
@@ -246,11 +250,11 @@ export class SceneVoicePreparation {
           },
           () => {},
         );
+        if (range && bytes instanceof Uint8Array && bytes.length === size)
+          job.opened = { range, bytes };
         const buffer = await this.audio.decodeBuffer(bytes, MAX_SAMPLES);
         if (this.#job === job && this.#active(job)) {
           job.buffer = buffer;
-          if (buffer && range && bytes instanceof Uint8Array && bytes.length === size)
-            job.opened = { range, bytes };
         }
       }
     } catch {
@@ -305,7 +309,8 @@ export class SceneVoicePreparation {
     if (!job || job.owner.id !== ownerID) return null;
     const key = file.toLowerCase();
     if (job.mount.key !== key) return null;
-    let active = false;
+    let active = false,
+      waiting = false;
     try {
       const mount = this.#mount(key);
       active = this.#active(job) && sameMount(job.mount, mount);
@@ -318,17 +323,53 @@ export class SceneVoicePreparation {
         !this.audio.buffers.has(key)
       )
         this.audio.rememberBuffer(key, job.buffer);
+      else if (
+        active &&
+        job.pending &&
+        job.opened &&
+        matchesArchiveRange(job.opened.range, mount, this.audio.game.nativeSearch) &&
+        !this.audio.pending.has(key) &&
+        !this.audio.buffers.has(key)
+      )
+        waiting = true;
     } catch {
       active = false;
     } finally {
-      this.discard();
+      if (!waiting) this.discard();
     }
     if (!active || job.history.value !== job.voice.block) return null;
     // Chain from the block whose sound was actually requested. A same-name
     // sound in the preceding block does not advance the preparation cursor.
     job.block = job.voice.block;
     job.adjacent = false;
+    job.waiting = waiting;
     return job;
+  }
+
+  async settle(job) {
+    if (!job.waiting) return false;
+    try {
+      await job.pending;
+      const mount = this.#mount(job.mount.key);
+      if (
+        this.#job !== job ||
+        !job.buffer ||
+        !job.opened ||
+        !this.#active(job) ||
+        !sameMount(job.mount, mount) ||
+        !matchesArchiveRange(job.opened.range, mount, this.audio.game.nativeSearch) ||
+        this.audio.pending.has(job.mount.key) ||
+        this.audio.buffers.has(job.mount.key)
+      )
+        return false;
+      this.audio.rememberBuffer(job.mount.key, job.buffer);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (this.#job === job) this.discard();
+      job.waiting = false;
+    }
   }
 
   continued(job) {
