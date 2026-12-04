@@ -161,7 +161,7 @@ export class SceneVoicePreparation {
     );
   }
 
-  hint(scene, ownerID, block) {
+  hint(scene, ownerID, block, adjacent = false) {
     const { world } = this,
       loaded = this.#loaded.get(scene),
       owner = world.runtime.scheduler.tasks.get(ownerID),
@@ -183,7 +183,11 @@ export class SceneVoicePreparation {
     if (loaded.tried.has(block)) return false;
     loaded.tried.add(block);
     const { body, filename } = loaded;
-    return this.#schedule({ scene, owner, history, block, body, filename }, block, false);
+    return this.#schedule(
+      { scene, owner, history, block, body, filename },
+      adjacent ? block + 1 : block,
+      adjacent,
+    );
   }
 
   #schedule(scope, block, adjacent) {

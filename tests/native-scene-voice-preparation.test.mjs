@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BlobFile, GameFiles, RangeFile } from '../src/files.mjs';
 import { SceneVoicePreparation } from '../src/native/scene-voice-preparation.mjs';
+import { NativeSceneHistory, nativeSceneData } from '../src/native/scene-data.mjs';
 
 const encoder = new TextEncoder();
 function page(flags, sequence, packet) {
@@ -95,7 +96,7 @@ function setup(t, prepareAuxiliaryRanges) {
     world = { runtime: { scheduler: { tasks: new Map([[owner.id, owner]]) } } },
     prep = new SceneVoicePreparation(world, audio, prepareAuxiliaryRanges);
   prep.loaded(scene, 'mounted.cst', true);
-  return { prep, owner, scene, history, audio, pendingIdle, runIdle, mount };
+  return { prep, owner, scene, history, audio, world, pendingIdle, runIdle, mount };
 }
 
 test('each consumed voiced dialogue can prepare one adjacent literal page', async (t) => {
@@ -153,6 +154,28 @@ test('cached voices do not extend preparation beyond the immediately adjacent pa
   assert.equal(pendingIdle.size, 0);
   await runIdle();
   assert.equal(audio.decoded.length, 0);
+});
+
+test('native path restoration prepares the following dialogue without playing or caching it', async (t) => {
+  const { prep, owner, scene, audio, world, runIdle } = setup(t);
+  const saved = new NativeSceneHistory();
+  saved.appendPath('mounted', 0);
+  const bytes = saved.encode('path');
+  scene.history = new NativeSceneHistory();
+  world.sound = { sceneVoicePreparation: prep };
+  const reply = nativeSceneData(0x182, [1, 7, 2, 1], null, {
+    owner: owner.id,
+    world,
+    handles: { get: (id, type) => (id === 2 && type === 'scene-data' ? scene : null) },
+    globalEntries: { read: (file, record) => (file === 1 && record === 7 ? bytes : null) },
+  });
+  assert.equal(reply.value, 1);
+  await runIdle();
+  assert.deepEqual(audio.decoded, [{ id: 5 }]);
+  assert.equal(audio.buffers.size, 0);
+  scene.history.path.at(-1).value = 1;
+  assert(prep.take('second.ogg', owner.id));
+  assert.strictEqual(audio.buffers.get('second.ogg'), audio.decoded[0]);
 });
 
 test('voiced dialogue preparation uses the host-file range and the current mount', async (t) => {
