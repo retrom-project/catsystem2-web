@@ -7,8 +7,12 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       prerelease: ${{ steps.identity.outputs.prerelease }}
+      quality-run-id: ${{ steps.quality.outputs.run-id }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -34,14 +38,17 @@ jobs:
             git merge-base --is-ancestor "$GITHUB_SHA" origin/main
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
-  quality:
-    needs: validate
-    uses: ./.github/workflows/ci.yml
+      - id: quality
+        name: Reuse a successful quality run for this exact source tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-release-quality.mjs
   publish:
-    needs: [validate, quality]
+    needs: validate
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v6
         with:
@@ -53,8 +60,11 @@ jobs:
       - run: npm ci
       - uses: actions/download-artifact@v4
         with:
-          name: catsystem2-native-vendor
+          pattern: catsystem2-native-*
           path: .local/vendor
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.validate.outputs.quality-run-id }}
       - name: Build and compare both complete official archives
         run: |
           set -euo pipefail

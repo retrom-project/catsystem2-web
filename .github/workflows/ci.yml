@@ -1,12 +1,14 @@
 name: quality
 on:
   pull_request:
-  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
 concurrency:
   group: quality-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  standalone:
+  source:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -16,40 +18,94 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
-      - uses: actions/setup-python@v6
+  native:
+    uses: ./.github/workflows/native-libraries.yml
+  tests:
+    needs: native
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
-          python-version: '3.12'
-      - name: Prepare pinned native libraries
-        run: |
-          git init .local/emsdk
-          git -C .local/emsdk remote add origin https://github.com/emscripten-core/emsdk.git
-          git -C .local/emsdk fetch --depth 1 origin 3d6d8ee910466516a53e665b86458faa81dae9ba
-          git -C .local/emsdk checkout --detach FETCH_HEAD
-          .local/emsdk/emsdk install 3.1.74
-          .local/emsdk/emsdk activate 3.1.74
-          python3 scripts/prepare-ppi-backend.py --emsdk .local/emsdk --jobs 2
-          python3 scripts/prepare-native-zlib.py --emsdk .local/emsdk
-          python3 scripts/prepare-native-freetype.py --emsdk .local/emsdk
-          python3 scripts/prepare-native-openjtalk.py --emsdk .local/emsdk
-      - run: npm test
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:browser
-      - run: npx playwright test --config config/playwright/ppi.config.mjs
-      - run: npx playwright test --config config/playwright/emote.config.mjs
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: catsystem2-native-*
+          path: .local/vendor
+          merge-multiple: true
+      - run: npm test -- --shard ${{ matrix.shard }}/4
+  browser:
+    needs: native
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.61.1-noble
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [public, ppi, emote]
+        include:
+          - suite: public
+            config: playwright.config.mjs
+          - suite: ppi
+            config: config/playwright/ppi.config.mjs
+          - suite: emote
+            config: config/playwright/emote.config.mjs
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: catsystem2-native-*
+          path: .local/vendor
+          merge-multiple: true
+      - run: npx playwright test --config ${{ matrix.config }}
+  build:
+    needs: native
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: catsystem2-native-*
+          path: .local/vendor
+          merge-multiple: true
       - run: npm run build
-      - name: Retain fixed libraries for the release job
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: actions/upload-artifact@v4
+  standalone:
+    if: always()
+    needs: [source, native, tests, browser, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every quality module
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
-          name: catsystem2-native-vendor
-          path: |
-            .local/vendor/zlib/
-            .local/vendor/freetype/
-            .local/vendor/openjtalk/native_openjtalk.mjs
-            .local/vendor/openjtalk/native_openjtalk.wasm
-            .local/vendor/openjtalk/OPENJTALK-LICENSE.txt
-            .local/vendor/openjtalk/openjtalk-source.tar.gz
-            .local/vendor/openjtalk/openjtalk-manifest.json
+          node-version: 24
+      - id: source
+        name: Record the complete tested source tree
+        run: node scripts/check-release-quality.mjs --record
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catsystem2-quality-${{ steps.source.outputs.tree }}
+          path: .local/quality-source.json
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 14
+          overwrite: true
