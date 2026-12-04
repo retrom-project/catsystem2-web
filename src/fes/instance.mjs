@@ -945,12 +945,32 @@ export class FESInstance {
   skip(lines, pc, stopAtElse) {
     let depth = 0;
     for (; pc < lines.length; pc++) {
-      const line = fesByteView(this.expandMacros(lines[pc]));
-      if (/^if *\(/.test(line) && !condition(line)[1]) depth++;
-      else if (line === 'endif') {
+      // Scanning only reads rows. Empty dictionaries need no executing copy;
+      // live dictionaries still emit macros on every visit.
+      const bytes = fesSourceBytes(this.macros.size ? this.expandMacros(lines[pc]) : lines[pc]);
+      if (bytes[0] === 105 && bytes[1] === 102) {
+        const line = fesByteView(bytes);
+        if (/^if *\(/.test(line) && !condition(line)[1]) depth++;
+      } else if (
+        bytes.length === 5 &&
+        bytes[0] === 101 &&
+        bytes[1] === 110 &&
+        bytes[2] === 100 &&
+        bytes[3] === 105 &&
+        bytes[4] === 102
+      ) {
         if (!depth) return pc + 1;
         depth--;
-      } else if (line === 'else' && !depth && stopAtElse) return pc + 1;
+      } else if (
+        bytes.length === 4 &&
+        bytes[0] === 101 &&
+        bytes[1] === 108 &&
+        bytes[2] === 115 &&
+        bytes[3] === 101 &&
+        !depth &&
+        stopAtElse
+      )
+        return pc + 1;
     }
     return pc;
   }

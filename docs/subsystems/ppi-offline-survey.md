@@ -54,3 +54,79 @@ runtime/scene test before it becomes gameplay or rendering acceptance.
 Reports can contain private script rows and source paths. Keep real-game inputs,
 reports and raw oracle evidence in ignored local storage. Public regression
 fixtures use only authored scenes, archives, macros and PPI identity data.
+
+For repeated or cross-game inventories, opt into a shared decode cache and compare
+the new report against a prior survey:
+
+```sh
+node scripts/survey-ppi-usage.mjs /path/to/first-game \
+  --cache-dir .local/script-cache --output .local/first.json
+node scripts/survey-ppi-usage.mjs /path/to/next-game \
+  --cache-dir .local/script-cache --compare .local/first.json --output .local/next.json
+node scripts/survey-native-corpus.mjs .local/containers.json .local/corpus.json \
+  --cache-dir .local/script-cache --compare .local/previous-corpus.json
+```
+
+`ScriptParseCache.open(directory)` creates the same optional cache for programmatic
+`surveyPPIUsage(game, { cache, previous })` and
+`surveyContainer(input, { cache, previous })` calls. Reuse it across games in one
+process or open the same directory in separate processes. Omit `cache` or
+`--cache-dir` to perform the complete analysis without cache storage. Cache use
+does not alter `--check` or normal game startup.
+
+Keys use the SHA-256 of the actual effective member bytes returned after archive
+decryption and mount/patch selection, the format decoder, and a fingerprint of
+the parser implementation, all its transitive local imports, dependency lock
+and Node/runtime library versions. Neither the game name, filename, physical
+archive digest nor executable identity supplies a content key. `.h` and `.fes` share one decoder;
+the prepared-FES flag and narrow source bytes remain intact. The key identifies
+the effective member representation, so a different compressed representation
+can miss even if it decodes to the same facts.
+
+Only origin-independent decode facts are stored: KCS instruction call operands
+and strings, CST records, and decoded FES source bytes. KCS table binding, current
+ABI semantics, plugin identities/registry, filename sample hints, includes,
+macros and conservative entry paths are classified again in each survey.
+Includes retain their current source digest and prepared flag, including a
+missing include's `null` dependency. Decode failures are not cached. This cache
+does not store or inherit a functional acceptance receipt, ABI registration or
+admission decision.
+
+`analysisCache` reports this survey's hits, misses, corrupt entries, I/O failures
+and writes, with per-decoder hit/miss counts. Duplicate content can produce hits
+within the first game. A warm hit still reads and hashes the effective resource;
+it saves parsing rather than archive I/O. Records have checksums and structural
+validation. Invalid, obsolete or unreadable records trigger fresh decoding;
+unwritable storage is reported and leaves analysis available. Concurrent writers
+publish private temporary files by atomic rename. They may duplicate decoding,
+but do not share mutable results or depend on a persistent lock.
+
+Each script's `analysis` distinguishes decoded-fact, current static-call-shape
+and context digests from optional cache provenance. `nativeCalls` records KCS
+operand shape, current table and semantic name. The PPI context digest also binds
+the selected executable digest/profile, relevant current ABI declarations, include
+dependencies, current library status and entry-path classification. `delta` compares scripts by kind and
+case-insensitive effective name, counts added/removed/changed literal content,
+identical decoded facts, changed contexts/call shapes and changed origins, and
+lists shared facts under other names. Missing evidence remains `unknown`.
+`executableChanged` compares actual PE SHA-256 digests, independently of display
+names, and is `null` if either digest is unavailable. `profileChanged` is also
+`null` when either profile is missing. Explicitly supplied profiles compare the
+chosen ABI labels; they do not establish executable identity, which remains
+unavailable when executable selection was bypassed.
+Fact digests cover the reported inventory, not every instruction's behavior;
+equal digests do not establish program equivalence.
+Byte-identical KCS scripts in different executables can reuse parsing while all
+their build contexts still require review. Equal static call shapes are reusable
+analysis evidence; gameplay, native behavior and rendering still need their own
+acceptance. Container comparisons match logical path (or filename) and role,
+independent of manifest order; ambiguous matches are rejected.
+Prior facts are indexed by digest, and fresh evidence rows are grouped by source
+once. Lookup work scales with the inventories, evidence rows and the actual
+multi-name output, rather than scanning whole reports for each script. Disabled
+caching uses each reader's newly owned facts directly; cache consumers receive
+independent objects and byte arrays.
+
+The cache contains private decoded script data too. Keep it with ignored local
+evidence; share it only with the same access scope as its inputs. Removing the
+cache is safe and only causes the next survey to decode again.

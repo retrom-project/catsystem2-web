@@ -47,6 +47,13 @@ The original engine uses four distinct operations:
    missing apend tails return without changing them. These operations cannot be
    replaced by split/unquote/join.
 
+The host's conditional skip scanner only reads stored rows. With an empty macro
+Map it reads the source bytes without allocating an executing copy. With a live
+Map it still expands macros on every visit, including mutations to value bytes.
+It compares `else`/`endif` as exact ASCII bytes and derives a text view only for
+an `if` prefix. It caches no row classification or expansion. Normal `execute`
+keeps its existing string service, copied bytes and command side effects.
+
 The compressed `FES\0` loader skips plain-source normalization and include
 expansion, then indexes its stored lines. The decoder/player retains that
 distinction without a format generation, version rejection or component gate.

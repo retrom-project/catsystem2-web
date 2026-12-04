@@ -174,3 +174,138 @@ test('global updates precede every search mode while prepared patch files keep t
     assert.deepEqual(await updated.readNative('missing.int/same.bin', mode), Uint8Array.of(60));
   assert.equal(await updated.readNative('missing.int/only-a.bin', 3), null);
 });
+
+test('list aliases preserve membership order, patch sources and repeated nested prefixes', async () => {
+  const input = {
+      'parts/deep.int': kif([
+        ['z/one.bin', Uint8Array.of(1)],
+        ['a.bin', Uint8Array.of(2)],
+        ['z/two.bin', Uint8Array.of(3)],
+      ]),
+      'patch/parts/deep.int': kif([
+        ['z/one.bin', Uint8Array.of(9)],
+        ['z/patch.bin', Uint8Array.of(8)],
+      ]),
+      'loose/sub/value.bin': Uint8Array.of(4),
+      'loose/sub/next.bin': Uint8Array.of(6),
+      'patch/loose/sub/value.bin': Uint8Array.of(7),
+      'a.lst': text('"loose\\sub"/parts/deep.int\nloose\\sub/parts/deep.int\na.lst/a.lst/z'),
+      'b.lst': text('a.lst/a.lst'),
+    },
+    game = new GameFiles(
+      new Map(
+        Object.entries(input).map(([name, bytes]) => [name, new BlobFile(new Blob([bytes]))]),
+      ),
+    );
+  await game.open();
+  const expected = [
+    ['next.bin', 6],
+    ['value.bin', 7],
+    ['z/one.bin', 9],
+    ['a.bin', 2],
+    ['z/two.bin', 3],
+    ['z/patch.bin', 8],
+    ['one.bin', 9],
+    ['two.bin', 3],
+    ['patch.bin', 8],
+  ];
+  for (const list of ['a.lst', 'b.lst']) {
+    assert.deepEqual(
+      [...game.qualifiedIndex.keys()].filter((name) => name.startsWith(`${list}/`)),
+      expected.map(([name]) => `${list}/${name}`),
+    );
+    for (const [name, value] of expected)
+      assert.deepEqual(await game.read(`${list}/${name}`), Uint8Array.of(value));
+    assert.equal(game.lookup(`${list}/value.bin`).path, 'patch/loose/sub/value.bin');
+    assert.equal(game.lookup(`${list}/one.bin`).path, 'patch/parts/deep.int');
+  }
+});
+
+test('list archive matches include loose aliases added by the same row without revisiting them', async () => {
+  const game = await mounted({
+    'multi/a.lst': text('list-a/multi\n'),
+    'list-a/z.bin': Uint8Array.of(201),
+  });
+  assert.deepEqual(
+    [...game.qualifiedIndex.keys()].filter((name) => name.startsWith('multi/a.lst/')),
+    [
+      'multi/a.lst/same.bin',
+      'multi/a.lst/z.bin',
+      'multi/a.lst/a.lst',
+      'multi/a.lst/a.lst/same.bin',
+      'multi/a.lst/a.lst/z.bin',
+    ],
+  );
+  assert.deepEqual(await game.read('multi/a.lst/a.lst/z.bin'), Uint8Array.of(201));
+  assert.equal(game.has('multi/a.lst/a.lst/a.lst/z.bin'), false);
+});
+
+test('empty list directories snapshot all loose members again for each row', async () => {
+  const input = {
+      'a.int': kif([['payload.bin', Uint8Array.of(1)]]),
+      'main.kcs': Uint8Array.of(2),
+      'root.lst': text('/a.int\n/a.int\nroot.lst\n'),
+      'z.bin': Uint8Array.of(3),
+    },
+    game = new GameFiles(
+      new Map(
+        Object.entries(input).map(([name, bytes]) => [name, new BlobFile(new Blob([bytes]))]),
+      ),
+    );
+  await game.open();
+  assert.deepEqual(
+    [...game.qualifiedIndex.keys()].filter((name) => name.startsWith('root.lst/')),
+    [
+      'root.lst/main.kcs',
+      'root.lst/root.lst',
+      'root.lst/z.bin',
+      'root.lst/payload.bin',
+      'root.lst/root.lst/main.kcs',
+      'root.lst/root.lst/root.lst',
+      'root.lst/root.lst/z.bin',
+    ],
+  );
+  assert.deepEqual(await game.read('root.lst/root.lst/z.bin'), Uint8Array.of(3));
+  assert.equal(game.has('root.lst/root.lst/payload.bin'), false);
+});
+
+test('dot list directories keep their literal slash prefix and empty entry aliases keep existing keys', async () => {
+  const input = {
+      'a.int': kif([
+        ['.', Uint8Array.of(9)],
+        ['payload.bin', Uint8Array.of(1)],
+      ]),
+      'main.kcs': Uint8Array.of(2),
+      'dot.lst': text('.'),
+      'dot-archive.lst': text('./a.int'),
+      'root.lst': text('/a.int'),
+    },
+    game = new GameFiles(
+      new Map(
+        Object.entries(input).map(([name, bytes]) => [name, new BlobFile(new Blob([bytes]))]),
+      ),
+    );
+  await game.open();
+  assert.deepEqual(
+    [...game.qualifiedIndex.keys()].filter((name) => name.startsWith('dot.lst/')),
+    [],
+  );
+  assert.deepEqual(
+    [...game.qualifiedIndex.keys()].filter((name) => name.startsWith('dot-archive.lst/')),
+    ['dot-archive.lst/payload.bin'],
+  );
+  assert.deepEqual(
+    [...game.qualifiedIndex.keys()].filter((name) => name.startsWith('root.lst/')),
+    [
+      'root.lst/dot-archive.lst',
+      'root.lst/dot.lst',
+      'root.lst/main.kcs',
+      'root.lst/root.lst',
+      'root.lst/payload.bin',
+    ],
+  );
+  assert.deepEqual(await game.read('dot-archive.lst'), text('./a.int'));
+  assert.deepEqual(await game.read('root.lst'), text('/a.int'));
+  assert.equal(game.qualifiedIndex.has('dot-archive.lst/'), false);
+  assert.equal(game.qualifiedIndex.has('root.lst/'), false);
+});

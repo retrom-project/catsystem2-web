@@ -72,34 +72,46 @@ function enabled(world, id) {
   return [record.scriptEnabled, record.implementation.machine.executionMode];
 }
 
-test('2.6.1.63 Main9 routes cancelled confirmation and direct close through native window messages', async () => {
-  const current = await fixture('rebellions-jp-engine-2.6.1.63'),
-    { world, state } = current,
-    task = world.main,
-    call = (value) => world.runtime.native('main', 9, [value], task.machine, task);
-  try {
-    observeScripts(current);
-    assert.deepEqual(await call(1), { control: 2 });
-    assert.deepEqual(world.windowMessages, [{ message: 0x10, wParam: 0, lParam: 0 }]);
-    await world.tick();
-    assert.deepEqual(
-      state.actions.map(({ type }) => type),
-      ['confirm-close'],
-    );
-    assert(!world.quitRequested);
-    assert.deepEqual(await call(0), { control: 2 });
-    assert.deepEqual(world.windowMessages, [{ message: 0x433, wParam: 0, lParam: 0 }]);
-    await world.tick();
-    assert.deepEqual(
-      state.actions.map(({ type }) => type),
-      ['confirm-close', 'hide', 'close'],
-    );
-    assert(state.scriptEvents.some((event) => event.words[1] === 162));
-    assert(world.quitRequested);
-    assert.deepEqual(world.windowMessages, []);
-  } finally {
-    await world.close({ flushFiles: false });
+for (const profile of ['rebellions-jp-engine-2.6.1.63', ...profiles])
+  test(`${profile} Main9 routes cancelled confirmation and direct close through ordinary window messages`, async () => {
+    const current = await fixture(profile),
+      { world, state } = current,
+      task = world.main,
+      call = (value) => world.runtime.native('main', 9, [value], task.machine, task);
+    try {
+      observeScripts(current);
+      assert.deepEqual(await call(1), { control: 2 });
+      assert.deepEqual(world.windowMessages, [{ message: 0x10, wParam: 0, lParam: 0 }]);
+      await world.tick();
+      assert.deepEqual(
+        state.actions.map(({ type }) => type),
+        ['confirm-close'],
+      );
+      assert(!world.quitRequested);
+      assert.deepEqual(await call(0), { control: 2 });
+      assert.deepEqual(world.windowMessages, [{ message: 0x433, wParam: 0, lParam: 0 }]);
+      await world.tick();
+      assert.deepEqual(
+        state.actions.map(({ type }) => type),
+        ['confirm-close', 'hide', 'close'],
+      );
+      assert(state.scriptEvents.some((event) => event.words[1] === 162));
+      assert(world.quitRequested);
+      assert.deepEqual(world.windowMessages, []);
+    } finally {
+      await world.close({ flushFiles: false });
+    }
+  });
+
+test('the fixed modern close message does not grant unreviewed derived window transports', () => {
+  for (const profile of [
+    'island-engine-2.6.1.80',
+    'amakano2-engine-2.6.1.90',
+    'witchgarden-engine-2.6.1.92',
+  ]) {
+    assert.equal(nativeABI(profile).messages.windowDirectClose, undefined);
   }
+  assert.equal(nativeABI('amakano-engine-2.6.1.73').messages.windowDirectClose, 0x433);
 });
 
 test('normal window preparation resets real Input idle state before a cancelled close request', async () => {

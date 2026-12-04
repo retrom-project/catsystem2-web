@@ -503,6 +503,15 @@ export function nativeSceneData(id, args, machine, services = {}) {
         const bytes = services.globalEntries.read(argument(0), argument(1));
         if (bytes === null) return word(0);
         data.history.decode(side, bytes, null, legacy);
+        // A native load restores the current page instead of appending it.
+        // Its next literal voice can use the same bounded preparation chain.
+        if (side === 'path')
+          services.world?.sound?.sceneVoicePreparation?.hint(
+            data,
+            services.owner,
+            data.history.path.at(-1)?.value,
+            true,
+          );
       }
       return word(1);
     };

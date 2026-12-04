@@ -66,6 +66,21 @@ supply native activity and queue accounting. This adds no claim that browser
 Vorbis decoding is sample-identical to the original codec. Other codecs,
 resampling and inconsistent lengths retain the decoder guard.
 
+## Bounded scene voice preparation
+
+The existing scene preparation driver keeps at most one literal adjacent voice
+within its packed-byte and decoded-sample budgets. Native path restoration
+resumes that lookahead; an already decoded current voice does not end the chain.
+Preparation never issues a playback command or advances the scene history.
+
+If actual demand arrives while that same voice is decoding, it can finish the
+pending preparation instead of decrypting and decoding the source again. Reuse
+requires the same live Script owner, scene body/history, mounted range and mount
+generation. The packed-byte witness is published only after a successful bounded
+read. A changed owner or source discards the prepared result and leaves loading
+and errors to the ordinary sound path. Playback, interruption and completion
+remain owned by the actual native load/play commands.
+
 ## Audio playback checkpoints
 
 Cold reconstruction preserves the mixer's next playback sequence. The snapshot

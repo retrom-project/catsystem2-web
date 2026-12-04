@@ -1,12 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 // Offline source inventory. Never executes KCS, FES, CST or a native library.
 import { createHash } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nodeGame } from './node-files.mjs';
 import { inspectKCS } from './survey-native-corpus.mjs';
-import { readScene, readFES } from '../src/formats/scene.mjs';
+import { parseScript, ScriptParseCache } from './script-parse-cache.mjs';
+import {
+  scriptAnalysis,
+  surveyHash,
+  compareSurveys,
+  surveyRowsBySource,
+  surveyRowKinds,
+} from './survey-delta.mjs';
 import { cstCondition } from '../src/cst-syntax.mjs';
 import { evaluate } from '../src/fes/expression.mjs';
 import { parseProgram } from '../src/fes/program.mjs';
@@ -270,9 +277,16 @@ async function resource(game, name, kind) {
 
 export async function surveyPPIUsage(
   game,
-  { profile, implementations = PPI_IMPLEMENTATIONS, verified = VERIFIED_PPI_VERSIONS } = {},
+  {
+    profile,
+    implementations = PPI_IMPLEMENTATIONS,
+    verified = VERIFIED_PPI_VERSIONS,
+    cache,
+    previous,
+  } = {},
 ) {
-  const selected = profile ? null : await selectNativeProfile(game);
+  const cacheBefore = cache?.summary(),
+    selected = profile ? null : await selectNativeProfile(game);
   profile ??= selected.profile;
   const abi = nativeABI(profile),
     result = {
@@ -292,7 +306,8 @@ export async function surveyPPIUsage(
       edges: [],
       errors: [],
     },
-    texts = new Map();
+    texts = new Map(),
+    scriptsByName = new Map();
   result.unresolved.push(...shadowedKCSNamespaces(game));
   for (const name of game.names('ppi')) {
     try {
@@ -341,18 +356,32 @@ export async function surveyPPIUsage(
         }
         const script = { name, kind, sha256: hash(loaded.bytes), source: loaded.source };
         result.scripts.push(script);
+        if (!scriptsByName.has(name.toLowerCase())) scriptsByName.set(name.toLowerCase(), script);
         if (kind === 'cst') {
-          const inspection = inspectParticleCST((await readScene(loaded.bytes)).lines, name);
+          const decoded = await parseScript('cst', loaded.bytes, cache),
+            inspection = inspectParticleCST(decoded.facts.lines, name);
+          script.analysis = scriptAnalysis(decoded);
           result.sites.push(...inspection.sites);
           result.edges.push(...inspection.edges);
           result.unresolved.push(...inspection.dynamic);
           result.errors.push(...inspection.errors);
-        } else if (kind === 'fes' || kind === 'h')
-          texts.set(name.toLowerCase(), await readFES(loaded.bytes));
-        else {
+        } else if (kind === 'fes' || kind === 'h') {
+          const decoded = await parseScript(kind, loaded.bytes, cache);
+          script.analysis = scriptAnalysis(decoded);
+          texts.set(name.toLowerCase(), decoded.facts);
+        } else {
           const namespace = kcsContainer(game, loaded.source?.path ?? name, name),
-            inspection = await inspectKCS(loaded.bytes, namespace.container),
+            inspection = await inspectKCS(loaded.bytes, namespace.container, { cache }),
             table = inspection.table;
+          script.analysis = inspection.analysis;
+          script.nativeCalls = inspection.calls.map((call) => ({
+            ...call,
+            table,
+            semantic: abi.tables[table]?.entries[call.id]?.name ?? null,
+          }));
+          script.analysis.abiDeclarationsSha256 = surveyHash(
+            inspection.calls.map((call) => abi.tables[table]?.entries[call.id] ?? null),
+          );
           for (const call of inspection.calls) {
             const semantic = abi.tables[table]?.entries[call.id]?.name;
             if (semantic === 'particle.loadPlugin')
@@ -389,6 +418,8 @@ export async function surveyPPIUsage(
     }
   const scenes = new Set(result.scripts.filter((s) => s.kind === 'cst').map((s) => stem(s.name)));
   for (const [name, decoded] of texts) {
+    const script = scriptsByName.get(name),
+      includes = new Map();
     try {
       for (const [line, text] of decoded.text.split(/\r?\n/).entries())
         if (/\.ppi|particle3/i.test(text))
@@ -400,7 +431,20 @@ export async function surveyPPIUsage(
           });
       const program = parseProgram(decoded.bytes, {
         prepared: decoded.prepared,
-        include: (name) => texts.get(name.toLowerCase()),
+        include: (name) => {
+          const key = name.toLowerCase(),
+            included = texts.get(key);
+          includes.set(
+            key,
+            included
+              ? {
+                  sha256: hash(included.bytes),
+                  prepared: included.prepared,
+                }
+              : null,
+          );
+          return included;
+        },
       });
       const macros = new Map(
         program.macros
@@ -438,6 +482,8 @@ export async function surveyPPIUsage(
         }
     } catch (error) {
       result.errors.push({ source: name, reason: errorReason(error) });
+    } finally {
+      script.includes = Object.fromEntries([...includes].sort(([a], [b]) => a.localeCompare(b)));
     }
   }
   const reachable = new Set(result.roots.map((root) => stem(root.target)));
@@ -506,6 +552,42 @@ export async function surveyPPIUsage(
       .filter((p) => p.usage === 'scene-command' && p.implemented && !p.verified)
       .map((p) => ({ name: p.name, sha256: p.sha256 })),
   };
+  const rowsBySource = surveyRowsBySource(result),
+    noRows = Object.fromEntries(surveyRowKinds.map((kind) => [kind, []]));
+  for (const script of result.scripts) {
+    if (!script.analysis) continue;
+    const { sites, references, roots, edges, unresolved, errors } =
+      rowsBySource.get(script.name.toLowerCase()) ?? noRows;
+    script.analysis.callShapesSha256 = surveyHash({
+      nativeCalls: script.nativeCalls,
+      sites: sites.map(
+        ({ identity: _identity, entryPath: _entryPath, sourceRole: _sourceRole, ...site }) => site,
+      ),
+      references,
+      roots,
+      edges,
+      unresolved,
+      errors,
+    });
+    script.analysis.contextSha256 = surveyHash({
+      profile,
+      executableSha256: result.executable?.sha256,
+      table: script.table,
+      tableBasis: script.tableBasis,
+      tableContexts: script.tableContexts,
+      abiDeclarationsSha256: script.analysis.abiDeclarationsSha256,
+      includes: script.includes,
+      sites,
+      references,
+      roots,
+      edges,
+      unresolved,
+      errors,
+      nativeCalls: script.nativeCalls,
+    });
+  }
+  if (cache) result.analysisCache = cache.summary(cacheBefore);
+  if (previous) result.delta = compareSurveys(result, previous);
   return result;
 }
 
@@ -513,17 +595,25 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const [directory, ...args] = process.argv.slice(2),
     outputAt = args.indexOf('--output');
   const usage =
-    'Usage: node scripts/survey-ppi-usage.mjs <game-directory> [--output report.json] [--check]';
+    'Usage: node scripts/survey-ppi-usage.mjs <game-directory> [--output report.json] [--check] [--cache-dir DIR] [--compare REPORT_JSON]';
   if (!directory || directory.startsWith('-')) throw new Error(usage);
   for (let at = 0; at < args.length; at++) {
     if (args[at] === '--check') continue;
-    if (args[at] === '--output' && args[at + 1] && !args[at + 1].startsWith('--')) {
+    if (
+      ['--output', '--cache-dir', '--compare'].includes(args[at]) &&
+      args[at + 1] &&
+      !args[at + 1].startsWith('--')
+    ) {
       at++;
       continue;
     }
     throw new Error(usage);
   }
-  const report = await surveyPPIUsage(await nodeGame(directory)),
+  const cacheAt = args.indexOf('--cache-dir'),
+    compareAt = args.indexOf('--compare'),
+    cache = cacheAt >= 0 ? await ScriptParseCache.open(args[cacheAt + 1]) : undefined,
+    previous = compareAt >= 0 ? JSON.parse(await readFile(args[compareAt + 1], 'utf8')) : undefined,
+    report = await surveyPPIUsage(await nodeGame(directory), { cache, previous }),
     json = JSON.stringify(report, null, 2) + '\n';
   if (outputAt >= 0) {
     if (!args[outputAt + 1]) throw new Error('--output requires a path');

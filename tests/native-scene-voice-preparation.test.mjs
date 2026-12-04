@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BlobFile, GameFiles, RangeFile } from '../src/files.mjs';
 import { SceneVoicePreparation } from '../src/native/scene-voice-preparation.mjs';
+import { NativeSceneHistory, nativeSceneData } from '../src/native/scene-data.mjs';
+import { NativeSound } from '../src/native/sound.mjs';
+import { NativeConfiguration } from '../src/native/config.mjs';
+import { NativeHandles } from '../src/native/handles.mjs';
 
 const encoder = new TextEncoder();
 function page(flags, sequence, packet) {
@@ -95,7 +99,7 @@ function setup(t, prepareAuxiliaryRanges) {
     world = { runtime: { scheduler: { tasks: new Map([[owner.id, owner]]) } } },
     prep = new SceneVoicePreparation(world, audio, prepareAuxiliaryRanges);
   prep.loaded(scene, 'mounted.cst', true);
-  return { prep, owner, scene, history, audio, pendingIdle, runIdle, mount };
+  return { prep, owner, scene, history, audio, world, pendingIdle, runIdle, mount };
 }
 
 test('each consumed voiced dialogue can prepare one adjacent literal page', async (t) => {
@@ -124,6 +128,156 @@ test('each consumed voiced dialogue can prepare one adjacent literal page', asyn
   history.value = 2;
   assert(prep.take('third.ogg', owner.id));
   assert.strictEqual(audio.buffers.get('third.ogg'), audio.decoded[2]);
+});
+
+test('a dialogue whose voice is already decoded can prepare its next literal page', async (t) => {
+  const { prep, owner, scene, history, audio, pendingIdle, runIdle } = setup(t);
+  const current = { id: 3 };
+  audio.buffers.set('first.ogg', current);
+  assert.equal(prep.hint(scene, owner.id, 0), true);
+  assert.equal(pendingIdle.size, 1);
+  // Loading the current cached voice must not consume the next page's job.
+  assert.equal(prep.take('first.ogg', owner.id), null);
+  await runIdle();
+  assert.deepEqual(audio.decoded, [{ id: 5 }]);
+  assert.strictEqual(audio.buffers.get('first.ogg'), current);
+  assert.equal(audio.buffers.has('second.ogg'), false);
+  assert.equal(prep.take('second.ogg', 99), null);
+  history.value = 1;
+  const next = prep.take('second.ogg', owner.id);
+  assert(next);
+  assert.strictEqual(audio.buffers.get('second.ogg'), audio.decoded[0]);
+});
+
+test('cached voices do not extend preparation beyond the immediately adjacent page', async (t) => {
+  const { prep, owner, scene, audio, pendingIdle, runIdle } = setup(t);
+  audio.buffers.set('first.ogg', { id: 3 });
+  audio.buffers.set('second.ogg', { id: 5 });
+  assert.equal(prep.hint(scene, owner.id, 0), false);
+  assert.equal(pendingIdle.size, 0);
+  await runIdle();
+  assert.equal(audio.decoded.length, 0);
+});
+
+test('native path restoration prepares the following dialogue without playing or caching it', async (t) => {
+  const { prep, owner, scene, audio, world, runIdle } = setup(t);
+  const saved = new NativeSceneHistory();
+  saved.appendPath('mounted', 0);
+  const bytes = saved.encode('path');
+  scene.history = new NativeSceneHistory();
+  world.sound = { sceneVoicePreparation: prep };
+  const reply = nativeSceneData(0x182, [1, 7, 2, 1], null, {
+    owner: owner.id,
+    world,
+    handles: { get: (id, type) => (id === 2 && type === 'scene-data' ? scene : null) },
+    globalEntries: { read: (file, record) => (file === 1 && record === 7 ? bytes : null) },
+  });
+  assert.equal(reply.value, 1);
+  await runIdle();
+  assert.deepEqual(audio.decoded, [{ id: 5 }]);
+  assert.equal(audio.buffers.size, 0);
+  scene.history.path.at(-1).value = 1;
+  assert(prep.take('second.ogg', owner.id));
+  assert.strictEqual(audio.buffers.get('second.ogg'), audio.decoded[0]);
+});
+
+test('demand can finish an in-flight decode qualified by the same mounted bytes', async (t) => {
+  const { prep, owner, scene, audio, runIdle } = setup(t);
+  audio.game.nativeSearch = {};
+  let finish;
+  const ready = new Promise((resolve) => {
+    finish = resolve;
+  });
+  audio.decodeBuffer = async (bytes) => {
+    const buffer = { id: bytes.at(-1) };
+    audio.decoded.push(buffer);
+    await ready;
+    return buffer;
+  };
+  assert.equal(prep.hint(scene, owner.id, 0), true);
+  await runIdle();
+  assert.equal(audio.decoded.length, 1);
+  const demand = prep.take('first.ogg', owner.id);
+  assert(demand);
+  assert.equal(demand.waiting, true);
+  const settled = prep.settle(demand);
+  assert.equal(audio.buffers.size, 0);
+  finish();
+  assert.equal(await settled, true);
+  assert.equal(audio.decoded.length, 1);
+  assert.strictEqual(audio.buffers.get('first.ogg'), audio.decoded[0]);
+  prep.continued(demand);
+  await runIdle();
+  assert.deepEqual(audio.decoded, [{ id: 3 }, { id: 5 }]);
+});
+
+test('an in-flight claim never caches a waveform after its mount generation changes', async (t) => {
+  const { prep, owner, scene, audio, runIdle } = setup(t);
+  audio.game.nativeSearch = {};
+  let finish;
+  const ready = new Promise((resolve) => {
+    finish = resolve;
+  });
+  audio.decodeBuffer = async (bytes) => {
+    const buffer = { id: bytes.at(-1) };
+    audio.decoded.push(buffer);
+    await ready;
+    return buffer;
+  };
+  prep.hint(scene, owner.id, 0);
+  await runIdle();
+  const demand = prep.take('first.ogg', owner.id);
+  assert.equal(demand.waiting, true);
+  const settled = prep.settle(demand);
+  audio.game.nativeSearch = {};
+  finish();
+  assert.equal(await settled, false);
+  assert.equal(audio.buffers.size, 0);
+  assert.equal(prep.take('first.ogg', owner.id), null);
+});
+
+test('native sound load waits for the claimed decode before foreground cache lookup', async (t) => {
+  const { prep, owner, scene, audio, world, runIdle } = setup(t);
+  audio.game.nativeSearch = {};
+  world.profile = 'nekopara-vol3-engine-2.6.1.76';
+  world.configuration = new NativeConfiguration({ profile: world.profile });
+  world.runtime.handles = new NativeHandles();
+  world.audio = audio;
+  audio.channels = new Map();
+  audio.stop = () => {};
+  let finish,
+    lookups = 0;
+  const ready = new Promise((resolve) => {
+    finish = resolve;
+  });
+  audio.decodeBuffer = async (bytes) => {
+    const buffer = { id: bytes.at(-1) };
+    audio.decoded.push(buffer);
+    await ready;
+    return buffer;
+  };
+  audio.preload = async (name) => {
+    lookups++;
+    const buffer = audio.buffers.get(name);
+    return buffer
+      ? {
+          buffer,
+          metadata: { channels: 1, sampleRate: 44100, bitsPerSample: 16, pcmBytes: 2 },
+        }
+      : null;
+  };
+  const sound = new NativeSound(world);
+  sound.sceneVoicePreparation = prep;
+  prep.hint(scene, owner.id, 0);
+  await runIdle();
+  const loading = sound.load(0, 'first.ogg', 1, 0, 'voice', owner.id);
+  const earlyLookups = lookups;
+  finish();
+  assert.equal(await loading, true);
+  assert.equal(earlyLookups, 0);
+  assert.equal(lookups, 1);
+  assert.equal(audio.decoded.length, 1);
+  assert.equal(sound.device[0].loaded, true);
 });
 
 test('voiced dialogue preparation uses the host-file range and the current mount', async (t) => {
