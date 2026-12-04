@@ -7,7 +7,13 @@ import { fileURLToPath } from 'node:url';
 import { nodeGame } from './node-files.mjs';
 import { inspectKCS } from './survey-native-corpus.mjs';
 import { parseScript, ScriptParseCache } from './script-parse-cache.mjs';
-import { scriptAnalysis, surveyHash, compareSurveys } from './survey-delta.mjs';
+import {
+  scriptAnalysis,
+  surveyHash,
+  compareSurveys,
+  surveyRowsBySource,
+  surveyRowKinds,
+} from './survey-delta.mjs';
 import { cstCondition } from '../src/cst-syntax.mjs';
 import { evaluate } from '../src/fes/expression.mjs';
 import { parseProgram } from '../src/fes/program.mjs';
@@ -300,7 +306,8 @@ export async function surveyPPIUsage(
       edges: [],
       errors: [],
     },
-    texts = new Map();
+    texts = new Map(),
+    scriptsByName = new Map();
   result.unresolved.push(...shadowedKCSNamespaces(game));
   for (const name of game.names('ppi')) {
     try {
@@ -349,6 +356,7 @@ export async function surveyPPIUsage(
         }
         const script = { name, kind, sha256: hash(loaded.bytes), source: loaded.source };
         result.scripts.push(script);
+        if (!scriptsByName.has(name.toLowerCase())) scriptsByName.set(name.toLowerCase(), script);
         if (kind === 'cst') {
           const decoded = await parseScript('cst', loaded.bytes, cache),
             inspection = inspectParticleCST(decoded.facts.lines, name);
@@ -410,7 +418,7 @@ export async function surveyPPIUsage(
     }
   const scenes = new Set(result.scripts.filter((s) => s.kind === 'cst').map((s) => stem(s.name)));
   for (const [name, decoded] of texts) {
-    const script = result.scripts.find((script) => script.name.toLowerCase() === name),
+    const script = scriptsByName.get(name),
       includes = new Map();
     try {
       for (const [line, text] of decoded.text.split(/\r?\n/).entries())
@@ -544,16 +552,12 @@ export async function surveyPPIUsage(
       .filter((p) => p.usage === 'scene-command' && p.implemented && !p.verified)
       .map((p) => ({ name: p.name, sha256: p.sha256 })),
   };
+  const rowsBySource = surveyRowsBySource(result),
+    noRows = Object.fromEntries(surveyRowKinds.map((kind) => [kind, []]));
   for (const script of result.scripts) {
     if (!script.analysis) continue;
-    const from = (rows) =>
-        rows.filter((row) => row.source?.toLowerCase() === script.name.toLowerCase()),
-      sites = from(result.sites),
-      references = from(result.references),
-      roots = from(result.roots),
-      edges = from(result.edges),
-      unresolved = from(result.unresolved),
-      errors = from(result.errors);
+    const { sites, references, roots, edges, unresolved, errors } =
+      rowsBySource.get(script.name.toLowerCase()) ?? noRows;
     script.analysis.callShapesSha256 = surveyHash({
       nativeCalls: script.nativeCalls,
       sites: sites.map(

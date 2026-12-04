@@ -109,6 +109,11 @@ dependencies, current library status and entry-path classification. `delta` comp
 case-insensitive effective name, counts added/removed/changed literal content,
 identical decoded facts, changed contexts/call shapes and changed origins, and
 lists shared facts under other names. Missing evidence remains `unknown`.
+`executableChanged` compares actual PE SHA-256 digests, independently of display
+names, and is `null` if either digest is unavailable. `profileChanged` is also
+`null` when either profile is missing. Explicitly supplied profiles compare the
+chosen ABI labels; they do not establish executable identity, which remains
+unavailable when executable selection was bypassed.
 Fact digests cover the reported inventory, not every instruction's behavior;
 equal digests do not establish program equivalence.
 Byte-identical KCS scripts in different executables can reuse parsing while all
@@ -116,6 +121,11 @@ their build contexts still require review. Equal static call shapes are reusable
 analysis evidence; gameplay, native behavior and rendering still need their own
 acceptance. Container comparisons match logical path (or filename) and role,
 independent of manifest order; ambiguous matches are rejected.
+Prior facts are indexed by digest, and fresh evidence rows are grouped by source
+once. Lookup work scales with the inventories, evidence rows and the actual
+multi-name output, rather than scanning whole reports for each script. Disabled
+caching uses each reader's newly owned facts directly; cache consumers receive
+independent objects and byte arrays.
 
 The cache contains private decoded script data too. Keep it with ignored local
 evidence; share it only with the same access scope as its inputs. Removing the

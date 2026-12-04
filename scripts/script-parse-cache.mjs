@@ -28,8 +28,7 @@ export async function scriptParserIdentity(sourceRoot = root) {
 async function decode(kind, bytes) {
   if (kind === 'cst') return await readScene(bytes);
   if (kind === 'fes' || kind === 'h') {
-    const source = await readFES(bytes);
-    return { ...source, bytes: [...source.bytes] };
+    return await readFES(bytes);
   }
   if (kind !== 'kcs') throw new Error(`Unsupported script cache kind: ${kind}`);
   const script = await readKCS(bytes),
@@ -98,14 +97,14 @@ function validFacts(kind, facts) {
 }
 
 const restore = (kind, facts) => {
-  const copy = structuredClone(facts);
-  if (kind === 'fes' || kind === 'h') copy.bytes = new Uint8Array(copy.bytes);
-  return copy;
+  if (kind === 'fes' || kind === 'h') return { ...facts, bytes: new Uint8Array(facts.bytes) };
+  return structuredClone(facts);
 };
 
 export async function parseScript(kind, bytes, cache) {
   if (cache) return await cache.parse(kind, bytes);
-  return { facts: restore(kind, await decode(kind, bytes)) };
+  // Each reader already owns its result. No cache/pending caller can share it.
+  return { facts: await decode(kind, bytes) };
 }
 
 export class ScriptParseCache {
@@ -197,7 +196,8 @@ export class ScriptParseCache {
     stats.misses++;
     // Failed decodes are never cached. Other processes may duplicate work but
     // atomically publish the same immutable value; no stale lock can block a run.
-    const facts = await decode(kind, bytes),
+    const decoded = await decode(kind, bytes),
+      facts = kind === 'fes' ? { ...decoded, bytes: [...decoded.bytes] } : decoded,
       record = {
         schemaVersion,
         key,

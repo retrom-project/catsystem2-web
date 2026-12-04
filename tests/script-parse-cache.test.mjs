@@ -6,10 +6,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { ScriptParseCache, scriptParserIdentity } from '../scripts/script-parse-cache.mjs';
+import {
+  ScriptParseCache,
+  scriptParserIdentity,
+  parseScript,
+} from '../scripts/script-parse-cache.mjs';
 import { surveyPPIUsage } from '../scripts/survey-ppi-usage.mjs';
 import { surveyContainer } from '../scripts/survey-native-corpus.mjs';
-import { compareSurveys } from '../scripts/survey-delta.mjs';
+import { compareSurveys, surveyRowsBySource, surveyRowKinds } from '../scripts/survey-delta.mjs';
 import { catScene, kif, kcsProgram, memoryGame } from './helpers.mjs';
 import { nativeParticleFixture } from './fixtures/ppi-native-fixture.mjs';
 
@@ -158,6 +162,8 @@ test('cache hits bind KCS roles and native profiles again, independent of physic
     assert.equal(second.delta.counts.factsIdentical, 1);
     assert.equal(second.delta.counts.contextChanged, 1);
     assert.equal(second.delta.counts.callShapesChanged, 1);
+    assert.equal(second.delta.executableChanged, null);
+    assert.equal(second.delta.profileChanged, false);
     assert.deepEqual(second.scripts[0].analysis.factsSha256, first.scripts[0].analysis.factsSha256);
     const third = await surveyPPIUsage(game('mot'), {
       profile: 'rebellions-jp-engine-2.6.1.63',
@@ -244,6 +250,9 @@ test('container cache shares decode facts but expands includes and assigns table
     const same = bytes('#START\nwait 1\n');
     const decoded = await Promise.all([cache.parse('h', same), cache.parse('fes', same)]);
     assert.equal(decoded[0].cache.key, decoded[1].cache.key);
+    decoded[0].facts.bytes[0] = 0;
+    assert.equal(decoded[1].facts.bytes[0], 35);
+    assert.equal((await cache.parse('fes', same)).facts.bytes[0], 35);
   });
 });
 
@@ -256,14 +265,14 @@ test('delta separates changed bytes, removed names, shared facts and changed exe
     analysis: { factsSha256: facts, contextSha256: context, callShapesSha256: 'same-call' },
   });
   const before = {
-      executable: { sha256: 'first' },
+      executable: { sha256: 'a'.repeat(64) },
       scripts: [
         script('old.kcs', 'a', 'fact-a', 'ctx-a'),
         script('gone.kcs', 'g', 'fact-g', 'ctx-a'),
       ],
     },
     after = {
-      executable: { sha256: 'second' },
+      executable: { sha256: 'b'.repeat(64) },
       scripts: [
         script('old.kcs', 'b', 'fact-b', 'ctx-b', { path: 'update.int' }),
         script('new.kcs', 'a', 'fact-a', 'ctx-a'),
@@ -284,4 +293,136 @@ test('delta separates changed bytes, removed names, shared facts and changed exe
   const failed = { scripts: [{ name: 'bad.kcs', kind: 'kcs', status: 'needs-review' }] };
   assert.equal(compareSurveys(failed, failed).counts.contentIdentical, 0);
   assert.equal(compareSurveys(failed, failed).counts.contentUnknown, 1);
+});
+
+test('survey identity comparisons require evidence and compare PE digests independently of labels', () => {
+  const inventory = { scripts: [] },
+    absent = compareSurveys(inventory, inventory);
+  assert.equal(absent.executableChanged, null);
+  assert.equal(absent.profileChanged, null);
+  const known = {
+      ...inventory,
+      executable: { name: 'original.exe', sha256: 'ab'.repeat(32) },
+      profile,
+    },
+    renamed = { ...known, executable: { name: 'renamed.exe', sha256: 'AB'.repeat(32) } };
+  assert.equal(compareSurveys(renamed, known).executableChanged, false);
+  assert.equal(compareSurveys(renamed, known).profileChanged, false);
+  assert.equal(
+    compareSurveys({ ...known, executable: { sha256: 'cd'.repeat(32) } }, known).executableChanged,
+    true,
+  );
+  for (const missing of [
+    inventory,
+    { ...inventory, executable: null },
+    { ...inventory, executable: { name: 'original.exe' } },
+    { ...inventory, executable: { sha256: 'not-a-digest' } },
+  ]) {
+    assert.equal(compareSurveys(missing, known).executableChanged, null);
+    assert.equal(compareSurveys(known, missing).executableChanged, null);
+    assert.equal(compareSurveys(missing, known).profileChanged, null);
+  }
+  const supplied = { ...inventory, profile };
+  assert.equal(compareSurveys(supplied, supplied).profileChanged, false);
+  assert.equal(compareSurveys(supplied, supplied).executableChanged, null);
+  assert.equal(
+    compareSurveys({ ...supplied, profile: 'different-profile' }, supplied).profileChanged,
+    true,
+  );
+});
+
+test('comparison facts lookup is linear for unique facts and retains genuine multi-name output order', () => {
+  const count = 256;
+  let reads = 0;
+  const scripts = Array.from({ length: count }, (_, at) => ({
+    name: `${at}.kcs`,
+    kind: 'kcs',
+    sha256: `content-${at}`,
+    get analysis() {
+      reads++;
+      return {
+        factsSha256: `facts-${at}`,
+        contextSha256: `context-${at}`,
+        callShapesSha256: `calls-${at}`,
+      };
+    },
+  }));
+  const delta = compareSurveys({ scripts }, { scripts });
+  assert.equal(delta.counts.factsIdentical, count);
+  assert.equal(delta.counts.sharedFactsOtherName, 0);
+  assert(reads < count * 20, `Expected bounded per-script facts reads, got ${reads}`);
+  const shared = (name, kind = 'kcs') => ({
+    name,
+    kind,
+    sha256: 'same',
+    analysis: { factsSha256: 'shared' },
+  });
+  const aliases = compareSurveys(
+    { scripts: [shared('same.kcs'), shared('new.kcs')] },
+    {
+      scripts: [
+        shared('Beta.kcs'),
+        shared('SAME.KCS'),
+        shared('other.fes', 'fes'),
+        shared('Alpha.kcs'),
+      ],
+    },
+  );
+  assert.deepEqual(
+    aliases.scripts.slice(0, 2).map((row) => row.name),
+    ['same.kcs', 'new.kcs'],
+  );
+  assert.deepEqual(aliases.scripts[0].sharedFactsOtherNames, [
+    'Beta.kcs',
+    'other.fes',
+    'Alpha.kcs',
+  ]);
+  assert.deepEqual(aliases.scripts[1].sharedFactsOtherNames, [
+    'Beta.kcs',
+    'SAME.KCS',
+    'other.fes',
+    'Alpha.kcs',
+  ]);
+});
+
+test('fresh evidence source index visits each row once and preserves collection order and repetitions', () => {
+  let reads = 0;
+  const report = Object.fromEntries(
+      surveyRowKinds.map((kind) => [
+        kind,
+        Array.from({ length: 256 }, (_, at) => ({
+          at,
+          get source() {
+            reads++;
+            return `SCENE${at % 32}.CST`;
+          },
+        })),
+      ]),
+    ),
+    indexed = surveyRowsBySource(report);
+  assert.equal(reads, surveyRowKinds.length * 256);
+  assert.equal(indexed.size, 32);
+  for (const kind of surveyRowKinds)
+    assert.deepEqual(
+      indexed.get('scene0.cst')[kind].map((row) => row.at),
+      [0, 32, 64, 96, 128, 160, 192, 224],
+    );
+  const repeated = { source: 'same.cst' },
+    repetitions = Object.fromEntries(surveyRowKinds.map((kind) => [kind, [repeated, repeated]]));
+  assert.equal(surveyRowsBySource(repetitions).get('same.cst').sites.length, 2);
+});
+
+test('disabled parsing returns independent owned FES and CST facts without wire conversion', async () => {
+  const source = bytes('#START\nwait 1\n'),
+    first = await parseScript('fes', source),
+    second = await parseScript('h', source);
+  assert(first.facts.bytes instanceof Uint8Array);
+  assert.deepEqual(first.facts, second.facts);
+  first.facts.bytes[0] = 0;
+  assert.equal(source[0], 35);
+  assert.equal(second.facts.bytes[0], 35);
+  const scene = catScene([[0x30, 'wait 1']]),
+    cst = await parseScript('cst', scene);
+  cst.facts.lines[0].text = 'caller mutation';
+  assert.equal((await parseScript('cst', scene)).facts.lines[0].text, 'wait 1');
 });
