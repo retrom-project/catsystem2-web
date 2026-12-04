@@ -74,6 +74,17 @@ converts each literal backslash-n byte pair to CRLF, and writes CF_TEXT. The
 browser adapter projects those formatted bytes to text under the platform's
 clipboard rules. Both calls return control 2 with the result left unwritten.
 
+The fixed 2.6.1.76 Main9 body at `64FF00` independently posts the same two
+messages through `PostMessageW`, using the first argument word and returning
+control 2 without writing a result. Its own application callback at `531670`
+handles direct `0x433` by deactivating the view and posting `0x410`; the latter
+sends filtered Script event 162 to task kind 12 before cleanup. The ordinary
+World installs this already recovered exit service from that exact ABI fact.
+Modern ABI derivation leaves this newly verified direct-close message absent
+unless supplied independently; the existing SDK-derived window contract is
+preserved. This does not admit another main slot or infer a foreign window
+callback from its version family.
+
 Main11 writes the seven 16-bit OS clock fields as unsigned words in the
 original order, which determines the final value if output pointers alias.
 Main27 appends a zeroed block to the original memory list. An empty block

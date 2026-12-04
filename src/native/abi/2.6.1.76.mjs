@@ -583,6 +583,7 @@ export default {
   },
   messages: {
     screenEvent: 18,
+    windowDirectClose: 0x433,
     root: {
       start: 32,
       captionWide: true,

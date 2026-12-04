@@ -518,6 +518,7 @@ function deriveModernABI(
     extraDeclared = [],
     cameraMessages = null,
     textToSpeech = false,
+    windowDirectClose = null,
   },
 ) {
   const configuration = {
@@ -527,6 +528,9 @@ function deriveModernABI(
   delete configuration.memory;
   const layouts = { ...base.layouts };
   delete layouts.configurationQuery;
+  const messages = { ...base.messages };
+  if (windowDirectClose === null) delete messages.windowDirectClose;
+  else messages.windowDirectClose = windowDirectClose;
   const main = resizeMainTable(base.tables.main, mainCount, extraDeclared);
   return {
     ...base,
@@ -543,6 +547,7 @@ function deriveModernABI(
     graphics: cameraMessages ? { ...base.graphics, cameraMessages } : base.graphics,
     ...(mainCount >= 1083 ? { displayLog: { blockRecordWords: 8 } } : {}),
     layouts,
+    messages,
     tables: {
       ...base.tables,
       main,
@@ -682,6 +687,7 @@ const engine73 = deriveModernABI(engine74, {
   profile: 'amakano-engine-2.6.1.73',
   executableSha256: 'd64ab86658427268e892baddc0a1bd14b25aefc209c7b0b0652e37d1f0f1f35d',
   mainCount: 1003,
+  windowDirectClose: engine74.messages.windowDirectClose,
 });
 
 const engine80 = deriveModernABI(engine76, {
@@ -1901,6 +1907,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
   ) {
     templateProfile = engine74.profile;
     candidate = deriveModernABI(engine74, {
+      windowDirectClose: engine74.messages.windowDirectClose,
       engineVersion,
       profile,
       executableSha256,
