@@ -41,14 +41,37 @@ result. Local preparation does not create a Git tag or publish these files.
 
 ## CI and publication order
 
-The existing quality workflow retains its source checks, complete test groups,
-public browser/PPI/E-mote checks and ordinary build. The release workflow calls
-that same gate, reuses its validated native-library artifacts, then runs both
-complete archive builds. It validates the annotated tag against the remote,
-enforces the stable `main` ancestry rule, and creates a Release without asset
-replacement. The tag job creates only a temporary local build branch at the
-validated commit because the candidate provenance interface records a branch.
-The source and asset identities remain tied to the tag commit.
+The PR quality workflow runs source checks, four complete Node test shards,
+public/PPI/E-mote browser suites and the ordinary build in separate jobs. Four
+native-library jobs prepare PPI, zlib, FreeType and Open JTalk once per run and
+share their artifacts with the consumers. Exact input caches skip compilation
+when those scripts, wrappers and pinned toolchain inputs are unchanged. Native
+input changes on `main` warm the default-branch caches for subsequent PRs.
+Browser jobs use the official Playwright image matching the locked test version;
+update that image together with `@playwright/test`.
+
+The final `standalone` check succeeds only after every module succeeds. On a
+fresh checkout it records the actual tested commit and complete Git tree, plus
+the Actions run and attempt, in `catsystem2-quality-<tree>`. Both this receipt
+and the four native artifacts are retained for 14 days. A PR normally tests a
+synthetic merge commit, so its run's `head_sha` alone is not proof of the tested
+contents.
+
+The release workflow does not run quality again. It finds a successful `ci.yml`
+PR or manual run for the tag's exact tree, verifies its repository, workflow,
+receipt, tested commit and retained artifacts, and downloads native inputs from
+that run. Merge, squash and rebase commit IDs may differ when their complete
+tested trees are identical. A changed tree, failed or skipped module, expired
+artifact or mismatched receipt stops publication. If evidence has expired, run
+the `quality` workflow manually on the exact release commit (branch or tag),
+then retry the release workflow; it never silently reruns the tests itself.
+
+Publication still validates the annotated tag against the remote, enforces the
+stable `main` ancestry rule, builds and compares both complete official archives,
+and creates a Release without asset replacement. The tag job creates only a
+temporary local build branch at the validated commit because the candidate
+provenance interface records a branch. Source and asset identities remain tied
+to the tag commit.
 
 Only after the core Release exists can retrom-runtime replace its development
 input with the real fixed repository/tag/commit/assets/ABI and run its formal

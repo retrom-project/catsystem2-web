@@ -1,0 +1,83 @@
+name: native libraries
+on:
+  workflow_call:
+  # Default-branch caches are visible to new PRs and tags; PR caches are scoped
+  # to that PR. Only changed native inputs need to warm the shared cache.
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/native-libraries.yml
+      - scripts/ci-native-artifacts.mjs
+      - scripts/prepare-ppi-backend.py
+      - scripts/prepare-native-*.py
+      - third_party/unicorn/**
+      - third_party/zlib/**
+      - third_party/freetype/**
+      - third_party/openjtalk/**
+permissions:
+  contents: read
+jobs:
+  library:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - library: ppi
+            source: unicorn
+            script: scripts/prepare-ppi-backend.py
+            args: --jobs 2
+          - library: zlib
+            source: zlib
+            script: scripts/prepare-native-zlib.py
+            args: ''
+          - library: freetype
+            source: freetype
+            script: scripts/prepare-native-freetype.py
+            args: ''
+          - library: openjtalk
+            source: openjtalk
+            script: scripts/prepare-native-openjtalk.py
+            args: ''
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: .local/ci-native/${{ matrix.library }}
+          key: native-${{ runner.os }}-${{ runner.arch }}-${{ matrix.library }}-${{ hashFiles('.github/workflows/native-libraries.yml', 'scripts/ci-native-artifacts.mjs', matrix.script, format('third_party/{0}/**', matrix.source)) }}
+      - uses: actions/setup-python@v6
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          python-version: '3.12'
+      - name: Install pinned Emscripten on cache miss
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git init .local/emsdk
+          git -C .local/emsdk remote add origin https://github.com/emscripten-core/emsdk.git
+          git -C .local/emsdk fetch --depth 1 origin 3d6d8ee910466516a53e665b86458faa81dae9ba
+          git -C .local/emsdk checkout --detach FETCH_HEAD
+          .local/emsdk/emsdk install 3.1.74
+          .local/emsdk/emsdk activate 3.1.74
+      - name: Build and retain only verified library artifacts
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          python3 ${{ matrix.script }} --emsdk .local/emsdk ${{ matrix.args }}
+          node scripts/ci-native-artifacts.mjs ${{ matrix.library }}
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: .local/ci-native/${{ matrix.library }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'push'
+        with:
+          name: catsystem2-native-${{ matrix.library }}
+          path: .local/ci-native/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true

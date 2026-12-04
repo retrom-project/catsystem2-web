@@ -30,7 +30,7 @@ node scripts/fes-audit.mjs --check
 | `npm run test:js`           | 纯 JS 契约与 golden 测试，自动清除私有环境变量，使用自制 PE32 内存与固定 WASM 后端 | 无                             |
 | `npm run test:oracle`       | 原生 EXE 及私有插件（E-mote / PPI DLL）行为回归                                    | 需配置环境变量，缺失时显式跳过 |
 | `npm run test:differential` | 独立 JS 计算路径与原生 wrapper 逐项差分（含标量、向量/矩阵等）                     | 需对应 EXE，缺失时逐 ABI 跳过  |
-| `npm test`                  | 顺序运行全部测试组（缺失私有资源时报告跳过原因）                                   | 可选                           |
+| `npm test`                  | 运行全部测试组（缺失私有资源时报告跳过原因）                                       | 可选                           |
 | `npm run test:full`         | 强制要求全部私有资源与 PPI 后端齐备，缺失则在执行前失败                            | 必需                           |
 
 查看当前各文件所属分组：
@@ -38,6 +38,19 @@ node scripts/fes-audit.mjs --check
 ```sh
 node scripts/test-native.mjs --list
 ```
+
+CI 将静态检查、原生库准备、Node 测试、三组浏览器测试及 standalone 构建拆为独立 job。
+Node 使用四个文件分片并行执行，包含全部 JS、oracle 与 differential 分组，不按私有资源可用性删减测试：
+
+```sh
+npm test -- --shard 1/4 # 其余分片为 2/4、3/4、4/4
+node scripts/test-native.mjs --shard 1/4 --list
+```
+
+分片按排序后的测试文件轮询分配；四片互不重叠，合起来覆盖完整文件集合，每片保留既有的
+`--test-concurrency=4`。三组浏览器 job 复用匹配锁文件版本的 Playwright 官方镜像，预装 Chromium
+及系统依赖。最终 `standalone` 汇总要求全部模块成功，随后保存完整已测源码树的发布复用证明；
+发布阶段复用该次检查与原生库产物，详见 [构建与发布](releasing.md#ci-and-publication-order)。
 
 核对全部计算 golden（需配置两份私有 EXE；可在末尾附加 `scalar`、`geometry` 等族名）：
 

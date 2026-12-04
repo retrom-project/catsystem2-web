@@ -44,28 +44,32 @@ export async function nativeTestGroups(root) {
 
 export async function runNativeTests(root, args) {
   const groupAt = args.indexOf('--group'),
-    group = groupAt < 0 ? 'all' : args[groupAt + 1];
+    group = groupAt < 0 ? 'all' : args[groupAt + 1],
+    shardAt = args.indexOf('--shard'),
+    shard = shardAt < 0 ? undefined : args[shardAt + 1];
   const flags = args.filter(
-    (_, index) => groupAt < 0 || (index !== groupAt && index !== groupAt + 1),
+    (_, index) =>
+      (groupAt < 0 || (index !== groupAt && index !== groupAt + 1)) &&
+      (shardAt < 0 || (index !== shardAt && index !== shardAt + 1)),
   );
   if (
     !['all', 'js', 'oracle', 'differential'].includes(group) ||
     flags.some((flag) => !['--list', '--check-groups', '--require-fixtures'].includes(flag))
   )
     throw new Error(
-      'Usage: node scripts/test-native.mjs [--group all|js|oracle|differential] [--list|--check-groups] [--require-fixtures]',
+      'Usage: node scripts/test-native.mjs [--group all|js|oracle|differential] [--shard index/total] [--list|--check-groups] [--require-fixtures]',
     );
+  if (shardAt >= 0 && !shard) throw new Error('Expected --shard index/total');
   const inventory = await nativeTestGroups(root);
+  const files = selectNativeTests(inventory.groups, group, shard);
   if (flags.includes('--check-groups')) {
     console.log(`Executable test groups ${JSON.stringify(inventory.counts)}`);
     return 0;
   }
   if (flags.includes('--list')) {
-    console.log(JSON.stringify(inventory, null, 2));
+    console.log(JSON.stringify(shard ? { ...inventory, selected: files } : inventory, null, 2));
     return 0;
   }
-  const files =
-    group === 'all' ? Object.values(inventory.groups).flat().sort() : inventory.groups[group];
   if (!files.length) throw new Error(`No executable ${group} tests are implemented yet`);
   const env = { ...process.env };
   if (group === 'js') {
@@ -83,7 +87,7 @@ export async function runNativeTests(root, args) {
       if (!fixture.available) console.log(`SKIP fixture ${fixture.reason}`);
   }
   console.log(
-    `Node group ${group}, ${files.length} files. Actual groups ${JSON.stringify(inventory.counts)}.`,
+    `Node group ${group}${shard ? `, shard ${shard}` : ''}, ${files.length} files. Actual groups ${JSON.stringify(inventory.counts)}.`,
   );
   const child = spawn(process.execPath, ['--test', '--test-concurrency=4', ...files], {
     cwd: root,
@@ -94,6 +98,16 @@ export async function runNativeTests(root, args) {
     child.once('error', reject);
     child.once('close', (code, signal) => resolve(code ?? (signal ? 1 : 0)));
   });
+}
+
+export function selectNativeTests(groups, group = 'all', shard) {
+  const files = (group === 'all' ? Object.values(groups).flat() : groups[group]).toSorted();
+  if (shard === undefined) return files;
+  if (!/^[1-9]\d*\/[1-9]\d*$/.test(shard)) throw new Error('Expected --shard index/total');
+  const [index, total] = shard.split('/').map(Number);
+  if (!Number.isSafeInteger(total) || index > total)
+    throw new Error('Shard index must be between 1 and total');
+  return files.filter((_, position) => position % total === index - 1);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
