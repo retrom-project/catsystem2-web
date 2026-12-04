@@ -515,6 +515,31 @@ export class KIFArchive {
   }
 }
 
+// Keep only requested list prefixes, with each bucket in its source membership order.
+// New list aliases can themselves supply later rows, so the index stays appendable.
+class ListPrefixIndex {
+  /**
+   * @param {Iterable<string>} names
+   * @param {Set<string>} prefixes
+   */
+  constructor(names, prefixes) {
+    /** @type {Map<string, string[]>} */
+    this.buckets = new Map([...prefixes].map((prefix) => [prefix, []]));
+    if (this.buckets.size) for (const name of names) this.add(name);
+  }
+  /** @param {string} name */
+  add(name) {
+    if (!this.buckets.size) return;
+    this.buckets.get('')?.push(name);
+    for (let at = name.indexOf('/'); at >= 0; at = name.indexOf('/', at + 1))
+      this.buckets.get(name.slice(0, at + 1))?.push(name);
+  }
+  /** @param {string} prefix */
+  matches(prefix) {
+    return this.buckets.get(prefix) ?? [];
+  }
+}
+
 // All inputs are read-only. Archive payloads are fetched on demand, never preloaded as one game-sized buffer.
 export class GameFiles {
   /**
@@ -791,45 +816,75 @@ export class GameFiles {
       if (slash > 0 && !logicalPath.slice(0, slash).endsWith('.int'))
         add(`${logicalPath.slice(0, slash)}.int${logicalPath.slice(slash)}`, hit, patch);
     }
-    for (const [path, file] of ordered.filter(([name]) => /\.lst$/i.test(name))) {
-      const list = resourcePath(path),
-        text = decodeText(await file.read(0, file.size));
-      /** @type {NativeListRow[]} */
-      const rows = [];
-      nativeLists.set(list, rows);
-      for (const line of text.split(/\r\n|\r|\n/)) {
-        const source = line
-          .replace(/\/\/.*$/, '')
-          .replaceAll('"', '')
-          .trim();
-        if (!source) continue;
-        // The list parser splits the first literal '/' into a loose
-        // directory and an archive name. Backslashes belong to the directory.
-        const slash = source.indexOf('/');
-        const directory = slash < 0 ? source : source.slice(0, slash);
-        const archive = slash < 0 ? '' : source.slice(slash + 1);
-        rows.push({
-          directory: directory ? resourcePath(directory) : '',
-          archive: archive ? resourcePath(archive) : '',
-        });
-        const loosePrefix = directory ? `${resourcePath(directory)}/` : '';
-        /** @type {[string, FileHit][]} */
-        const pendingLoose = [];
-        for (const name of this.looseQualifiedKeys)
-          if (name.startsWith(loosePrefix)) {
-            const hit = this.qualifiedIndex.get(name);
-            if (hit && !isArchiveHit(hit))
-              pendingLoose.push([`${list}/${name.slice(loosePrefix.length)}`, hit]);
+    const listEntries = ordered.filter(([name]) => /\.lst$/i.test(name));
+    if (listEntries.length) {
+      /** @type {[string, NativeListRow[]][]} */
+      const listMounts = [];
+      /** @type {Set<string>} */
+      const loosePrefixes = new Set(),
+        /** @type {Set<string>} */
+        archivePrefixes = new Set();
+      for (const [path, file] of listEntries) {
+        const list = resourcePath(path),
+          text = decodeText(await file.read(0, file.size));
+        /** @type {NativeListRow[]} */
+        const rows = [];
+        nativeLists.set(list, rows);
+        listMounts.push([list, rows]);
+        for (const line of text.split(/\r\n|\r|\n/)) {
+          const source = line
+            .replace(/\/\/.*$/, '')
+            .replaceAll('"', '')
+            .trim();
+          if (!source) continue;
+          // The list parser splits the first literal '/' into a loose
+          // directory and an archive name. Backslashes belong to the directory.
+          const slash = source.indexOf('/');
+          const directory = slash < 0 ? source : source.slice(0, slash);
+          const archive = slash < 0 ? '' : source.slice(slash + 1);
+          const row = {
+            directory: directory ? resourcePath(directory) : '',
+            archive: archive ? resourcePath(archive) : '',
+          };
+          rows.push(row);
+          loosePrefixes.add(row.directory ? `${row.directory}/` : '');
+          if (row.archive) archivePrefixes.add(`${row.archive}/`);
+        }
+      }
+      if (loosePrefixes.size || archivePrefixes.size) {
+        const loosePrefixesIndex = new ListPrefixIndex(this.looseQualifiedKeys, loosePrefixes),
+          archivePrefixesIndex = new ListPrefixIndex(this.qualifiedIndex.keys(), archivePrefixes);
+        /**
+         * @param {string} alias
+         * @param {FileHit} hit
+         */
+        const addAlias = (alias, hit) => {
+          if (this.qualifiedIndex.has(alias)) return;
+          add(alias, hit, false);
+          archivePrefixesIndex.add(alias);
+          if (!isArchiveHit(hit)) loosePrefixesIndex.add(alias);
+        };
+        for (const [list, rows] of listMounts)
+          for (const { directory, archive } of rows) {
+            const loosePrefix = directory ? `${directory}/` : '';
+            /** @type {[string, FileHit][]} */
+            const pendingLoose = [];
+            for (const name of loosePrefixesIndex.matches(loosePrefix)) {
+              const hit = this.qualifiedIndex.get(name);
+              if (hit && !isArchiveHit(hit))
+                pendingLoose.push([`${list}/${name.slice(loosePrefix.length)}`, hit]);
+            }
+            for (const [alias, hit] of pendingLoose) addAlias(alias, hit);
+            if (!archive) continue;
+            const prefix = `${archive}/`,
+              /** @type {[string, FileHit][]} */
+              pendingArchive = [];
+            for (const name of archivePrefixesIndex.matches(prefix)) {
+              const hit = this.qualifiedIndex.get(name);
+              if (hit) pendingArchive.push([`${list}/${name.slice(prefix.length)}`, hit]);
+            }
+            for (const [alias, hit] of pendingArchive) addAlias(alias, hit);
           }
-        for (const [alias, hit] of pendingLoose) add(alias, hit, false);
-        if (!archive) continue;
-        const prefix = `${resourcePath(archive)}/`,
-          /** @type {[string, FileHit][]} */
-          pendingArchive = [];
-        for (const [name, hit] of this.qualifiedIndex)
-          if (name.startsWith(prefix))
-            pendingArchive.push([`${list}/${name.slice(prefix.length)}`, hit]);
-        for (const [alias, hit] of pendingArchive) add(alias, hit, false);
       }
     }
     if (!this.archives.length && !this.index.has('main.kcs')) {
