@@ -688,6 +688,7 @@ export class GameFiles {
      * @param {string} name
      * @param {FileHit} hit
      * @param {boolean} patch
+     * @returns {string | null}
      */
     const add = (name, hit, patch) => {
       const key = resourcePath(name);
@@ -695,7 +696,9 @@ export class GameFiles {
         this.qualifiedIndex.set(key, hit);
         if (!isArchiveHit(hit)) this.looseQualifiedKeys.add(key);
         else this.looseQualifiedKeys.delete(key);
+        return key;
       }
+      return null;
     };
     /** @type {Promise<Uint8Array | null> | null} */
     let resolvedVCode2Promise = null;
@@ -818,7 +821,7 @@ export class GameFiles {
     }
     const listEntries = ordered.filter(([name]) => /\.lst$/i.test(name));
     if (listEntries.length) {
-      /** @type {[string, NativeListRow[]][]} */
+      /** @type {[string, [string, string][]][]} */
       const listMounts = [];
       /** @type {Set<string>} */
       const loosePrefixes = new Set(),
@@ -829,8 +832,10 @@ export class GameFiles {
           text = decodeText(await file.read(0, file.size));
         /** @type {NativeListRow[]} */
         const rows = [];
+        /** @type {[string, string][]} */
+        const mountRows = [];
         nativeLists.set(list, rows);
-        listMounts.push([list, rows]);
+        listMounts.push([list, mountRows]);
         for (const line of text.split(/\r\n|\r|\n/)) {
           const source = line
             .replace(/\/\/.*$/, '')
@@ -847,8 +852,13 @@ export class GameFiles {
             archive: archive ? resourcePath(archive) : '',
           };
           rows.push(row);
-          loosePrefixes.add(row.directory ? `${row.directory}/` : '');
-          if (row.archive) archivePrefixes.add(`${row.archive}/`);
+          // A non-empty spelling such as '.' still appends '/', even when
+          // normalization removes its directory or archive components.
+          const loosePrefix = directory ? `${row.directory}/` : '',
+            archivePrefix = archive ? `${row.archive}/` : '';
+          mountRows.push([loosePrefix, archivePrefix]);
+          loosePrefixes.add(loosePrefix);
+          if (archivePrefix) archivePrefixes.add(archivePrefix);
         }
       }
       if (loosePrefixes.size || archivePrefixes.size) {
@@ -859,14 +869,13 @@ export class GameFiles {
          * @param {FileHit} hit
          */
         const addAlias = (alias, hit) => {
-          if (this.qualifiedIndex.has(alias)) return;
-          add(alias, hit, false);
-          archivePrefixesIndex.add(alias);
-          if (!isArchiveHit(hit)) loosePrefixesIndex.add(alias);
+          const key = add(alias, hit, false);
+          if (key === null) return;
+          archivePrefixesIndex.add(key);
+          if (!isArchiveHit(hit)) loosePrefixesIndex.add(key);
         };
         for (const [list, rows] of listMounts)
-          for (const { directory, archive } of rows) {
-            const loosePrefix = directory ? `${directory}/` : '';
+          for (const [loosePrefix, prefix] of rows) {
             /** @type {[string, FileHit][]} */
             const pendingLoose = [];
             for (const name of loosePrefixesIndex.matches(loosePrefix)) {
@@ -875,10 +884,9 @@ export class GameFiles {
                 pendingLoose.push([`${list}/${name.slice(loosePrefix.length)}`, hit]);
             }
             for (const [alias, hit] of pendingLoose) addAlias(alias, hit);
-            if (!archive) continue;
-            const prefix = `${archive}/`,
-              /** @type {[string, FileHit][]} */
-              pendingArchive = [];
+            if (!prefix) continue;
+            /** @type {[string, FileHit][]} */
+            const pendingArchive = [];
             for (const name of archivePrefixesIndex.matches(prefix)) {
               const hit = this.qualifiedIndex.get(name);
               if (hit) pendingArchive.push([`${list}/${name.slice(prefix.length)}`, hit]);

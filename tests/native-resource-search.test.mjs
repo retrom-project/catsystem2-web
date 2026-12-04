@@ -268,3 +268,44 @@ test('empty list directories snapshot all loose members again for each row', asy
   assert.deepEqual(await game.read('root.lst/root.lst/z.bin'), Uint8Array.of(3));
   assert.equal(game.has('root.lst/root.lst/payload.bin'), false);
 });
+
+test('dot list directories keep their literal slash prefix and empty entry aliases keep existing keys', async () => {
+  const input = {
+      'a.int': kif([
+        ['.', Uint8Array.of(9)],
+        ['payload.bin', Uint8Array.of(1)],
+      ]),
+      'main.kcs': Uint8Array.of(2),
+      'dot.lst': text('.'),
+      'dot-archive.lst': text('./a.int'),
+      'root.lst': text('/a.int'),
+    },
+    game = new GameFiles(
+      new Map(
+        Object.entries(input).map(([name, bytes]) => [name, new BlobFile(new Blob([bytes]))]),
+      ),
+    );
+  await game.open();
+  assert.deepEqual(
+    [...game.qualifiedIndex.keys()].filter((name) => name.startsWith('dot.lst/')),
+    [],
+  );
+  assert.deepEqual(
+    [...game.qualifiedIndex.keys()].filter((name) => name.startsWith('dot-archive.lst/')),
+    ['dot-archive.lst/payload.bin'],
+  );
+  assert.deepEqual(
+    [...game.qualifiedIndex.keys()].filter((name) => name.startsWith('root.lst/')),
+    [
+      'root.lst/dot-archive.lst',
+      'root.lst/dot.lst',
+      'root.lst/main.kcs',
+      'root.lst/root.lst',
+      'root.lst/payload.bin',
+    ],
+  );
+  assert.deepEqual(await game.read('dot-archive.lst'), text('./a.int'));
+  assert.deepEqual(await game.read('root.lst'), text('/a.int'));
+  assert.equal(game.qualifiedIndex.has('dot-archive.lst/'), false);
+  assert.equal(game.qualifiedIndex.has('root.lst/'), false);
+});
