@@ -126,6 +126,35 @@ test('each consumed voiced dialogue can prepare one adjacent literal page', asyn
   assert.strictEqual(audio.buffers.get('third.ogg'), audio.decoded[2]);
 });
 
+test('a dialogue whose voice is already decoded can prepare its next literal page', async (t) => {
+  const { prep, owner, scene, history, audio, pendingIdle, runIdle } = setup(t);
+  const current = { id: 3 };
+  audio.buffers.set('first.ogg', current);
+  assert.equal(prep.hint(scene, owner.id, 0), true);
+  assert.equal(pendingIdle.size, 1);
+  // Loading the current cached voice must not consume the next page's job.
+  assert.equal(prep.take('first.ogg', owner.id), null);
+  await runIdle();
+  assert.deepEqual(audio.decoded, [{ id: 5 }]);
+  assert.strictEqual(audio.buffers.get('first.ogg'), current);
+  assert.equal(audio.buffers.has('second.ogg'), false);
+  assert.equal(prep.take('second.ogg', 99), null);
+  history.value = 1;
+  const next = prep.take('second.ogg', owner.id);
+  assert(next);
+  assert.strictEqual(audio.buffers.get('second.ogg'), audio.decoded[0]);
+});
+
+test('cached voices do not extend preparation beyond the immediately adjacent page', async (t) => {
+  const { prep, owner, scene, audio, pendingIdle, runIdle } = setup(t);
+  audio.buffers.set('first.ogg', { id: 3 });
+  audio.buffers.set('second.ogg', { id: 5 });
+  assert.equal(prep.hint(scene, owner.id, 0), false);
+  assert.equal(pendingIdle.size, 0);
+  await runIdle();
+  assert.equal(audio.decoded.length, 0);
+});
+
 test('voiced dialogue preparation uses the host-file range and the current mount', async (t) => {
   const { prep, scene, owner, audio, mount, runIdle } = setup(t),
     voice = ogg(7),

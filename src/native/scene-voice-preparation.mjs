@@ -192,8 +192,11 @@ export class SceneVoicePreparation {
       const voice = dialogueVoice(scope.scene.reader, block);
       if (!voice) return false;
       const mount = this.#mount(voice.name);
-      if (!mount || this.audio.pending.has(mount.key) || this.audio.buffers.has(mount.key))
-        return false;
+      if (!mount || this.audio.pending.has(mount.key)) return false;
+      // A restored or replayed page can already own its decoded voice. Keep
+      // the same one-page lookahead instead of dropping the preparation chain.
+      if (this.audio.buffers.has(mount.key))
+        return adjacent ? false : this.#schedule(scope, block + 1, true);
       const job = {
         scene: scope.scene,
         owner: scope.owner,
