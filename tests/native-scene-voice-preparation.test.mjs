@@ -4,6 +4,9 @@ import test from 'node:test';
 import { BlobFile, GameFiles, RangeFile } from '../src/files.mjs';
 import { SceneVoicePreparation } from '../src/native/scene-voice-preparation.mjs';
 import { NativeSceneHistory, nativeSceneData } from '../src/native/scene-data.mjs';
+import { NativeSound } from '../src/native/sound.mjs';
+import { NativeConfiguration } from '../src/native/config.mjs';
+import { NativeHandles } from '../src/native/handles.mjs';
 
 const encoder = new TextEncoder();
 function page(flags, sequence, packet) {
@@ -231,6 +234,50 @@ test('an in-flight claim never caches a waveform after its mount generation chan
   assert.equal(await settled, false);
   assert.equal(audio.buffers.size, 0);
   assert.equal(prep.take('first.ogg', owner.id), null);
+});
+
+test('native sound load waits for the claimed decode before foreground cache lookup', async (t) => {
+  const { prep, owner, scene, audio, world, runIdle } = setup(t);
+  audio.game.nativeSearch = {};
+  world.profile = 'nekopara-vol3-engine-2.6.1.76';
+  world.configuration = new NativeConfiguration({ profile: world.profile });
+  world.runtime.handles = new NativeHandles();
+  world.audio = audio;
+  audio.channels = new Map();
+  audio.stop = () => {};
+  let finish,
+    lookups = 0;
+  const ready = new Promise((resolve) => {
+    finish = resolve;
+  });
+  audio.decodeBuffer = async (bytes) => {
+    const buffer = { id: bytes.at(-1) };
+    audio.decoded.push(buffer);
+    await ready;
+    return buffer;
+  };
+  audio.preload = async (name) => {
+    lookups++;
+    const buffer = audio.buffers.get(name);
+    return buffer
+      ? {
+          buffer,
+          metadata: { channels: 1, sampleRate: 44100, bitsPerSample: 16, pcmBytes: 2 },
+        }
+      : null;
+  };
+  const sound = new NativeSound(world);
+  sound.sceneVoicePreparation = prep;
+  prep.hint(scene, owner.id, 0);
+  await runIdle();
+  const loading = sound.load(0, 'first.ogg', 1, 0, 'voice', owner.id);
+  const earlyLookups = lookups;
+  finish();
+  assert.equal(await loading, true);
+  assert.equal(earlyLookups, 0);
+  assert.equal(lookups, 1);
+  assert.equal(audio.decoded.length, 1);
+  assert.equal(sound.device[0].loaded, true);
 });
 
 test('voiced dialogue preparation uses the host-file range and the current mount', async (t) => {
