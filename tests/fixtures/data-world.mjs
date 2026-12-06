@@ -17,6 +17,9 @@ export async function dataWorld(
     soundConfiguration,
     frameSource,
     bootstrapOwner,
+    narrowEncoding,
+    sceneTextEncoding,
+    textCharacterMap,
   } = {},
 ) {
   const game = memoryGame({
@@ -34,6 +37,9 @@ export async function dataWorld(
       soundConfiguration,
       frameSource,
       bootstrapOwner,
+      narrowEncoding,
+      sceneTextEncoding,
+      textCharacterMap,
       motionLibrary: new MotionLibrary(game, { profile, random }),
       storage,
     });

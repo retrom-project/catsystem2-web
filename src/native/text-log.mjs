@@ -4,7 +4,13 @@ import { nativeABI } from './abi/index.mjs';
 import { nativeReply } from '../kcs/vm.mjs';
 import { Binary } from '../binary.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
-import { nativeDataFormat, nativeDataPair, nativeDataArgument } from './data-text.mjs';
+import {
+  nativeDataFormat,
+  nativeDataPair,
+  nativeDataArgument,
+  narrowPairPolicy,
+  encodeNarrowBytes,
+} from './data-text.mjs';
 import { parseNativeIntegerPrefix } from './standard.mjs';
 import { readTranslation } from '../formats/scene.mjs';
 import { NativeSceneData } from './scene-data.mjs';
@@ -17,15 +23,15 @@ const concat = (...parts) => Uint8Array.from(parts.flatMap((p) => [...p]));
 const empty = () => new Uint8Array();
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 const cstring = (bytes) => bytes.subarray(0, bytes.includes(0) ? bytes.indexOf(0) : bytes.length);
-const unit = (bytes, at) => {
+const unit = (bytes, at, pairs) => {
   const b = bytes[at] ?? 0;
   if (!b) return { code: 0, size: 0 };
-  if (nativeDataPair(bytes, at)) return { code: (b << 8) | bytes[at + 1], size: 2 };
+  if (nativeDataPair(bytes, at, pairs)) return { code: (b << 8) | bytes[at + 1], size: 2 };
   if (b === 92 && [91, 92, 110].includes(bytes[at + 1]))
     return { code: 0x5c00 | bytes[at + 1], size: 2 };
   return { code: ((b << 24) >> 24) & 65535, size: 1 };
 };
-export function cleanDisplayLog(input, escape) {
+export function cleanDisplayLog(input, escape, pairs = 'standard') {
   const bytes = cstring(input),
     out = [];
   const number = (at) => {
@@ -35,7 +41,7 @@ export function cleanDisplayLog(input, escape) {
   };
   for (let at = 0; at < bytes.length; ) {
     if (bytes[at] !== 92) {
-      const n = nativeDataPair(bytes, at) ? 2 : 1;
+      const n = nativeDataPair(bytes, at, pairs) ? 2 : 1;
       out.push(...bytes.subarray(at, at + n));
       at += n;
       continue;
@@ -67,13 +73,13 @@ export function cleanDisplayLog(input, escape) {
   }
   return Uint8Array.from(out);
 }
-function rubySpan(bytes, at) {
+function rubySpan(bytes, at, pairs) {
   if (bytes[at] !== 91) return null;
   let i = at + 1,
     base = [],
     reading = false;
   while (i < bytes.length) {
-    const u = unit(bytes, i);
+    const u = unit(bytes, i, pairs);
     if (!u.size) break;
     if (u.code === 93) return { size: i - at + 1, width: base.length };
     if (u.code === 47 && !reading) reading = true;
@@ -83,26 +89,34 @@ function rubySpan(bytes, at) {
   return { size: i - at, width: base.length };
 }
 const firstIndent = new Set([0x8169, 0x816d, 0x816f, 0x8175, 0x8177]);
-export function wrapDisplayLog(bytes, model, speaker, tag, crNext) {
+export function wrapDisplayLog(
+  bytes,
+  model,
+  speaker,
+  tag,
+  crNext,
+  pairs = 'standard',
+  fullWidthSpace = Uint8Array.of(0x81, 0x40),
+) {
   const cfg = model.config,
     rows = [];
   let stalled = null;
   let at = 0,
     prefix = model.config.dispName && !cfg.nameline ? speaker : empty(),
     indent = (cfg.nameindent | 0) - prefix.length;
-  const first = unit(bytes, 0),
+  const first = unit(bytes, 0, pairs),
     pad = firstIndent.has(first.code) ? first.size : 0;
   while (at < bytes.length) {
     const start = at,
       padding = [];
     for (let i = 0; i < Math.max(0, indent); i += 2)
-      padding.push(...(i + 1 < indent ? [0x81, 0x40] : [32]));
+      padding.push(...(i + 1 < indent ? fullWidthSpace : [32]));
     prefix = concat(prefix, Uint8Array.from(padding));
     let width = 0,
       hard = false;
     if (prefix.length < cfg.col)
       while (at < bytes.length) {
-        const ruby = rubySpan(bytes, at);
+        const ruby = rubySpan(bytes, at, pairs);
         if (ruby) {
           width += ruby.width;
           if (width + prefix.length > cfg.col + cfg.prof) break;
@@ -110,7 +124,7 @@ export function wrapDisplayLog(bytes, model, speaker, tag, crNext) {
           if (width + prefix.length >= cfg.col) break;
           continue;
         }
-        const u = unit(bytes, at);
+        const u = unit(bytes, at, pairs);
         if (!u.size) break;
         if (crNext && u.code === 0x5c6e) {
           at += u.size;
@@ -262,7 +276,18 @@ export class NativeDisplayLogs {
     }
     model.revision++;
   }
-  append(model, scene, cstBlock, name, text, voice, paragraph, path = -1, extra = -1) {
+  append(
+    model,
+    scene,
+    cstBlock,
+    name,
+    text,
+    voice,
+    paragraph,
+    path = -1,
+    extra = -1,
+    fullWidthSpace,
+  ) {
     scene = cstring(scene);
     let sceneIndex = -1;
     for (let i = model.scenes.length - 1; i >= 0; i--)
@@ -281,8 +306,9 @@ export class NativeDisplayLogs {
       model.rows.push({ tag: 0xffffffff, first: empty(), second: empty() });
     const tag = (model.blockBase + model.blocks.length) >>> 0,
       b = [0, sceneIndex, cstBlock >>> 0, 0, 0, 0xffffffff, path >>> 0, extra >>> 0];
-    name = cleanDisplayLog(name, model.config.escape);
-    text = cleanDisplayLog(text, model.config.escape);
+    const pairs = narrowPairPolicy(this.world.narrowEncoding);
+    name = cleanDisplayLog(name, model.config.escape, pairs);
+    text = cleanDisplayLog(text, model.config.escape, pairs);
     let speaker = empty(),
       nameRow = -1;
     if (name.length) {
@@ -306,6 +332,9 @@ export class NativeDisplayLogs {
         speaker,
         tag,
         this.world.configuration.fields.log.crNext,
+        pairs,
+        fullWidthSpace ??
+          encodeNarrowBytes('\u3000', this.world.narrowEncoding, this.world.textCharacterMap),
       );
       b[0] |= 1;
       b[3] = model.rowBase + model.rows.length;
@@ -343,7 +372,12 @@ export class NativeDisplayLogs {
           paragraph = !paragraphState;
         for (let line = 0; line < data.reader.type(block, -1); line++) {
           const kind = data.reader.type(block, line),
-            raw = data.reader.text(block, line, { toUTF8: utf8, language: utf8 ? language : '' });
+            raw = data.reader.text(block, line, {
+              toUTF8: utf8,
+              language: utf8 ? language : '',
+              textEncoding: this.world.sceneTextEncoding ?? this.world.narrowEncoding,
+              textCharacterMap: this.world.textCharacterMap,
+            });
           if (raw === null) continue;
           if (kind === 2) paragraph = !paragraphState;
           else if (kind === 3) {
@@ -394,6 +428,8 @@ export class NativeDisplayLogs {
           voice,
           paragraph,
           path,
+          -1,
+          utf8 ? new TextEncoder().encode('\u3000') : undefined,
         );
       }
     }
@@ -428,6 +464,8 @@ export class NativeDisplayLogs {
             const bytes = data.reader.text(block[2], line, {
               language: mainLanguage,
               toUTF8: true,
+              textEncoding: this.world.sceneTextEncoding ?? this.world.narrowEncoding,
+              textCharacterMap: this.world.textCharacterMap,
             });
             if (bytes) first.push(bytes);
           }
@@ -435,6 +473,8 @@ export class NativeDisplayLogs {
             const bytes = data.reader.text(block[2], line, {
               language: secondaryLanguage,
               toUTF8: true,
+              textEncoding: this.world.sceneTextEncoding ?? this.world.narrowEncoding,
+              textCharacterMap: this.world.textCharacterMap,
             });
             if (bytes) second.push(bytes);
           }

@@ -532,9 +532,12 @@ test('Game ordinary PLANE color and lifecycle changes preserve separate bounds o
     for (const [prototype, method] of [
       [FESInstance.prototype, 'execute'],
       [FESInstance.prototype, 'expandMacros'],
+      [FESInstance.prototype, 'expandDisplayMacros'],
       [FESCoordinator.prototype, 'initialize'],
       [NativeStringBank.prototype, 'expandBytes'],
+      [NativeStringBank.prototype, 'expandDisplayBytes'],
       [NativeScriptReplacements.prototype, 'apply'],
+      [NativeScriptReplacements.prototype, 'applyDisplay'],
       [Object.getPrototypeOf(r), 'collectDirty'],
     ]) {
       const original = prototype[method];
@@ -757,9 +760,12 @@ for (const [name, selectedProfile] of [
       for (const [prototype, method] of [
         [FESInstance.prototype, 'execute'],
         [FESInstance.prototype, 'expandMacros'],
+        [FESInstance.prototype, 'expandDisplayMacros'],
         [FESCoordinator.prototype, 'initialize'],
         [NativeStringBank.prototype, 'expandBytes'],
+        [NativeStringBank.prototype, 'expandDisplayBytes'],
         [NativeScriptReplacements.prototype, 'apply'],
+        [NativeScriptReplacements.prototype, 'applyDisplay'],
         [Object.getPrototypeOf(r), 'collectDirty'],
       ]) {
         const original = prototype[method];
@@ -1024,9 +1030,12 @@ for (const [name, selectedProfile] of [
       for (const [prototype, method] of [
         [FESInstance.prototype, 'execute'],
         [FESInstance.prototype, 'expandMacros'],
+        [FESInstance.prototype, 'expandDisplayMacros'],
         [FESCoordinator.prototype, 'initialize'],
         [NativeStringBank.prototype, 'expandBytes'],
+        [NativeStringBank.prototype, 'expandDisplayBytes'],
         [NativeScriptReplacements.prototype, 'apply'],
+        [NativeScriptReplacements.prototype, 'applyDisplay'],
         [NativeTexturePages.prototype, 'upload'],
         [Object.getPrototypeOf(r), 'collectDirty'],
       ]) {

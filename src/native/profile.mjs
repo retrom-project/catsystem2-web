@@ -4,10 +4,12 @@ import {
   nativeABI,
   nativeABIByVersion,
   deriveRuntimeNativeABI,
+  refineVerifiedNativeABI,
   runtimeNativeABIObservation,
 } from './abi/index.mjs';
 import { Binary } from '../binary.mjs';
 import { binaryIdentity } from '../identity.mjs';
+import { readPEHandlerInstructions } from './pe-instructions.mjs';
 import { nativeWrapperEvidence } from './abi/wrapper-evidence.mjs';
 import { nativeTextToSpeechEvidence } from './abi/text-to-speech-evidence.mjs';
 import {
@@ -31,6 +33,7 @@ import {
  * }} ReviewedBuildEntry
  * @typedef {{
  *   names?(extension: string): string[];
+ *   nativeExecutableNames?(): string[];
  *   lookup?(name: string): { path: string } | undefined;
  *   takeCachedExe?(name: string): Uint8Array | null;
  *   clearExeCache?(): void;
@@ -251,26 +254,17 @@ function hasAsciiMarker(bytes, marker) {
  * @returns {number[]}
  */
 function scanHandlerPushImmediates(bytes, offset, limit = 160) {
-  const end = Math.min(bytes.length, offset + limit),
+  const instructions = readPEHandlerInstructions(bytes, offset, limit),
     /** @type {number[]} */
     values = [];
-  for (let i = offset; i < end; ) {
-    const op = bytes[i];
-    if (op === 0xc3 || (op === 0xc2 && i + 2 < end && bytes[i + 2] === 0)) break;
-    if (op === 0x68 && i + 4 < end) {
-      const value =
-        (bytes[i + 1] | (bytes[i + 2] << 8) | (bytes[i + 3] << 16) | (bytes[i + 4] << 24)) >>> 0;
-      if (value >= 10 && value <= 8000) values.push(value);
-      i += 5;
-      continue;
-    }
-    if (op === 0x6a && i + 1 < end) {
-      const value = bytes[i + 1];
-      if (value >= 10 && value <= 127) values.push(value);
-      i += 2;
-      continue;
-    }
-    i++;
+  if (!instructions) return values;
+  for (const instruction of instructions) {
+    if (instruction.opcode !== 0x68 && instruction.opcode !== 0x6a) continue;
+    let value = 0;
+    for (let i = 0; i < instruction.immediateSize; i++)
+      value |= bytes[instruction.immediateOffset + i] << (i * 8);
+    value >>>= 0;
+    if (value >= 10 && value <= (instruction.opcode === 0x6a ? 127 : 8000)) values.push(value);
   }
   return values;
 }
@@ -293,9 +287,9 @@ function readInt32LE(bytes, offset) {
  * @returns {number | null}
  */
 function extractSysVoiceRows(bytes, offset, limit = 160) {
-  const end = Math.min(bytes.length, offset + limit);
-  for (let i = offset; i + 2 < end; i++) {
-    if (bytes[i] === 0xc3 || (bytes[i] === 0xc2 && bytes[i + 2] === 0)) break;
+  const instructions = readPEHandlerInstructions(bytes, offset, limit);
+  if (!instructions) return null;
+  for (const { opcodeOffset: i } of instructions) {
     if (
       bytes[i] === 0x83 &&
       bytes[i + 1] >= 0xf8 &&
@@ -314,10 +308,15 @@ function extractSysVoiceRows(bytes, offset, limit = 160) {
  * @returns {number | null}
  */
 function extractScaledDisp32(bytes, offset, limit = 96) {
-  const end = Math.min(bytes.length, offset + limit);
-  for (let i = offset; i + 6 < end; i++) {
-    if (bytes[i] === 0xc3 || (bytes[i] === 0xc2 && bytes[i + 2] === 0)) break;
-    if (bytes[i] === 0x8b && (bytes[i + 1] & 0xc7) === 0x84 && (bytes[i + 2] & 0xc0) === 0x80) {
+  const instructions = readPEHandlerInstructions(bytes, offset, limit);
+  if (!instructions) return null;
+  for (const { opcodeOffset: i, immediateOffset } of instructions) {
+    if (
+      immediateOffset - i === 7 &&
+      bytes[i] === 0x8b &&
+      (bytes[i + 1] & 0xc7) === 0x84 &&
+      (bytes[i + 2] & 0xc0) === 0x80
+    ) {
       const disp = readInt32LE(bytes, i + 3);
       if (disp >= 0x1000 && disp <= 0x40000) return disp;
     }
@@ -332,12 +331,17 @@ function extractScaledDisp32(bytes, offset, limit = 96) {
  * @returns {number | null}
  */
 function extractFieldDisp32(bytes, offset, limit = 128) {
-  const end = Math.min(bytes.length, offset + limit);
+  const instructions = readPEHandlerInstructions(bytes, offset, limit);
+  if (!instructions) return null;
   /** @type {number[]} */
   const found = [];
-  for (let i = offset; i + 5 < end; i++) {
-    if (bytes[i] === 0xc3 || (bytes[i] === 0xc2 && bytes[i + 2] === 0)) break;
-    if (bytes[i] === 0x8b && (bytes[i + 1] & 0xc0) === 0x80 && (bytes[i + 1] & 0x07) !== 0x04) {
+  for (const { opcodeOffset: i, immediateOffset } of instructions) {
+    if (
+      immediateOffset - i === 6 &&
+      bytes[i] === 0x8b &&
+      (bytes[i + 1] & 0xc0) === 0x80 &&
+      (bytes[i + 1] & 0x07) !== 0x04
+    ) {
       const disp = readInt32LE(bytes, i + 2);
       if (disp >= 0x1000 && disp <= 0x40000) found.push(disp);
     }
@@ -404,7 +408,9 @@ function inspectNativePE(
         virtualSize,
         rawOffset,
         rawSize,
-        executable: Boolean(flags & 0x20000000),
+        // These flags classify static code bytes, not permission to execute.
+        // Full table and handler anchors still determine structural admission.
+        executable: Boolean(flags & 0x20000020),
         writable: Boolean(flags & 0x80000000),
       });
     }
@@ -689,7 +695,12 @@ export async function selectNativeProfile(game, explicit) {
  */
 async function selectNativeProfileInner(game, explicit) {
   const requested = explicit ? nativeABI(explicit).profile : null,
-    names = typeof game.names === 'function' ? game.names('exe') : [];
+    names =
+      typeof game.nativeExecutableNames === 'function'
+        ? game.nativeExecutableNames()
+        : typeof game.names === 'function'
+          ? game.names('exe')
+          : [];
   // Explicit executable-free authoring is a separate low-level boundary.
   // Production automatic content loading always requires a reviewed PE.
   if (requested && !names.length) return { profile: requested, module: null, executable: null };
@@ -749,31 +760,34 @@ async function selectNativeProfileInner(game, explicit) {
     const verified = versionABI ? verifyNativeExecutableStructure(bytes, versionABI) : null;
     if (versionABI && verified && verified.mainCount <= versionABI.tables.main.count) {
       observed.push({ name, version, sha256, reason: 'verified version structure fallback' });
-      if (requested && requested !== versionABI.profile)
+      const anchors = extractRuntimeNativeAnchors(bytes),
+        refined = refineVerifiedNativeABI(versionABI, {
+          executableSha256: sha256,
+          anchors,
+          structure: verified,
+        });
+      if (requested && requested !== versionABI.profile && requested !== refined.profile)
         throw new Error(
           `Native executable ${name}: version ${version}, SHA-256 ${sha256}: does not match requested profile ${requested}`,
         );
       fallback.push({
-        profile: versionABI.profile,
+        profile: refined.profile,
         narrowEncoding: 'cp932',
         localized: localizedExecutablePattern.test(name),
         bytes,
         sha256,
         name,
         depth: executableDepth(game, name),
-        abiObservation: {
+        abiObservation: runtimeNativeABIObservation(refined.profile) ?? {
           route: 'structural',
           executableSha256: sha256,
           structure: verified,
-          anchors: extractRuntimeNativeAnchors(bytes),
+          anchors,
         },
       });
       continue;
     }
-    if (
-      (!versionABI || (verified && verified.mainCount > versionABI.tables.main.count)) &&
-      typeof version === 'string'
-    ) {
+    if (typeof version === 'string') {
       const anchors = extractRuntimeNativeAnchors(bytes);
       const derived = anchors
         ? deriveRuntimeNativeABI({ engineVersion: version, executableSha256: sha256, anchors })
@@ -876,7 +890,12 @@ export async function selectNativeCheckpointProfile(game, state, explicit) {
     selected = await selectNativeProfile(game, coldExplicit);
   }
   const profile = nativeABI(/** @type {string} */ (savedProfileName)).profile;
-  if (explicit && nativeABI(explicit).profile !== profile)
+  const origin = runtimeNativeABIObservation(profile);
+  if (
+    explicit &&
+    nativeABI(explicit).profile !== profile &&
+    !(origin?.route === 'structural' && origin.templateProfile === nativeABI(explicit).profile)
+  )
     throw new Error('Checkpoint does not match the requested native profile');
   if (!selected) selected = await selectNativeProfile(game, explicit);
   if (selected.profile !== profile)

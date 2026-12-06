@@ -3,6 +3,7 @@
 import { encodeCP932 } from '../kcs/strings.mjs';
 import { nativeReply } from '../kcs/vm.mjs';
 import { findNativeXML } from './xml.mjs';
+import { copyDisplayTextSpans, sliceDisplayTextSpans } from './data-text.mjs';
 const key = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(''),
   terminated = (bytes) => {
     const at = bytes.indexOf(0);
@@ -13,10 +14,16 @@ const key = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2,
     return a.length - b.length;
   };
 
-function replace(source, find, replacement) {
+function replace(source, find, replacement, displaySpans = []) {
   if (!find.length && source.length)
     throw new Error('Native SCRIPT replacement with an empty find string does not terminate');
-  const prefix = [];
+  const prefix = [],
+    spans = [];
+  const retain = (start, end) => {
+    for (const span of sliceDisplayTextSpans(displaySpans, start, end))
+      spans.push({ ...span, offset: prefix.length + span.offset });
+    for (let at = start; at < end; at++) prefix.push(source[at]);
+  };
   let at = 0;
   for (;;) {
     let found = -1;
@@ -26,13 +33,13 @@ function replace(source, find, replacement) {
         break;
       }
     if (found < 0) break;
-    prefix.push(...source.subarray(at, found), ...replacement);
+    retain(at, found);
+    for (const byte of replacement) prefix.push(byte);
     at = found + find.length;
   }
-  return {
-    prefix: Uint8Array.from(prefix),
-    bytes: Uint8Array.from([...prefix, ...source.subarray(at)]),
-  };
+  const beforeTail = Uint8Array.from(prefix);
+  retain(at, source.length);
+  return { prefix: beforeTail, bytes: Uint8Array.from(prefix), spans };
 }
 
 export class NativeScriptReplacements {
@@ -63,6 +70,22 @@ export class NativeScriptReplacements {
       bytes = replace(bytes, find, replacement).bytes;
     }
     return bytes;
+  }
+  applyDisplay(source, displaySpans) {
+    let bytes = terminated(source),
+      spans = sliceDisplayTextSpans(
+        copyDisplayTextSpans(displaySpans, source.length),
+        0,
+        bytes.length,
+      );
+    for (const { find, replacement } of [...this.entries.values()].sort((a, b) =>
+      order(a.find, b.find),
+    )) {
+      const result = replace(bytes, find, replacement, spans);
+      bytes = result.bytes;
+      spans = result.spans;
+    }
+    return { bytes, spans };
   }
   write(machine, address, source) {
     let bytes = terminated(source);

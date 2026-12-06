@@ -7,6 +7,7 @@ import type { KCSMachine } from '../src/kcs/vm.mjs';
 import type { KCSScheduler } from '../src/kcs/scheduler.mjs';
 
 export type NarrowEncoding = 'cp932' | 'gbk' | 'big5';
+export type SceneTextEncoding = NarrowEncoding | 'utf8';
 export type NarrowPairPolicy = 'standard' | 'wide';
 
 export interface NarrowPunctuation {
@@ -144,6 +145,7 @@ export interface CatSystem2Options {
   audioContext: AudioContext;
   video?: HTMLVideoElement | null;
   nativeProfile?: string;
+  textEncoding?: 'auto' | SceneTextEncoding;
   uiLanguage?: number;
   steam?: SteamProvider | null;
   randomSeed?: number;

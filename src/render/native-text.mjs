@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Canvas supplies glyph masks; the JS parser owns layout and reveal.
-// The fallback is a pinned OFL font, never a host system font.
+// The default is a pinned OFL font; localized content can opt into CJK families.
 export const FIXED_TEXT_FAMILY = 'CatSystem2 Noto Sans JP';
 export const CJK_TEXT_FALLBACKS = Object.freeze({
   cp932: Object.freeze([]),
@@ -12,6 +12,7 @@ export const CJK_TEXT_FALLBACKS = Object.freeze({
     'Hiragino Sans GB',
     'Microsoft YaHei',
     'WenQuanYi Micro Hei',
+    FIXED_TEXT_FAMILY,
     'Droid Sans Fallback',
     'sans-serif',
   ]),
@@ -21,6 +22,7 @@ export const CJK_TEXT_FALLBACKS = Object.freeze({
     'Source Han Sans TC',
     'PingFang TC',
     'Microsoft JhengHei',
+    FIXED_TEXT_FAMILY,
     'Droid Sans Fallback',
     'sans-serif',
   ]),
@@ -70,11 +72,15 @@ export class CanvasTextGlyphs {
       throw new Error('Native text GDI rotated font orientation is not recovered');
     const primary = this.family(font.face || '');
     const extras = this.fallbackFamilies(font.face || '') ?? [];
+    const generic = (family) =>
+      typeof family === 'string' && GENERIC_FAMILIES.has(family.toLowerCase());
     const rawChain = primary
       ? [primary, ...extras]
-      : extras.length
-        ? [...extras, FIXED_TEXT_FAMILY]
-        : [FIXED_TEXT_FAMILY];
+      : [
+          ...extras.filter((family) => !generic(family)),
+          FIXED_TEXT_FAMILY,
+          ...extras.filter(generic),
+        ];
     const chain = [];
     for (const item of rawChain)
       if (typeof item === 'string' && item && !chain.includes(item)) chain.push(item);
@@ -107,8 +113,16 @@ export class CanvasTextGlyphs {
     const key = JSON.stringify([font, character]);
     if (this.cache.has(key)) return this.cache.get(key);
     this.prepare(font);
-    const metric = this.ctx.measureText(character),
-      left = Math.floor(-metric.actualBoundingBoxLeft),
+    const metric = this.ctx.measureText(character);
+    let emAscent;
+    this.ctx.textBaseline = 'top';
+    try {
+      emAscent =
+        metric.actualBoundingBoxAscent - this.ctx.measureText(character).actualBoundingBoxAscent;
+    } finally {
+      this.ctx.textBaseline = 'alphabetic';
+    }
+    const left = Math.floor(-metric.actualBoundingBoxLeft),
       right = Math.ceil(metric.actualBoundingBoxRight),
       top = Math.ceil(metric.actualBoundingBoxAscent),
       bottom = Math.ceil(metric.actualBoundingBoxDescent),
@@ -130,6 +144,12 @@ export class CanvasTextGlyphs {
       height,
       originX: left,
       originY: top,
+      // STRING requests an em height, rather than the full font bounding box.
+      // Canvas top-baseline metrics belong to the primary font, so ignore them
+      // if a fallback glyph would lose its upper rows at that baseline.
+      ...(Number.isFinite(emAscent) && emAscent > 0 && Math.trunc(emAscent) >= top
+        ? { emAscent: Math.trunc(emAscent) }
+        : {}),
       advanceX: Math.round(metric.width),
       advanceY: 0,
       alpha,

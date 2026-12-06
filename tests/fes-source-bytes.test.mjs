@@ -163,12 +163,14 @@ for (const profile of profiles) {
       instance.createObjects(FES_OBJECT_DEFINITION_ORDER.indexOf('NVSTRING'), 'mix', 4);
       await instance.applyObjects('#OBJECT SIZE PRI DISP', 'mix 48,16 60001 1');
       await collection.remove(collection.lookup('mix', 1));
-      const reads = [],
-        expand = bank.expandBytes.bind(bank);
-      bank.expandBytes = (bytes) => {
-        reads.push(bytes.slice());
-        return expand(bytes);
-      };
+      const reads = [];
+      for (const method of ['expandBytes', 'expandDisplayBytes']) {
+        const expand = bank[method].bind(bank);
+        bank[method] = (bytes, ...args) => {
+          reads.push(bytes.slice());
+          return expand(bytes, ...args);
+        };
+      }
       await h.task.tick();
       await h.task.tick();
       await h.task.syncObjects();

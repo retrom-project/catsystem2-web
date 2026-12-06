@@ -56,6 +56,8 @@ test('CGL reads both native record widths, relative section links and group name
   for (const width of [64, 256]) {
     const bytes = list(sample(), width);
     const parsed = readCGList(bytes, width);
+    assert.equal(readCGList(bytes, [64, 256]).variantWidth, width);
+    assert.throws(() => readCGList(bytes, []), /variant width/);
     const gallery = new CGGallery(parsed);
     assert.equal(parsed.variantWidth, width);
     assert.equal(gallery.group('oPENING', 7).ordinal, 2);
@@ -67,6 +69,7 @@ test('CGL reads both native record widths, relative section links and group name
     assert.deepEqual(gallery.variants('Opening'), sample()[0].groups[0].variants);
     const truncated = list(sample(), width).subarray(0, 20);
     assert.throws(() => readCGList(truncated), /range|count/);
+    assert.throws(() => readCGList(truncated, [64, 256]), /range|count/);
     assert.throws(() => readCGList(bytes, width === 64 ? 256 : 64), /variant width/);
   }
 });

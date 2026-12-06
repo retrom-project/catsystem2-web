@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // @ts-check
-import { MID_EMOTE_CODE as code } from './mid-emote-code.mjs';
+import {
+  MID_EMOTE_CODE as code,
+  EXPANDED_SOUND_CODE as soundCode,
+  HEADER_CGL_CODE as cglCode,
+  MODERN_SCENE_HISTORY_CODE as historyCode,
+  SCRIPT_REPLACEMENT_CODE as replacementCode,
+  SCENE_CHECKPOINT_CODE as checkpointCode,
+  SCENE_PATH_CODE as pathCode,
+  SOUND_FILENAME_IDENTITY_CODE as identityCode,
+} from './mid-emote-code.mjs';
 /** @typedef {import('../../../types/engine.d.ts').NativePEInspection} NativePEInspection */
 
 /**
@@ -22,7 +31,7 @@ export class ContractReader {
     if (at < 0) return false;
     const roles = new Map(this.roles);
     for (const token of pattern.split(' ')) {
-      const address = /^@([cd])\((\w+)\)$/.exec(token);
+      const address = /^@([cdu])\((\w+)\)$/.exec(token);
       if (address) {
         if (at + 4 > this.bytes.length) return false;
         const target =
@@ -101,6 +110,158 @@ export class ContractReader {
     }
     return -1;
   }
+}
+
+/**
+ * A separately owned sound-record layout: seven current fields and 196-byte
+ * recursive nodes. Its query slots use canonical IDs, unlike the older M2
+ * layout's aliases. Root offsets are captured and related, never fingerprinted.
+ * @param {ContractReader} reader
+ */
+function expandedSoundQueries(reader) {
+  /** @type {Array<[string, string, number]>} */
+  const rootGetters = [
+    ['expandedLoaded', 'expandedLoadedField', 938],
+    ['expandedVolume', 'expandedVolumeField', 939],
+    ['expandedPlay', 'expandedPlayField', 940],
+    ['expandedSysplay', 'expandedSysplayField', 941],
+    ['expandedMute', 'expandedMuteField', 942],
+  ];
+  for (const [role, member, slot] of rootGetters) {
+    const getter =
+      role === 'expandedMute' ? `8b81 @u(${member}) 33c983f8ff0f44c1c3` : `8b81 @u(${member}) c3`;
+    if (
+      !reader.match(
+        reader.inspection.slotOffset(Number(slot)),
+        code.main939.replace('masterVolume', String(role)),
+      ) ||
+      !reader.callee(String(role), getter)
+    )
+      return [];
+  }
+  const fields = [0xa0, 0xa4, 0xa8, 0x80, 0xac, 0xb0, 0xb4];
+  /** @type {Array<[string, number, string]>} */
+  const namespaces = [
+    ['Filename', 943, soundCode.filenameMatch],
+    ['Type', 950, soundCode.typeMatch],
+    ['Key', 957, soundCode.keyMatch],
+  ];
+  for (const [namespace, first, match] of namespaces) {
+    const lookup = `expanded${namespace}Lookup`,
+      matcher = `expanded${namespace}Match`;
+    for (const [index, member] of fields.entries()) {
+      const role = `expanded${namespace}${index}`,
+        word = new DataView(new ArrayBuffer(4));
+      word.setUint32(0, member, true);
+      const memberHex = [...new Uint8Array(word.buffer)]
+        .map((v) => v.toString(16).padStart(2, '0'))
+        .join('');
+      const value =
+        index === 6
+          ? `85c075058d7064eb0e8bb0${memberHex}33c083feff0f44f0`
+          : index === 5
+            ? `85c0750583ceffeb068bb0${memberHex}`
+            : `be${index === 1 || index === 2 ? '01000000' : '64000000'}85c074068bb0${memberHex}`;
+      const getter = code.filenameVolume
+        .replace('filenameLookup', lookup)
+        .replace('be6400000085c074068bb098000000', value);
+      if (
+        !reader.match(
+          reader.inspection.slotOffset(Number(first) + index),
+          code.main943.replace('filenameVolume', role),
+        ) ||
+        !reader.callee(role, getter)
+      )
+        return [];
+    }
+    if (
+      !reader.callee(lookup, soundCode.lookup.replaceAll('expandedRecordMatch', matcher)) ||
+      !reader.callee(matcher, String(match))
+    )
+      return [];
+  }
+  if (
+    ![
+      'format',
+      'lowerSoundKey',
+      'soundCP932Pair',
+      'lowerSoundByte',
+      'keyStringCompare',
+      'keyBytesCompare',
+    ].every((role) => reader.callee(role, code[role]))
+  )
+    return [];
+  const loaded = reader.roles.get('expandedLoadedField');
+  if (loaded === undefined || loaded < 4 || loaded > 0x100000 || loaded % 4) return [];
+  for (const [role, delta] of [
+    ['expandedPartsBegin', 0x24],
+    ['expandedPartsEnd', 0x28],
+    ['expandedVolumeField', 0xd0],
+    ['expandedPlayField', 0xd4],
+    ['expandedSysplayField', 0xd8],
+    ['expandedMuteField', 0xe4],
+  ])
+    if (reader.roles.get(String(role)) !== loaded + Number(delta)) return [];
+  return Array.from({ length: 26 }, (_, index) => 938 + index);
+}
+
+/**
+ * The filename identity getters share the proved recursive sound lookup. The
+ * owner load call, complete loader and recursive XML producer bind their two
+ * scalar fields to id/sameid, including distinct missing-record defaults.
+ * @param {ContractReader} reader
+ */
+function soundFilenameIdentities(reader) {
+  if (!expandedSoundQueries(reader).length) return false;
+  for (const [slot, role, value] of [
+    [1000, 'identitySameId', '85c0750433f6eb068bb09c000000'],
+    [1001, 'identityId', '85c0750583ceffeb038b7030'],
+  ]) {
+    if (
+      !reader.match(
+        reader.inspection.slotOffset(Number(slot)),
+        code.main943.replace('filenameVolume', String(role)),
+      ) ||
+      !reader.callee(
+        String(role),
+        code.filenameVolume
+          .replace('filenameLookup', 'expandedFilenameLookup')
+          .replace('be6400000085c074068bb098000000', String(value)),
+      )
+    )
+      return false;
+  }
+  const loadGate = reader.find(identityCode.loadGate);
+  if (loadGate < 0) return false;
+  reader.roles.set('identityLoadGate', reader.inspection.vaFromRaw(loadGate));
+  if (
+    reader.find(identityCode.ownerLoadCall) < 0 ||
+    !reader.callee('identityXmlLoader', identityCode.xmlLoader) ||
+    !reader.callee('identityRecordProducer', identityCode.recordProducer) ||
+    !reader.callee('identityIntegerFromPath', identityCode.integerFromPath) ||
+    !reader.callee(
+      'identityXMLLookup',
+      code.readSettingsPath.replaceAll('readSettingsPath', 'identityXMLLookup'),
+    ) ||
+    !reader.callee('identityAssignString', code.assignVariableString) ||
+    !reader.callee('identityParseInteger', code.parseSettingsInteger)
+  )
+    return false;
+  return [
+    ['identityConfigTag', 'config'],
+    ['identityMasterPath', 'MASTER'],
+    ['identityMasterKey', 'MASTER'],
+    ['identityPartPath', 'PART'],
+    ['identityPartKey', 'PART'],
+    ['identityPartPath2', 'PART'],
+    ['identityNameTag', 'name'],
+    ['identityIdTag', 'id'],
+    ['identityHeadTag', 'head'],
+    ['identitySameIdTag', 'sameid'],
+    ['identityNestedPartTag', 'part'],
+  ].every(([role, value]) =>
+    reader.string(value, reader.inspection.rawFromVA(reader.roles.get(role) ?? 0)),
+  );
 }
 
 /** @param {ContractReader} reader */
@@ -619,7 +780,7 @@ function globalCommands(base) {
 }
 
 /** @param {ContractReader} reader @param {string} library @param {string} symbol */
-function platformImport(reader, library, symbol) {
+export function platformImport(reader, library, symbol) {
   try {
     const { view, inspection, bytes } = reader,
       optional = view.getUint32(60, true) + 24,
@@ -648,6 +809,279 @@ function platformImport(reader, library, symbol) {
     /* A missing platform contract cannot erase other model evidence. */
   }
   return null;
+}
+
+/**
+ * Main458 owns both the signature-stripped 256-byte and default 64-byte lists.
+ * Main459 consumes the same owner layout through its current stride field.
+ * @param {ContractReader} reader
+ */
+function headerCGLists(reader) {
+  if (
+    !reader.match(reader.inspection.slotOffset(458), cglCode.main458) ||
+    !reader.match(reader.inspection.slotOffset(459), cglCode.main459) ||
+    !reader.callee('format', code.format)
+  )
+    return false;
+  for (const [role, pattern] of [
+    ['cglLoadList', cglCode.loadList],
+    ['cglRegisterGroup', cglCode.registerGroup],
+    ['cglFindGroup', cglCode.findGroup],
+    ['cglAllocate', cglCode.allocate],
+    ['cglRelease', cglCode.release],
+    ['cglCopyBytes', cglCode.copyBytes],
+  ])
+    if (!reader.callee(role, pattern)) return false;
+  if (
+    !reader.string(
+      'config',
+      reader.inspection.rawFromVA(reader.roles.get('cglConfigLiteral') ?? 0),
+    ) ||
+    !reader.match(
+      reader.inspection.rawFromVA(reader.roles.get('cglDiagnosticLiteral') ?? 0),
+      '4347',
+    )
+  )
+    return false;
+  return ['HeapAlloc', 'HeapFree'].every((symbol) =>
+    ['KERNEL32.dll', 'KERNEL32.DLL', 'kernel32.dll'].some((library) => {
+      const imported = platformImport(reader, library, symbol);
+      return imported !== null && imported === reader.roles.get('cgl' + symbol);
+    }),
+  );
+}
+
+/**
+ * Both task/direct persistence wrappers own the same byte-sized transfer.
+ * The producer always emits a zero DWORD plus 48-byte records; the consumer
+ * also admits original 40-byte records. String helpers use 72-byte records.
+ * @param {ContractReader} reader
+ */
+function modernHistoryRecords(reader) {
+  const wrappers = /** @type {const} */ ([
+    [234, 'main234'],
+    [239, 'main239'],
+    [249, 'main249'],
+    [385, 'main385'],
+    [386, 'main386'],
+  ]);
+  if (
+    !wrappers.every(([slot, key]) =>
+      reader.match(reader.inspection.slotOffset(slot), historyCode[key]),
+    )
+  )
+    return false;
+  for (const [role, pattern] of [
+    ['historyEncode', historyCode.encode],
+    ['historyDecode', historyCode.decode],
+    ['historyStringsEncode', historyCode.stringsEncode],
+    ['historyStringsDecode', historyCode.stringsDecode],
+    ['historyGlobalWrite', historyCode.globalWrite],
+    ['historyGlobalRead', historyCode.globalRead],
+    ['historyAllocate', cglCode.allocate.replaceAll('cgl', 'history')],
+    ['historyRelease', cglCode.release.replaceAll('cgl', 'history')],
+    ['historyCopyBytes', cglCode.copyBytes.replaceAll('cgl', 'history')],
+  ])
+    if (!reader.callee(role, pattern)) return false;
+  return ['HeapAlloc', 'HeapFree'].every((symbol) =>
+    ['KERNEL32.dll', 'KERNEL32.DLL', 'kernel32.dll'].some((library) => {
+      const imported = platformImport(reader, library, symbol);
+      return imported !== null && imported === reader.roles.get('history' + symbol);
+    }),
+  );
+}
+
+/**
+ * A live Main1002 owns the formatter, destination pointer, singleton and ordered
+ * replacement map. Its constructor calls the configuration producer on that
+ * same owner; the byte search/replacement and duplicate-preserving insert are
+ * complete subcontracts, not permission inferred from an SDK label.
+ * @param {ContractReader} reader
+ */
+function scriptReplacements(reader) {
+  const formatter = code.format.replace('@c(_)', '@c(replacementVMBytes)');
+  if (
+    !reader.match(reader.inspection.slotOffset(1002), replacementCode.main1002) ||
+    !reader.callee('format', formatter) ||
+    !reader.callee('replacementDriver', replacementCode.driver) ||
+    !reader.callee('replacementApply', replacementCode.apply) ||
+    !reader.callee('replacementSearch', replacementCode.search) ||
+    reader.find(replacementCode.actorConstructor) < 0 ||
+    !reader.callee('replacementLoadConfig', replacementCode.configLoader) ||
+    !reader.callee('replacementConfigBuilder', replacementCode.configBuilder) ||
+    !reader.callee('replacementInsertRule', replacementCode.insertRule)
+  )
+    return false;
+  const field = reader.roles.get('replacementMap');
+  if (field === undefined || field < 4 || field > 0x100000 || field % 4) return false;
+  return [
+    ['replacementRuleFormat', 'r%02d'],
+    ['replacementTag1', 'replace'],
+    ['replacementTag2', 'replace'],
+    ['replacementScript1', 'SCRIPT'],
+    ['replacementScript2', 'SCRIPT'],
+    ['replacementFind', 'find'],
+    ['replacementRep', 'rep'],
+  ].every(([role, value]) =>
+    reader.string(value, reader.inspection.rawFromVA(reader.roles.get(role) ?? 0)),
+  );
+}
+
+/**
+ * Append, restore and prune share a 20-byte chained header, byte-counted path
+ * extras and the same selected variable/string bank codecs. The configuration
+ * factory binds their local-range consumer to the actual XML producer.
+ * @param {ContractReader} reader
+ */
+function sceneCheckpoints(reader) {
+  const slots = /** @type {const} */ ([991, 992, 994]);
+  if (
+    !slots.every((slot) =>
+      reader.match(reader.inspection.slotOffset(slot), checkpointCode[`main${slot}`]),
+    ) ||
+    !reader.callee('format', code.format.replace('@c(_)', '@c(checkpointVMBytes)'))
+  )
+    return false;
+  const subcontracts = /** @type {const} */ ([
+    'selector',
+    'selectorRelease',
+    'append',
+    'restore',
+    'prune',
+    'lastPath',
+    'getExtra',
+    'setExtra',
+    'setValue',
+    'removePaths',
+    'variableGet',
+    'variableSet',
+    'stringsEncode',
+    'stringsDecode',
+    'stringGet',
+    'stringSet',
+    'stringOpen',
+    'stringClose',
+    'appendStringID',
+    'deflate',
+    'inflate',
+    'resolveConfig',
+  ]);
+  for (const name of subcontracts)
+    if (!reader.callee('checkpoint' + name[0].toUpperCase() + name.slice(1), checkpointCode[name]))
+      return false;
+  if (
+    reader.find(checkpointCode.actorFactory) < 0 ||
+    !reader.callee('checkpointActorConstructor', replacementCode.actorConstructor) ||
+    !reader.callee('replacementLoadConfig', replacementCode.configLoader) ||
+    !reader.callee('replacementConfigBuilder', replacementCode.configBuilder)
+  )
+    return false;
+  const builder = reader.inspection.rawFromVA(reader.roles.get('replacementConfigBuilder') ?? 0),
+    length = replacementCode.configBuilder
+      .split(' ')
+      .reduce((size, token) => size + (token.startsWith('@') ? 4 : token.length / 2), 0);
+  if (
+    builder < 0 ||
+    reader.find(checkpointCode.localRanges, builder, builder + length) < 0 ||
+    reader.roles.get('checkpointXMLText') !== reader.roles.get('replacementXMLText')
+  )
+    return false;
+  if (
+    ![
+      ['checkpointConfigTag', 'config'],
+      ['checkpointStringsTag', 'localstr'],
+      ['checkpointListSeparator', ','],
+      ['checkpointEmptyDefault', ''],
+      ['checkpointPathFormat', '%s/%s'],
+      ['checkpointExtraDiagnostic', 'SetExDataToPath %d'],
+      ['checkpointDeflateVersion', '1.2.3'],
+      ['checkpointInflateVersion', '1.2.3'],
+      ['checkpointLocalFormat', 'local%d'],
+      ['checkpointLocalStart', 'start'],
+      ['checkpointLocalFlag1', 'flag'],
+      ['checkpointLocalGame1', 'GAME'],
+      ['checkpointLocalCount', 'count'],
+      ['checkpointLocalFlag2', 'flag'],
+      ['checkpointLocalGame2', 'GAME'],
+      ['checkpointGlobalFormat', 'global%d'],
+      ['checkpointGlobalStart', 'start'],
+      ['checkpointGlobalFlag1', 'flag'],
+      ['checkpointGlobalGame1', 'GAME'],
+      ['checkpointGlobalCount', 'count'],
+      ['checkpointGlobalFlag2', 'flag'],
+      ['checkpointGlobalGame2', 'GAME'],
+    ].every(([role, value]) =>
+      reader.string(value, reader.inspection.rawFromVA(reader.roles.get(role) ?? 0)),
+    )
+  )
+    return false;
+  return checkpointMemory(reader);
+}
+
+/** @param {ContractReader} reader */
+function checkpointMemory(reader) {
+  for (const [role, pattern] of [
+    ['checkpointAllocate', cglCode.allocate.replaceAll('cgl', 'checkpoint')],
+    ['checkpointRelease', cglCode.release.replaceAll('cgl', 'checkpoint')],
+    ['checkpointCopyBytes', cglCode.copyBytes.replaceAll('cgl', 'checkpoint')],
+  ])
+    if (!reader.callee(role, pattern)) return false;
+  return ['HeapAlloc', 'HeapFree'].every((symbol) =>
+    ['KERNEL32.dll', 'KERNEL32.DLL', 'kernel32.dll'].some((library) => {
+      const imported = platformImport(reader, library, symbol);
+      return imported !== null && imported === reader.roles.get('checkpoint' + symbol);
+    }),
+  );
+}
+
+/**
+ * The later slots retain the complete 28-byte display-log producer, while the
+ * scene path's extra payload has its independently proved modern owner layout.
+ * @param {ContractReader} reader
+ */
+function canonicalHistory(reader) {
+  if (
+    !reader.match(reader.inspection.slotOffset(977), code.main966) ||
+    !reader.match(reader.inspection.slotOffset(978), pathCode.main978) ||
+    !reader.match(reader.inspection.slotOffset(980), code.main969) ||
+    !['format', 'appendPath', 'appendHistoryRecord', 'growHistoryQueue', 'messageCount'].every(
+      (role) => reader.callee(role, code[role]),
+    ) ||
+    !reader.callee('checkpointGlobalRaw', pathCode.globalRaw) ||
+    !reader.callee('checkpointSetExtra', checkpointCode.setExtra)
+  )
+    return false;
+  return checkpointMemory(reader);
+}
+
+/**
+ * Raw GlobalFile transfers, metadata copying and last-path reads agree on the
+ * same 48-byte payload and 8-byte links. Copying a path clears its destination
+ * first and copies names/positions without borrowing strings or extra buffers.
+ * @param {ContractReader} reader
+ */
+function canonicalScenePaths(reader) {
+  const slots = /** @type {const} */ ([979, 981, 982, 993]),
+    helpers = /** @type {const} */ ([
+      'copyExtra',
+      'copyPath',
+      'insertNode',
+      'allocateNode',
+      'globalFromRaw',
+      'globalCreate',
+    ]);
+  if (
+    !slots.every((slot) =>
+      reader.match(reader.inspection.slotOffset(slot), pathCode[`main${slot}`]),
+    ) ||
+    !helpers.every((name) =>
+      reader.callee('checkpoint' + name[0].toUpperCase() + name.slice(1), pathCode[name]),
+    ) ||
+    !reader.callee('checkpointGetExtra', checkpointCode.getExtra) ||
+    !reader.callee('checkpointLastPath', checkpointCode.lastPath)
+  )
+    return false;
+  return checkpointMemory(reader);
 }
 
 /** @param {ContractReader} base */
@@ -812,7 +1246,8 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
             ...(reportCommand(m2) ? [933] : []),
           ].sort((a, b) => a - b)
         : [];
-    const soundSlots = [938, 939, 942, 943, 944, 946, 949, 953, 954],
+    const soundQuerySlots = expandedSoundQueries(make()),
+      soundSlots = [938, 939, 942, 943, 944, 946, 949, 953, 954],
       soundQueries =
         soundSlots.every((slot) => sound.match(inspection.slotOffset(slot), code[`main${slot}`])) &&
         [
@@ -879,6 +1314,14 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
       voiceSelector: driver && voiceSelector(m2),
       pathIndex,
       soundQueries,
+      ...(soundQuerySlots.length ? { soundQuerySlots } : {}),
+      ...(soundFilenameIdentities(make()) ? { soundFilenameIdentities: true } : {}),
+      ...(headerCGLists(make()) ? { headerCGLists: true } : {}),
+      ...(modernHistoryRecords(make()) ? { modernHistoryRecords: true } : {}),
+      ...(scriptReplacements(make()) ? { scriptReplacements: true } : {}),
+      ...(sceneCheckpoints(make()) ? { sceneCheckpoints: true } : {}),
+      ...(canonicalHistory(make()) ? { canonicalHistory: true } : {}),
+      ...(canonicalScenePaths(make()) ? { canonicalScenePaths: true } : {}),
       soundKeyQueries,
       history,
       activeFes: activeFes(make()),

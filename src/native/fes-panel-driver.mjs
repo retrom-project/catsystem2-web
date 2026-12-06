@@ -58,7 +58,7 @@ export class FESPanelImages extends FESDifImages {
     if (!saved) return null;
     let cached = this.saveFiles.get(object);
     if (cached?.state !== saved) {
-      const file = new NativeGlobalFile();
+      const file = new NativeGlobalFile(0, nativeABI(this.world.profile).globalFile?.growthBytes);
       file.restore(saved);
       cached = { state: saved, file };
       this.saveFiles.set(object, cached);
@@ -389,9 +389,12 @@ export class FESPanelImages extends FESDifImages {
         glyphs: runtime.glyphs,
         narrowEncoding,
         character: (record) =>
-          record[21] ? String.fromCharCode(record[1]) : decodeNarrowUnit(record[1], narrowEncoding),
+          record[21]
+            ? String.fromCharCode(record[1])
+            : decodeNarrowUnit(record[1], narrowEncoding, this.world.textCharacterMap),
         font: () => ({
           face: part.font || this.world.configuration.fields.font.name,
+          ...(this.world.textCharacterMap ? { unicode: utf8 } : {}),
           height: -part.fontSize,
           weight: 0,
           fixed: 0,

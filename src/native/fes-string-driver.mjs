@@ -16,6 +16,7 @@ import { nativeImageMetadata } from './image-buffer-info.mjs';
 import { NativeGraphicsPacket } from './graphics-task.mjs';
 import { floatBits } from '../kcs.mjs';
 import { truncateFloat32 } from '../ppi/numeric.mjs';
+import { copyDisplayTextSpans, sliceDisplayTextSpans } from './data-text.mjs';
 const f = Math.fround;
 export const FES_TEXT_VERBS = new Set(
   'str apend apendmark clear draw isdraw isdrawmark skip reset layout linecnt endpos userfontobj userfont insert getdiv name'.split(
@@ -92,7 +93,9 @@ function createTextState(object, profile, configuration) {
     layout: layout?.snapshot(),
     nv: nv ? nvConfiguration(profile, configuration, null, { utf8 }) : null,
     source: new Uint8Array(),
+    sourceDisplaySpans: [],
     secondary: new Uint8Array(),
+    secondaryDisplaySpans: [],
     secondaryPending: false,
     oldLength: 0,
     oldSecondaryLength: 0,
@@ -123,6 +126,7 @@ function createTextState(object, profile, configuration) {
 }
 export class FESStringDriver {
   constructor(world, { cacheFor, lookup, imageDataFor } = {}) {
+    this.displayInputs = new WeakMap();
     if (
       typeof cacheFor !== 'function' ||
       typeof lookup !== 'function' ||
@@ -272,9 +276,22 @@ export class FESStringDriver {
     await this.drive(instance, object, options);
   }
   input(instance, _object, args, context) {
-    if (context.inputBytes instanceof Uint8Array) return context.inputBytes.slice();
+    if (context.inputBytes instanceof Uint8Array) {
+      const bytes = context.inputBytes.slice();
+      this.displayInputs.set(
+        bytes,
+        copyDisplayTextSpans(this.displayInputs.get(context.inputBytes) ?? [], bytes.length),
+      );
+      return bytes;
+    }
     const source = fesSourceBytes(context.rawTail ?? args.map(fesNarrowText).join(' '));
     if (!source.length) return new Uint8Array();
+    if (typeof instance.argumentDisplayBytes === 'function') {
+      const display = instance.argumentDisplayBytes(source, context.rawTailDisplaySpans ?? []),
+        bytes = display.bytes.slice();
+      this.displayInputs.set(bytes, copyDisplayTextSpans(display.spans, bytes.length));
+      return bytes;
+    }
     if (typeof instance.argumentBytes === 'function') return instance.argumentBytes(source).slice();
     let bytes = source.slice();
     const expand = instance.player.host?.nativeFESStringBytes;
@@ -316,6 +333,10 @@ export class FESStringDriver {
     switch (verb) {
       case 'str':
         s.source = this.input(instance, target, args, context);
+        s.sourceDisplaySpans = copyDisplayTextSpans(
+          this.displayInputs.get(s.source) ?? [],
+          s.source.length,
+        );
         s.pendingClear = s.fullSource = true;
         s.oldLength = 0;
         s.remaining = -1;
@@ -323,17 +344,29 @@ export class FESStringDriver {
       case 'name':
         if (isNVType(target.nativeType)) {
           s.secondary = this.input(instance, target, args, context);
+          s.secondaryDisplaySpans = copyDisplayTextSpans(
+            this.displayInputs.get(s.secondary) ?? [],
+            s.secondary.length,
+          );
           s.secondaryPending = true;
         }
         break;
       case 'apend':
         if (args.length || context.rawTail?.length) {
-          s.source = join(s.source, this.input(instance, target, args, context));
+          const input = this.input(instance, target, args, context);
+          s.sourceDisplaySpans.push(
+            ...(this.displayInputs.get(input) ?? []).map((span) => ({
+              ...span,
+              offset: s.source.length + span.offset,
+            })),
+          );
+          s.source = join(s.source, input);
           s.remaining = -1;
         }
         break;
       case 'clear':
         s.source = new Uint8Array();
+        s.sourceDisplaySpans = [];
         s.pendingClear = s.fullSource = true;
         s.oldLength = 0;
         s.remaining = -1;
@@ -892,17 +925,25 @@ export class FESStringDriver {
       }
       if (nv && s.secondaryPending) {
         s.secondaryPending = false;
-        if (s.secondary.length) await send(4, 0, 0, join(s.secondary, Uint8Array.of(0)));
+        if (s.secondary.length)
+          await send(4, 0, 0, join(s.secondary, Uint8Array.of(0)), {
+            displaySpans: s.secondaryDisplaySpans,
+          });
         s.oldSecondaryLength = s.secondary.length;
       }
       if (s.fullSource) {
         await send(nv ? 5 : 4);
-        if (s.source.length) await send(3, 0, 0, join(s.source, Uint8Array.of(0)));
+        if (s.source.length)
+          await send(3, 0, 0, join(s.source, Uint8Array.of(0)), {
+            displaySpans: s.sourceDisplaySpans,
+          });
         s.oldLength = s.source.length;
         s.fullSource = false;
         if (!nv && messages.maxOperation >= 14) s.line = await send(14);
       } else if (s.oldLength !== s.source.length) {
-        await send(3, 0, 0, join(s.source.subarray(s.oldLength), Uint8Array.of(0)));
+        await send(3, 0, 0, join(s.source.subarray(s.oldLength), Uint8Array.of(0)), {
+          displaySpans: sliceDisplayTextSpans(s.sourceDisplaySpans, s.oldLength, s.source.length),
+        });
         s.oldLength = s.source.length;
         if (!nv && messages.maxOperation >= 14) s.line = await send(14);
       }

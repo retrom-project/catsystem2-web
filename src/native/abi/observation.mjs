@@ -120,6 +120,19 @@ const midContracts = new Map([
   [967, ['history', 'scene.setPathExtra']],
   [969, ['history', 'scene.messageCount']],
   [971, ['pathIndex', 'scene.lastPathIndex']],
+  [977, ['canonicalHistory', 'displayLog.appendPath']],
+  [978, ['canonicalHistory', 'scene.setPathExtra']],
+  [979, ['canonicalScenePaths', 'scene.pathExtra']],
+  [980, ['canonicalHistory', 'scene.messageCount']],
+  [981, ['canonicalScenePaths', 'scene.copyExtra']],
+  [982, ['canonicalScenePaths', 'scene.lastPathIndex']],
+  [991, ['sceneCheckpoints', 'scene.appendCheckpoint']],
+  [992, ['sceneCheckpoints', 'scene.restoreCheckpoint']],
+  [993, ['canonicalScenePaths', 'scene.copyPath']],
+  [994, ['sceneCheckpoints', 'scene.pruneCheckpoints']],
+  [1002, ['scriptReplacements', 'script.replaceConfigured']],
+  [1000, ['soundFilenameIdentities', 'sound.sameIdForFilename']],
+  [1001, ['soundFilenameIdentities', 'sound.idForFilename']],
 ]);
 
 function slotAssessment(abi, origin, table, entry) {

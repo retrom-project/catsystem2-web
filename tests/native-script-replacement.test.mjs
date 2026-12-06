@@ -14,6 +14,23 @@ const xml = (body) =>
       '<?xml version="1.0" encoding="utf-8"?><SCRIPT><replace>' + body + '</replace></SCRIPT>',
     ),
   );
+test('SCRIPT raw and display paths copy large unmatched tails without a call-argument limit', () => {
+  const rules = new NativeScriptReplacements(),
+    source = new Uint8Array(512 * 1024).fill(65),
+    spans = [{ offset: 0, length: source.length, encoding: 'cp932' }];
+  rules.add(Uint8Array.of(66), Uint8Array.of(67));
+  assert.deepEqual(rules.apply(source), source);
+  assert.deepEqual(rules.applyDisplay(source, spans), { bytes: source, spans });
+  source[0] = 66;
+  const expected = source.slice();
+  expected[0] = 67;
+  assert.deepEqual(rules.apply(source), expected);
+  assert.deepEqual(rules.applyDisplay(source, spans), {
+    bytes: expected,
+    spans: [{ offset: 1, length: source.length - 1, encoding: 'cp932' }],
+  });
+  assert.equal(source[0], 66, 'neither path changes the input buffer');
+});
 test('SCRIPT rules stop at the first incomplete record, keep first duplicate and traverse byte order', () => {
   const document = xml(
       '<r00><find>b</find><rep>c</rep></r00>' +

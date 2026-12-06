@@ -39,6 +39,7 @@ import { requireCheckpointRestoreOwner } from './native/original-adapter.mjs';
 /** @typedef {import('../types/checkpoint.d.ts').NativeGameSaveStatus} NativeGameSaveStatus */
 /** @typedef {import('../types/checkpoint.d.ts').NativeGameSaveExport} NativeGameSaveExport */
 /** @typedef {import('../types/engine.d.ts').NarrowEncoding} NarrowEncoding */
+/** @typedef {import('../types/engine.d.ts').SceneTextEncoding} SceneTextEncoding */
 /** @typedef {import('../types/engine.d.ts').EngineMode} EngineMode */
 /** @typedef {import('../types/engine.d.ts').FrameWaitLease} FrameWaitLease */
 /** @typedef {import('../types/engine.d.ts').LanguageEntry} LanguageEntry */
@@ -159,6 +160,7 @@ export class CatSystem2 {
     audioContext,
     video,
     nativeProfile,
+    textEncoding = 'auto',
     uiLanguage,
     steam = null,
     randomSeed,
@@ -180,6 +182,9 @@ export class CatSystem2 {
     this.onState = onState;
     this.onClosed = onClosed;
     this.requestedNativeProfile = nativeProfile;
+    if (!['auto', 'cp932', 'gbk', 'big5', 'utf8'].includes(textEncoding))
+      throw new TypeError('Unsupported CatSystem2 text encoding');
+    this.requestedTextEncoding = textEncoding;
     this.requestedUILanguage = uiLanguage;
     this.randomSeed = randomSeed;
     this.reclaimStorage = reclaimStorage;
@@ -245,6 +250,8 @@ export class CatSystem2 {
     this.nativeExecutable;
     /** @type {NarrowEncoding | undefined} */
     this.narrowEncoding;
+    /** @type {SceneTextEncoding | undefined} */
+    this.sceneTextEncoding;
     /** @type {MotionLibrary | undefined} */
     this.motionLibrary;
     /** @type {XMLNode | undefined} */
@@ -355,9 +362,17 @@ export class CatSystem2 {
     this.nativeProfile = selected.profile;
     this.nativeModule = selected.module;
     this.nativeExecutable = selected.executable;
-    this.narrowEncoding = normalizeNarrowEncoding(selected.narrowEncoding);
-    const abi = nativeABI(selected.profile),
-      loosePath = abi.startup.loosePath,
+    this.narrowEncoding = normalizeNarrowEncoding(
+      this.requestedTextEncoding === 'auto'
+        ? selected.narrowEncoding
+        : this.requestedTextEncoding === 'utf8'
+          ? 'cp932'
+          : this.requestedTextEncoding,
+    );
+    const abi = nativeABI(selected.profile);
+    if (this.requestedTextEncoding === 'utf8' && !abi.layouts.textCores.utf8)
+      throw new Error('Selected native ABI does not support UTF-8 scene text');
+    const loosePath = abi.startup.loosePath,
       startupBytes = await (loosePath
         ? this.game.readLoose(loosePath)
         : this.game.read('startup.xml')),
@@ -386,8 +401,13 @@ export class CatSystem2 {
       .filter((n) => /^L\d+$/i.test(n.name))
       .map((n) => ({ code: n.value('prefix'), name: n.value('lang') }));
     if (!this.languages.length) this.languages = [{ code: 'jp', name: 'Japanese' }];
-    if (this.narrowEncoding === 'cp932' && this.languages.length <= 1)
+    if (
+      this.requestedTextEncoding === 'auto' &&
+      this.narrowEncoding === 'cp932' &&
+      this.languages.length <= 1
+    )
       this.narrowEncoding = await detectGameNarrowEncoding(this.game);
+    this.sceneTextEncoding = this.requestedTextEncoding === 'utf8' ? 'utf8' : this.narrowEncoding;
     if (this.narrowEncoding !== 'cp932') this.game.applyStartupTitleEncoding?.(this.narrowEncoding);
     this.identity = identity ?? (await this.game.fingerprint());
     const storageNamespace = this.#storageNamespace ?? this.identity;
@@ -428,6 +448,20 @@ export class CatSystem2 {
   }
   /** @returns {string[]} */
   textGlyphFallbackFamilies() {
+    if (this.requestedTextEncoding === 'utf8')
+      return [
+        ...new Set([
+          this.renderer?.defaultFont ?? FIXED_TEXT_FAMILY,
+          ...CJK_TEXT_FALLBACKS.gbk,
+          ...CJK_TEXT_FALLBACKS.big5,
+        ]),
+      ];
+    const primary = this.game.overlayFontName && this.renderer?.defaultFont;
+    if (primary)
+      return [
+        primary,
+        ...(CJK_TEXT_FALLBACKS[this.narrowEncoding ?? 'cp932'] ?? CJK_TEXT_FALLBACKS.gbk),
+      ];
     if (this.narrowEncoding && this.narrowEncoding !== 'cp932') {
       const bundled = this.renderer?.defaultFont ? [this.renderer.defaultFont] : [];
       return [...bundled, ...(CJK_TEXT_FALLBACKS[this.narrowEncoding] ?? [])];
@@ -480,6 +514,8 @@ export class CatSystem2 {
       frameSource: this.frameSource,
       profile,
       narrowEncoding: this.narrowEncoding,
+      sceneTextEncoding: this.sceneTextEncoding,
+      textCharacterMap: this.game.textCharacterMap,
       startupDocument: startup,
       nativeModule,
       bootstrapOwner: {
@@ -505,6 +541,7 @@ export class CatSystem2 {
         fontAvailability: (name) => this.renderer.fontAvailable(name),
         uiLanguage,
         narrowEncoding: this.narrowEncoding,
+        textCharacterMap: this.game.textCharacterMap,
       }),
       storage,
       audio,

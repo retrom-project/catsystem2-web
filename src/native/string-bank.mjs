@@ -3,6 +3,7 @@ import { nativeABIBehavior } from './abi/index.mjs';
 import { nativeReply } from '../kcs/vm.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
 import { parseNativeIntegerPrefix } from './standard.mjs';
+import { copyDisplayTextSpans, sliceDisplayTextSpans } from './data-text.mjs';
 
 const decoder = new TextDecoder('shift_jis');
 function cstring(machine, address) {
@@ -22,8 +23,22 @@ function mapped(machine, address) {
   }
 }
 
-function expandStringBytes(source, entries) {
-  const out = [];
+function expandStringBytes(source, entries, displayEntries, sourceSpans = []) {
+  const out = [],
+    spans = [];
+  copyDisplayTextSpans(sourceSpans, source.length);
+  const retain = (at) => {
+    const sourceSpan = sourceSpans.find(
+      (span) => at >= span.offset && at < span.offset + span.length,
+    );
+    if (sourceSpan) {
+      const last = spans.at(-1);
+      if (last && last.offset + last.length === out.length && last.encoding === sourceSpan.encoding)
+        last.length++;
+      else spans.push({ offset: out.length, length: 1, encoding: sourceSpan.encoding });
+    }
+    out.push(source[at]);
+  };
   for (let at = 0; at < source.length && source[at]; ) {
     if (
       source[at] === 36 &&
@@ -39,19 +54,26 @@ function expandStringBytes(source, entries) {
       if (number) {
         if (!entries) throw new Error('Native string expansion requires the caller string bank');
         const replacement = entries.get(number.value >>> 0);
-        if (replacement) for (const byte of replacement) out.push(byte);
+        if (replacement) {
+          if (displayEntries)
+            for (const span of displayEntries.get(number.value >>> 0) ?? [])
+              spans.push({ ...span, offset: out.length + span.offset });
+          for (const byte of replacement) out.push(byte);
+        }
         at += number.count + 4;
         continue;
       }
     }
-    out.push(source[at++]);
+    retain(at++);
   }
-  return Uint8Array.from(out);
+  const bytes = Uint8Array.from(out);
+  return { bytes, spans };
 }
 
 export class NativeStringBank {
   constructor() {
     this.entries = new Map();
+    this.displaySpans = new Map();
     this.dirty = false;
   }
   get(index) {
@@ -59,24 +81,52 @@ export class NativeStringBank {
     return bytes === undefined ? undefined : decoder.decode(bytes);
   }
   set(index, text) {
-    this.setBytes(index, encodeCP932(text));
+    const bytes = encodeCP932(text);
+    this.setBytes(
+      index,
+      bytes,
+      bytes.length ? [{ offset: 0, length: bytes.length, encoding: 'cp932' }] : [],
+    );
   }
   getBytes(index) {
     return this.entries.get(index >>> 0);
   }
-  setBytes(index, bytes) {
+  setBytes(index, bytes, displaySpans = []) {
     const end = bytes.indexOf(0);
-    this.entries.set(index >>> 0, bytes.slice(0, end < 0 ? bytes.length : end));
+    const length = end < 0 ? bytes.length : end;
+    const spans = copyDisplayTextSpans(displaySpans, bytes.length);
+    this.entries.set(index >>> 0, bytes.slice(0, length));
+    const retained = sliceDisplayTextSpans(spans, 0, length);
+    if (retained.length) this.displaySpans.set(index >>> 0, retained);
+    else this.displaySpans.delete(index >>> 0);
     this.dirty = true;
   }
+  markDisplayCP932(index) {
+    const bytes = this.getBytes(index);
+    if (bytes === undefined) throw new Error('Display provenance requires an existing string');
+    if (bytes.length)
+      this.displaySpans.set(index >>> 0, [{ offset: 0, length: bytes.length, encoding: 'cp932' }]);
+    else this.displaySpans.delete(index >>> 0);
+  }
+  copy(target, source) {
+    const bytes = this.getBytes(source);
+    this.setBytes(target, bytes ?? new Uint8Array(), this.displaySpans.get(source >>> 0) ?? []);
+  }
   expandBytes(source) {
-    return expandStringBytes(source, this.entries);
+    return expandStringBytes(source, this.entries).bytes;
+  }
+  expandDisplayBytes(source, sourceSpans = []) {
+    return expandStringBytes(source, this.entries, this.displaySpans, sourceSpans);
   }
   expand(text) {
     return decoder.decode(this.expandBytes(encodeCP932(text)));
   }
   snapshot() {
-    return { entries: structuredClone(this.entries), dirty: this.dirty };
+    return {
+      entries: structuredClone(this.entries),
+      displaySpans: structuredClone(this.displaySpans),
+      dirty: this.dirty,
+    };
   }
   restore(state) {
     if (!(state.entries instanceof Map)) throw new Error('Invalid native string bank checkpoint');
@@ -90,6 +140,14 @@ export class NativeStringBank {
       )
         throw new Error('Invalid native string bank entry');
     this.entries = structuredClone(state.entries);
+    if (!(state.displaySpans instanceof Map)) throw new Error('Invalid string display provenance');
+    this.displaySpans = new Map(
+      [...state.displaySpans].map(([index, spans]) => {
+        const bytes = this.entries.get(index);
+        if (!bytes) throw new Error('Display provenance has no string');
+        return [index, copyDisplayTextSpans(spans, bytes.length)];
+      }),
+    );
     this.dirty = Boolean(state.dirty);
   }
 }
@@ -102,7 +160,7 @@ export function nativeStringBank(id, args, machine, services = {}) {
   const bank = services.strings;
   if (id === 0x116 && bank !== undefined) {
     const source = cstring(machine, args[0]),
-      bytes = bank ? bank.expandBytes(source) : expandStringBytes(source);
+      bytes = bank ? bank.expandBytes(source) : expandStringBytes(source).bytes;
     machine.bytes(args[0], bytes.length + 2).set(bytes);
     machine.store(args[0] + bytes.length, 0, 2);
     return nativeReply(2);

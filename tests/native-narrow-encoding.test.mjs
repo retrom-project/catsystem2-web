@@ -176,7 +176,7 @@ test('CanvasTextGlyphs keeps JP font identical by default and composes CJK fallb
   gbkGlyphs.prepare({ face: 'SimHei', height: -24, weight: 700, italic: 0 });
   assert.ok(gbkCtx.font.startsWith('700 24px "Noto Sans CJK SC",'));
   assert.ok(gbkCtx.font.includes('"Droid Sans Fallback"'));
-  assert.ok(gbkCtx.font.includes(`, sans-serif, "${FIXED_TEXT_FAMILY}"`));
+  assert.ok(gbkCtx.font.endsWith(`"${FIXED_TEXT_FAMILY}", "Droid Sans Fallback", sans-serif`));
 
   const bundledCtx = makeContext();
   const bundledGlyphs = new CanvasTextGlyphs({

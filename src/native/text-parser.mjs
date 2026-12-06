@@ -15,6 +15,8 @@ import {
   decodeNarrowUnit,
   narrowPairPolicy,
   normalizeNarrowEncoding,
+  copyDisplayTextSpans,
+  sliceDisplayTextSpans,
 } from './data-text.mjs';
 const join = (a, b) => {
   const out = new Uint8Array(a.length + b.length);
@@ -55,6 +57,7 @@ export class NativeTextParser {
     profile,
     mode = 'cp932',
     narrowEncoding = 'cp932',
+    textCharacterMap,
     glyphs,
     rate = 0,
     config,
@@ -63,11 +66,14 @@ export class NativeTextParser {
       profile,
       mode,
       narrowEncoding: normalizeNarrowEncoding(narrowEncoding),
+      textCharacterMap,
       glyphs,
       rate,
     });
     this.config = parserDefaults(profile, mode);
     this.source = new Uint8Array();
+    this.displaySpans = [];
+    this.displaySourceCodes = new WeakMap();
     this.rawCursor = 0;
     this.units = [];
     this.rows = [];
@@ -106,12 +112,13 @@ export class NativeTextParser {
     } else
       face = decodeNarrowBytes(
         bytes.subarray(0, bytes.includes(0) ? bytes.indexOf(0) : bytes.length),
-        this.narrowEncoding,
+        'cp932',
       );
     const at = 128 + bytes.length,
       v = new DataView(this.config.buffer, this.config.byteOffset, this.config.byteLength);
     return {
       face,
+      ...(record[21] || this.textCharacterMap ? { unicode: Boolean(record[21]) } : {}),
       height: -record[7],
       width: 0,
       weight: v.getInt32(at, true),
@@ -138,13 +145,17 @@ export class NativeTextParser {
     this.scan();
     this.layout();
   }
-  append(bytes) {
+  append(bytes, displaySpans = []) {
     bytes = bytes.subarray(0, bytes.includes(0) ? bytes.indexOf(0) : bytes.length);
+    const spans = copyDisplayTextSpans(displaySpans, bytes.length),
+      offset = this.source.length;
+    this.displaySpans.push(...spans.map((span) => ({ ...span, offset: offset + span.offset })));
     this.source = join(this.source, bytes);
     const decoded = nativeTextUnits(
       this.source.subarray(this.rawCursor),
       this.utf8,
       narrowPairPolicy(this.narrowEncoding, nativeABI(this.profile).text.characterLengthPairs),
+      sliceDisplayTextSpans(this.displaySpans, this.rawCursor, this.source.length),
     );
     this.units.push(...decoded);
     this.rawCursor = this.source.length;
@@ -183,6 +194,7 @@ export class NativeTextParser {
       row[14] = this.shadow(1);
       row[20] = r.depth;
       row[21] = r.unicode;
+      if (r.sourceCode !== undefined) this.displaySourceCodes.set(row, r.sourceCode);
       this.rows.push(row);
     }
     this.scanner = result.state;
@@ -190,7 +202,8 @@ export class NativeTextParser {
   rasterFont(r) {
     const font = this.font(r);
     if (!font.backend && nativeABI(this.profile).text.gdiFixedGlyphHalfCell)
-      font.fixedCellWidth = r[1] > 255 ? r[7] : (r[7] + 1) >>> 1;
+      font.fixedCellWidth =
+        (this.displaySourceCodes.get(r) ?? r[1]) > 255 ? r[7] : (r[7] + 1) >>> 1;
     if (!font.backend && r[20] > 0) {
       const units = this.scanner?.contexts?.[r[20] - 1];
       if (units?.length) {
@@ -201,7 +214,7 @@ export class NativeTextParser {
             if (n > 255) bytes.push(n >> 8);
             bytes.push(n & 255);
           }
-          font.face = decodeNarrowBytes(Uint8Array.from(bytes), this.narrowEncoding);
+          font.face = decodeNarrowBytes(Uint8Array.from(bytes), 'cp932');
         }
       }
     }
@@ -217,12 +230,14 @@ export class NativeTextParser {
     ).getInt32(128 + fontBytes + 4 + index * 4, true);
   }
   character(r) {
-    return r[21] ? String.fromCharCode(r[1]) : decodeNarrowUnit(r[1], this.narrowEncoding);
+    return r[21]
+      ? String.fromCharCode(r[1])
+      : decodeNarrowUnit(r[1], this.narrowEncoding, this.textCharacterMap);
   }
   width(r) {
     if (!textVisible(r) && !(this.utf8 && this.hasASCII && r[21])) return 0;
     const font = this.font(r),
-      double = r[1] > 255,
+      double = (this.displaySourceCodes.get(r) ?? r[1]) > 255,
       fixed = double ? !this.c(34) || font.fixed : font.fixed;
     if (font.backend) return this.glyphs.advance(font, r[1]);
     if (double && fixed) return r[7];
@@ -271,6 +286,8 @@ export class NativeTextParser {
   }
   clear() {
     this.source = new Uint8Array();
+    this.displaySpans = [];
+    this.displaySourceCodes = new WeakMap();
     this.rawCursor = 0;
     this.units = [];
     this.rows = [];
@@ -294,17 +311,23 @@ export class NativeTextParser {
     return out;
   }
   snapshot() {
-    const { glyphs, ...data } = this;
+    const { glyphs, displaySourceCodes, ...data } = this;
     void glyphs;
     return structuredClone({
       ...data,
       profiles: this.profiles.map((s) => [...s]),
       rows: this.rows.map((r) => [...r]),
+      displaySourceCodes: this.rows.map((r) => displaySourceCodes.get(r) ?? null),
     });
   }
   restore(saved) {
     Object.assign(this, structuredClone(saved));
     this.rows = saved.rows.map((r) => Int32Array.from(r));
+    this.displaySourceCodes = new WeakMap(
+      this.rows.flatMap((row, i) =>
+        saved.displaySourceCodes[i] === null ? [] : [[row, saved.displaySourceCodes[i]]],
+      ),
+    );
     this.profiles = saved.profiles.map((r) => new Set(r));
   }
 }

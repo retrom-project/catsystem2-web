@@ -119,9 +119,12 @@ async function freshCheckpoint(t, h, profile) {
   for (const [prototype, method] of [
     [FESInstance.prototype, 'execute'],
     [FESInstance.prototype, 'expandMacros'],
+    [FESInstance.prototype, 'expandDisplayMacros'],
     [FESCoordinator.prototype, 'initialize'],
     [NativeStringBank.prototype, 'expandBytes'],
+    [NativeStringBank.prototype, 'expandDisplayBytes'],
     [NativeScriptReplacements.prototype, 'apply'],
+    [NativeScriptReplacements.prototype, 'applyDisplay'],
   ]) {
     const original = prototype[method];
     t.mock.method(prototype, method, function (...args) {
@@ -161,20 +164,26 @@ async function freshCheckpoint(t, h, profile) {
 
 function observe(t, root, trace, commands) {
   const host = root.player.host,
-    bank = host.nativeFESStringBytes,
-    macros = root.expandMacros,
+    macros = root.expandDisplayMacros,
     argument = host.nativeFESArgumentBytes,
     command = root.runtime.command;
-  t.mock.method(host, 'nativeFESStringBytes', function (bytes, ...args) {
-    const value = bank.call(this, bytes, ...args);
-    if (fesByteView(bytes) === '$str1')
-      trace.push(['row-bank', fesByteView(bytes), fesByteView(value)]);
-    return value;
-  });
-  t.mock.method(root, 'expandMacros', function (bytes) {
-    const value = macros.call(this, bytes);
+  for (const method of ['nativeFESStringBytes', 'nativeFESDisplayStringBytes']) {
+    const bank = host[method];
+    t.mock.method(host, method, function (bytes, ...args) {
+      const value = bank.call(this, bytes, ...args);
+      if (fesByteView(bytes) === '$str1')
+        trace.push([
+          'row-bank',
+          fesByteView(bytes),
+          fesByteView(value instanceof Uint8Array ? value : value.bytes),
+        ]);
+      return value;
+    });
+  }
+  t.mock.method(root, 'expandDisplayMacros', function (bytes, ...args) {
+    const value = macros.call(this, bytes, ...args);
     if (fesByteView(bytes).startsWith('probe getid '))
-      trace.push(['macro', fesByteView(bytes), fesByteView(value)]);
+      trace.push(['macro', fesByteView(bytes), fesByteView(value.bytes)]);
     return value;
   });
   t.mock.method(host, 'nativeFESArgumentBytes', function (bytes, ...args) {
@@ -305,16 +314,22 @@ for (const profile of startupProfiles) {
     try {
       const root = await h.load(),
         host = root.player.host,
-        bank = host.nativeFESStringBytes,
         rows = [];
       for (let index = 40; index < 48; index++) h.words.set(index, 0);
       h.strings.setBytes(30, new Uint8Array());
       h.words.set(50, 99);
-      t.mock.method(host, 'nativeFESStringBytes', function (bytes, ...args) {
-        const value = bank.call(this, bytes, ...args);
-        if (fesByteView(bytes) === '$str30') rows.push([fesByteView(bytes), value.slice()]);
-        return value;
-      });
+      for (const method of ['nativeFESStringBytes', 'nativeFESDisplayStringBytes']) {
+        const bank = host[method];
+        t.mock.method(host, method, function (bytes, ...args) {
+          const value = bank.call(this, bytes, ...args);
+          if (fesByteView(bytes) === '$str30')
+            rows.push([
+              fesByteView(bytes),
+              (value instanceof Uint8Array ? value : value.bytes).slice(),
+            ]);
+          return value;
+        });
+      }
       await h.world.sendEngine(h.id, h.world.main.id, 333);
       assert.equal(h.words.get(40), 0);
       assert.deepEqual(root.suspended, [['START', 1]]);

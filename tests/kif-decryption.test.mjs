@@ -380,6 +380,26 @@ test('GameFiles skips non-KIF auxiliary .int files while still validating KIF ar
   assert.equal(game.archives.length, 1);
 });
 
+test('explicit base engine supplies V_CODE2 even when another engine sorts first', async () => {
+  const file = (bytes) => new BlobFile(new Blob([bytes]));
+  for (const overlayRoots of [[], ['.retrom/patches/chs']]) {
+    const game = new GameFiles(
+      new Map([
+        ['a-other.exe', file(peWithVCode2('2.6.1.76', 'OTHER-KEY'))],
+        ['z-selected.exe', file(peWithVCode2('2.6.1.76', 'SELECTED-KEY'))],
+        [
+          'kcs.int',
+          file(encryptedKif([['main.kcs', ascii('selected')]], { vcode2: 'SELECTED-KEY' })),
+        ],
+        ['.retrom/patches/chs/config/note.txt', file(ascii('resource-only overlay'))],
+      ]),
+      { enginePath: 'z-selected.exe', overlayRoots },
+    );
+    await game.open();
+    assert.equal(new TextDecoder().decode(await game.require('main.kcs')), 'selected');
+  }
+});
+
 test('GameFiles prefers alphanumeric V_CODE2 tokens over garbled DRM-wrapped executables', async () => {
   const file = (bytes) => new BlobFile(new Blob([bytes])),
     game = new GameFiles(

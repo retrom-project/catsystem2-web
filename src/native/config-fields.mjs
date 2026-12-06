@@ -99,6 +99,7 @@ export class NativeConfigurationFields {
     fontAvailability,
     displayModes,
     narrowEncoding = 'cp932',
+    textCharacterMap,
   } = {}) {
     const abi = nativeABI(profile),
       layout = abi.text.configurationLayout;
@@ -107,6 +108,7 @@ export class NativeConfigurationFields {
     this.abi = abi;
     this.layout = layout;
     this.narrowEncoding = normalizeNarrowEncoding(narrowEncoding);
+    this.textCharacterMap = textCharacterMap;
     this.uiLanguage = uiLanguage === undefined ? undefined : uiLanguage & 65535;
     this.fontAvailability = fontAvailability;
     this.displayModes = displayModes;
@@ -347,7 +349,9 @@ export class NativeConfigurationFields {
         encoding =
           this.narrowEncoding !== 'cp932' ? this.narrowEncoding : detectShortNarrowEncoding(raw);
       this.application.title =
-        encoding !== 'cp932' ? decodeNarrowBytes(raw, encoding) : titleNode.text;
+        encoding !== 'cp932' || this.textCharacterMap
+          ? decodeNarrowBytes(raw, encoding, this.textCharacterMap)
+          : titleNode.text;
     } else {
       this.application.title = text(root, 'APP/title', this.application.title);
     }

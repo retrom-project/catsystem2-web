@@ -70,7 +70,12 @@ for (const fixture of await engineFixtureSet()) {
     // while a version-only or corrupted-table PE still fails closed.
     records['engine.exe'] = changed;
     const stranger = await selectNativeProfile(game);
-    assert.equal(stranger.profile, fixture.profile);
+    const strangerABI = nativeABI(stranger.profile);
+    assert.equal(strangerABI.engineVersion, nativeABI(fixture.profile).engineVersion);
+    if (stranger.profile !== fixture.profile) {
+      assert.equal(stranger.executable.abiObservation.templateProfile, fixture.profile);
+      assert.equal(strangerABI.globalFile.growthBytes, 0x80000);
+    }
     assert.equal(stranger.executable.abiObservation.route, 'structural');
     assert.notEqual(stranger.executable.abiObservation.executableSha256, fixture.sha256);
     // Keep a real reviewed build as an unregistered fingerprint, execute its
@@ -90,8 +95,12 @@ for (const fixture of await engineFixtureSet()) {
         admitted === stranger ? 1 : 0,
       );
     }
-    assert.equal((await selectNativeProfile(game, fixture.profile)).profile, fixture.profile);
-    assert.equal((await selectNativeCheckpointProfile(game, state)).profile, fixture.profile);
+    assert.equal((await selectNativeProfile(game, fixture.profile)).profile, stranger.profile);
+    const fallbackState = { ...state, configuration: { profile: stranger.profile } };
+    assert.equal(
+      (await selectNativeCheckpointProfile(game, fallbackState)).profile,
+      stranger.profile,
+    );
     const broken = fixture.bytes.slice(0, 1024);
     records['engine.exe'] = broken;
     for (const explicit of [undefined, fixture.profile])

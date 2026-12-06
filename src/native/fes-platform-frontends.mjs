@@ -73,12 +73,18 @@ export class FESPlatformFrontends {
     const index = this.number(args[1]);
     if (mode === 'count') this.instance.setGlobal(index, this.fonts.names.length);
     else if (mode === 'get') {
-      if (args[2] !== undefined)
-        this.coordinator.writeString(this.number(args[2]), this.fonts.get(index));
+      if (args[2] !== undefined) this.writeFontString(this.number(args[2]), this.fonts.get(index));
     } else if (mode === 'search') {
       const tail = fesRawTail(source, 3);
       if (tail.length) this.instance.setGlobal(index, this.fonts.search(tail));
-    } else this.coordinator.writeString(index, this.world.nativeDefaultFontBytes());
+    } else this.writeFontString(index, this.world.nativeDefaultFontBytes());
+  }
+  writeFontString(index, bytes) {
+    this.coordinator.writeString(index, bytes);
+    const owner = this.world.objects.objects.get(this.instance.runtimeID),
+      bank = this.world.runtime.stringBank(owner, false);
+    if (!bank) throw new Error('FES font display requires its owning string bank');
+    bank.markDisplayCP932(index);
   }
   queue(operation, bytes) {
     if (this.closed) throw new Error('FES platform owner is closed');

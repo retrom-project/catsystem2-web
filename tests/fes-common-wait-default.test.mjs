@@ -128,9 +128,12 @@ async function restoreWaitWorld(t, profile, world, files) {
   for (const [prototype, method] of [
     [FESInstance.prototype, 'execute'],
     [FESInstance.prototype, 'expandMacros'],
+    [FESInstance.prototype, 'expandDisplayMacros'],
     [FESCoordinator.prototype, 'initialize'],
     [NativeStringBank.prototype, 'expandBytes'],
+    [NativeStringBank.prototype, 'expandDisplayBytes'],
     [NativeScriptReplacements.prototype, 'apply'],
+    [NativeScriptReplacements.prototype, 'applyDisplay'],
   ]) {
     const original = prototype[method];
     t.mock.method(prototype, method, function (...args) {
@@ -524,9 +527,12 @@ async function waitSoundRestore(t, h, profile) {
   for (const [prototype, method] of [
     [FESInstance.prototype, 'execute'],
     [FESInstance.prototype, 'expandMacros'],
+    [FESInstance.prototype, 'expandDisplayMacros'],
     [FESCoordinator.prototype, 'initialize'],
     [NativeStringBank.prototype, 'expandBytes'],
+    [NativeStringBank.prototype, 'expandDisplayBytes'],
     [NativeScriptReplacements.prototype, 'apply'],
+    [NativeScriptReplacements.prototype, 'applyDisplay'],
     [Object.getPrototypeOf(h.world.fesSound), 'command'],
   ]) {
     const original = prototype[method];

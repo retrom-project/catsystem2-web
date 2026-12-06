@@ -74,6 +74,39 @@ function fixture(profile, extraFiles = {}, World = NativeWorld) {
   });
 }
 
+test('an initialized empty FES Core receives a missing notification without creating a script', async () => {
+  const profile = 'amakano2-engine-2.6.1.90',
+    world = fixture(profile, {}, BrowserWorld);
+  let fresh;
+  try {
+    await world.initialize('main.kcs');
+    const id = await world.objects.create({ kind: 34, parent: world.main.id }),
+      target = world.objects.objects.get(id).implementation;
+    world.main.machine.writeString('RS_COMMAND', 64);
+    await assert.rejects(world.sendEngine(id, world.main.id, 337, 0, 64), /loaded interpreter/);
+    await target.initialize(0);
+    await assert.rejects(
+      world.sendEngine(id, world.main.id, 337, 0, 0x7fffff00),
+      /memory|mapped|address|range/i,
+    );
+    const before = target.snapshot(),
+      pc = world.main.machine.pc;
+    assert.equal(await world.sendEngine(id, world.main.id, 337, 0, 64), NATIVE_UNWRITTEN_WORD);
+    assert.equal(target.player.root, null);
+    assert.equal(world.main.machine.pc, pc);
+    assert.deepEqual(target.snapshot(), before);
+    fresh = fixture(profile, {}, BrowserWorld);
+    await fresh.restore(structuredClone(world.snapshot()));
+    assert.equal(await fresh.sendEngine(id, fresh.main.id, 337, 0, 64), NATIVE_UNWRITTEN_WORD);
+    assert.equal(fresh.objects.objects.get(id).implementation.player.root, null);
+    await target.closeInterpreter();
+    await assert.rejects(world.sendEngine(id, world.main.id, 337, 0, 64), /loaded interpreter/);
+  } finally {
+    await fresh?.close();
+    await world.close();
+  }
+});
+
 for (const [profile, World] of [
   ['nekopara-vol3-engine-2.6.1.76', NativeWorld],
   ['sdk-4.01-engine-2.6.1.74', NativeWorld],

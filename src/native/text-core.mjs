@@ -9,7 +9,12 @@ import { NativeTextObjects } from './text-objects.mjs';
 import { rasterTextGlyph, compositeTextGlyph } from './text-raster.mjs';
 import { openImage } from '../formats/hg3.mjs';
 import { nativeTextUnits } from './text-scanner.mjs';
-import { narrowPunctuation, normalizeNarrowEncoding } from './data-text.mjs';
+import {
+  narrowPunctuation,
+  normalizeNarrowEncoding,
+  sliceDisplayTextSpans,
+  decodeNarrowUnit,
+} from './data-text.mjs';
 import { packedBitmapWords } from './raster-kernel.mjs';
 import { nativePublicationPixels } from './image.mjs';
 const ownedWriters = new WeakSet(),
@@ -24,16 +29,21 @@ const join = (arrays) => {
   return out;
 };
 export class JSTextRuntime {
-  constructor(engine, { world, glyphs, rate, narrowEncoding } = {}) {
+  constructor(
+    engine,
+    { world, glyphs, rate, narrowEncoding, textCharacterMap = world?.textCharacterMap } = {},
+  ) {
     Object.assign(this, { engine, world, profile: engine.profile });
     this.narrowEncoding = normalizeNarrowEncoding(
       narrowEncoding ?? world?.narrowEncoding ?? 'cp932',
     );
+    this.textCharacterMap = textCharacterMap;
     this.glyphs = new NativeTextFonts(
       glyphs ?? engine.textWindows?.glyphs ?? new CanvasTextGlyphs(),
       world,
       engine.profile,
       this.narrowEncoding,
+      this.textCharacterMap,
     );
     this.rate = rate ?? world?.configuration?.getField?.('scene.textFrame') ?? 0;
     this.writers = new Map();
@@ -160,6 +170,7 @@ export class JSTextWriter {
       profile: this.runtime.profile,
       mode: this.mode === 'nv' ? 'cp932' : this.mode === 'nv8' ? 'utf8' : this.mode,
       narrowEncoding: this.runtime.narrowEncoding,
+      textCharacterMap: this.runtime.textCharacterMap,
       glyphs: this.runtime.glyphs,
       rate: this.runtime.rate,
       config,
@@ -204,9 +215,15 @@ export class JSTextWriter {
   async appendSource(text) {
     return this.append(text);
   }
-  async appendEncoded(bytes) {
-    this.parser.append(bytes);
-    return this.mode === 'utf8' ? new TextDecoder().decode(bytes) : '';
+  async appendEncoded(bytes, displaySpans = []) {
+    this.parser.append(bytes, displaySpans);
+    return this.mode === 'utf8'
+      ? nativeTextUnits(bytes, true, 'standard', displaySpans)
+          .map((code) =>
+            code > 65535 ? decodeNarrowUnit(code & 65535, 'cp932') : String.fromCharCode(code),
+          )
+          .join('')
+      : '';
   }
   async parse() {
     this.parser.parse();
@@ -697,7 +714,7 @@ export class JSNVTextWriter extends JSTextWriter {
     const { encodeCP932 } = await import('../kcs/strings.mjs');
     return this.appendEncoded(encodeCP932(String(text)));
   }
-  async appendEncoded(bytes) {
+  async appendEncoded(bytes, displaySpans = []) {
     const p = this.current();
     if (!p) return '';
     let count = 0;
@@ -707,8 +724,13 @@ export class JSNVTextWriter extends JSTextWriter {
       this.pendingCR = true;
       this.crCount = count;
       bytes = bytes.subarray((count - 1) * 2);
+      displaySpans = sliceDisplayTextSpans(
+        displaySpans,
+        (count - 1) * 2,
+        (count - 1) * 2 + bytes.length,
+      );
     }
-    p.append(bytes);
+    p.append(bytes, displaySpans);
     return '';
   }
   async appendSecondary(text) {
@@ -717,7 +739,7 @@ export class JSNVTextWriter extends JSTextWriter {
     const { encodeCP932 } = await import('../kcs/strings.mjs');
     return this.appendSecondaryEncoded(encodeCP932(String(text)));
   }
-  async appendSecondaryEncoded(bytes) {
+  async appendSecondaryEncoded(bytes, displaySpans = []) {
     const p = this.current(true);
     if (!p) return;
     if (this.pendingCR) {
@@ -728,7 +750,7 @@ export class JSNVTextWriter extends JSTextWriter {
       this.pendingCR = false;
       this.crCount = 0;
     }
-    p.append(bytes);
+    p.append(bytes, displaySpans);
   }
   async clear() {
     this.main = [];

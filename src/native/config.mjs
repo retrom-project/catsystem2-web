@@ -104,6 +104,7 @@ export class NativeConfiguration {
     fontAvailability,
     displayModes,
     narrowEncoding = 'cp932',
+    textCharacterMap,
   } = {}) {
     let layout = Object.hasOwn(NATIVE_CONFIGURATION_LAYOUTS, profile)
       ? NATIVE_CONFIGURATION_LAYOUTS[profile]
@@ -145,6 +146,7 @@ export class NativeConfiguration {
       fontAvailability,
       displayModes,
       narrowEncoding,
+      textCharacterMap,
     });
     for (const family of ['font', 'language', 'screen', 'keys']) this[family] = this.fields[family];
     /** @type {typeof this.fields.font} */

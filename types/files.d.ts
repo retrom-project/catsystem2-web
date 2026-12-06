@@ -100,6 +100,10 @@ export interface HTTPManifest {
 export interface GameFilesOptions {
   identity?: string;
   convertedMovie?: ConvertedMovieCallback;
+  overlayRoots?: readonly string[];
+  overlayFontPath?: string;
+  textCodepagePath?: string;
+  enginePath?: string;
 }
 
 export interface MountedArchiveTable {

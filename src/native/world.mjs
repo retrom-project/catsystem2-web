@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { originalOwner, requireCheckpointRestoreOwner } from './original-adapter.mjs';
 import { GameFiles, matchesArchiveRange, captureArchiveRange } from '../files.mjs';
+import { copyTextCharacterMap } from './data-text.mjs';
 import { findNativeFileEntries } from './file-search.mjs';
 import { nativeVirtualFilePath } from './file-path.mjs';
 import { StageRenderer } from '../render/stage.mjs';
@@ -145,6 +146,8 @@ export class NativeWorld {
     particleRegistry,
     frameSource = null,
     narrowEncoding = 'cp932',
+    sceneTextEncoding = narrowEncoding,
+    textCharacterMap,
   }) {
     Object.assign(this, {
       game,
@@ -152,6 +155,8 @@ export class NativeWorld {
       host,
       profile,
       narrowEncoding: normalizeNarrowEncoding(narrowEncoding),
+      sceneTextEncoding,
+      textCharacterMap: copyTextCharacterMap(textCharacterMap),
       configuration,
       storage,
       audio,
@@ -364,9 +369,10 @@ export class NativeWorld {
     });
     this.saveSlots = new NativeSaveSlots(this);
     const globalFile = async (name) => {
-      const bytes = await storage.read(name);
-      if (!bytes) return new NativeGlobalFile();
-      return NativeGlobalFile.fromFile(bytes);
+      const bytes = await storage.read(name),
+        growth = nativeABI(this.profile).globalFile?.growthBytes;
+      if (!bytes) return new NativeGlobalFile(0, growth);
+      return NativeGlobalFile.fromFile(bytes, growth);
     };
     this.galleries = new GalleryLibrary({
       read: (name) => game.read(name),
@@ -386,6 +392,7 @@ export class NativeWorld {
         this.game.readCategory ? this.game.readCategory(name, category) : this.game.read(name),
       services: {
         narrowEncoding: this.narrowEncoding,
+        textCharacterMap: this.textCharacterMap,
         nativeClipboard: host.nativeClipboard,
         nativeWindowHandle: () => this.window.handle,
         nativeDebugOutput: (bytes) => {
@@ -842,6 +849,22 @@ export class NativeWorld {
           bank ? bank.expandBytes(source) : source,
         );
       },
+      nativeFESDisplayStringBytes(bytes) {
+        const bank = record.context?.stringBank
+          ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
+          : null;
+        return bank ? bank.expandDisplayBytes(bytes) : { bytes: bytes.slice(), spans: [] };
+      },
+      nativeFESDisplayArgumentBytes(token, sourceSpans = []) {
+        const bank = record.context?.stringBank
+            ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
+            : null,
+          source = token instanceof Uint8Array ? token : encodeCP932(token),
+          expanded = bank
+            ? bank.expandDisplayBytes(source, sourceSpans)
+            : { bytes: source, spans: sourceSpans };
+        return world.configuration.scriptReplacements.applyDisplay(expanded.bytes, expanded.spans);
+      },
       nativeFESStringBytes(bytes) {
         const bank = record.context?.stringBank
           ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
@@ -849,6 +872,7 @@ export class NativeWorld {
         return bank ? bank.expandBytes(bytes) : bytes.slice();
       },
       narrowEncoding: world.narrowEncoding,
+      textCharacterMap: world.textCharacterMap,
       stringBankBytes(index) {
         const bank = record.context?.stringBank
           ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
@@ -861,6 +885,14 @@ export class NativeWorld {
           : null;
         if (!bank) return false;
         bank.setBytes(index, bytes);
+        return true;
+      },
+      copyStringBankBytes(target, source) {
+        const bank = record.context?.stringBank
+          ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
+          : null;
+        if (!bank) return false;
+        bank.copy(target, source);
         return true;
       },
       nativeSteamBroadcast() {

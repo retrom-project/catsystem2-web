@@ -692,11 +692,20 @@ export interface RuntimeNativeAnchors {
     readonly voiceSelector: boolean;
     readonly pathIndex: boolean;
     readonly soundQueries: boolean;
+    readonly soundQuerySlots?: readonly number[];
+    readonly soundFilenameIdentities?: boolean;
+    readonly headerCGLists?: boolean;
+    readonly modernHistoryRecords?: boolean;
+    readonly scriptReplacements?: boolean;
+    readonly sceneCheckpoints?: boolean;
+    readonly canonicalHistory?: boolean;
+    readonly canonicalScenePaths?: boolean;
     readonly soundKeyQueries?: readonly number[];
     readonly history: boolean;
     readonly activeFes: boolean;
   } | null;
   readonly wrapperEvidence?: {
+    readonly globalFileGrowthBytes?: number;
     readonly drawRasterGate: {
       readonly rawMessage: number;
       readonly canonicalMessage: number;

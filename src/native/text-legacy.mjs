@@ -84,6 +84,7 @@ export class NativeLegacyTextRuntime {
     this.tasks = new Map();
     const text = world.profile && nativeABI(world.profile).text;
     this.narrowEncoding = normalizeNarrowEncoding(world.narrowEncoding);
+    this.textCharacterMap = world.textCharacterMap;
     this.configurationBytes = text?.legacyConfigurationBytes ?? 1116;
     this.clearPublishes = text?.legacyClearPublishes;
     this.characterPairs = narrowPairPolicy(this.narrowEncoding, text?.characterLengthPairs);
@@ -335,7 +336,8 @@ export class NativeLegacyTextTask {
       const parser = {
         glyphs: runtime.glyphs,
         narrowEncoding: this.owner.narrowEncoding,
-        character: (record) => decodeNarrowUnit(record[1], this.owner.narrowEncoding),
+        character: (record) =>
+          decodeNarrowUnit(record[1], this.owner.narrowEncoding, this.owner.textCharacterMap),
         font: () => ({
           face: this.font ?? this.world.configuration?.fields?.font?.name ?? '',
           height: -row[7],

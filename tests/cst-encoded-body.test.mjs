@@ -75,6 +75,28 @@ test('ordinary compressed and uncompressed CST members retain their normal path'
   for (const packed of [true, false]) await assertBoth(scene(sceneBody(), { packed }));
 });
 
+test('translated CST records use the verified decoded member bounds when the inner size is stale', async () => {
+  for (const packed of [true, false])
+    for (const delta of [-7, 93]) {
+      const body = sceneBody(),
+        view = new DataView(body.buffer);
+      view.setUint32(0, body.length - 16 + delta, true);
+      await assertBoth(scene(body, { packed }));
+    }
+});
+
+test('a stale CST size never permits a record outside the decoded member', async () => {
+  const body = sceneBody(),
+    view = new DataView(body.buffer),
+    reader = new NativeSceneReader();
+  view.setUint32(0, body.length + 4096, true);
+  view.setUint32(28, body.length, true);
+  assert.equal(await reader.load(scene(body)), true);
+  assert.equal(reader.text(0, 1), null);
+  assert.throws(() => reader.type(0, 1), /exceeds/);
+  await assert.rejects(readScene(scene(body)), /exceeds/);
+});
+
 test('short encoded CST recovers the overwritten state only through a verified fixed-Huffman prefix', async () => {
   const flags = new Set();
   for (const level of [1, 2, 6, 9])
