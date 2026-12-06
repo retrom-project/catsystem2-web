@@ -18,6 +18,7 @@ import { readPE } from '../scripts/native-audit.mjs';
 import { MID_EMOTE_CODE } from '../src/native/abi/mid-emote-code.mjs';
 
 const root = process.env.CATSYSTEM2_MID_EMOTE_FIXTURES;
+const expandedSoundFixture = process.env.CATSYSTEM2_EXPANDED_SOUND_FIXTURE;
 const profiles = {
   58: 'grisaia3-jp-engine-2.6.1.58',
   63: 'rebellions-jp-engine-2.6.1.63',
@@ -721,5 +722,363 @@ test(
     for (const at of words) copy.writeUInt32LE(data.readUInt32LE(at) + delta, at);
     copy.writeUInt32LE(pe.imageBase + delta, optional + 28);
     assert.deepEqual(proof(copy), proof(data));
+  },
+);
+
+test(
+  'expanded sound records prove modern query slots without inheriting mid-era aliases',
+  { skip: !expandedSoundFixture },
+  async () => {
+    const data = await readFile(expandedSoundFixture),
+      expected = Array.from({ length: 26 }, (_, i) => 938 + i);
+    const anchors = extractRuntimeNativeAnchors(data);
+    assert.deepEqual(anchors.midEmote.soundQuerySlots, expected);
+    assert.equal(anchors.midEmote.soundQueries, false);
+    const abi = deriveRuntimeNativeABI({
+      engineVersion: readEngineVersion(data),
+      executableSha256: 'fe'.repeat(32),
+      anchors,
+    });
+    const canonical = nativeABI('nekopara-vol3-engine-2.6.1.76');
+    for (const id of expected) {
+      assert.equal(
+        abi.tables.main.entries[id].name,
+        canonical.tables.main.entries[id].name,
+        `slot ${id}`,
+      );
+      assert.equal(abi.tables.main.entries[id].canonicalID ?? id, id, `canonical ${id}`);
+      assert.deepEqual(
+        abi.tables.main.entries[id].signature,
+        canonical.tables.main.entries[id].signature,
+      );
+    }
+    // Each mutation breaks a separate owner/lookup/member relationship while
+    // leaving the PE, version and ordinary main wrapper tables intact.
+    for (const [va, before, after] of [
+      [0x69ca32, 0x4c, 0x50],
+      [0x69e8c0 + 128, 0xa0, 0xa4],
+      [0x6a2a90 + 76, 0x74, 0x78],
+    ])
+      assert.deepEqual(proof(field(data, va, before, after)).soundQuerySlots ?? [], []);
+    const lookup = readPE(data),
+      codeRaw = (va) => {
+        const section = lookup.sections.find((s) => va >= s.va && va < s.va + s.rawSize);
+        return section.rawOffset + va - section.va;
+      };
+    const wrongLookup = Buffer.from(data),
+      call = codeRaw(0x69ee70);
+    assert.equal(wrongLookup[call], 0xe8);
+    wrongLookup.writeInt32LE(0x6a2a90 - 0x69ee75, call + 1);
+    assert.deepEqual(proof(wrongLookup).soundQuerySlots ?? [], []);
+    const wrongStride = Buffer.from(data),
+      start = codeRaw(0x6a2b60),
+      stride = wrongStride.indexOf(Buffer.from('81c7c4000000', 'hex'), start);
+    assert.ok(stride >= start && stride < start + 187);
+    wrongStride[stride + 2] = 0xc0;
+    assert.deepEqual(proof(wrongStride).soundQuerySlots ?? [], []);
+  },
+);
+
+test(
+  'header CGL layout proof requires both loader branches, live group stride and owned wrappers/imports',
+  { skip: !process.env.CATSYSTEM2_EXPANDED_SOUND_FIXTURE },
+  async () => {
+    const data = await readFile(process.env.CATSYSTEM2_EXPANDED_SOUND_FIXTURE);
+    assert.equal(proof(data).headerCGLists, true);
+    for (const [va, before, after] of [
+      [0x609697, 0x0f, 0x90],
+      [0x6ff36e, 4, 3],
+      [0x6ff373, 0x43, 0x42],
+      [0x6ff37b, 4, 8],
+      [0x6ff387, 4, 8],
+      [0x6ff39c, 1, 2],
+      [0x6ff3c9, 0x40, 0x20],
+      [0x6ff7c6, 0x0c, 0x10],
+    ]) {
+      const broken = proof(field(data, va, before, after));
+      assert.equal(broken.headerCGLists ?? false, false, va.toString(16));
+      assert.equal(broken.soundQuerySlots.length, 26, 'independent sound proof remains intact');
+    }
+    const pe = readPE(data),
+      wrongLoader = Buffer.from(data),
+      wrongImport = Buffer.from(data);
+    assert.equal(data[pe.offset(0x609714)], 0xe8);
+    wrongLoader.writeInt32LE(0x6ff730 - 0x609719, pe.offset(0x609714) + 1);
+    assert.equal(proof(wrongLoader).headerCGLists ?? false, false);
+    assert.equal(wrongImport.readUInt32LE(pe.offset(0x64ca64)), 0x8052b0);
+    wrongImport.writeUInt32LE(0x8052b8, pe.offset(0x64ca64));
+    assert.equal(proof(wrongImport).headerCGLists ?? false, false);
+    const abi = deriveRuntimeNativeABI({
+      engineVersion: '2.6.1.76',
+      executableSha256: 'c9'.repeat(32),
+      anchors: extractRuntimeNativeAnchors(data),
+    });
+    assert.deepEqual(abi.gallery.listVariantWidth, [64, 256]);
+  },
+);
+
+test(
+  'modern scene history proof owns size/header units, both record branches and numbered-string stride',
+  { skip: !process.env.CATSYSTEM2_EXPANDED_SOUND_FIXTURE },
+  async () => {
+    const data = await readFile(process.env.CATSYSTEM2_EXPANDED_SOUND_FIXTURE);
+    assert.equal(proof(data).modernHistoryRecords, true);
+    for (const [va, before, after] of [
+      [0x6b27ec, 0x30, 0x28],
+      [0x6b286a, 0, 1],
+      [0x6b291e, 0, 1],
+      [0x6b2a09, 0x85, 0x84],
+      [0x6b2a14, 4, 8],
+      [0x6b2a17, 4, 8],
+      [0x6b2a98, 0xce, 0xcf],
+      [0x6b6d6a, 0x48, 0x40],
+    ]) {
+      const broken = proof(field(data, va, before, after));
+      assert.equal(broken.modernHistoryRecords ?? false, false, va.toString(16));
+      assert.equal(broken.headerCGLists, true, 'independent CGL proof remains intact');
+      assert.equal(broken.soundQuerySlots.length, 26, 'independent sound proof remains intact');
+    }
+    for (const id of [234, 239, 249, 385, 386]) {
+      const broken = Buffer.from(data);
+      broken[slot(data, id)] ^= 1;
+      assert.equal(proof(broken).modernHistoryRecords ?? false, false, 'wrapper ' + id);
+    }
+    const pe = readPE(data),
+      wrongConsumer = Buffer.from(data);
+    assert.equal(wrongConsumer[pe.offset(0x600b1c)], 0xe8);
+    wrongConsumer.writeInt32LE(0x6b27d0 - 0x600b21, pe.offset(0x600b1c) + 1);
+    assert.equal(proof(wrongConsumer).modernHistoryRecords ?? false, false);
+    const abi = deriveRuntimeNativeABI({
+      engineVersion: '2.6.1.76',
+      executableSha256: 'd9'.repeat(32),
+      anchors: extractRuntimeNativeAnchors(data),
+    });
+    assert.equal(abi.scene.legacyHistoryRecords, false);
+  },
+);
+
+test(
+  'configured SCRIPT replacement needs its live singleton, producer, ordered map and byte algorithm',
+  {
+    skip: !process.env.CATSYSTEM2_EXPANDED_SOUND_FIXTURE,
+  },
+  async () => {
+    const data = await readFile(process.env.CATSYSTEM2_EXPANDED_SOUND_FIXTURE);
+    assert.equal(proof(data).scriptReplacements, true);
+    for (const [va, before, after] of [
+      [0x69b842, 0x58, 0x5c],
+      [0x64ecb8, 0x66, 0x90],
+      [0x562ca3, 0x95, 0x94],
+      [0x6a5efc, 0x84, 0x85],
+      [0x829ff8, 0x72, 0x73],
+      [0x82a030, 0x53, 0x73],
+      [0x82a010, 0x66, 0x46],
+      [0x82a04c, 0x72, 0x52],
+    ]) {
+      const broken = proof(field(data, va, before, after));
+      assert.equal(broken.scriptReplacements ?? false, false, va.toString(16));
+      assert.equal(broken.headerCGLists, true);
+      assert.equal(broken.modernHistoryRecords, true);
+    }
+    const pe = readPE(data),
+      wrongOwner = Buffer.from(data),
+      wrongLoader = Buffer.from(data),
+      wrapper = slot(data, 1002),
+      marker = Buffer.alloc(4);
+    marker.writeUInt32LE(0xa71b20);
+    const ownerAt = wrongOwner.indexOf(marker, wrapper);
+    assert.ok(ownerAt >= wrapper && ownerAt < wrapper + 59);
+    wrongOwner.writeUInt32LE(0xa6fb70, ownerAt);
+    assert.equal(proof(wrongOwner).scriptReplacements ?? false, false);
+    assert.equal(wrongLoader[pe.offset(0x69aaaa)], 0xe8);
+    wrongLoader.writeInt32LE(0x6a4ff0 - 0x69aaaf, pe.offset(0x69aaaa) + 1);
+    assert.equal(proof(wrongLoader).scriptReplacements ?? false, false);
+    const abi = deriveRuntimeNativeABI({
+      engineVersion: '2.6.1.76',
+      executableSha256: 'eb'.repeat(32),
+      anchors: extractRuntimeNativeAnchors(data),
+    });
+    assert.equal(abi.tables.main.entries[1002].name, 'script.replaceConfigured');
+    assert.equal(abi.tables.main.entries[1002].signature.resultWritten, false);
+    assert.equal(abi.tables.main.entries[1002].signature.argumentWords, 2);
+    assert.equal(abi.tables.main.entries[999].status, 'unknown');
+  },
+);
+
+test(
+  'scene checkpoint slots require coherent selectors, producer/consumer headers and bank codecs',
+  { skip: !expandedSoundFixture },
+  async () => {
+    const data = await readFile(expandedSoundFixture);
+    assert.equal(proof(data).sceneCheckpoints, true);
+    for (const id of [991, 992, 994]) {
+      const broken = Buffer.from(data);
+      broken[slot(data, id)] ^= 1;
+      assert.equal(proof(broken).sceneCheckpoints ?? false, false, 'wrapper ' + id);
+    }
+    for (const [va, before, after] of [
+      [0x577be8, 20, 24],
+      [0x577bf5, 0xd0, 0xd1],
+      [0x577d30, 20, 24],
+      [0x577d6e, 8, 4],
+      [0x6b7700, 8, 4],
+      [0x577e85, 0x7c, 0x7e],
+      [0x829e6c, 0x6c, 0x67],
+      [0x829eb0, 0x47, 0x67],
+      [0x8e29d8, 0x6c, 0x67],
+    ]) {
+      const broken = proof(field(data, va, before, after));
+      assert.equal(broken.sceneCheckpoints ?? false, false, va.toString(16));
+      assert.equal(broken.scriptReplacements, true, 'independent replacement proof stays intact');
+    }
+    const pe = readPE(data),
+      wrongOwner = Buffer.from(data),
+      wrongAppend = Buffer.from(data);
+    assert.equal(wrongOwner.readUInt32LE(pe.offset(0x69c278)), 0xa71b24);
+    wrongOwner.writeUInt32LE(0xa71b28, pe.offset(0x69c278));
+    assert.equal(proof(wrongOwner).sceneCheckpoints ?? false, false);
+    assert.equal(wrongAppend[pe.offset(0x5fcc73)], 0xe8);
+    wrongAppend.writeInt32LE(0x577c60 - 0x5fcc78, pe.offset(0x5fcc73) + 1);
+    assert.equal(proof(wrongAppend).sceneCheckpoints ?? false, false);
+    const abi = deriveRuntimeNativeABI({
+      engineVersion: readEngineVersion(data),
+      executableSha256: 'ec'.repeat(32),
+      anchors: extractRuntimeNativeAnchors(data),
+    });
+    for (const [id, name, words, written] of [
+      [991, 'scene.appendCheckpoint', 3, false],
+      [992, 'scene.restoreCheckpoint', 4, true],
+      [994, 'scene.pruneCheckpoints', 3, false],
+    ]) {
+      assert.equal(abi.tables.main.entries[id].name, name);
+      assert.equal(abi.tables.main.entries[id].signature.argumentWords, words);
+      assert.equal(abi.tables.main.entries[id].signature.resultWritten, written);
+    }
+    assert.equal(abi.tables.main.entries[993].name, 'scene.copyPath');
+  },
+);
+
+test(
+  'canonical display history and scene path slots prove their own modern extra layouts',
+  { skip: !expandedSoundFixture },
+  async () => {
+    const data = await readFile(expandedSoundFixture);
+    assert.equal(proof(data).canonicalHistory, true);
+    assert.equal(proof(data).canonicalScenePaths, true);
+    for (const id of [977, 978, 980]) {
+      const broken = Buffer.from(data);
+      broken[slot(data, id)] ^= 1;
+      assert.equal(proof(broken).canonicalHistory ?? false, false, 'history wrapper ' + id);
+      assert.equal(proof(broken).canonicalScenePaths, true);
+    }
+    for (const id of [979, 981, 982, 993]) {
+      const broken = Buffer.from(data);
+      broken[slot(data, id)] ^= 1;
+      assert.equal(proof(broken).canonicalScenePaths ?? false, false, 'path wrapper ' + id);
+      assert.equal(proof(broken).canonicalHistory, true);
+    }
+    for (const [va, before, after, capability] of [
+      [0x6b4077, 28, 24, 'canonicalHistory'],
+      [0x6fa5ff, 16, 12, 'canonicalHistory'],
+      [0x6b3561, 56, 48, 'canonicalScenePaths'],
+      [0x6b3219, 0, 1, 'canonicalScenePaths'],
+      [0x6b30a8, 0x34, 0x30, 'canonicalScenePaths'],
+      [0x6fa671, 8, 12, 'canonicalScenePaths'],
+      [0x5fc58d, 255, 0, 'canonicalScenePaths'],
+    ])
+      assert.equal(proof(field(data, va, before, after))[capability] ?? false, false);
+    const abi = deriveRuntimeNativeABI({
+      engineVersion: readEngineVersion(data),
+      executableSha256: 'ed'.repeat(32),
+      anchors: extractRuntimeNativeAnchors(data),
+    });
+    for (const [id, name] of [
+      [977, 'displayLog.appendPath'],
+      [978, 'scene.setPathExtra'],
+      [979, 'scene.pathExtra'],
+      [980, 'scene.messageCount'],
+      [981, 'scene.copyExtra'],
+      [982, 'scene.lastPathIndex'],
+      [993, 'scene.copyPath'],
+    ])
+      assert.equal(abi.tables.main.entries[id].name, name);
+    assert.equal(abi.scene.behavior.messageCountTypeSideEffects, true);
+    assert.equal(abi.tables.main.entries[976].status, 'unknown');
+    assert.equal(abi.tables.main.entries[990].status, 'unknown');
+  },
+);
+
+test(
+  'sound filename identities require both exact getters, recursive lookup and the same XML-owned records',
+  { skip: !expandedSoundFixture },
+  async () => {
+    const data = await readFile(expandedSoundFixture);
+    assert.equal(proof(data).soundFilenameIdentities, true);
+    for (const id of [1000, 1001]) {
+      const broken = Buffer.from(data);
+      broken[slot(data, id)] ^= 1;
+      assert.equal(proof(broken).soundFilenameIdentities ?? false, false, 'wrapper ' + id);
+    }
+    for (const [va, before, after] of [
+      [0x69fdcf, 0x9c, 0x98], // sameid consumer
+      [0x69fe90, 0x30, 0x34], // id consumer
+      [0x69fdca, 0xf6, 0xff], // sameid miss must produce zero
+      [0x69fe8b, 0xff, 0], // id miss must produce -1
+      [0x6a119b, 0x9c, 0x98], // sameid producer
+      [0x6a0a73, 0x30, 0x34], // id producer
+      [0x829500, 0x73, 0x78], // XML sameid tag
+      [0x8294a8, 0x69, 0x78], // XML id tag
+      [0x6a05f7, 0x70, 0x74], // loader must append to the queried vector
+      [0x527a89, 0x20, 0x24], // load gate's actual singleton
+      [0x64e660, 0x56, 0x57], // complete signed/hex integer parser
+    ]) {
+      const broken = proof(field(data, va, before, after));
+      assert.equal(broken.soundFilenameIdentities ?? false, false, va.toString(16));
+      assert.equal(broken.soundQuerySlots.length, 26, 'independent existing queries remain proved');
+    }
+    const wrongLookup = Buffer.from(data),
+      at = readPE(data).offset(0x69fdc0);
+    assert.equal(wrongLookup[at], 0xe8);
+    wrongLookup.writeInt32LE(0x6a2b60 - 0x69fdc5, at + 1);
+    assert.equal(proof(wrongLookup).soundFilenameIdentities ?? false, false);
+    const wrongProducer = Buffer.from(data),
+      producerCall = readPE(data).offset(0x6a05ea);
+    wrongProducer.writeInt32LE(0x6a1550 - 0x6a05ef, producerCall + 1);
+    assert.equal(proof(wrongProducer).soundFilenameIdentities ?? false, false);
+    const wrongXMLLookup = Buffer.from(data),
+      xmlCall = readPE(data).offset(0x6a9ff5);
+    assert.equal(wrongXMLLookup[xmlCall], 0xe8);
+    assert.equal(0x6a9ffa + wrongXMLLookup.readInt32LE(xmlCall + 1), 0x6aaf30);
+    wrongXMLLookup.writeInt32LE(0x6aa2a0 - 0x6a9ffa, xmlCall + 1);
+    assert.equal(proof(wrongXMLLookup).soundFilenameIdentities ?? false, false);
+    // Keep every producer call coherently bound to one valid code address.
+    // The different SSO constructor has a different argument/ownership contract;
+    // code-range checks and cross-call identity alone must not grant the ability.
+    const wrongStringAssign = Buffer.from(data);
+    for (const va of [
+      0x6a0129, 0x6a01cc, 0x6a023a, 0x6a0395, 0x6a03d8, 0x6a094e, 0x6a09c8, 0x6a0a25, 0x6a0ac6,
+      0x6a0b44, 0x6a0ba1, 0x6a0c2a, 0x6a0c87, 0x6a0d28, 0x6a0da4, 0x6a0e01, 0x6a0ea5, 0x6a0f49,
+    ]) {
+      const call = readPE(data).offset(va);
+      assert.equal(wrongStringAssign[call], 0xe8);
+      assert.equal(va + 5 + wrongStringAssign.readInt32LE(call + 1), 0x5193e0);
+      wrongStringAssign.writeInt32LE(0x519250 - va - 5, call + 1);
+    }
+    assert.equal(proof(wrongStringAssign).soundFilenameIdentities ?? false, false);
+    const abi = deriveRuntimeNativeABI({
+      engineVersion: readEngineVersion(data),
+      executableSha256: 'ec'.repeat(32),
+      anchors: extractRuntimeNativeAnchors(data),
+    });
+    for (const [id, name] of [
+      [1000, 'sound.sameIdForFilename'],
+      [1001, 'sound.idForFilename'],
+    ]) {
+      assert.equal(abi.tables.main.entries[id].name, name);
+      assert.equal(abi.tables.main.entries[id].signature.argumentWords, 1);
+      assert.equal(abi.tables.main.entries[id].signature.resultWritten, true);
+    }
+    assert.equal(abi.sound.sameIdAllowsUnconfiguredSoundTree, true);
+    assert.equal(abi.tables.main.entries[999].status, 'unknown');
   },
 );

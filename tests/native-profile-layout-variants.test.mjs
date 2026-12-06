@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: MPL-2.0
+import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { readPE } from '../scripts/native-audit.mjs';
+import { NativeGlobalFile } from '../src/native/persistence.mjs';
+import assert from 'node:assert/strict';
+import { structuredTestPE } from './fixtures/structured-native-pe.mjs';
+import {
+  selectNativeProfile,
+  selectNativeCheckpointProfile,
+  verifyNativeExecutableStructure,
+  extractRuntimeNativeAnchors,
+  readEngineVersion,
+} from '../src/native/profile.mjs';
+import {
+  nativeABI,
+  nativeABIByVersion,
+  refineVerifiedNativeABI,
+  runtimeNativeABIObservation,
+  clearDynamicABIs,
+} from '../src/native/abi/index.mjs';
+import { BlobFile, GameFiles } from '../src/files.mjs';
+
+test('a registered version can contain a separately proven layout instead of inheriting its version ABI', async () => {
+  const bytes = structuredTestPE({
+    version: '2.6.1.76',
+    mainCount: 1024,
+    blockSizes: [5628, 60, 28],
+    markers: ['FreeType'],
+    slotImmediates: { 262: 281, 520: 372 },
+  });
+  assert.equal(verifyNativeExecutableStructure(bytes, nativeABIByVersion('2.6.1.76')), null);
+  const selected = await selectNativeProfile({
+    names: () => ['engine.exe'],
+    require: async () => bytes,
+  });
+  assert.match(selected.profile, /^dynamic-engine-2\.6\.1\.76-/);
+  assert.equal(selected.executable.abiObservation.route, 'dynamic');
+  assert.equal(nativeABI(selected.profile).engineVersion, '2.6.1.76');
+  assert.deepEqual(nativeABI(selected.profile).configuration.blockSizes, [5628, 60, 28, 12]);
+  assert.equal(nativeABI(selected.profile).tables.main.count, 1024);
+  const broken = bytes.slice();
+  broken.fill(0, 0xc00, 0xc00 + 1024 * 4);
+  await assert.rejects(
+    selectNativeProfile({ names: () => ['engine.exe'], require: async () => broken }),
+    /unreviewed/,
+  );
+});
+
+test('ordinary profile admission consumes the selected layer rather than sibling base engines', async () => {
+  const original = structuredTestPE({ mainCount: 1009 });
+  const translated = original.slice();
+  translated[translated.length - 1] = 1;
+  const file = (bytes) => new BlobFile(new Blob([bytes]));
+  const input = new Map([
+    ['main.kcs', file(Uint8Array.of(1))],
+    ['engine.exe', file(original)],
+    ['second.exe', file(original)],
+    ['.retrom/patches/chs/translated.exe', file(translated)],
+  ]);
+  const base = new GameFiles(input, { enginePath: 'engine.exe' });
+  await base.open();
+  assert.equal((await selectNativeProfile(base)).executable.name, 'engine.exe');
+  const patched = new GameFiles(input, {
+    enginePath: 'engine.exe',
+    overlayRoots: ['.retrom/patches/chs'],
+  });
+  await patched.open();
+  const selected = await selectNativeProfile(patched);
+  assert.equal(selected.executable.name, 'translated.exe');
+  assert.deepEqual(selected.executable.bytes, translated);
+});
+
+test('verified ABI refinement changes only proved growth and preserves every existing semantic field', () => {
+  const base = nativeABI('amakano2-engine-2.6.1.90'),
+    bytes = structuredTestPE({
+      version: base.engineVersion,
+      mainCount: 1076,
+      blockSizes: base.configuration.blockSizes.slice(0, 3),
+      utf8Marker: base.capabilities.utf8Text,
+      scriptNotify570: base.messages.scriptNotifications?.[570] ?? 437,
+    }),
+    structure = verifyNativeExecutableStructure(bytes, base),
+    anchors = extractRuntimeNativeAnchors(bytes);
+  assert.ok(structure);
+  assert.equal(
+    anchors.wrapperEvidence.globalFileGrowthBytes,
+    undefined,
+    'structural metadata alone is not a semantic growth proof',
+  );
+  const facts = { executableSha256: 'e9'.repeat(32), structure, anchors };
+  assert.equal(refineVerifiedNativeABI(base, facts), base);
+  const proved = {
+      ...anchors,
+      wrapperEvidence: { ...anchors.wrapperEvidence, globalFileGrowthBytes: 0x80000 },
+    },
+    refined = refineVerifiedNativeABI(base, { ...facts, anchors: proved });
+  assert.match(refined.profile, /^dynamic-engine-/);
+  assert.equal(refined.globalFile.growthBytes, 0x80000);
+  assert.equal(base.globalFile.growthBytes, 0x10000, 'the registered contract stays immutable');
+  assert.equal(refined.tables, base.tables, 'the already verified tables are retained directly');
+  const before = structuredClone(base),
+    after = structuredClone(refined);
+  for (const key of ['profile', 'executableSha256']) {
+    delete before[key];
+    delete after[key];
+  }
+  after.globalFile.growthBytes = before.globalFile.growthBytes;
+  assert.deepEqual(after, before);
+  assert.equal(runtimeNativeABIObservation(refined.profile).templateProfile, base.profile);
+  const file = new NativeGlobalFile(0, refined.globalFile.growthBytes);
+  file.write(1, new Uint8Array(600000));
+  assert.equal(file.used, 600008);
+  assert.equal(file.capacity, 0x100000);
+  assert.throws(
+    () => new NativeGlobalFile(0, base.globalFile.growthBytes).write(1, new Uint8Array(600000)),
+    /capacity growth/,
+  );
+  assert.equal(
+    refineVerifiedNativeABI(base, {
+      ...facts,
+      executableSha256: 'ea'.repeat(32),
+      anchors: proved,
+      structure: { ...structure, mainCount: base.tables.main.count + 1 },
+    }),
+    base,
+  );
+});
+
+test(
+  'actual growth helpers require the live wrapper, bucket shifts, both increments and copy offsets',
+  {
+    skip: !process.env.CATSYSTEM2_GLOBAL_FILE_FIXTURE,
+  },
+  async () => {
+    const data = await readFile(process.env.CATSYSTEM2_GLOBAL_FILE_FIXTURE),
+      base = nativeABIByVersion(readEngineVersion(data)),
+      game = { names: () => ['engine.exe'], require: async () => data },
+      expected = extractRuntimeNativeAnchors(data).wrapperEvidence.globalFileGrowthBytes;
+    assert.equal(expected, 0x80000);
+    assert.ok(verifyNativeExecutableStructure(data, base));
+    const selected = await selectNativeProfile(game),
+      refined = nativeABI(selected.profile);
+    assert.equal(refined.globalFile.growthBytes, 0x80000);
+    assert.equal(selected.executable.abiObservation.route, 'structural');
+    assert.equal(selected.executable.abiObservation.templateProfile, base.profile);
+    const clean = (abi) => {
+      const copy = structuredClone(abi);
+      delete copy.profile;
+      delete copy.executableSha256;
+      copy.globalFile.growthBytes = base.globalFile.growthBytes;
+      return copy;
+    };
+    assert.deepEqual(
+      clean(refined),
+      clean(base),
+      'all tables, messages and existing abilities are identical',
+    );
+    assert.equal((await selectNativeProfile(game, base.profile)).profile, selected.profile);
+    const state = { configuration: { profile: selected.profile }, nativeModule: selected.module };
+    clearDynamicABIs();
+    assert.equal((await selectNativeCheckpointProfile(game, state)).profile, selected.profile);
+    assert.equal(
+      (await selectNativeCheckpointProfile(game, state, base.profile)).profile,
+      selected.profile,
+    );
+    const pe = readPE(data),
+      mutate = (va, before, after) => {
+        const copy = Buffer.from(data),
+          at = pe.offset(va);
+        assert.equal(copy[at], before);
+        copy[at] = after;
+        return copy;
+      };
+    for (const [va, before, after] of [
+      [0x59ca60, 0x56, 0x57],
+      [0x6ea284, 8, 4],
+      [0x6eaec3, 19, 16],
+      [0x6eaedb, 8, 1],
+      [0x6eaf06, 8, 1],
+      [0x6eaeed, 4, 8],
+      [0x6eaf1d, 8, 4],
+    ])
+      assert.equal(
+        extractRuntimeNativeAnchors(mutate(va, before, after)).wrapperEvidence
+          .globalFileGrowthBytes,
+        undefined,
+        va.toString(16),
+      );
+    const wrongCallee = Buffer.from(data),
+      at = pe.offset(0x6ea297);
+    assert.equal(wrongCallee[at], 0xe8);
+    wrongCallee.writeInt32LE(0x6ea270 - 0x6ea29c, at + 1);
+    assert.equal(
+      extractRuntimeNativeAnchors(wrongCallee).wrapperEvidence.globalFileGrowthBytes,
+      undefined,
+    );
+    const changed = Buffer.concat([data, Buffer.of(1)]);
+    await assert.rejects(
+      () =>
+        selectNativeCheckpointProfile(
+          {
+            names: () => ['engine.exe'],
+            require: async () => changed,
+          },
+          state,
+        ),
+      /current native profile/,
+    );
+  },
+);

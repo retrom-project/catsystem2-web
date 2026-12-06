@@ -13,6 +13,7 @@ import type { CanvasTextGlyphs } from '../src/render/native-text.mjs';
 import type {
   FrameSource,
   NarrowEncoding,
+  SceneTextEncoding,
   NativeExecutableBytes,
   NativeModuleMetadata,
   SceneWorkerPool,
@@ -78,6 +79,7 @@ export interface NativeConfigurationOptions {
   fontAvailability?: unknown;
   displayModes?: unknown;
   narrowEncoding?: NarrowEncoding;
+  textCharacterMap?: Uint16Array;
 }
 
 export interface ParticlesOptions {
@@ -135,6 +137,8 @@ export interface NativeWorldOptions {
   particleRegistry?: unknown;
   frameSource?: FrameSource | null;
   narrowEncoding?: NarrowEncoding;
+  sceneTextEncoding?: SceneTextEncoding;
+  textCharacterMap?: Uint16Array;
 }
 
 export interface NativeWorldGraphics {

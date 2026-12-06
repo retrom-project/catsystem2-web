@@ -15,7 +15,7 @@ import { CanvasTextGlyphs } from '../render/native-text.mjs';
 import { MOTION_ABI, setMotionVector } from '../motion/abi.mjs';
 import { nativeReply } from '../kcs.mjs';
 import { nativeEngineWord, NATIVE_UNWRITTEN_WORD } from './engine-message.mjs';
-import { nativeDataMapped, decodeNarrowBytes } from './data-text.mjs';
+import { nativeDataMapped, decodeNarrowBytes, copyDisplayTextSpans } from './data-text.mjs';
 import { installNativeLegacyText } from './text-legacy.mjs';
 import { installNativeDisplayLogs } from './text-log.mjs';
 const copyTextFrame = NativeTextWriter.prototype.frame;
@@ -226,7 +226,7 @@ export class NativeTextTask {
     const bytes = this.readBytes(memory, address);
     return this.mode === 'utf8'
       ? new TextDecoder('utf-8').decode(bytes)
-      : decodeNarrowBytes(bytes, this.world.narrowEncoding);
+      : decodeNarrowBytes(bytes, this.world.narrowEncoding, this.world.textCharacterMap);
   }
   readBytes(memory, address) {
     const bytes = [];
@@ -422,14 +422,11 @@ export class NativeTextTask {
             : this.text.vram;
         setMotionVector(this.graph.textureTransform, MOTION_ABI.pos, [...position, 0]);
         this.sync();
-      } else if (this.mode === 'utf8') {
-        await writer.clear();
-        if (this.text.source) await writer.appendSource(this.text.source);
-      } else if (resourceMessages.cp932ReconfigureRetainsPageMarkers) {
+      } else if (this.mode === 'utf8' || resourceMessages.cp932ReconfigureRetainsPageMarkers) {
         await writer.clear();
         for (const event of this.text.sourceEvents) {
           if (event.kind === 'mark') await writer.mark();
-          else await writer.appendEncoded(event.bytes);
+          else await writer.appendEncoded(event.bytes, event.displaySpans);
         }
       }
       await this.output();
@@ -454,8 +451,13 @@ export class NativeTextTask {
       case 3: {
         if (!memory) throw new Error('Native text append requires sender memory');
         const bytes = this.readBytes(memory, l).slice();
-        this.text.sourceEvents.push({ kind: 'append', bytes });
-        const text = await writer.appendEncoded(bytes);
+        const displaySpans = copyDisplayTextSpans(context.displaySpans ?? [], bytes.length);
+        this.text.sourceEvents.push({
+          kind: 'append',
+          bytes,
+          ...(displaySpans.length ? { displaySpans } : {}),
+        });
+        const text = await writer.appendEncoded(bytes, displaySpans);
         if (this.mode === 'utf8') this.text.source += text;
         return reply;
       }
@@ -740,19 +742,28 @@ export class NativeNVTextTask extends NativeTextTask {
       case 3:
         {
           const bytes = this.readBytes(memory, l).slice();
-          this.text.sourceEvents.push({ kind: 'append', bytes });
-          await writer.appendEncoded(bytes);
+          const displaySpans = copyDisplayTextSpans(context.displaySpans ?? [], bytes.length);
+          this.text.sourceEvents.push({
+            kind: 'append',
+            bytes,
+            ...(displaySpans.length ? { displaySpans } : {}),
+          });
+          await writer.appendEncoded(bytes, displaySpans);
         }
         this.text.done = false;
         return 0;
-      case 4:
+      case 4: {
+        const bytes = this.readBytes(memory, l).slice(),
+          displaySpans = copyDisplayTextSpans(context.displaySpans ?? [], bytes.length);
         this.text.sourceEvents.push({
           kind: 'secondary',
-          bytes: this.readBytes(memory, l).slice(),
+          bytes,
+          ...(displaySpans.length ? { displaySpans } : {}),
         });
-        await writer.appendSecondaryEncoded(this.text.sourceEvents.at(-1).bytes);
+        await writer.appendSecondaryEncoded(bytes, displaySpans);
         this.text.done = false;
         return 0;
+      }
       case 5:
         this.text.sourceEvents = [];
         await writer.clear();

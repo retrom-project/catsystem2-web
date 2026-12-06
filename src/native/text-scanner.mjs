@@ -1,9 +1,33 @@
 // SPDX-License-Identifier: MPL-2.0
-import { nativeDataPair, narrowPairPolicy, narrowPunctuation } from './data-text.mjs';
+import {
+  nativeDataPair,
+  narrowPairPolicy,
+  narrowPunctuation,
+  decodeNarrowUnit,
+  copyDisplayTextSpans,
+} from './data-text.mjs';
 import { nativeUTF16 } from './utf8-codec.mjs';
 import { parseNativeIntegerPrefix } from './standard.mjs';
 
-export function nativeTextUnits(bytes, utf8 = false, pairs = 'standard') {
+export function nativeTextUnits(bytes, utf8 = false, pairs = 'standard', displaySpans = []) {
+  const spans = copyDisplayTextSpans(displaySpans, bytes.length);
+  if (spans.length) {
+    const out = [];
+    let at = 0;
+    for (const span of spans) {
+      out.push(...nativeTextUnits(bytes.subarray(at, span.offset), utf8, pairs));
+      out.push(
+        ...nativeTextUnits(
+          bytes.subarray(span.offset, span.offset + span.length),
+          false,
+          'standard',
+        ).map((code) => (code > 127 && code !== 65535 ? 0x10000 | code : code)),
+      );
+      at = span.offset + span.length;
+    }
+    out.push(...nativeTextUnits(bytes.subarray(at), utf8, pairs));
+    return out;
+  }
   if (utf8) {
     const text = nativeUTF16(bytes);
     return Array.from({ length: text.length }, (_, i) => text.charCodeAt(i));
@@ -82,6 +106,11 @@ export function scanNativeText(
     return result;
   };
   const emit = (code, mode = 0, x = 0, y = 0, unicode = Number(utf8)) => {
+    const sourceCode = code > 65535 && code <= 0x1ffff ? code & 65535 : undefined;
+    if (sourceCode !== undefined) {
+      code = decodeNarrowUnit(sourceCode, 'cp932').charCodeAt(0);
+      unicode = 1;
+    }
     const style = mode >= 0 && mode <= 2;
     const revealTime =
       !style || mode === 2 || rate === null ? 0 : Math.floor((Math.imul(wait, rate) >>> 0) / 10);
@@ -106,6 +135,7 @@ export function scanNativeText(
       group: !style ? 0 : mode === 0 ? -1 : group,
       depth,
       revealTime,
+      ...(sourceCode !== undefined ? { sourceCode } : {}),
     });
   };
   function escape(mode) {

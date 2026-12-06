@@ -401,6 +401,25 @@ owned bytes and fresh restoration are covered without an EXE constructor.
 The FES task's separate message19 conditional-default refresh over saved
 resource-entry types remains an independent phase-7 consumer gap.
 
+Font face records keep their native CP932 encoding independently from the
+selected scene display encoding. `fontcom get/default` and the string-valued
+`getconf` producer retain that provenance alongside the existing string-bank
+bytes. Bank aliases, the whole-row expansion, macro emission and text arguments
+carry byte spans to STRING/NVSTRING display only. Unchanged SCRIPT slices keep
+their spans; newly emitted replacement bytes use the object's declared text
+encoding. Localized FES literals keep that same declared encoding, without
+content detection. Layout font operands, VM strings and resource names still
+consume their original bytes. STRING8 can therefore display a native CP932 font
+name beside UTF8 text, and a GBK or custom Big5 World can display the same name
+without applying its scene codec or character map to those tagged glyphs.
+
+The current internal World checkpoint keeps these bank, FES source and parser
+spans, including text reconfiguration replay. Original GAME_SAVE string records
+are unchanged and contain only native bytes; importing them clears display
+provenance, which the ordinary font/configuration producers establish again.
+The display metadata is local to its owning World and adds no ABI message,
+resource format or runtime option.
+
 FES NV construction and full reset copy the current Settings proportional DWORD
 into both existing embedded text configurations. The field remains in those
 canonical configuration bytes and is copied without Boolean normalization.
@@ -1261,6 +1280,16 @@ targets, messages 335/337 and fresh continuation ownership. A separate bare case
 checks the CP932 String versus raw/UTF8 source boundary. These checks do not
 close dynamic ordinary-name lookup or the broader native lifecycle gaps.
 
+An initialized Core can have no loaded source and therefore an empty label
+dictionary. Native notification of that Core is a label miss: it returns the
+unwritten result without creating or invoking a label handler. With no browser
+runtime for that Core, there is no runtime continuation to synchronize. The native
+receiver still performs its surrounding housekeeping. This includes optional RS
+receiver reset/hide commands. Sender memory and
+label bytes are still validated, and a task without an initialized Core remains
+an error. The authored regression covers the empty case before and after a fresh
+World restore, invalid label memory and the closed Core boundary.
+
 ## Common-command numeric operands
 
 The normal common-command argument provider reads its existing byte getter once
@@ -1358,6 +1387,15 @@ Other early global/common routes, whole-row grammar, remaining common bindings,
 conditional/skip control flow and unproven native overflow domains remain
 separate work. The four VM tables, ABI registration/signature statuses and
 unknown-slot gates do not change.
+
+A normal working row whose first token is exactly two backslashes follows this
+existing object/common lookup and whole-row miss. It is neither a variable
+reference nor a comment marker. Both original frame/event dispatchers use the
+complete working row on a common-table miss; the JavaScript assignment shortcut
+must not send this token to the independent bare expression parser. Authored
+World regressions retain the real button objects and verify that the row does
+not change them and that later assignments execute. Other early assignment
+forms and the bare parser keep their existing contracts.
 
 ## Script message identity
 

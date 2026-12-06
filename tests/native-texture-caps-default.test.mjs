@@ -373,9 +373,12 @@ test('Game normal PLANE clamps texture pages and preserves owned caps through a 
     for (const [prototype, method] of [
       [FESInstance.prototype, 'execute'],
       [FESInstance.prototype, 'expandMacros'],
+      [FESInstance.prototype, 'expandDisplayMacros'],
       [FESCoordinator.prototype, 'initialize'],
       [NativeStringBank.prototype, 'expandBytes'],
+      [NativeStringBank.prototype, 'expandDisplayBytes'],
       [NativeScriptReplacements.prototype, 'apply'],
+      [NativeScriptReplacements.prototype, 'applyDisplay'],
     ]) {
       const original = prototype[method];
       t.mock.method(prototype, method, function (...args) {
@@ -538,9 +541,12 @@ test('SDK normal PLANE clamps texture pages and preserves owned caps through a f
     for (const [prototype, method] of [
       [FESInstance.prototype, 'execute'],
       [FESInstance.prototype, 'expandMacros'],
+      [FESInstance.prototype, 'expandDisplayMacros'],
       [FESCoordinator.prototype, 'initialize'],
       [NativeStringBank.prototype, 'expandBytes'],
+      [NativeStringBank.prototype, 'expandDisplayBytes'],
       [NativeScriptReplacements.prototype, 'apply'],
+      [NativeScriptReplacements.prototype, 'applyDisplay'],
     ]) {
       const original = prototype[method];
       t.mock.method(prototype, method, function (...args) {

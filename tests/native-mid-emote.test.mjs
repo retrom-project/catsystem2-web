@@ -11,6 +11,7 @@ import { nativeFESCommonHeadsForExecutable } from '../src/native/profile.mjs';
 import { NativeSceneData } from '../src/native/scene-data.mjs';
 import { NativeSoundConfiguration } from '../src/native/sound-config.mjs';
 import { parseXML } from '../src/xml.mjs';
+import { encodeDisplayLog } from '../src/native/text-log.mjs';
 
 const bytes = (text) => new TextEncoder().encode(text);
 
@@ -362,5 +363,526 @@ test('unproved structural executables retain the previous common binding despite
     nativeFESCommonHeadsForExecutable(profile, null),
     before,
     'explicit reviewed profile stays a valid authored contract',
+  );
+});
+
+test('independent expanded sound evidence uses canonical query identities and preserves all unproved slots', () => {
+  const soundQuerySlots = Array.from({ length: 26 }, (_, i) => 938 + i);
+  const evidence = {
+    ...proved,
+    driver: false,
+    mainSlots: [],
+    soundQueries: false,
+    soundKeyQueries: [],
+    soundQuerySlots,
+  };
+  const abi = derive(evidence),
+    baseline = derive({ ...evidence, soundQuerySlots: [] }),
+    canonical = nativeABI('nekopara-vol3-engine-2.6.1.76');
+  for (const id of soundQuerySlots) {
+    assert.equal(
+      abi.tables.main.entries[id].name,
+      canonical.tables.main.entries[id].name,
+      `slot ${id}`,
+    );
+    assert.equal(abi.tables.main.entries[id].canonicalID ?? id, id);
+    assert.deepEqual(
+      abi.tables.main.entries[id].signature,
+      canonical.tables.main.entries[id].signature,
+    );
+  }
+  for (const id of [933, 964, 965, 968, 970])
+    assert.deepEqual(abi.tables.main.entries[id], baseline.tables.main.entries[id]);
+  assert.equal(baseline.tables.main.entries[938].status, 'unknown');
+  assert.equal(abi.plugins.emoteDriver, null);
+});
+
+test('proved CGL header layouts reach Main458 while an unproved reader retains its exact width', async (t) => {
+  const supported = derive({ ...proved, driver: false, headerCGLists: true }),
+    guarded = derive(null);
+  assert.deepEqual(supported.gallery.listVariantWidth, [64, 256]);
+  assert.equal(guarded.gallery.listVariantWidth, 64);
+  const list = (width, filename) => {
+    const prefix = width === 256 ? 4 : 0,
+      bytes = new Uint8Array(prefix + 12 + 72 + width),
+      view = new DataView(bytes.buffer),
+      encoder = new TextEncoder();
+    if (prefix) view.setUint32(0, 0x004c4743, true);
+    view.setUint32(prefix + 8, 1, true);
+    bytes.set(encoder.encode('Opening'), prefix + 16);
+    view.setUint32(prefix + 12 + 68, 1, true);
+    bytes.set(encoder.encode(filename), prefix + 12 + 72);
+    return bytes;
+  };
+  const wideName = 'image_' + 'x'.repeat(90) + ',0',
+    files = { 'wide.dat': list(256, wideName), 'legacy.dat': list(64, 'image,0') },
+    wideWorld = await dataWorld(supported.profile, files),
+    oldWorld = await dataWorld(guarded.profile, files);
+  t.after(async () => {
+    await wideWorld.close({ flushFiles: false });
+    await oldWorld.close({ flushFiles: false });
+  });
+  const load = async (world, name, handle) => {
+    world.main.machine.writeString(name, 64);
+    return world.runtime.native('main', 458, [handle, 64], world.main.machine, world.main);
+  };
+  const create = async (world) =>
+    (await world.runtime.native('main', 419, [], world.main.machine, world.main)).value;
+  const wide = await create(wideWorld),
+    old = await create(oldWorld);
+  assert.equal((await load(wideWorld, 'wide.dat', wide)).control, 2);
+  assert.equal(
+    wideWorld.runtime.handles.get(wide, 'cg-registration').list.groups[0].variants[0],
+    wideName,
+  );
+  await load(wideWorld, 'legacy.dat', wide);
+  assert.equal(wideWorld.runtime.handles.get(wide, 'cg-registration').list.variantWidth, 64);
+  await assert.rejects(
+    () => load(oldWorld, 'wide.dat', old),
+    /variant width 256 does not match 64/,
+  );
+  await load(oldWorld, 'legacy.dat', old);
+  assert.equal(oldWorld.runtime.handles.get(old, 'cg-registration').list.variantWidth, 64);
+});
+
+test('proved history transfers preserve modern header/strings/extra through real persistence calls and cold restoration', async (t) => {
+  const supported = derive({
+      ...proved,
+      driver: false,
+      history: false,
+      modernHistoryRecords: true,
+    }),
+    guarded = derive(null);
+  assert.equal(supported.scene.legacyHistoryRecords, false);
+  assert.equal(guarded.scene.legacyHistoryRecords, true);
+  const files = { 'idle.kcs': kcsProgram([[59]]) },
+    world = await dataWorld(supported.profile, files),
+    oldWorld = await dataWorld(guarded.profile, files);
+  let fresh;
+  t.after(async () => {
+    await world.close({ flushFiles: false });
+    await oldWorld.close({ flushFiles: false });
+    await fresh?.close({ flushFiles: false });
+  });
+  const writer = await world.spawnScript('idle.kcs', {
+      parent: world.main.id,
+      initialExecute: false,
+    }),
+    reader = await world.spawnScript('idle.kcs', { parent: world.main.id, initialExecute: false }),
+    source = world.runtime.sceneData(writer, true),
+    destination = world.runtime.sceneData(reader, true),
+    m = world.main.machine,
+    call = (id, args) => world.runtime.native('main', id, args, m, world.main),
+    file = (await call(238, [0x80000001])).value;
+  source.history.markSeen('main', 9);
+  source.history.appendPath('main', 7);
+  source.history.setString(0, 1, 2, Uint8Array.of(65, 66));
+  source.history.path[0].extra = Uint8Array.of(1, 2, 3);
+  const sourceID = world.nativeTaskID(writer.id),
+    destinationID = world.nativeTaskID(reader.id);
+  assert.deepEqual(await call(239, [file, 10, sourceID, 0, 0]), { control: 1, value: 1 });
+  assert.deepEqual(await call(239, [file, 11, sourceID, 1, 1]), { control: 1, value: 1 });
+  const css = world.runtime.handles.get(file, 'global-file'),
+    seen = css.read(10),
+    path = css.read(11);
+  assert.equal(seen.length, 52);
+  assert.equal(path.length, 4 + 48 + 72 + 3);
+  assert.deepEqual([...seen.subarray(0, 4)], [0, 0, 0, 0]);
+  assert.deepEqual(await call(249, [file, 10, destinationID, 0]), { control: 1, value: 1 });
+  assert.deepEqual(await call(249, [file, 11, destinationID, 1]), { control: 1, value: 1 });
+  assert.deepEqual(destination.history.encode('seen', true), seen);
+  assert.deepEqual(destination.history.encode('path', true), path);
+  await call(219, []);
+  assert.deepEqual(await call(234, [sourceID]), { control: 1, value: 1 });
+  assert.deepEqual(world.runtime.sceneData(world.main).history.encode('seen', true), seen);
+  assert.deepEqual(world.runtime.sceneData(world.main).history.encode('path', true), path);
+  const sourceHandle = world.runtime.handles.add('scene-data', source),
+    destinationHandle = world.runtime.handles.add('scene-data', destination);
+  assert.deepEqual(await call(385, [file, 12, sourceHandle, 1, 1]), { control: 1, value: 1 });
+  assert.deepEqual(await call(386, [file, 12, destinationHandle, 1]), { control: 1, value: 1 });
+  css.write(13, seen.subarray(0, 51));
+  await assert.rejects(async () => call(249, [file, 13, destinationID, 0]), /range/);
+  const legacy = source.history.encode('seen', false, true);
+  css.write(14, legacy);
+  await call(249, [file, 14, destinationID, 0]);
+  assert.equal(destination.history.seenValue('main'), 9);
+  fresh = await dataWorld(supported.profile, files, { initialize: false });
+  await fresh.restore(structuredClone(world.snapshot()));
+  const freshReader = fresh.runtime.scheduler.tasks.get(reader.id),
+    freshMain = fresh.main;
+  assert.deepEqual(
+    await fresh.runtime.native(
+      'main',
+      249,
+      [file, 11, fresh.nativeTaskID(reader.id), 1],
+      freshMain.machine,
+      freshMain,
+    ),
+    { control: 1, value: 1 },
+  );
+  assert.deepEqual(fresh.runtime.sceneData(freshReader).history.encode('path', true), path);
+  const oldReader = await oldWorld.spawnScript('idle.kcs', {
+      parent: oldWorld.main.id,
+      initialExecute: false,
+    }),
+    oldData = oldWorld.runtime.sceneData(oldReader, true),
+    oldMain = oldWorld.main,
+    oldCall = (id, args) => oldWorld.runtime.native('main', id, args, oldMain.machine, oldMain),
+    oldFile = (await oldCall(238, [0x80000001])).value;
+  oldWorld.runtime.handles.get(oldFile, 'global-file').write(10, seen);
+  await assert.rejects(
+    async () => oldCall(249, [oldFile, 10, oldWorld.nativeTaskID(oldReader.id), 0]),
+    /range 40\+648 exceeds 52/,
+  );
+  assert.deepEqual(oldData.history.seen, []);
+});
+
+test('proved Main1002 executes configured byte replacements through a real VM and keeps other builds protected', async (t) => {
+  const make = (enabled) =>
+      deriveRuntimeNativeABI({
+        engineVersion: '2.6.9.117',
+        executableSha256: (++sequence).toString(16).padStart(8, '0') + '0'.repeat(56),
+        anchors: {
+          ...anchors,
+          mainCount: 1024,
+          midEmote: { ...proved, driver: false, scriptReplacements: enabled },
+        },
+      }),
+    abi = make(true),
+    guarded = make(false),
+    startup = parseXML(
+      '<SCRIPT><replace>' +
+        '<r00><find>b</find><rep>c</rep></r00>' +
+        '<r01><find>a</find><rep>b</rep></r01><r02><find>a</find><rep>wrong</rep></r02>' +
+        '<r03><find>x</find></r03><r04><find>c</find><rep>d</rep></r04>' +
+        '</replace></SCRIPT>',
+    ),
+    sentinel = 0x76543210,
+    program = kcsProgram(
+      [[37, sentinel], [37, 512], [37, 256], [43, 1002, 8], [59]],
+      [[256, 'aba']],
+    ),
+    files = { 'replacement.kcs': program },
+    world = await dataWorld(abi.profile, files, { startup }),
+    unproved = await dataWorld(guarded.profile, files, { startup });
+  let fresh;
+  t.after(async () => {
+    await world.close({ flushFiles: false });
+    await unproved.close({ flushFiles: false });
+    await fresh?.close({ flushFiles: false });
+  });
+  assert.equal(guarded.tables.main.entries[1002].status, 'unknown');
+  const run = async (target) => {
+    const task = await target.spawnScript('replacement.kcs', {
+      parent: target.main.id,
+      initialExecute: false,
+    });
+    task.machine.bytes(512, 6).fill(0xa5);
+    await target.runtime.scheduler.execute(task);
+    assert.equal(task.machine.pop(), sentinel, 'void control2 leaves the prior result word intact');
+    assert.equal(task.machine.string(512), 'ccc');
+    assert.deepEqual([...task.machine.bytes(512, 6)], [99, 99, 99, 0, 0, 0xa5]);
+    task.machine.writeString('aba', 256);
+    assert.deepEqual(await target.runtime.native('main', 1002, [256, 256], task.machine, task), {
+      control: 2,
+    });
+    assert.equal(
+      task.machine.string(256),
+      'ccc',
+      'source/destination alias preserves the source snapshot',
+    );
+  };
+  await run(world);
+  fresh = await dataWorld(abi.profile, files, { startup, initialize: false });
+  await fresh.restore(structuredClone(world.snapshot()));
+  await run(fresh);
+  const unknown = await unproved.spawnScript('replacement.kcs', {
+    parent: unproved.main.id,
+    initialExecute: false,
+  });
+  await assert.rejects(() => unproved.runtime.scheduler.execute(unknown), /Unsupported.*0x3ea/);
+});
+
+test('proved scene checkpoints retain selected banks, byte-sized chains and cold World ownership', async (t) => {
+  const makeABI = (enabled) =>
+      deriveRuntimeNativeABI({
+        engineVersion: '2.6.9.117',
+        executableSha256: (++sequence).toString(16).padStart(8, '0') + '0'.repeat(56),
+        anchors: {
+          ...anchors,
+          mainCount: 1024,
+          midEmote: { ...proved, driver: false, sceneCheckpoints: enabled },
+        },
+      }),
+    abi = makeABI(true),
+    guarded = makeABI(false),
+    files = {
+      'localstr.xml': bytes(
+        `<?xml version="1.0" encoding="${abi.xmlEncoding}"?><document><localstr>4,9</localstr></document>`,
+      ),
+    },
+    makeWorld = async (profile, initialize = false) => {
+      const world = await dataWorld(profile, files, { initialize });
+      world.configuration.variableRanges.local.fill(0);
+      world.configuration.variableRanges.local.set([2, 2]);
+      return world;
+    },
+    world = await makeWorld(abi.profile),
+    unproved = await makeWorld(guarded.profile);
+  let fresh;
+  t.after(async () => {
+    await world.close({ flushFiles: false });
+    await unproved.close({ flushFiles: false });
+    await fresh?.close({ flushFiles: false });
+  });
+  for (const target of [world, unproved]) await target.initialize('case.kcs');
+  const task = world.main,
+    machine = task.machine,
+    call = (id, args = []) => world.runtime.native('main', id, args, machine, task);
+  await call(209, [64]);
+  const scene = (await call(323)).value,
+    data = world.runtime.handles.get(scene, 'scene-data'),
+    variables = world.runtime.variableBank(task, false),
+    strings = world.runtime.stringBank(task, false);
+  machine.writeString('localstr.xml', 64);
+  data.history.appendPath('first', 11);
+  variables.set(2, 123);
+  variables.set(3, 456);
+  variables.set(5, 789);
+  strings.setBytes(4, Uint8Array.of(0x81, 0xff));
+  strings.set(9, 'selected');
+  strings.set(99, 'outside');
+  assert.deepEqual(await call(991, [scene, 10, 64]), { control: 2 });
+  const initial = data.history.path[0].extra.slice(),
+    initialHeader = new DataView(initial.buffer);
+  assert.equal(initialHeader.getUint32(0, true), 0);
+  assert.equal(initialHeader.getUint32(8, true), 16, 'two [id,value] records use byte units');
+  assert.equal(initialHeader.getUint32(16, true), 10);
+  variables.set(2, 888);
+  strings.set(4, 'newer');
+  assert.deepEqual(await call(991, [scene, 30, 64]), { control: 2 });
+  const chained = data.history.path[0].extra,
+    header = new DataView(chained.buffer);
+  assert.equal(header.getUint32(0, true), header.getUint32(4, true));
+  assert.deepEqual(chained.subarray(header.getUint32(0, true)), initial);
+  fresh = await makeWorld(abi.profile);
+  await fresh.restore(structuredClone(world.snapshot()));
+  const ft = fresh.main,
+    fm = ft.machine,
+    invoke = (id, args) => fresh.runtime.native('main', id, args, fm, ft),
+    fb = fresh.runtime.variableBank(ft, false),
+    fs = fresh.runtime.stringBank(ft, false);
+  fb.set(2, 0);
+  fb.set(3, 0);
+  fb.set(5, 999);
+  fs.set(4, 'mutated');
+  fs.set(99, 'retained');
+  fm.store(1024, 0);
+  fm.store(1028, 15);
+  assert.deepEqual(await invoke(992, [scene, 1024, 1028, 64]), { control: 1, value: 1 });
+  assert.deepEqual([fm.load(1024), fm.load(1028)], [0, 10]);
+  assert.deepEqual([fb.get(2), fb.get(3), fb.get(5)], [123, 456, 999]);
+  assert.deepEqual(fs.getBytes(4), Uint8Array.of(0x81, 0xff));
+  assert.equal(fs.get(9), 'selected');
+  assert.equal(fs.get(99), 'retained');
+  assert.equal(variables.get(2), 888, 'fresh World restoration owns its banks');
+  assert.deepEqual(await invoke(994, [scene, 0, 30]), { control: 2 });
+  const history = fresh.runtime.handles.get(scene, 'scene-data').history;
+  assert.deepEqual(history.path[0].extra, initial, 'prune retains only the older checkpoint');
+  const broken = new Uint8Array(20);
+  new DataView(broken.buffer).setUint32(0, 1000, true);
+  new DataView(broken.buffer).setUint32(16, 100, true);
+  history.path[0].extra = broken;
+  fm.store(1028, 0);
+  await assert.rejects(() => invoke(992, [scene, 1024, 1028, 64]), /crosses its allocation/);
+  for (const id of [991, 992, 994]) {
+    assert.equal(guarded.tables.main.entries[id].status, 'unknown');
+    await assert.rejects(
+      async () =>
+        unproved.runtime.native('main', id, [0, 0, 0, 0], unproved.main.machine, unproved.main),
+      /Unsupported/,
+    );
+  }
+});
+
+test('proved canonical log and scene paths preserve raw transfers, metadata copy and cold ownership', async (t) => {
+  const makeABI = (enabled) =>
+      deriveRuntimeNativeABI({
+        engineVersion: '2.6.9.117',
+        executableSha256: (++sequence).toString(16).padStart(8, '0') + '0'.repeat(56),
+        anchors: {
+          ...anchors,
+          mainCount: 1024,
+          midEmote: {
+            ...proved,
+            driver: false,
+            canonicalHistory: enabled,
+            canonicalScenePaths: enabled,
+          },
+        },
+      }),
+    abi = makeABI(true),
+    guarded = makeABI(false),
+    world = await dataWorld(abi.profile),
+    unproved = await dataWorld(guarded.profile);
+  let fresh;
+  t.after(async () => {
+    await world.close({ flushFiles: false });
+    await unproved.close({ flushFiles: false });
+    await fresh?.close({ flushFiles: false });
+  });
+  const task = world.main,
+    m = task.machine,
+    call = (id, args = []) => world.runtime.native('main', id, args, m, task),
+    log = (await call(696)).value,
+    source = (await call(323)).value,
+    destination = (await call(323)).value,
+    original = world.runtime.handles.get(source, 'scene-data'),
+    copied = world.runtime.handles.get(destination, 'scene-data');
+  m.writeString('first', 64);
+  m.writeString('speaker', 128);
+  m.writeString('message', 256);
+  assert.deepEqual(await call(977, [log, 64, 10, 128, 256, 3, 1, 7]), { control: 2 });
+  const model = world.runtime.handles.get(log, 'display-log');
+  assert.equal(model.blocks.length, 1);
+  const encodedLog = encodeDisplayLog(model),
+    logHeader = new DataView(encodedLog.buffer);
+  assert.equal(logHeader.getUint32(8, true) - logHeader.getUint32(4, true), 4 + 28);
+  assert.deepEqual(model.blocks[0].slice(0, 3), [7, 0, 10]);
+  original.history.appendPath('first', 10);
+  original.history.markSeen('first', 10);
+  assert.deepEqual(await call(982, [source]), { control: 1, value: 0 });
+  const file = (await call(238, [0xabc])).value,
+    payload = world.runtime.handles.get(file, 'global-file');
+  payload.write(13, Uint8Array.of(1, 2, 3, 4));
+  assert.deepEqual(await call(978, [source, file]), { control: 2 });
+  const readback = (await call(979, [source, 0])).value,
+    bytesBack = world.runtime.handles.get(readback, 'global-file');
+  assert.deepEqual(bytesBack.raw(), payload.raw());
+  assert.equal(bytesBack.growthBytes, abi.globalFile.growthBytes);
+  bytesBack.write(13, Uint8Array.of(9));
+  assert.deepEqual(payload.read(13), Uint8Array.of(1, 2, 3, 4));
+  copied.history.appendPath('old', 2);
+  assert.deepEqual(await call(993, [destination, source]), { control: 2 });
+  assert.deepEqual(
+    copied.history.path.map(({ scene, value }) => [scene, value]),
+    [['first', 10]],
+  );
+  assert.equal(copied.history.path[0].extra, null, 'metadata copying does not borrow extra data');
+  assert.deepEqual(await call(981, [destination, source]), { control: 2 });
+  assert.deepEqual(copied.history.path[0].extra, original.history.path[0].extra);
+  copied.history.path[0].extra[0] ^= 255;
+  assert.notEqual(copied.history.path[0].extra[0], original.history.path[0].extra[0]);
+  assert.deepEqual(await call(980, [source]), { control: 1, value: 0 });
+  fresh = await dataWorld(abi.profile, {}, { initialize: false });
+  await fresh.restore(structuredClone(world.snapshot()));
+  const ft = fresh.main,
+    invoke = (id, args) => fresh.runtime.native('main', id, args, ft.machine, ft);
+  assert.deepEqual(await invoke(982, [source]), { control: 1, value: 0 });
+  const coldRead = (await invoke(979, [source, 0])).value;
+  assert.deepEqual(fresh.runtime.handles.get(coldRead, 'global-file').raw(), payload.raw());
+  assert.deepEqual(await invoke(993, [source, source]), { control: 2 });
+  assert.deepEqual(await invoke(982, [source]), { control: 1, value: 0xffffffff });
+  assert.equal(original.history.path.length, 1, 'cold self-copy cannot mutate the source World');
+  for (const id of [977, 978, 979, 980, 981, 982, 993]) {
+    assert.equal(guarded.tables.main.entries[id].status, 'unknown');
+    await assert.rejects(
+      async () => unproved.runtime.native('main', id, [0, 0], unproved.main.machine, unproved.main),
+      /Unsupported/,
+    );
+  }
+});
+
+test('proved sound filename identities keep recursive prefix order, defaults and cold sound ownership', async (t) => {
+  const makeABI = (enabled) =>
+      deriveRuntimeNativeABI({
+        engineVersion: '2.6.9.117',
+        executableSha256: (++sequence).toString(16).padStart(8, '0') + '0'.repeat(56),
+        anchors: {
+          ...anchors,
+          mainCount: 1024,
+          midEmote: { ...proved, driver: false, soundFilenameIdentities: enabled },
+        },
+      }),
+    abi = makeABI(true),
+    guarded = makeABI(false),
+    queries = ['VOICE_01.ogg', 'C_line.ogg', '表_line.ogg', 'U_line.ogg', 'missing.ogg'],
+    files = {
+      'identities.kcs': kcsProgram(
+        queries
+          .flatMap((_, i) =>
+            [1000, 1001].flatMap((id, j) => [
+              [37, 512 + i * 64],
+              [43, id, 4],
+              [38, 80 + (i * 2 + j) * 4],
+            ]),
+          )
+          .concat([[59]]),
+        queries.map((query, i) => [512 + i * 64, query]),
+      ),
+    },
+    sound = new NativeSoundConfiguration({
+      profile: abi.profile,
+      document: parseXML(
+        '<document><PART><voice><id>4</id><sameid>9</sameid><head>VOICE_</head>' +
+          '<part><child><id>2</id><sameid>15</sameid><head>C_</head></child>' +
+          '<mb><id>6</id><sameid>-7</sameid><head>表_</head></mb>' +
+          '<unset><head>U_</head></unset></part></voice>' +
+          '<later><id>99</id><sameid>99</sameid><head>VOICE_</head></later>' +
+          '</PART></document>',
+      ),
+    }),
+    before = sound.snapshot(),
+    world = await dataWorld(abi.profile, files, { soundConfiguration: sound }),
+    empty = await dataWorld(abi.profile),
+    unproved = await dataWorld(guarded.profile);
+  let fresh;
+  t.after(async () => {
+    await world.close({ flushFiles: false });
+    await empty.close({ flushFiles: false });
+    await unproved.close({ flushFiles: false });
+    await fresh?.close({ flushFiles: false });
+  });
+  const run = async (target) => {
+    const task = await target.spawnScript('identities.kcs', {
+      parent: target.main.id,
+      initialExecute: false,
+    });
+    await target.runtime.scheduler.execute(task);
+    assert.deepEqual(
+      Array.from({ length: 10 }, (_, i) => task.machine.load(80 + i * 4)),
+      [9, 4, 15, 2, -7 >>> 0, 6, 0, 0xffffffff, 0, 0xffffffff],
+    );
+    for (const id of [1000, 1001])
+      assert.equal(
+        target.runtime.abiObservations.snapshot().records.find((r) => r.id === id).evidence
+          .midEmoteContract.group,
+        'soundFilenameIdentities',
+      );
+  };
+  await run(world);
+  assert.deepEqual(sound.snapshot(), before);
+  fresh = await dataWorld(abi.profile, files, { initialize: false });
+  await fresh.restore(structuredClone(world.snapshot()));
+  await run(fresh);
+  for (const [id, value] of [
+    [1000, 0],
+    [1001, 0xffffffff],
+  ]) {
+    empty.main.machine.writeString('VOICE_01.ogg', 64);
+    assert.deepEqual(await empty.runtime.native('main', id, [64], empty.main.machine, empty.main), {
+      control: 1,
+      value,
+    });
+    assert.equal(guarded.tables.main.entries[id].status, 'unknown');
+    await assert.rejects(
+      async () => unproved.runtime.native('main', id, [64], unproved.main.machine, unproved.main),
+      /Unsupported/,
+    );
+  }
+  empty.soundConfiguration.filename = 'missing.xml';
+  await assert.rejects(
+    async () => empty.runtime.native('main', 1000, [64], empty.main.machine, empty.main),
+    /not initialized by a parsed document/,
   );
 });

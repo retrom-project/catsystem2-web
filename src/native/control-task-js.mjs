@@ -755,22 +755,11 @@ export class JSControlTask {
       });
       if (message === undefined) return this.base.message(words, context);
     }
-    if (this.legacyScroll && !explicitScrollTransport) {
-      if (id >= 353) return this.base.message(words, context);
-      if ((id >= 341 && id <= 346) || id === 61 || id === 62)
-        message = canonicalMessage(this.world.profile, this.kind, id);
-    }
-    if (this.legacyScroll2 && !explicitScrollTransport) {
-      const first = mapABIMessage(this.world.profile, 'control', 'raw', 368, this.kind);
-      const last = mapABIMessage(this.world.profile, 'control', 'raw', 376, this.kind);
-      if (id > last) return this.base.message(words, context);
-      if ((id >= first && id <= last) || id === 61 || id === 62)
-        message = canonicalMessage(this.world.profile, this.kind, id);
-    }
-    if (this.rawSlider) {
-      if (id >= 356) return this.base.message(words, context);
-      if ((id >= 347 && id <= 355) || id === 61 || id === 62)
-        message = canonicalMessage(this.world.profile, this.kind, id);
+    if (this.rawSlider || (!explicitScrollTransport && (this.legacyScroll || this.legacyScroll2))) {
+      message = mapABIMessage(this.world.profile, 'control', 'canonical', id, this.kind, {
+        required: false,
+      });
+      if (message === undefined) return this.base.message(words, context);
     }
     context.nativeUnhandled = false;
     const state = this.model.state;

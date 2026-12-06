@@ -49,6 +49,7 @@ export function nativeTextFontPublication(owner, parser, config) {
           profile: parser.profile,
           utf8: parser.utf8,
           narrowEncoding: parser.narrowEncoding,
+          textCharacterMap: parser.textCharacterMap,
           config: bytes,
         },
         [new Int32Array(22)],
@@ -126,12 +127,19 @@ export function loadNativeFreeType(version) {
   return pending.get(filename);
 }
 export class NativeTextFonts {
-  constructor(source, world, profile, narrowEncoding = world?.narrowEncoding ?? 'cp932') {
+  constructor(
+    source,
+    world,
+    profile,
+    narrowEncoding = world?.narrowEncoding ?? 'cp932',
+    textCharacterMap = world?.textCharacterMap,
+  ) {
     Object.assign(this, {
       source,
       world,
       profile,
       narrowEncoding: normalizeNarrowEncoding(narrowEncoding),
+      textCharacterMap,
     });
     this.fonts = new Map();
     this.glyphs = new Map();
@@ -150,6 +158,7 @@ export class NativeTextFonts {
       profile,
       mode,
       narrowEncoding: this.narrowEncoding,
+      textCharacterMap: this.textCharacterMap,
       glyphs: this,
     });
     parser.config = config;
@@ -193,9 +202,13 @@ export class NativeTextFonts {
   glyph(font, character) {
     return this.source.glyph(font, character);
   }
-  code(code) {
-    if (nativeABI(this.profile).text.freeTypeCharacterEncoding !== 'cp932') return code & 65535;
-    return decodeNarrowUnit(code, this.narrowEncoding).charCodeAt(0) || 0;
+  code(code, unicode = false) {
+    if (
+      unicode ||
+      (!this.textCharacterMap && nativeABI(this.profile).text.freeTypeCharacterEncoding !== 'cp932')
+    )
+      return code & 65535;
+    return decodeNarrowUnit(code, this.narrowEncoding, this.textCharacterMap).charCodeAt(0) || 0;
   }
   advance(font, code) {
     const f = this.fonts.get(font.face || 'default.ttf');
@@ -204,7 +217,7 @@ export class NativeTextFonts {
       call = module._cs2_font_advance,
       face = f.face,
       size = Math.abs(font.height),
-      unicode = this.code(code),
+      unicode = this.code(code, font.unicode),
       descriptor = Object.getOwnPropertyDescriptor(module, '_cs2_font_advance'),
       glyph = Object.getOwnPropertyDescriptor(module, '_cs2_font_glyph'),
       verified = verifiedAdvance.get(module);
@@ -237,7 +250,7 @@ export class NativeTextFonts {
     return value;
   }
   glyphNative(font, code) {
-    const key = JSON.stringify([font.face, font.height, code]);
+    const key = JSON.stringify([font.face, font.height, code, Boolean(font.unicode)]);
     if (this.glyphs.has(key)) return this.glyphs.get(key);
     const f = this.fonts.get(font.face || 'default.ttf'),
       m = this.module;
@@ -245,7 +258,7 @@ export class NativeTextFonts {
     if (f?.face) {
       const out = m._malloc(32);
       try {
-        if (m._cs2_font_glyph(f.face, Math.abs(font.height), this.code(code), out)) {
+        if (m._cs2_font_glyph(f.face, Math.abs(font.height), this.code(code, font.unicode), out)) {
           const [width, height, originX, originY, advanceX, pointer, pitch, pixelMode] =
               m.HEAP32.slice(out >>> 2, (out >>> 2) + 8),
             alpha = new Uint8Array(width * height);

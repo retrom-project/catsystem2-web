@@ -3,13 +3,26 @@
 import { Binary, decodeText, boundedCount } from './binary.mjs';
 import { sourceIdentity } from './identity.mjs';
 import { parseNativeXML, findNativeXML } from './native/xml.mjs';
-import { decodeNarrowBytes, detectShortNarrowEncoding } from './native/data-text.mjs';
+import {
+  decodeNarrowBytes,
+  detectShortNarrowEncoding,
+  readTextCharacterMap,
+} from './native/data-text.mjs';
 import { parseNativeInteger } from './native/standard.mjs';
 import { NativeResources } from './native/resources.mjs';
 import { NativeResourceSearch, nativeUpdatePriority } from './native/resource-search.mjs';
 import { StartupBlowfish } from './native/startup-blowfish.mjs';
 import { readNativeStartupVCode2 } from './native/startup-resources.mjs';
 import { NativeMT19937 } from './ppi/random.mjs';
+import {
+  reservedResourcePath,
+  resourceOverlayRoots,
+  resourceEnginePath,
+  resourceOverlayFont,
+  resourceOverlayCodepage,
+  selectedResourceLayers,
+  resourceOverlayLooseHit,
+} from './resource-overlays.mjs';
 /** @typedef {import('../types/files.d.ts').RangeReadCallback} RangeReadCallback */
 /** @typedef {import('../types/files.d.ts').ReadableFile} ReadableFile */
 /** @typedef {import('../types/files.d.ts').FileHit} FileHit */
@@ -88,9 +101,10 @@ function declaredXMLEncoding(bytes) {
 /**
  * @param {Uint8Array} startup
  * @param {NarrowEncoding | null} [narrowEncoding]
+ * @param {Uint16Array} [textCharacterMap]
  * @returns {string}
  */
-function decodeStartupTitle(startup, narrowEncoding = null) {
+function decodeStartupTitle(startup, narrowEncoding = null, textCharacterMap) {
   const titleBytes = extractXMLTagBytes(startup, 'title');
   if (!titleBytes || !titleBytes.length) return '';
   const xmlEncoding = declaredXMLEncoding(startup);
@@ -111,7 +125,7 @@ function decodeStartupTitle(startup, narrowEncoding = null) {
     narrowEncoding && narrowEncoding !== 'cp932'
       ? narrowEncoding
       : detectShortNarrowEncoding(titleBytes);
-  return decodeNarrowBytes(titleBytes, encoding);
+  return decodeNarrowBytes(titleBytes, encoding, textCharacterMap);
 }
 
 /**
@@ -546,7 +560,21 @@ export class GameFiles {
    * @param {ReadonlyMap<string, ReadableFile>} files
    * @param {GameFilesOptions} [options]
    */
-  constructor(files, { identity, convertedMovie } = {}) {
+  constructor(
+    files,
+    { identity, convertedMovie, overlayRoots, overlayFontPath, textCodepagePath, enginePath } = {},
+  ) {
+    this.overlayRoots = resourceOverlayRoots(overlayRoots);
+    this.enginePath = resourceEnginePath(enginePath);
+    this.overlayFont = resourceOverlayFont(overlayFontPath, this.overlayRoots);
+    this.overlayFontName = this.overlayFont?.name;
+    this.textCodepage = resourceOverlayCodepage(textCodepagePath, this.overlayRoots);
+    /** @type {Uint16Array | undefined} */
+    this.textCharacterMap = undefined;
+    /** @type {GameFiles[]} */
+    this.overlayGames = [];
+    /** @type {Set<ReadableFile>} */
+    this.activeOverlayFiles = new Set();
     /** @type {string | undefined} */
     this.identity = undefined;
     /** @type {Promise<string> | undefined} */
@@ -649,16 +677,28 @@ export class GameFiles {
     return game;
   }
   async open() {
+    await this.#open(false);
+  }
+  /**
+   * @param {boolean} resourceLayer
+   * @param {(() => Promise<Uint8Array | null>) | undefined} [parentVCode2]
+   * @param {Uint8Array | null} [inheritedStartup]
+   */
+  async #open(resourceLayer, parentVCode2, inheritedStartup = null) {
     /** @param {string} path */
     const isPatchPath = (path) => /(^|\/)patch\//i.test(path);
     /** @param {string} path */
     const pathDepth = (path) => resourcePath(path).split('/').length - 1;
-    const entries = resolveGameRootEntries([...this.input]).sort(
-      ([a], [b]) =>
-        Number(isPatchPath(a)) - Number(isPatchPath(b)) ||
-        pathDepth(a) - pathDepth(b) ||
-        a.toLowerCase().localeCompare(b.toLowerCase()),
-    );
+    const rooted = resolveGameRootEntries([...this.input]),
+      layers = selectedResourceLayers(rooted, this.overlayRoots);
+    const entries = rooted
+      .filter(([path]) => !reservedResourcePath(path))
+      .sort(
+        ([a], [b]) =>
+          Number(isPatchPath(a)) - Number(isPatchPath(b)) ||
+          pathDepth(a) - pathDepth(b) ||
+          a.toLowerCase().localeCompare(b.toLowerCase()),
+      );
     // FWP is installer input, even when its bytes happen to form a valid KIF.
     // Retain names only for diagnostics; never open or index its payload.
     this.installationMediaPaths = entries
@@ -707,7 +747,17 @@ export class GameFiles {
       resolvedVCode2Promise = (async () => {
         /** @type {Uint8Array | null} */
         let fallbackCode = null;
-        for (const [path, file] of ordered) {
+        const preferred = layers.flat().filter(([path]) => /\.exe$/i.test(path));
+        const selectedEngine = this.enginePath && resourcePath(this.enginePath),
+          baseExecutables = selectedEngine
+            ? [...ordered].sort(
+                ([a], [b]) =>
+                  Number(resourcePath(b) === selectedEngine) -
+                  Number(resourcePath(a) === selectedEngine),
+              )
+            : ordered;
+        const executables = preferred.length ? [...preferred, ...baseExecutables] : baseExecutables;
+        for (const [path, file] of executables) {
           if (!/\.exe$/i.test(path)) continue;
           try {
             const exeBytes = await file.read(0, file.size);
@@ -732,7 +782,7 @@ export class GameFiles {
             // Non-CatSystem2 or malformed helper executables do not supply V_CODE2.
           }
         }
-        return fallbackCode;
+        return fallbackCode ?? (parentVCode2 ? await parentVCode2() : null);
       })();
       return resolvedVCode2Promise;
     };
@@ -895,7 +945,7 @@ export class GameFiles {
           }
       }
     }
-    if (!this.archives.length && !this.index.has('main.kcs')) {
+    if (!resourceLayer && !layers.length && !this.archives.length && !this.index.has('main.kcs')) {
       const media = this.installationMediaPaths[0];
       if (media) throw installationRequired(media.replace(/\.fwp$/i, ''), media);
       throw new Error('No CatSystem2 archives or scripts found');
@@ -903,7 +953,33 @@ export class GameFiles {
     const overrides = [...nativeArchives.values()]
       .filter((archive) => nativeUpdatePriority(archive.name) !== null)
       .sort((a, b) => (nativeUpdatePriority(b.name) ?? 0) - (nativeUpdatePriority(a.name) ?? 0));
-    this.applyStartup(await this.read('startup.xml'), {
+    const startup = (await this.read('startup.xml')) ?? inheritedStartup;
+    for (const layer of layers) {
+      for (const [, file] of layer) this.activeOverlayFiles.add(file);
+      const game = new GameFiles(new Map(layer.map(([path, file]) => [`patch/${path}`, file])));
+      await game.#open(true, resolveVCode2, startup);
+      if (game.nativeSearch)
+        game.nativeSearch.overrides = [...game.nativeSearch.archives.values()].sort(
+          (a, b) => (nativeUpdatePriority(b.name) ?? -1) - (nativeUpdatePriority(a.name) ?? -1),
+        );
+      this.overlayGames.push(game);
+    }
+    if (this.textCodepage) {
+      const { layer, name } = this.textCodepage,
+        hit = resourceOverlayLooseHit(this.overlayGames[layer], name);
+      if (!hit || hit.size !== 131072)
+        throw new Error('Selected text codepage is missing or has an invalid size');
+      this.textCharacterMap = readTextCharacterMap(await hit.file.read(hit.offset, hit.size));
+    }
+    if (
+      this.enginePath &&
+      !this.index.has(resourcePath(this.enginePath)) &&
+      !this.qualifiedIndex.has(resourcePath(this.enginePath))
+    )
+      throw new Error('Selected base executable is not mounted');
+    if (this.overlayFont && !this.overlayFontFile())
+      throw new Error('Selected overlay font is not mounted');
+    this.applyStartup((await this.read('startup.xml')) ?? startup, {
       archives: nativeArchives,
       loose: nativeLoose,
       directories,
@@ -1021,7 +1097,7 @@ export class GameFiles {
   /** @param {NarrowEncoding | null} narrowEncoding */
   applyStartupTitleEncoding(narrowEncoding) {
     if (!this.startupBytes) return;
-    const decoded = decodeStartupTitle(this.startupBytes, narrowEncoding);
+    const decoded = decodeStartupTitle(this.startupBytes, narrowEncoding, this.textCharacterMap);
     if (decoded) this.title = decoded;
   }
   /**
@@ -1031,11 +1107,26 @@ export class GameFiles {
   has(name) {
     return !!this.lookup(name);
   }
+  /** @returns {FileHit | undefined} */
+  overlayFontFile() {
+    const selected = this.overlayFont;
+    return selected
+      ? resourceOverlayLooseHit(this.overlayGames[selected.layer], selected.name)
+      : undefined;
+  }
   /**
    * @param {string} name
    * @returns {FileHit | undefined}
    */
   lookup(name) {
+    for (const game of this.overlayGames) {
+      const hit = resourceOverlayLooseHit(game, name);
+      if (hit) return hit;
+    }
+    for (const game of this.overlayGames) {
+      const candidate = game.nativeCandidates(name, 2).find((entry) => entry.hit);
+      if (candidate?.hit) return candidate.hit;
+    }
     const key = resourcePath(name);
     return key.includes('/') ? this.qualifiedIndex.get(key) : this.index.get(key);
   }
@@ -1044,7 +1135,20 @@ export class GameFiles {
    * @returns {string[]}
    */
   names(extension) {
-    return [...this.index.keys()].filter((n) => n.endsWith(`.${extension}`));
+    return [
+      ...new Set([
+        ...this.overlayGames.flatMap((game) => game.names(extension)),
+        ...this.index.keys(),
+      ]),
+    ].filter((n) => n.endsWith(`.${extension}`));
+  }
+  /** @returns {string[]} */
+  nativeExecutableNames() {
+    for (const game of this.overlayGames) {
+      const names = game.names('exe');
+      if (names.length) return names;
+    }
+    return this.enginePath ? [this.enginePath] : this.names('exe');
   }
   /**
    * @param {string} name
@@ -1061,6 +1165,10 @@ export class GameFiles {
    * @returns {Promise<Uint8Array | null>}
    */
   async readLoose(name) {
+    for (const game of this.overlayGames) {
+      const hit = resourceOverlayLooseHit(game, name);
+      if (hit) return hit.file.read(hit.offset, hit.size);
+    }
     const file = this.looseIndex.get(resourcePath(name));
     return file ? file.read(0, file.size) : null;
   }
@@ -1069,6 +1177,10 @@ export class GameFiles {
    * @returns {Promise<Uint8Array | null>}
    */
   async readArchive(name) {
+    for (const game of this.overlayGames) {
+      const hit = game.nativeCandidates(name, 2).find((candidate) => candidate.hit)?.hit;
+      if (hit) return hit.file.read(hit.offset, hit.size);
+    }
     const key = resourcePath(name),
       hit = key.includes('/') ? this.archiveQualifiedIndex.get(key) : this.archiveIndex.get(key);
     return hit ? hit.file.read(hit.offset, hit.size) : null;
@@ -1082,7 +1194,14 @@ export class GameFiles {
     const path = resourcePath(name);
     if (/\.fwp(?:\/|$)/i.test(path)) return [];
     if (!this.nativeSearch) throw new Error('Native resource mounts have not been initialized');
-    return this.nativeSearch.candidates(name, mode);
+    const loose = this.overlayGames.flatMap((game) => {
+      const hit = resourceOverlayLooseHit(game, name);
+      return hit ? [{ kind: /** @type {const} */ ('loose'), path, hit }] : [];
+    });
+    const archives = this.overlayGames.flatMap((game) =>
+      game.nativeCandidates(name, 2).filter((candidate) => candidate.hit),
+    );
+    return [...loose, ...archives, ...this.nativeSearch.candidates(name, mode)];
   }
   /**
    * @param {string} name
@@ -1110,6 +1229,7 @@ export class GameFiles {
    * @returns {Uint8Array | null}
    */
   takeCachedExe(name) {
+    for (const game of this.overlayGames) if (game.lookup(name)) return game.takeCachedExe(name);
     if (!this.exeBytesCache?.size) return null;
     const key = resourcePath(name),
       bytes = this.exeBytesCache.get(key);
@@ -1118,6 +1238,7 @@ export class GameFiles {
     return bytes;
   }
   clearExeCache() {
+    for (const game of this.overlayGames) game.clearExeCache();
     this.exeBytesCache?.clear();
   }
   /**
@@ -1346,7 +1467,11 @@ export class GameFiles {
   async fingerprint() {
     if (this.identity) return this.identity;
     this.identityPromise ||= sourceIdentity(
-      [...this.input].filter(([path]) => !isInstallationMediaPath(path)),
+      [...this.input].filter(
+        ([path, file]) =>
+          !isInstallationMediaPath(path) &&
+          (!reservedResourcePath(path) || this.activeOverlayFiles.has(file)),
+      ),
     );
     this.identity = await this.identityPromise;
     return this.identity;
@@ -1431,7 +1556,8 @@ function logicalArchiveName(path) {
  * @returns {[string, ReadableFile][]}
  */
 function resolveGameRootEntries(entries) {
-  const hasRootMarkers = entries.some(([path]) => {
+  const visible = entries.filter(([path]) => !reservedResourcePath(path));
+  const hasRootMarkers = visible.some(([path]) => {
     const normalized = resourcePath(path).replace(/^patch\//i, '');
     return (
       normalized === 'startup.xml' ||
@@ -1445,7 +1571,7 @@ function resolveGameRootEntries(entries) {
   const startupDirs = new Set(),
     /** @type {Set<string>} */
     archiveDirs = new Set();
-  for (const [path] of entries) {
+  for (const [path] of visible) {
     const normalized = resourcePath(path);
     if (/^(?:patch|backup)\//i.test(normalized)) continue;
     const startupMatch =

@@ -25,6 +25,17 @@ row still retains its original loose directory. The server has 256 slots.
 Prepared patch inputs keep their logical loose/archive identities without
 altering the mounted bytes or fingerprint.
 
+`GameFiles` accepts ordered `overlayRoots` below `.retrom/patches/`, optional
+`overlayFontPath`, and an independent base `enginePath`. Inactive `.retrom`
+files never enter lookup, executable selection or the computed base identity.
+Active loose files precede all active archives, then the original search. The
+first active layer containing executable candidates supplies the engine;
+otherwise the explicit base choice is retained. Its V_CODE2 is preferred when
+opening encrypted base archives. Base archive member names keep CP932 semantics
+when the display codec changes. A validated `textCodepagePath` can supply a
+per-World data table for patched display characters; it never runs native code
+or rewrites the original archive, script or resource-name bytes.
+
 `NativeEngineFiles` first checks explicit temporary-file providers and the
 shared preload cache, then follows these candidates. A writable loose candidate
 uses the same Windows storage service as saves. It returns an original native

@@ -9,8 +9,15 @@ import { expandNativeFESSoundConfigurationToken } from '../native/fes-sound-conf
 import { encodeCP932 } from '../kcs/strings.mjs';
 import { NATIVE_FES_SAVE_COMMANDS } from '../native/save-slots.mjs';
 import { nativeABI, nativeFESCommonHead } from '../native/abi/index.mjs';
-import { nativeDataString, decodeNarrowBytes, encodeNarrowBytes } from '../native/data-text.mjs';
-import { replaceFESMacros, fesRawTail } from './source.mjs';
+import {
+  nativeDataString,
+  nativeDataKey,
+  nativeDataBytes,
+  decodeNarrowBytes,
+  encodeNarrowBytes,
+  sliceDisplayTextSpans,
+} from '../native/data-text.mjs';
+import { replaceFESMacrosDisplay, fesRawTail } from './source.mjs';
 import {
   tokenizeFESByteLine,
   fesSourceBytes,
@@ -260,9 +267,13 @@ export class FESInstance {
     return this.player.tokens ? this.player.tokens(bytes) : tokenizeFESByteLine(bytes);
   }
   expandMacros(line) {
-    return replaceFESMacros(
+    return this.expandDisplayMacros(line).bytes;
+  }
+  expandDisplayMacros(line, displaySpans = []) {
+    return replaceFESMacrosDisplay(
       line,
       this.macros,
+      displaySpans,
       this.macros.size ? this.player.host.fesMacroLiterals?.() : undefined,
     );
   }
@@ -978,14 +989,18 @@ export class FESInstance {
     if (this.runtime?.closed) throw new Error('FES runtime owner is closed');
     let bytes = fesSourceBytes(line);
     if (!execution) {
+      let displaySpans = [];
       if (this.runtime) {
-        const expanded = this.player.host.nativeFESStringBytes(bytes, this);
+        const display = this.player.host.nativeFESDisplayStringBytes?.(bytes, this),
+          expanded = display ? display.bytes : this.player.host.nativeFESStringBytes(bytes, this);
         if (!(expanded instanceof Uint8Array))
           throw new Error('FES native row service must return bytes synchronously');
         bytes = fesSourceBytes(expanded).slice();
+        displaySpans = display?.spans ?? [];
       }
-      bytes = this.expandMacros(bytes);
-      execution = { bytes, offset: 0 };
+      const expanded = this.expandDisplayMacros(bytes, displaySpans);
+      bytes = expanded.bytes;
+      execution = { bytes, offset: 0, displaySpans: expanded.spans };
     }
     line = fesByteView(bytes);
     const words = this.tokens(bytes);
@@ -998,7 +1013,7 @@ export class FESInstance {
     };
     if (/^if *\(/.test(line)) {
       const [expr, rest] = condition(line),
-        truth = this.value(expr) !== 0;
+        truth = this.value(fesViewBytes(expr)) !== 0;
       return rest
         ? truth
           ? this.execute(
@@ -1008,6 +1023,7 @@ export class FESInstance {
               {
                 bytes: execution.bytes,
                 offset: execution.offset + line.length - rest.length,
+                displaySpans: execution.displaySpans,
               },
               mode,
             )
@@ -1019,8 +1035,12 @@ export class FESInstance {
     if (head === 'else') return { pc: this.skip(lines, pc, false) };
     if (head === 'endif') return {};
     if (head === 'break') return { action: 'return' };
+    // Two backslashes are not a variable reference or a comment marker. The
+    // native head lookup owns the miss and evaluates the original working row.
+    if (this.runtime && head === '\\\\')
+      return this.executeNativeHead(words, args, bytes, execution, pc, mode);
     if (/^(?:\+\+|--)?[$\\]/.test(head)) {
-      assign(line, this);
+      assign(fesNarrowText(bytes), this);
       return {};
     }
     const profile = this.runtime?.world?.profile;
@@ -1203,14 +1223,16 @@ export class FESInstance {
       case 'strvar': {
         // SDK 4.01 select.fes uses indexed string copying, rather than printf.
         if (fesNarrowText(args[0]) === 'get') {
+          if (host.copyStringBankBytes?.(p(1), p(2))) break;
           const raw = host.stringBankBytes?.(p(2));
           if (raw instanceof Uint8Array && host.setStringBankBytes?.(p(1), raw)) break;
           this.player.strings[p(1)] = this.player.strings[p(2)] ?? '';
           break;
         }
         const narrowEncoding = host.narrowEncoding || 'cp932',
-          sourceText =
-            narrowEncoding !== 'cp932'
+          sourceText = host.textCharacterMap
+            ? nativeDataKey(this.argumentBytes(args[1]))
+            : narrowEncoding !== 'cp932'
               ? decodeNarrowBytes(nativeDataString(this.argumentBytes(args[1])), narrowEncoding)
               : this.text(args[1]);
         let i = 2;
@@ -1223,6 +1245,16 @@ export class FESInstance {
             return `${negative ? '-' : ''}${digits.padStart(Math.max(0, Number(width) - Number(negative)), '0')}`;
           return String(value).padStart(Number(width) || 0, ' ');
         });
+        if (host.textCharacterMap) {
+          const raw = nativeDataBytes(formatted);
+          if (!host.setStringBankBytes?.(p(0), raw))
+            this.player.strings[p(0)] = decodeNarrowBytes(
+              raw,
+              narrowEncoding,
+              host.textCharacterMap,
+            );
+          break;
+        }
         if (
           narrowEncoding !== 'cp932' &&
           host.setStringBankBytes?.(p(0), encodeNarrowBytes(formatted, narrowEncoding))
@@ -1447,8 +1479,8 @@ export class FESInstance {
           text = (token) => {
             const raw = this.argumentBytes(token);
             const decoded =
-              narrowEncoding !== 'cp932'
-                ? decodeNarrowBytes(raw, narrowEncoding)
+              narrowEncoding !== 'cp932' || host.textCharacterMap
+                ? decodeNarrowBytes(raw, narrowEncoding, host.textCharacterMap)
                 : nativeArgumentDecoder.decode(raw);
             return decoded.split('\0', 1)[0].replace(/\\_/g, ' ').replace(/\\n/g, '\n');
           };
@@ -1577,7 +1609,11 @@ export class FESInstance {
             if (raw instanceof Uint8Array)
               return {
                 raw,
-                text: decodeNarrowBytes(nativeDataString(raw), narrowEncoding),
+                text: decodeNarrowBytes(
+                  nativeDataString(raw),
+                  narrowEncoding,
+                  host.textCharacterMap,
+                ),
               };
             return { raw: null, text: String(this.player.strings[idx] ?? '') };
           },
@@ -1597,7 +1633,7 @@ export class FESInstance {
               const nextBytes =
                 nextText === defaultEntry.text && defaultEntry.raw
                   ? defaultEntry.raw
-                  : encodeNarrowBytes(nextText, narrowEncoding);
+                  : encodeNarrowBytes(nextText, narrowEncoding, host.textCharacterMap);
               if (!host.setStringBankBytes?.(textIndex, nextBytes))
                 this.player.strings[textIndex] = nextText;
               if (resultIndex !== -1) this.setGlobal(resultIndex >>> 0, 1);
@@ -1804,6 +1840,7 @@ export class FESInstance {
             commandBytes: bytes,
             index,
             rawTail: fesRawTail(bytes, 2),
+            rawTailDisplaySpans: this.displayTailSpans(bytes, execution),
           }),
         );
         if (results.some((result) => result && typeof result.then === 'function')) {
@@ -1847,6 +1884,7 @@ export class FESInstance {
         ...source,
         commandBytes: bytes,
         rawTail: fesRawTail(bytes, 2),
+        rawTailDisplaySpans: this.displayTailSpans(bytes, execution),
       }),
     );
     return { action: 'flush' };
@@ -1878,5 +1916,19 @@ export class FESInstance {
         throw new Error('FES SCRIPT replacement must return bytes synchronously');
     }
     return bytes;
+  }
+  displayTailSpans(bytes, execution) {
+    const start = bytes.length - fesRawTail(bytes, 2).length;
+    return sliceDisplayTextSpans(
+      execution.displaySpans ?? [],
+      execution.offset + start,
+      execution.offset + bytes.length,
+    );
+  }
+  argumentDisplayBytes(a, sourceSpans = []) {
+    const read = this.player.host.nativeFESDisplayArgumentBytes;
+    return typeof read === 'function'
+      ? read(a, sourceSpans, this)
+      : { bytes: this.argumentBytes(a), spans: sourceSpans };
   }
 }

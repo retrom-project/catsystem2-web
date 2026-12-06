@@ -123,7 +123,10 @@ export class NativeSaveSlots {
     const bytes = await this.world.storage.read(name);
     if (!bytes) return null;
     try {
-      return await NativeGlobalFile.fromFile(bytes);
+      return await NativeGlobalFile.fromFile(
+        bytes,
+        nativeABI(this.world.profile).globalFile?.growthBytes,
+      );
     } catch {
       return null;
     }

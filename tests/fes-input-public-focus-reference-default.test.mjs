@@ -193,9 +193,12 @@ for (const profile of profiles) {
       for (const [prototype, method] of [
         [FESInstance.prototype, 'execute'],
         [FESInstance.prototype, 'expandMacros'],
+        [FESInstance.prototype, 'expandDisplayMacros'],
         [FESCoordinator.prototype, 'initialize'],
         [NativeStringBank.prototype, 'expandBytes'],
+        [NativeStringBank.prototype, 'expandDisplayBytes'],
         [NativeScriptReplacements.prototype, 'apply'],
+        [NativeScriptReplacements.prototype, 'applyDisplay'],
         [FESPlayer.prototype, 'random'],
         [ParticleRandom.prototype, 'rand'],
         [ParticleRandom.prototype, 'frand'],

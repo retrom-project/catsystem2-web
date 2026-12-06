@@ -112,3 +112,34 @@ for (const profile of profiles) {
     }
   });
 }
+
+for (const profile of profiles) {
+  test(`a non-variable backslash head uses the native whole-row miss: ${profile}`, async () => {
+    const source = ascii(String.raw`#DEFINE
+BUTTON btn_page[2]
+BUTTON btn_quick
+#START
+wait 1
+break
+#SHOW
+\100 = 0
+\\ btn_page[\100] setid 1
+\\ if (\100==1) btn_quick setid 1
+\101 = 17
+break
+`);
+    const world = await defaultFESWorld(profile, {
+      'case.kcs': kcsProgram([[59]]),
+      'screen.fes': source,
+    });
+    try {
+      const { id, instance } = await loadDefaultFES(world);
+      await notify(world, id, 'SHOW');
+      assert.equal(instance.local(101), 17, 'the native miss permits the following row');
+      assert.equal(instance.collection.lookup(ascii('btn_page'), 0).currentID, 0);
+      assert.equal(instance.collection.lookup(ascii('btn_quick'), 0).currentID, 0);
+    } finally {
+      await world.close();
+    }
+  });
+}

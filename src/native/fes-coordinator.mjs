@@ -461,6 +461,7 @@ export class FESCoordinator {
       this.evaluateBankExpression(row);
       return { binding: null, word: 0 };
     }
+    if (name === 'baseimg_pri') return { binding: null, word: this.baseImagePriority(args) };
     const binding = member.entry.dispatchBinding;
     if (binding === 'active-reference-null') return { binding, word: this.resetActive() };
     if (binding === 'active-lock-int32') return { binding, word: this.lockActive(args) };
@@ -766,6 +767,20 @@ export class FESCoordinator {
         bitmap: object ? this.images.currentBitmap(object) : 0,
       });
   }
+  baseImagePriority(args) {
+    let value = 1000;
+    if (args[0] !== undefined) {
+      const source = nativeDataString(args[0]);
+      if (source.length >= 260)
+        throw new RangeError('FES baseimg_pri token exceeds its 260-byte temporary');
+      const bytes = nativeDataString(this.instance.argumentBytes(source));
+      if (bytes.length >= 260)
+        throw new RangeError('FES baseimg_pri operand exceeds its 260-byte temporary');
+      if (bytes.length) value = this.instance.operandValue(bytes) | 0;
+    }
+    this.pendingRecords.push({ operation: 'base-priority', value });
+    return -3;
+  }
   resetActive() {
     this.pendingRecords.push({ operation: 'active-reference', reference: null });
     return 0;
@@ -904,6 +919,9 @@ export class FESCoordinator {
         if (!draw?.state.renderer)
           throw new Error('FES baseimg requires its initialized Draw surface');
         await draw.setBaseImage(record.bitmap);
+      } else if (record.operation === 'base-priority') {
+        const draw = this.world.graphics.drawTasks.get(this.instance.player.surface);
+        if (draw) await draw.setBasePriority(record.value);
       } else throw new Error('Unknown FES scheduling operation');
     }
   }

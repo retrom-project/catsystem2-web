@@ -2,6 +2,7 @@
 // Plain-source preparation and one-pass macro emission are separate from
 // runtime parameter tokenization and raw command-tail extraction.
 import { tokenizeFESByteLine, fesByteView, fesViewBytes, fesSourceBytes } from './tokens.mjs';
+import { copyDisplayTextSpans, sliceDisplayTextSpans } from '../native/data-text.mjs';
 
 export function splitFESLines(source) {
   return fesByteView(source)
@@ -79,7 +80,15 @@ const macroIdentifier = /[A-Za-z_][A-Za-z_\d]*/y;
 const digit = (code) => code >= 48 && code <= 57;
 
 export function replaceFESMacros(source, macros, literals = rawLiterals) {
-  if (macros instanceof Map && !macros.size) return fesSourceBytes(source).slice();
+  return emitFESMacros(source, macros, literals).bytes;
+}
+export function replaceFESMacrosDisplay(source, macros, displaySpans, literals = rawLiterals) {
+  return emitFESMacros(source, macros, literals, displaySpans);
+}
+function emitFESMacros(source, macros, literals = rawLiterals, displaySpans = []) {
+  const provenance = copyDisplayTextSpans(displaySpans, fesSourceBytes(source).length);
+  if (macros instanceof Map && !macros.size)
+    return { bytes: fesSourceBytes(source).slice(), spans: provenance };
   const line = fesByteView(source);
   if (!(macros instanceof Map)) throw new TypeError('FES macro dictionary must be a Map');
   if (
@@ -89,6 +98,12 @@ export function replaceFESMacros(source, macros, literals = rawLiterals) {
     throw new Error('Unknown FES macro literal emission policy');
   let output = '',
     at = 0;
+  const spans = [];
+  const retain = (start, end) => {
+    for (const span of sliceDisplayTextSpans(provenance, start, end))
+      spans.push({ ...span, offset: output.length + span.offset });
+    output += line.slice(start, end);
+  };
   const pair = (index) => {
     const lead = line.charCodeAt(index),
       trail = line.charCodeAt(index + 1);
@@ -120,17 +135,29 @@ export function replaceFESMacros(source, macros, literals = rawLiterals) {
     if (character === '"') {
       at++;
       let value = '';
+      const valueSpans = [];
+      const retainValue = (start, end) => {
+        for (const span of sliceDisplayTextSpans(provenance, start, end))
+          valueSpans.push({ ...span, offset: value.length + span.offset });
+        value += line.slice(start, end);
+      };
       while (at < line.length && line[at] !== '"') {
         if (pair(at)) {
-          value += line.slice(at, at + 2);
+          retainValue(at, at + 2);
           at += 2;
         } else {
           if (line[at] === '\\' && line[at + 1] === '"') at++;
-          value += line[at++];
+          retainValue(at, at + 1);
+          at++;
         }
       }
       if (line[at] === '"') at++;
-      output += literals.string === 'unescape-quote' ? '"' + value + '"' : line.slice(start, at);
+      if (literals.string === 'unescape-quote') {
+        spans.push(
+          ...valueSpans.map((span) => ({ ...span, offset: output.length + 1 + span.offset })),
+        );
+        output += '"' + value + '"';
+      } else retain(start, at);
       continue;
     }
     if (character === "'") {
@@ -141,8 +168,9 @@ export function replaceFESMacros(source, macros, literals = rawLiterals) {
       }
       if (line[end] === "'") {
         at = end + 1;
-        const lexeme = line.slice(start, at);
-        output += literals.character === 'wrap-raw' ? "'" + lexeme + "'" : lexeme;
+        if (literals.character === 'wrap-raw') output += "'";
+        retain(start, at);
+        if (literals.character === 'wrap-raw') output += "'";
         continue;
       }
     }
@@ -151,7 +179,7 @@ export function replaceFESMacros(source, macros, literals = rawLiterals) {
       macroNumber.lastIndex = at;
       const number = macroNumber.exec(line);
       if (number) {
-        output += number[0];
+        retain(at, at + number[0].length);
         at += number[0].length;
         continue;
       }
@@ -159,13 +187,14 @@ export function replaceFESMacros(source, macros, literals = rawLiterals) {
     if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95) {
       macroIdentifier.lastIndex = at;
       const word = macroIdentifier.exec(line)[0];
-      output += macros.has(word) ? fesByteView(macros.get(word)) : word;
+      if (macros.has(word)) output += fesByteView(macros.get(word));
+      else retain(at, at + word.length);
       at += word.length;
     } else {
       const count = pair(at) ? 2 : 1;
-      output += line.slice(at, at + count);
+      retain(at, at + count);
       at += count;
     }
   }
-  return fesViewBytes(output);
+  return { bytes: fesViewBytes(output), spans: copyDisplayTextSpans(spans, output.length) };
 }

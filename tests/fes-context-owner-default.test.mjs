@@ -216,6 +216,7 @@ for (const profile of profiles) {
       for (const [prototype, method] of [
         [FESInstance.prototype, 'execute'],
         [FESInstance.prototype, 'expandMacros'],
+        [FESInstance.prototype, 'expandDisplayMacros'],
         [FESCoordinator.prototype, 'initialize'],
       ]) {
         const original = prototype[method];

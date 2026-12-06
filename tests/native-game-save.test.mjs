@@ -500,7 +500,7 @@ test('NativeSaveSlots.write ignores coarse browser storage.estimate exhaustion a
     assert.equal(space.availableBytes, 0);
     assert.equal(space.estimated, true);
 
-    const slots = new NativeSaveSlots({ storage });
+    const slots = new NativeSaveSlots({ storage, profile: 'sdk-4.01-engine-2.6.1.74' });
     // Even with estimate reporting 0 free bytes, writing succeeds when the store itself accepts the write.
     assert.equal(await slots.write('save0000.dat', nativeSave(11)), true);
     assert.equal(await slots.write('save0001.dat', nativeSave(22)), true);

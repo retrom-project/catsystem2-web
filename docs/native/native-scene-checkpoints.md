@@ -186,6 +186,11 @@ in portable comparisons. Capacity, used size, tag, and payload are compared
 without masks. The 38 complete Main frames per build also cover CP932 aliases,
 missing extras, independent file releases, and three checkpoint restores.
 
+Files recovered from history extras, native slots, save panels and gallery
+storage retain the current World ABI's allocation growth policy. The saved CTS
+capacity and payload stay intact; later appends use the same policy as newly
+created files rather than the standalone class's default.
+
 Modern full Scene checkpoints have an own typed Main/VM bridge through the
 complete startup XML Settings reader. The fixture selects two local variables
 through `GAME/flag` and two strings through the mounted `config` XML. The native

@@ -239,6 +239,7 @@ export function importStringBank(bank, bytes) {
     at = end + 1;
   }
   bank.entries = entries;
+  bank.displaySpans.clear();
   bank.dirty = true;
 }
 

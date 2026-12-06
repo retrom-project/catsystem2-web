@@ -142,12 +142,95 @@ export function normalizeNarrowEncoding(encoding = 'cp932') {
 }
 
 /**
+ * A patch's complete byte-code to BMP display table is data, never executable code.
+ * @param {Uint8Array} bytes
+ * @returns {Uint16Array}
+ */
+export function readTextCharacterMap(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength !== 131072)
+    throw new TypeError('Text codepage requires exactly 65536 little-endian words');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+    map = new Uint16Array(65536);
+  for (let code = 0; code < map.length; code++) map[code] = view.getUint16(code * 2, true);
+  validateTextCharacterMap(map);
+  return map;
+}
+
+/** @param {Uint16Array | null | undefined} map @returns {Uint16Array | undefined} */
+export function copyTextCharacterMap(map) {
+  if (map == null) return undefined;
+  validateTextCharacterMap(map);
+  return map.slice();
+}
+
+/** @typedef {{offset: number; length: number; encoding: 'cp932'}} DisplayTextSpan */
+/** @param {readonly DisplayTextSpan[]} spans @param {number} length @returns {DisplayTextSpan[]} */
+export function copyDisplayTextSpans(spans, length) {
+  if (!Array.isArray(spans)) throw new TypeError('Invalid display text provenance');
+  let end = 0;
+  /** @type {DisplayTextSpan[]} */
+  const copied = [];
+  for (const span of spans) {
+    if (
+      !span ||
+      span.encoding !== 'cp932' ||
+      !Number.isSafeInteger(span.offset) ||
+      !Number.isSafeInteger(span.length) ||
+      span.offset < end ||
+      span.length < 1 ||
+      span.offset + span.length > length
+    )
+      throw new TypeError('Invalid display text provenance');
+    end = span.offset + span.length;
+    const previous = copied.at(-1);
+    if (previous && previous.offset + previous.length === span.offset)
+      previous.length += span.length;
+    else copied.push({ offset: span.offset, length: span.length, encoding: span.encoding });
+  }
+  return copied;
+}
+/** @param {readonly DisplayTextSpan[]} spans @param {number} start @param {number} end @returns {DisplayTextSpan[]} */
+export function sliceDisplayTextSpans(spans, start, end) {
+  return spans.flatMap((span) => {
+    const left = Math.max(start, span.offset),
+      right = Math.min(end, span.offset + span.length);
+    return left < right
+      ? [{ offset: left - start, length: right - left, encoding: span.encoding }]
+      : [];
+  });
+}
+
+/** @param {Uint16Array} map */
+function validateTextCharacterMap(map) {
+  if (
+    !(map instanceof Uint16Array) ||
+    map.length !== 65536 ||
+    map.some(
+      (character, code) =>
+        (code < 128 && character !== code) || (character >= 0xd800 && character <= 0xdfff),
+    )
+  )
+    throw new TypeError('Invalid text codepage character map');
+}
+
+/**
  * @param {Uint8Array} bytes
  * @param {string | null | undefined} [encoding]
+ * @param {Uint16Array | null | undefined} [characterMap]
  * @returns {string}
  */
-export function decodeNarrowBytes(bytes, encoding = 'cp932') {
+export function decodeNarrowBytes(bytes, encoding = 'cp932', characterMap) {
   const key = normalizeNarrowEncoding(encoding);
+  if (characterMap) {
+    let text = '';
+    for (let at = 0; at < bytes.length; ) {
+      const pair = nativeDataPair(bytes, at, narrowPairPolicy(key)),
+        code = pair ? (bytes[at] << 8) | bytes[at + 1] : bytes[at];
+      text += String.fromCharCode(characterMap[code] || (code === 0 ? 0 : 0xfffd));
+      at += pair ? 2 : 1;
+    }
+    return text;
+  }
   let decoder = narrowDecoders.get(key);
   if (!decoder) {
     decoder = new TextDecoder(NARROW_DECODER_LABELS[key]);
@@ -179,15 +262,46 @@ function narrowEncoderTable(encoding) {
   return table;
 }
 
+/** @param {Uint16Array} characterMap @param {NarrowEncoding} encoding */
+function mappedNarrowEncoderTable(characterMap, encoding) {
+  const table = new Map(),
+    pair = new Uint8Array(2),
+    policy = narrowPairPolicy(encoding);
+  for (let code = 128; code < characterMap.length; code++) {
+    const character = characterMap[code];
+    if (!character) continue;
+    /** @type {number[]} */
+    let encoded;
+    if (code < 256) {
+      pair[0] = code;
+      pair[1] = 0x40;
+      // A lead byte alone would consume the next character's first byte.
+      if (nativeDataPair(pair, 0, policy)) continue;
+      encoded = [code];
+    } else {
+      pair[0] = code >>> 8;
+      pair[1] = code & 255;
+      if (!nativeDataPair(pair, 0, policy)) continue;
+      encoded = [pair[0], pair[1]];
+    }
+    const text = String.fromCharCode(character);
+    if (!table.has(text)) table.set(text, encoded);
+  }
+  return table;
+}
+
 /**
  * @param {string | null | undefined} text
  * @param {string | null | undefined} [encoding]
+ * @param {Uint16Array | null | undefined} [characterMap]
  * @returns {Uint8Array}
  */
-export function encodeNarrowBytes(text, encoding = 'cp932') {
+export function encodeNarrowBytes(text, encoding = 'cp932', characterMap) {
   const key = normalizeNarrowEncoding(encoding);
-  if (key === 'cp932') return encodeCP932(text);
-  const table = narrowEncoderTable(key),
+  if (key === 'cp932' && !characterMap) return encodeCP932(text);
+  const table = characterMap
+      ? mappedNarrowEncoderTable(characterMap, key)
+      : narrowEncoderTable(key),
     /** @type {number[]} */
     out = [];
   for (const ch of String(text ?? '')) {
@@ -195,7 +309,7 @@ export function encodeNarrowBytes(text, encoding = 'cp932') {
     if (ch.length === 1 && code < 0x80) out.push(code);
     else {
       const pair = table.get(ch);
-      if (pair) out.push(pair[0], pair[1]);
+      if (pair) out.push(...pair);
       else out.push(0x3f);
     }
   }
@@ -205,12 +319,14 @@ export function encodeNarrowBytes(text, encoding = 'cp932') {
 /**
  * @param {number} code
  * @param {string | null | undefined} [encoding]
+ * @param {Uint16Array | null | undefined} [characterMap]
  * @returns {string}
  */
-export function decodeNarrowUnit(code, encoding = 'cp932') {
+export function decodeNarrowUnit(code, encoding = 'cp932', characterMap) {
   return decodeNarrowBytes(
     Uint8Array.from(code > 255 ? [(code >>> 8) & 255, code & 255] : [code & 255]),
     encoding,
+    characterMap,
   );
 }
 

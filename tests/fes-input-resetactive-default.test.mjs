@@ -151,15 +151,17 @@ for (const profile of profiles) {
       const bank = h.world.runtime.stringBank(h.world.objects.objects.get(h.world.main.id)),
         bankCalls = [],
         scriptCalls = [],
-        expand = bank.expandBytes.bind(bank),
         script = h.world.configuration.scriptReplacements,
         apply = script.apply.bind(script);
       bank.setBytes(7, utf8('SIDE'));
       script.add(utf8('SIDE'), utf8('++$42'));
-      bank.expandBytes = (bytes) => {
-        bankCalls.push(text(bytes));
-        return expand(bytes);
-      };
+      for (const method of ['expandBytes', 'expandDisplayBytes']) {
+        const expand = bank[method].bind(bank);
+        bank[method] = (bytes, ...args) => {
+          bankCalls.push(text(bytes));
+          return expand(bytes, ...args);
+        };
+      }
       script.apply = (bytes) => {
         scriptCalls.push(text(bytes));
         return apply(bytes);

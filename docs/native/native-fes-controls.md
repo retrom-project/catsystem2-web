@@ -115,8 +115,11 @@ No selector is inferred from a game name or profile prefix.
 
 The canonical receiver preserves unwritten output words on handled mutations
 and delegates unknown/Base messages to the existing Base service. Direction
-queries write their numeric result. Actual area messages drive capture, drag,
-release, focus and held repeat. Notifications use World task identities while
+queries write their numeric result. Raw legacy SCROLL, SCROLL2 and SLIDER dispatch
+uses the mounted ABI's verified message intervals and input mapping. Derived
+layouts do not inherit another build's numeric interval. Unmapped messages still
+delegate to Base and leave an unwritten result untouched. Actual area messages
+drive capture, drag, release, focus and held repeat. Notifications use World task identities while
 retained keys use the owning Top's native task route. FES semantic handles are
 kept separate.
 

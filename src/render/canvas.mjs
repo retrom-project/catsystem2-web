@@ -257,19 +257,33 @@ export class CanvasRenderer {
     return this.thumbs.get(data);
   }
   async loadFonts(game) {
-    const names = [...game.names('ttf'), ...game.names('otf')];
+    const preferred = game.overlayFontName;
+    const names = [
+      ...new Set([...game.names('ttf'), ...game.names('otf'), ...(preferred ? [preferred] : [])]),
+    ];
     if (!names.length) return;
     const entries = await Promise.all(
       names.map(async (name) => {
-        const hit = typeof game.lookup === 'function' ? game.lookup(name) : null;
+        const selected = preferred && name.toLowerCase() === preferred.toLowerCase();
+        const hit =
+          selected && typeof game.overlayFontFile === 'function'
+            ? game.overlayFontFile()
+            : typeof game.lookup === 'function'
+              ? game.lookup(name)
+              : null;
         const metadata =
           hit?.file && typeof hit.file.read === 'function'
             ? await readFontNamesFromFile(hit.file, hit.offset, hit.size)
             : readFontNames(await game.require(name));
-        return { name, metadata };
+        return {
+          name,
+          metadata,
+          read:
+            selected && hit ? () => hit.file.read(hit.offset, hit.size) : () => game.require(name),
+        };
       }),
     );
-    for (const { name, metadata } of entries) {
+    for (const { name, metadata, read } of entries) {
       const family = `cat_${name.replace(/[^\w]/g, '_')}`;
       this.pendingFonts.set(family, {
         game,
@@ -277,6 +291,7 @@ export class CanvasRenderer {
         family,
         weight: String(metadata.weight),
         promise: null,
+        read,
       });
       this.fontMetadata.push(metadata);
       this.fonts.set(name.toLowerCase(), family);
@@ -286,6 +301,7 @@ export class CanvasRenderer {
       }
       if (!this.defaultFont || /gothic|goth|noto|sans/i.test(name)) this.defaultFont = family;
     }
+    if (preferred) this.defaultFont = this.fonts.get(preferred.toLowerCase());
   }
   async ensureFontLoaded(nameOrFamily) {
     if (!nameOrFamily || typeof FontFace === 'undefined') return;
@@ -296,7 +312,7 @@ export class CanvasRenderer {
     const entry = this.pendingFonts.get(family);
     if (!entry) return;
     entry.promise ??= (async () => {
-      const bytes = await entry.game.require(entry.name),
+      const bytes = await entry.read(),
         font = new FontFace(entry.family, bytes, { weight: entry.weight });
       await font.load();
       document.fonts.add(font);

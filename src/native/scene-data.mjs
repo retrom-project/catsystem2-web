@@ -10,9 +10,11 @@ import { parseNativeIntegerPrefix } from './standard.mjs';
 import { encodeNativeSceneHistory, decodeNativeSceneHistory } from './scene-history.mjs';
 import { NativeGlobalFile } from './persistence.mjs';
 import { nativeABI } from './abi/index.mjs';
+import { decodeNarrowBytes } from './data-text.mjs';
 
 const decoder = new TextDecoder('shift_jis');
 const utf8 = new TextEncoder();
+const strictUTF8 = new TextDecoder('utf-8', { fatal: true });
 const empty = () => new Uint8Array();
 const word = (value) => nativeReply(1, value >>> 0);
 const done = () => nativeReply(2);
@@ -71,9 +73,13 @@ function stripHistoryExtension(bytes) {
   return bytes;
 }
 
-function nativeUTF8(bytes) {
+function nativeUTF8(bytes, textEncoding = 'cp932', textCharacterMap = null) {
+  if (textEncoding === 'utf8') {
+    strictUTF8.decode(bytes);
+    return bytes.slice();
+  }
   if (bytes.length > 4000) return empty();
-  const text = decoder.decode(bytes);
+  const text = decodeNarrowBytes(bytes, textEncoding, textCharacterMap);
   // The path conversion receives a capacity of 260 WCHARs.
   if (text.length + 1 > 260)
     throw new Error('Native CST UTF-8 conversion exceeds its initialized WCHAR buffer');
@@ -111,12 +117,15 @@ export class NativeSceneReader {
       stringsOffset = 16 + body.u32(12);
     body.range(16, blockCount * 8);
     body.range(offsetsOffset, stringsOffset - offsetsOffset);
-    body.range(stringsOffset, body.u32(0) - body.u32(12));
+    // Translation tools can rewrite the string pool without updating the first
+    // inner size word. The complete outer member and inflate length are already
+    // verified; bound every record to that decoded buffer rather than this hint.
+    body.range(stringsOffset, body.bytes.length - stringsOffset);
     this.body = body;
     this.blockCount = blockCount;
     this.offsetsOffset = offsetsOffset;
     this.stringsOffset = stringsOffset;
-    this.stringsSize = body.u32(0) - body.u32(12);
+    this.stringsSize = body.bytes.length - stringsOffset;
     this.block = this.line = 0;
     return true;
   }
@@ -169,7 +178,11 @@ export class NativeSceneReader {
     return type;
   }
 
-  text(block, line, { language = '', toUTF8 = false } = {}) {
+  text(
+    block,
+    line,
+    { language = '', toUTF8 = false, textEncoding = 'cp932', textCharacterMap = null } = {},
+  ) {
     block |= 0;
     line |= 0;
     if (!this.body) return null;
@@ -204,7 +217,15 @@ export class NativeSceneReader {
       }
       return utf8.encode(segments.join(''));
     }
-    return toUTF8 ? nativeUTF8(source) : source.slice();
+    // Only display records use the selected patch codec. Commands, source-file
+    // markers and resource paths retain their original CP932 conversion.
+    return toUTF8
+      ? nativeUTF8(
+          source,
+          kind === 0x20 || kind === 0x21 ? textEncoding : 'cp932',
+          kind === 0x20 || kind === 0x21 ? textCharacterMap : null,
+        )
+      : source.slice();
   }
 
   extraText(index, language = '') {
@@ -630,6 +651,8 @@ export function nativeSceneData(id, args, machine, services = {}) {
     const bytes = reader.text(argument(2), argument(3), {
       language: [0x409, 0x40e].includes(id) ? services.format(argument(4), machine) : '',
       toUTF8: id === 0x40d || id === 0x40e,
+      textEncoding: services.world?.sceneTextEncoding ?? services.world?.narrowEncoding ?? 'cp932',
+      textCharacterMap: services.world?.textCharacterMap ?? null,
     });
     if (
       bytes === null &&
@@ -756,7 +779,15 @@ export function nativeSceneData(id, args, machine, services = {}) {
   if (id === 0x3d3) {
     const extra = history.path[argument(1) >>> 0]?.extra;
     return word(
-      extra?.length ? services.handles.add('global-file', NativeGlobalFile.fromRaw(extra)) : 0,
+      extra?.length
+        ? services.handles.add(
+            'global-file',
+            NativeGlobalFile.fromRaw(
+              extra,
+              services.profile ? nativeABI(services.profile).globalFile?.growthBytes : undefined,
+            ),
+          )
+        : 0,
     );
   }
   if (id === 0x3d5 || id === 0x3e1) {

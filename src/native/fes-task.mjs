@@ -606,8 +606,13 @@ export function createNativeFESTask(world, record) {
           world.objects.machine(context.nativeSenderWorldID ?? words[0]);
         if (!memory) throw new Error('FES notification requires sender memory');
         const name = wParam ? labelBytes(memory, wParam) : null,
-          index = name === null ? 0 : memory.load(wParam + 32) | 0;
-        await player.notify(labelBytes(memory, lParam), name, index);
+          index = name === null ? 0 : memory.load(wParam + 32) | 0,
+          event = labelBytes(memory, lParam);
+        // Initialization creates an empty Core before any source is loaded.
+        // Its label lookup misses normally, including optional RS reset/hide
+        // notifications. There is no browser runtime continuation to synchronize.
+        if (!root) return NATIVE_UNWRITTEN_WORD;
+        await player.notify(event, name, index);
         if (!live()) return NATIVE_UNWRITTEN_WORD;
         // A successful native notification also completes its trailing MOT phase.
         root?.runtime?.afterStep();

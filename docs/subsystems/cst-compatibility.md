@@ -22,6 +22,13 @@ The independently recognized DWORD-masked representation has the same bounds
 and structure validation. Truncated or corrupt candidates retain the original
 decoder error.
 
+Translated ordinary members can retain a stale first inner size word after
+rewriting their string pool. The native reader uses the complete outer member's
+verified decoded length for record bounds, matching source inspection. Table
+offsets, individual record reads and string terminators remain bounded by that
+buffer; an inflated inner hint never extends it. Masked-format recognition still
+requires its complete structural signature.
+
 ## Normal command owner
 
 Normal Core startup runs the mounted main/system KCS programs in `NativeWorld`.

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFontNames, readFontNamesFromFile } from '../src/formats/font.mjs';
 import { EngineHost } from '../src/host.mjs';
 import { CanvasRenderer } from '../src/render/canvas.mjs';
+import { GameFiles, BlobFile } from '../src/files.mjs';
 
 function fontFixture({ codePages } = {}) {
   const names = [
@@ -121,4 +122,73 @@ test('EngineHost.nativeTextGlyphs wires lazy font loading and CanvasRenderer.dir
   renderer._buffer = {};
   renderer.present();
   assert.equal(drawCalls, 1);
+});
+
+test('the declared overlay font remains primary when a later base sans font is mounted', async () => {
+  const bytes = fontFixture();
+  const game = {
+    overlayFontName: 'patch-font.ttf',
+    names: (extension) => (extension === 'ttf' ? ['patch-font.ttf', 'base-sans.ttf'] : []),
+    require: async () => bytes,
+  };
+  const renderer = new CanvasRenderer({ width: 10, height: 10, getContext: () => null }, {});
+  await renderer.loadFonts(game);
+  assert.equal(renderer.defaultFont, renderer.fonts.get('patch-font.ttf'));
+  assert.notEqual(renderer.defaultFont, renderer.fonts.get('base-sans.ttf'));
+  assert.equal(renderer.pendingFonts.size, 2, 'selection keeps lazy font reads and fallback faces');
+});
+
+test('a preferred font binds metadata and lazy bytes to its declared layer when active layers share its name', async () => {
+  const first = '.retrom/patches/first',
+    second = '.retrom/patches/second',
+    firstBytes = fontFixture({ codePages: 1 }),
+    secondBytes = fontFixture({ codePages: 0x20001 }),
+    game = new GameFiles(
+      new Map([
+        ['main.kcs', new BlobFile(new Blob(['authored']))],
+        [`${first}/shared.ttf`, new BlobFile(new Blob([firstBytes]))],
+        [`${second}/shared.ttf`, new BlobFile(new Blob([secondBytes]))],
+      ]),
+      { overlayRoots: [first, second], overlayFontPath: `${second}/shared.ttf` },
+    );
+  await game.open();
+  assert.deepEqual(
+    await game.require('shared.ttf'),
+    firstBytes,
+    'ordinary resource lookup retains layer precedence',
+  );
+  const renderer = new CanvasRenderer({ width: 10, height: 10, getContext: () => null }, {});
+  await renderer.loadFonts(game);
+  assert.equal(renderer.fontMetadata[0].windows.charset, 128);
+  let loaded;
+  const saved = new Map(
+    ['FontFace', 'document'].map((name) => [
+      name,
+      Object.getOwnPropertyDescriptor(globalThis, name),
+    ]),
+  );
+  Object.defineProperty(globalThis, 'FontFace', {
+    configurable: true,
+    value: class {
+      constructor(_family, bytes) {
+        loaded = bytes;
+      }
+      async load() {
+        return this;
+      }
+    },
+  });
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: { fonts: { add() {} } },
+  });
+  try {
+    await renderer.ensureFontLoaded(renderer.defaultFont);
+    assert.deepEqual(loaded, secondBytes);
+  } finally {
+    for (const [name, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  }
 });

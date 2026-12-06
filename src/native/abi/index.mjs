@@ -973,6 +973,10 @@ function deriveEngine67FamilyABI({
   reservedMainSlots = null,
   activeFes = false,
   sceneHistory = false,
+  headerCGLists = false,
+  modernHistoryRecords = false,
+  sceneCheckpoints = false,
+  soundFilenameIdentities = false,
 } = {}) {
   const shiftRule = (rule, { shiftBounds = false, delta = 0 }) => ({
     ...rule,
@@ -1007,12 +1011,24 @@ function deriveEngine67FamilyABI({
       Object.keys(aliasedMainSlots)
         .map(Number)
         .sort((a, b) => a - b),
-      `Engine ${engineVersion} aliased main table slots dispatch canonical E-mote, display-log, and scene-history handlers.`,
+      `Engine ${engineVersion} structurally proved main table aliases retain their canonical native contracts.`,
       { canonicalAliases: aliasedMainSlots },
     );
   }
   if (Array.isArray(reservedMainSlots) && reservedMainSlots.length) {
     mainTable = promoteMainSlots(mainTable, reservedMainSlots, null, { status: 'reserved' });
+  }
+  if (sceneCheckpoints || soundFilenameIdentities) {
+    mainTable = {
+      ...mainTable,
+      signatures: [
+        ...(mainTable.signatures ?? []),
+        ...(sceneCheckpoints ? [{ ids: [992], fields: { resultWritten: true } }] : []),
+        ...(soundFilenameIdentities
+          ? [{ ids: [1000, 1001], fields: { resultWritten: true } }]
+          : []),
+      ],
+    };
   }
   return {
     ...engine67,
@@ -1022,11 +1038,17 @@ function deriveEngine67FamilyABI({
     executableSha256,
     configuration,
     unreviewed,
-    ...(sceneHistory
+    ...(headerCGLists ? { gallery: { ...engine67.gallery, listVariantWidth: [64, 256] } } : {}),
+    ...(sceneHistory || modernHistoryRecords
       ? {
           scene: {
             ...engine67.scene,
-            behavior: { ...engine67.scene.behavior, messageCountTypeSideEffects: true },
+            ...(sceneHistory
+              ? {
+                  behavior: { ...engine67.scene.behavior, messageCountTypeSideEffects: true },
+                }
+              : {}),
+            ...(modernHistoryRecords ? { legacyHistoryRecords: false } : {}),
           },
         }
       : {}),
@@ -1052,6 +1074,7 @@ function deriveEngine67FamilyABI({
     },
     sound: {
       ...engine67.sound,
+      ...(soundFilenameIdentities ? { sameIdAllowsUnconfiguredSoundTree: true } : {}),
       ...(m2LevelArrayMessage !== null ? { m2LevelArrayMessage } : {}),
       firstMessage: soundFirstMessage,
       lastMessage: soundFirstMessage + 38,
@@ -1795,6 +1818,48 @@ function dynamicProfileName(engineVersion, executableSha256) {
 }
 
 /**
+ * Refine only a proved scalar after the caller has verified the complete version
+ * structure. All existing resolved tables, messages and capabilities stay owned
+ * by that version contract; this is not an executable admission path.
+ * @param {NativeABI} base
+ * @param {{ executableSha256: string; anchors: import('../../../types/abi.d.ts').RuntimeNativeAnchors | null; structure: { mainCount: number; blockSizes: readonly number[] } }} facts
+ * @returns {NativeABI}
+ */
+export function refineVerifiedNativeABI(base, { executableSha256, anchors, structure }) {
+  const growth = anchors?.wrapperEvidence?.globalFileGrowthBytes;
+  if (
+    growth !== 0x80000 ||
+    base.globalFile?.growthBytes === growth ||
+    !/^[a-f0-9]{64}$/.test(executableSha256) ||
+    !structure ||
+    structure.mainCount > base.tables.main.count ||
+    structure.blockSizes.length !== base.configuration.blockSizes.length ||
+    structure.blockSizes.some((size, index) => size !== base.configuration.blockSizes[index])
+  )
+    return base;
+  const profile = dynamicProfileName(base.engineVersion, executableSha256) + '-verified',
+    existing = dynamicABIs.get(profile);
+  if (existing) return existing;
+  const resolved = freeze(
+    validateABI({
+      ...base,
+      profile,
+      executableSha256,
+      globalFile: { ...base.globalFile, growthBytes: growth },
+    }),
+  );
+  dynamicABIs.set(profile, resolved);
+  dynamicABIObservations.set(profile, {
+    route: 'structural',
+    executableSha256,
+    templateProfile: base.profile,
+    structure: structuredClone(structure),
+    anchors: structuredClone(anchors),
+  });
+  return resolved;
+}
+
+/**
  * @param {DeriveRuntimeNativeABIInput} input
  * @returns {NativeABI | null}
  */
@@ -1984,6 +2049,16 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
               : {}),
             aliasedMainSlots: {
               ...(anchors.midEmote?.soundQueries ? { 949: 950, 953: 954, 954: 956 } : {}),
+              ...Object.fromEntries(
+                (anchors.midEmote?.soundQuerySlots ?? []).map((id) => [id, id]),
+              ),
+              ...(anchors.midEmote?.scriptReplacements ? { 1002: 1002 } : {}),
+              ...(anchors.midEmote?.soundFilenameIdentities ? { 1000: 1000, 1001: 1001 } : {}),
+              ...(anchors.midEmote?.sceneCheckpoints ? { 991: 991, 992: 992, 994: 994 } : {}),
+              ...(anchors.midEmote?.canonicalHistory ? { 977: 977, 978: 978, 980: 980 } : {}),
+              ...(anchors.midEmote?.canonicalScenePaths
+                ? { 979: 979, 981: 981, 982: 982, 993: 993 }
+                : {}),
               ...(anchors.midEmote?.soundQueries && anchors.midEmote.soundKeyQueries?.includes(955)
                 ? { 955: 957 }
                 : {}),
@@ -2001,7 +2076,11 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
               ...(anchors.midEmote?.history ? { 966: 977, 967: 978, 969: 980 } : {}),
             },
             activeFes: anchors.midEmote?.activeFes ?? false,
-            sceneHistory: anchors.midEmote?.history ?? false,
+            sceneHistory: Boolean(anchors.midEmote?.history || anchors.midEmote?.canonicalHistory),
+            headerCGLists: anchors.midEmote?.headerCGLists ?? false,
+            modernHistoryRecords: anchors.midEmote?.modernHistoryRecords ?? false,
+            sceneCheckpoints: anchors.midEmote?.sceneCheckpoints ?? false,
+            soundFilenameIdentities: anchors.midEmote?.soundFilenameIdentities ?? false,
           });
   }
   // Family 4: Legacy 56-byte (2.6.1.23..62)
@@ -2123,6 +2202,8 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
   }
 
   if (!candidate) return null;
+  if (anchors.wrapperEvidence?.globalFileGrowthBytes === 0x80000)
+    candidate = { ...candidate, globalFile: { ...candidate.globalFile, growthBytes: 0x80000 } };
   let resolved;
   try {
     resolved = freeze(resolveABI(candidate));
