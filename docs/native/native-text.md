@@ -111,13 +111,27 @@ bytes 6/7 of each original 88-byte record are normalized: those are unwritten
 padding after a uint16 character code, with no script meaning.
 
 `CanvasTextGlyphs` supplies the GDI host boundary. Font selection resolves a
-mounted game font alias or the packaged Noto Sans JP font; it never selects an
-OS family. The packaged font's provenance, SHA-256 and OFL are under
+mounted game font alias or the packaged Noto Sans JP font. Explicit localized
+content can also supply a CJK fallback-family chain through the host. The
+packaged font precedes coverage-only Droid Sans Fallback and generic families,
+which can supply an unsuitable primary baseline when their Latin and CJK
+coverage differs. Explicit game font aliases retain priority. The
+packaged font's provenance, SHA-256 and OFL are under
 [`third_party/fonts/noto-sans-jp`](../../third_party/fonts/noto-sans-jp/README.md).
 The oracle uses the same deterministic host metrics/masks, allowing exact
 comparison of parser and raster algorithms without asserting Windows/Canvas
 font pixel equivalence. GDI uses gray64 coverage, the original integer bold
 and shadow rules, and independent source/destination clipping.
+
+Canvas glyphs retain their alphabetic bearings and record the integer em ascent
+from the difference between alphabetic and top-baseline measurements. STRING's
+requested font height describes that em box, rather than a Latin probe's larger
+font bounding box. Canvas measures this baseline against the primary font;
+when a fallback glyph's upper bearing exceeds it, the glyph retains the original
+ascent policy to avoid losing upper rows. GDI raster placement uses the accepted
+em ascent without changing font size, advance, text-cell dimensions or clipping.
+Providers without this Canvas metric retain their original ascent policy, and
+FreeType placement is unchanged.
 
 The original FreeType path reads the mounted `font` resource independently of
 GDI. [`font-backend.mjs`](../../src/native/font-backend.mjs) uses deterministic JS
