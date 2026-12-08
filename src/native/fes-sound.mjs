@@ -19,7 +19,7 @@ import { nativeDataKey } from './data-text.mjs';
 
 // These original type switches exclude 9/10. They precede user SUBCOMMANDs.
 const soundNoopVerbs = new Set(
-  'enable disp draw wipe getpos copy size color noact settbl loadlist loadlist2 dispid ptype setnum setsave pos pl getpos2 setact page getsize ref clip lock exist max keypos attach getflag userfont tone tonetbl gettonetbl coordmode setanm anm keyblock layout str reset locator pos2 baseopt init param start apend apendmark clear isdraw isdrawmark skip refex setlog blockinfo linecolor blockcolor lineinfo endpos attr refparentpl mag userfontobj insert name redraw refcap filter pri linecnt getbase getoffset drag bmode mode getfile m2eff m2att m2fspeed m2prmscale m2body m2iner m2enable_blink m2enable_lip m2splay m2draw m2enable_eff strid get pathinfo getsavestr blur make remake getsavedate'.split(
+  'enable disp draw wipe getpos copy size color noact settbl loadlist loadlist2 dispid ptype setnum setsave pos pl getpos2 setact page getsize ref clip lock exist max keypos attach getflag userfont tone tonetbl gettonetbl coordmode setanm anm keyblock layout str strsj reset locator pos2 baseopt init param start apend apendmark clear isdraw isdrawmark skip refex setlog blockinfo linecolor blockcolor lineinfo endpos drawarea attr refparentpl mag userfontobj insert name redraw refcap filter pri linecnt getbase getoffset drag bmode mode getfile m2eff m2att m2fspeed m2prmscale m2body m2iner m2enable_blink m2enable_lip m2splay m2draw m2enable_eff strid get pathinfo getsavestr blur make remake getsavedate'.split(
     ' ',
   ),
 );

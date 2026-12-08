@@ -421,9 +421,14 @@ for (const [version, count, waitReview] of [
       assert.throws(() => validateFESCommonHeads(invalid), /FES common head registration/);
     }
     const abi = abiAPI.abiForEngineVersion(version);
+    const shortVersion = version === '2.6.1.63' ? 'engine63' : 'engine67';
     assert.deepEqual(abi.fes.commonHeads, {
       ...registration,
-      reviewedBindings: [waitReview],
+      reviewedBindings: [
+        waitReview,
+        `${shortVersion}-common-resetactive-null`,
+        `${shortVersion}-common-lockactive-int32`,
+      ],
     });
     assert.strictEqual(
       lookupFESCommonHead(abi.fes.commonHeads, bytes('wait')).entry.waitPolicy,

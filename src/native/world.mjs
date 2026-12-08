@@ -71,6 +71,7 @@ import { installNativeDrawCommands } from './draw-commands.mjs';
 import { installNativeTilePlaneCommand } from './tile-plane-command.mjs';
 import { installNativeNameTables } from './nametable.mjs';
 import { installNativeEffectCommands } from './effect-commands.mjs';
+import { installNativeEffekseerCommands } from './effekseer-commands.mjs';
 import { installNativeViewGeometry } from './view-geometry.mjs';
 import { installNativeScreenCapture } from './screen-capture.mjs';
 import { installNativeBitmapMemory } from './bitmap-memory.mjs';
@@ -169,6 +170,7 @@ export class NativeWorld {
       sceneWorkers,
     });
     this.textToSpeech = nativeTextToSpeechForExecutable(profile, bootstrapOwner?.executable);
+    this.fpsDisplayEnabled = false;
     this.calculations = { matrix: new Uint8Array(64) };
     this.fesCommonHeads = nativeFESCommonHeadsForExecutable(profile, bootstrapOwner?.executable);
     if (nativeABI(profile).motion?.currentMatrixFallback)
@@ -537,6 +539,7 @@ export class NativeWorld {
     installNativeTilePlaneCommand(this);
     installNativeNameTables(this);
     installNativeEffectCommands(this);
+    installNativeEffekseerCommands(this);
     installNativeViewGeometry(this);
     installNativeBitmapMemory(this);
     installNativeScreenCapture(this);

@@ -17,9 +17,10 @@ import { NativeGraphicsPacket } from './graphics-task.mjs';
 import { floatBits } from '../kcs.mjs';
 import { truncateFloat32 } from '../ppi/numeric.mjs';
 import { copyDisplayTextSpans, sliceDisplayTextSpans } from './data-text.mjs';
+import { decodeNativeCP932 } from './cp932.mjs';
 const f = Math.fround;
 export const FES_TEXT_VERBS = new Set(
-  'str apend apendmark clear draw isdraw isdrawmark skip reset layout linecnt endpos userfontobj userfont insert getdiv name'.split(
+  'str strsj apend apendmark clear draw isdraw isdrawmark skip reset layout linecnt endpos drawarea userfontobj userfont insert getdiv name'.split(
     ' ',
   ),
 );
@@ -111,6 +112,7 @@ function createTextState(object, profile, configuration) {
     line: 0,
     end: [0, 0],
     endKnown: false,
+    drawArea: [0, 0],
     fontDirty: false,
     fontSource: null,
     fontMap: [],
@@ -341,6 +343,15 @@ export class FESStringDriver {
         s.oldLength = 0;
         s.remaining = -1;
         break;
+      case 'strsj':
+        s.source = new TextEncoder().encode(
+          decodeNativeCP932(this.input(instance, target, args, context)),
+        );
+        s.sourceDisplaySpans = [];
+        s.pendingClear = s.fullSource = true;
+        s.oldLength = 0;
+        s.remaining = -1;
+        break;
       case 'name':
         if (isNVType(target.nativeType)) {
           s.secondary = this.input(instance, target, args, context);
@@ -400,6 +411,12 @@ export class FESStringDriver {
       case 'endpos':
         for (let i = 0; i < 2; i++)
           if (args[i] !== undefined && value(i) !== -1) instance.setGlobal(value(i), s.end[i]);
+        break;
+      case 'drawarea':
+        if (!isNVType(target.nativeType))
+          for (let i = 0; i < 2; i++)
+            if (args[i] !== undefined && value(i) !== -1)
+              instance.setGlobal(value(i), s.drawArea[i]);
         break;
       case 'getdiv':
         instance.setLocal(0, isNVType(target.nativeType) ? s.division : 0);
@@ -983,6 +1000,14 @@ export class FESStringDriver {
         throw new Error(
           'FES text cursor query left outputs unwritten without a complete known end',
         );
+      if (!nv && messages.maxOperation >= 20) {
+        scratch.cursorWritten = 0;
+        await send(20, 0, 4, null, { payload: scratch.cursorMemory });
+        if (scratch.cursorWritten === 3) {
+          s.drawArea[0] = scratch.cursor[0];
+          s.drawArea[1] = scratch.cursor[1];
+        }
+      }
       if (s.finish) {
         await send(nv ? 7 : 6);
         s.finish = false;

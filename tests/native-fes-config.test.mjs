@@ -89,7 +89,7 @@ for (const { profile, legacyCases } of golden.profiles)
   });
 
 test('FES catalogue is exact and unknown fields preserve both numeric and string banks', async () => {
-  assert.equal(FES_CONFIGURATION_FIELDS.length, 53);
+  assert.equal(FES_CONFIGURATION_FIELDS.length, 54);
   const configuration = fesConfigurationFixture(golden.profiles[1].profile),
     m2 = new NativeM2Configuration({ models: ['model'], parts: ['Body'] });
   const service = new NativeFESConfiguration({

@@ -262,6 +262,9 @@ export class M2Owner {
     this.configuration.restore(state.configuration);
     this.hits = structuredClone(state.hits);
   }
+  resetView() {
+    for (const task of this.tasks.values()) task.configure();
+  }
   async close({ flushFiles = true } = {}) {
     this.scenePreparation.discard();
     if (flushFiles && this.initialized) await this.saveSettings();

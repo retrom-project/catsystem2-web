@@ -319,15 +319,23 @@ test('reviewed mid-era active records reuse the existing signed lock and null re
     { operation: 'active-lock', value: 0 },
     { operation: 'active-reference', reference: null },
   ]);
-  for (const profile of [
-    'grisaia3-jp-engine-2.6.1.58',
-    'rebellions-jp-engine-2.6.1.63',
-    'bokutomo-engine-2.6.1.67',
-  ]) {
+  assert.equal(
+    lookupFESCommonHead(
+      nativeABI('grisaia3-jp-engine-2.6.1.58').fes.commonHeads,
+      bytes('lockactive'),
+    ).entry.dispatchBinding,
+    null,
+  );
+  for (const profile of ['rebellions-jp-engine-2.6.1.63', 'bokutomo-engine-2.6.1.67']) {
     assert.equal(
       lookupFESCommonHead(nativeABI(profile).fes.commonHeads, bytes('lockactive')).entry
         .dispatchBinding,
-      null,
+      'active-lock-int32',
+    );
+    assert.equal(
+      lookupFESCommonHead(nativeABI(profile).fes.commonHeads, bytes('resetactive')).entry
+        .dispatchBinding,
+      'active-reference-null',
     );
   }
 });

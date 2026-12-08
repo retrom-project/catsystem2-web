@@ -159,13 +159,13 @@ export class FESObject {
 }
 
 export const objectVerbs = new Set(
-  'disp enable setid settbl fade fade2 move amove1 amove2 amove3 arc stop blend pos pos2 getpos getpos2 page load sndtbl play loop getid str apend clear draw isdraw skip reset layout dispid ptype setsave getsavestr getsavedate setlog remake max next rev blockcolor lineinfo pathinfo blockinfo pri scale rot crossfade noact setid_s setanm anm delay lock attr base refex apendmark linecnt endpos userfont userfontobj attach anm channel clip color coordmode copy delete exist getflag getsize gettonetbl imot init insert ismot keyblock keypos linecolor loadlist loadlist2 mag mcmove mrot mcrot mscale mcscalecos mcscalesin mcfade mcarc param pend pl ref refparentpl repeat setact shuffle size start stype time tone tonetable vram wipe'.split(
+  'disp enable setid settbl fade fade2 move amove1 amove2 amove3 arc stop blend pos pos2 getpos getpos2 page load sndtbl play loop getid str strsj apend clear draw isdraw skip reset layout dispid ptype setsave getsavestr getsavedate setlog remake max next rev blockcolor lineinfo pathinfo blockinfo pri scale rot crossfade noact setid_s setanm anm delay lock attr base refex apendmark linecnt endpos drawarea userfont userfontobj attach anm channel clip color coordmode copy delete exist getflag getsize gettonetbl imot init insert ismot keyblock keypos linecolor loadlist loadlist2 mag mcmove mrot mcrot mscale mcscalecos mcscalesin mcfade mcarc param pend pl ref refparentpl repeat setact shuffle size start stype time tone tonetable vram wipe'.split(
     ' ',
   ),
 );
 
 export const FES_BUILTIN_VERBS = new Set(
-  'setid getid enable disp draw wipe getpos stop blend load play copy delete size color noact sndtbl next rev repeat shuffle settbl loadlist loadlist2 dispid ptype setnum setsave pos pl getpos2 setact page getsize ref clip lock exist max keypos attach getflag arc mcarc userfont channel stype tone tonetbl gettonetbl coordmode pend mcpend setanm anm keyblock layout str reset locator pos2 baseopt init param start apend apendmark clear isdraw isdrawmark skip refex setlog blockinfo linecolor blockcolor lineinfo endpos attr refparentpl mag time userfontobj delay ismot insert name getdiv redraw refcap filter pri linecnt getbase getoffset drag bmode mode getfile m2eff m2att m2fspeed m2prmscale m2body m2iner m2enable_blink m2enable_lip m2splay m2draw m2enable_eff sndtag strid get pathinfo getsavestr loop blur make remake getsavedate pause crossfade'.split(
+  'setid getid enable disp draw wipe getpos stop blend load play copy delete size color noact sndtbl next rev repeat shuffle settbl loadlist loadlist2 dispid ptype setnum setsave pos pl getpos2 setact page getsize ref clip lock exist max keypos attach getflag arc mcarc userfont channel stype tone tonetbl gettonetbl coordmode pend mcpend setanm anm keyblock layout str strsj reset locator pos2 baseopt init param start apend apendmark clear isdraw isdrawmark skip refex setlog blockinfo linecolor blockcolor lineinfo endpos drawarea attr refparentpl mag time userfontobj delay ismot insert name getdiv redraw refcap filter pri linecnt getbase getoffset drag bmode mode getfile m2eff m2att m2fspeed m2prmscale m2body m2iner m2enable_blink m2enable_lip m2splay m2draw m2enable_eff sndtag strid get pathinfo getsavestr loop blur make remake getsavedate pause crossfade'.split(
     ' ',
   ),
 );
@@ -426,6 +426,7 @@ export function objectCommand(s, o, sub, args, context = {}) {
       store(0, o.idIndex);
       break;
     case 'str':
+    case 'strsj':
       o.text = s.text(context.rawTail ?? args.join(' '));
       o.revealStart = player.frameCount;
       break;
@@ -588,6 +589,7 @@ export function objectCommand(s, o, sub, args, context = {}) {
     case 'apendmark':
     case 'linecnt':
     case 'endpos':
+    case 'drawarea':
     case 'userfont':
     case 'userfontobj':
     case 'attach':

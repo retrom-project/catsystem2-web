@@ -496,6 +496,8 @@ const configurationArgumentCounts = new Map([
   [0x248, 2],
   [0x40c, 2],
   [0x41d, 2],
+  [0x435, 1],
+  [0x436, 0],
 ]);
 
 export function nativeConfiguration(id, args, machine, services = {}) {
@@ -510,6 +512,14 @@ export function nativeConfiguration(id, args, machine, services = {}) {
     !nativeABI(config.profile).configuration.extendedQueries
   )
     return undefined;
+  if ((id === 0x435 || id === 0x436) && !nativeABI(config.profile).configuration.sceneSkip)
+    return undefined;
+  if (id === 0x435) {
+    config.setField('scene.useSceneSkip', args[0] >>> 0);
+    services.configurationChanged?.('scene.useSceneSkip');
+    return nativeReply(2);
+  }
+  if (id === 0x436) return nativeReply(1, config.getField('scene.useSceneSkip') >>> 0);
   if (id === 0x1d1) return nativeReply(1, config.authorMode);
   if (id === 0x315) return nativeReply(1, config.variableCount);
   if (id === 0x3e7) return nativeReply(1, config.getField('scene.autoSelect'));

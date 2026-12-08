@@ -452,6 +452,7 @@ export interface NativeABIConfiguration {
   readonly keyHide: boolean;
   readonly windowActive: boolean | null;
   readonly sceneAnimation: boolean | null;
+  readonly sceneSkip?: boolean;
   readonly fontPreferenceLimit?: number | null;
   readonly extendedQueries: boolean | null;
   readonly memory?: Readonly<Record<string, unknown>>;

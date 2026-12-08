@@ -93,7 +93,11 @@ export const engine23CommonHeads = {
   count: 78,
   complete: true,
   comparison: 'byte-exact-cstring',
-  reviewedBindings: ['engine23-common-wait-frame-reference'],
+  reviewedBindings: [
+    'engine23-common-wait-frame-reference',
+    'engine23-common-resetactive-null',
+    'engine23-common-lockactive-int32',
+  ],
 };
 
 const legacyTaskWordOperations = [126, 127, 128, 129, 131, 132, 138, 139];
@@ -252,6 +256,11 @@ const mainEvidence = [
     ids: [370, 371, 374, 377, 378],
     value:
       'Own 2.6.1.23 Main370/371/374/377/378 run through the actual loader-bound Script VM and original Main112 automatic bitmap list. The real 0x114 wrapper owns the original 0x58 bitmap at vtable0x628a44. Signed base pairs, mapped VM outputs, alpha sampling and cached alpha hints preserve their control1/2 contracts and original pixel bytes. Main377 with no owner leaves its result unwritten and remains guarded; the ordinary live-owner query is admitted.',
+  },
+  {
+    ids: [628],
+    value:
+      'Own 2.6.1.23 configuration.setAuthorMode stores its single word operand in the configuration author-mode field and returns control 2 without writing a result.',
   },
   {
     ids: [629],

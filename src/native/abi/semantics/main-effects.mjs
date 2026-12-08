@@ -1579,4 +1579,121 @@ export const MAIN_EFFECTS_SEMANTICS = {
       review: 'declared',
     },
   },
+  1014: {
+    name: 'effekseer.load',
+    family: 'effekseer',
+    signature: {
+      argumentWords: 2,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'word task',
+          name: 'task',
+          type: {
+            bits: 32,
+            kind: 'bits',
+          },
+        },
+        {
+          description: 'format* filename',
+          name: 'filename',
+          type: {
+            addressSpace: 'unknown',
+            direction: 'unknown',
+            kind: 'pointer',
+            target: {
+              encoding: 'unknown',
+              kind: 'format-string',
+            },
+          },
+        },
+      ],
+      result: {
+        description: 'void',
+        kind: 'void',
+      },
+      resultWritten: false,
+      review: 'declared',
+    },
+  },
+  1015: {
+    name: 'effekseer.unload',
+    family: 'effekseer',
+    signature: {
+      argumentWords: 1,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'word task',
+          name: 'task',
+          type: {
+            bits: 32,
+            kind: 'bits',
+          },
+        },
+      ],
+      result: {
+        description: 'void',
+        kind: 'void',
+      },
+      resultWritten: false,
+      review: 'declared',
+    },
+  },
+  1016: {
+    name: 'effekseer.play',
+    family: 'effekseer',
+    signature: {
+      argumentWords: 2,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'word task',
+          name: 'task',
+          type: {
+            bits: 32,
+            kind: 'bits',
+          },
+        },
+        {
+          description: 'word parameter',
+          name: 'parameter',
+          type: {
+            bits: 32,
+            kind: 'bits',
+          },
+        },
+      ],
+      result: {
+        description: 'void',
+        kind: 'void',
+      },
+      resultWritten: false,
+      review: 'declared',
+    },
+  },
+  1017: {
+    name: 'effekseer.stop',
+    family: 'effekseer',
+    signature: {
+      argumentWords: 1,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'word task',
+          name: 'task',
+          type: {
+            bits: 32,
+            kind: 'bits',
+          },
+        },
+      ],
+      result: {
+        description: 'void',
+        kind: 'void',
+      },
+      resultWritten: false,
+      review: 'declared',
+    },
+  },
 };

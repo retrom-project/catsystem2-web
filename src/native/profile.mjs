@@ -225,7 +225,13 @@ const reviewedBuilds = Object.freeze({
 });
 
 const wrapperSectionPattern = /^(\.bind|\.enigma\d*|\.vmp\d*|upx\d*|\.adata)$/i;
-const localizedExecutablePattern = /(?:_chs|_cn|_zh|_sc|_tc|chs\.exe|cn\.exe|汉化|中文)/i;
+const localizedExecutablePattern =
+  /(?:_chs|_cn|_zh|_sc|_tc|_chinesize|chs\.exe|cn\.exe|chinesize\.exe|汉化|中文)/i;
+
+/** @param {string} name */
+export function isLocalizedExecutableName(name) {
+  return localizedExecutablePattern.test(name);
+}
 
 /**
  * @param {Uint8Array} bytes
