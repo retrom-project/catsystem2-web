@@ -200,10 +200,10 @@ export class NativeMovies {
   }
   async pause(handle) {
     const record = this.get(handle);
-    if (!record.prepared || !record.running || record.paused) return 0;
+    if (!record.prepared || !record.running) return 0;
     const session = this.sessions.get(handle) ?? (await this.ensureSession(handle, false));
-    if (typeof session.pause === 'function') await session.pause();
-    else await session.stop();
+    const ok = typeof session.pause === 'function' ? await session.pause() : await session.stop();
+    if (ok === false) return 0;
     record.paused = true;
     record.position = position(session.position());
     session.configure(record);
@@ -211,7 +211,7 @@ export class NativeMovies {
   }
   async resume(handle) {
     const record = this.get(handle);
-    if (!record.prepared || !record.running || !record.paused) return 0;
+    if (!record.prepared || !record.running) return 0;
     const session = this.sessions.get(handle) ?? (await this.ensureSession(handle, false));
     const ok = typeof session.resume === 'function' ? await session.resume() : await session.play();
     if (this.sessions.get(handle) !== session) return 0;
@@ -225,7 +225,7 @@ export class NativeMovies {
   }
   setRate(handle, word) {
     const record = this.get(handle),
-      rate = Math.max(1, word | 0 || 100);
+      rate = Math.max(1, word >>> 0 || 100);
     record.rate = rate;
     const session = this.sessions.get(handle);
     session?.setRate?.(rate);
@@ -379,15 +379,19 @@ export async function nativeMovie(id, args, machine, task, movies, format) {
     return result(handle ? Number(movies.get(handle).prepared && movies.get(handle).running) : 0);
   if (id === 0x3e6)
     return result(handle ? Number(BigInt.asUintN(32, movies.time(handle) / 10000n)) : 0);
+  if (id === 0x43b) return result(handle ? await movies.pause(handle) : 0);
+  if (id === 0x43c) return result(handle ? await movies.resume(handle) : 0);
+  if (id === 0x43d) {
+    if (!handle) return result(0);
+    movies.setRate(handle, args[1]);
+    return result(1);
+  }
   if (handle) {
     if (id === 0x10e) await movies.redraw(handle);
     else if (id === 0x1a1) movies.volume(handle, args[1]);
     else if (id === 0x314) movies.rectangle(handle, ...args.slice(1));
     else if (id === 0x3e4) movies.mode(handle, args[1]);
     else if (id === 0x3e5) movies.gate(!args[1], !args[1]);
-    else if (id === 0x43b) await movies.pause(handle);
-    else if (id === 0x43c) await movies.resume(handle);
-    else if (id === 0x43d) movies.setRate(handle, args[1]);
   }
   return nativeReply(2);
 }

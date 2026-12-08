@@ -326,22 +326,49 @@ test('Movie KCS 0x43b..0x43d control pause, resume, and playback rate', async ()
   assert.ok(handle > 0);
   assert.equal(await movies.play(handle, 0), 1);
   assert.deepEqual(await nativeMovie(0x43b, [handle], null, { id: 1 }, movies), {
-    control: 2,
+    control: 1,
+    value: 1,
   });
   assert.equal(movies.get(handle).paused, true);
+  // Repeated pause while prepared+running still returns 1.
+  assert.deepEqual(await nativeMovie(0x43b, [handle], null, { id: 1 }, movies), {
+    control: 1,
+    value: 1,
+  });
   assert.deepEqual(await nativeMovie(0x43c, [handle], null, { id: 1 }, movies), {
-    control: 2,
+    control: 1,
+    value: 1,
   });
   assert.equal(movies.get(handle).paused, false);
   assert.deepEqual(await nativeMovie(0x43d, [handle, 150], null, { id: 1 }, movies), {
-    control: 2,
+    control: 1,
+    value: 1,
   });
   assert.equal(movies.get(handle).rate, 150);
-  // NULL handle is a safe no-op
+  // NULL handle writes 0 and returns control = 1 across 0x43b..0x43d.
   assert.deepEqual(await nativeMovie(0x43b, [0], null, { id: 1 }, movies), {
-    control: 2,
+    control: 1,
+    value: 0,
   });
-  assert.deepEqual(events, ['play', 'pause', 'resume', 'rate:150']);
+  assert.deepEqual(await nativeMovie(0x43c, [0], null, { id: 1 }, movies), {
+    control: 1,
+    value: 0,
+  });
+  assert.deepEqual(await nativeMovie(0x43d, [0, 150], null, { id: 1 }, movies), {
+    control: 1,
+    value: 0,
+  });
+  assert.deepEqual(events, ['play', 'pause', 'pause', 'resume', 'rate:150']);
+  // Stopped (not running) movie returns 0 for pause/resume.
+  assert.equal(await movies.stop(handle), 1);
+  assert.deepEqual(await nativeMovie(0x43b, [handle], null, { id: 1 }, movies), {
+    control: 1,
+    value: 0,
+  });
+  assert.deepEqual(await nativeMovie(0x43c, [handle], null, { id: 1 }, movies), {
+    control: 1,
+    value: 0,
+  });
   await movies.closeHandle(handle, 1);
 });
 
