@@ -404,7 +404,7 @@ function deriveLegacy63ABI({
         ...engine63.fes.commonHeads,
         shared: commonShared,
         count: commonShared.length,
-        reviewedBindings: [...engine63.fes.commonHeads.reviewedBindings],
+        reviewedBindings: ['engine63-common-wait-owned-parameters'],
       },
     },
     startup: {
@@ -507,6 +507,44 @@ const engine58 = deriveLegacy63ABI({
   includeRedirectHeads: true,
 });
 
+function shiftModernCP932Channel(name, channel, delta) {
+  if (!delta) return channel;
+  if (name === 'taskQueries') {
+    return {
+      ...channel,
+      raw: channel.raw.map((rule) => ({
+        ...rule,
+        min: rule.min + delta,
+        max: rule.max + delta,
+        offset: rule.offset - delta,
+      })),
+      canonical: channel.canonical.map((rule) => ({
+        ...rule,
+        offset: rule.offset + delta,
+      })),
+    };
+  }
+  const shifted = { ...channel };
+  if (Array.isArray(channel.canonical)) {
+    shifted.canonical = channel.canonical.map((rule) =>
+      rule.offset === 0
+        ? rule
+        : {
+            ...rule,
+            min: rule.min === null ? null : rule.min + delta,
+            max: rule.max === null ? null : rule.max + delta,
+            offset: rule.offset - delta,
+          },
+    );
+  }
+  if (Array.isArray(channel.raw)) {
+    shifted.raw = channel.raw.map((rule) =>
+      rule.offset === 0 ? rule : { ...rule, offset: rule.offset + delta },
+    );
+  }
+  return shifted;
+}
+
 function deriveModernABI(
   base,
   {
@@ -519,11 +557,15 @@ function deriveModernABI(
     cameraMessages = null,
     textToSpeech = false,
     windowDirectClose = null,
+    messageShift = 0,
+    systemVoiceQueryWordIndex = null,
   },
 ) {
   const configuration = {
     ...base.configuration,
     ...(blockSizes ? { blockSizes: [...blockSizes] } : {}),
+    ...(systemVoiceQueryWordIndex !== null ? { systemVoiceQueryWordIndex } : {}),
+    ...(base.configuration.extendedPreferences && mainCount >= 1079 ? { sceneSkip: true } : {}),
   };
   delete configuration.memory;
   const layouts = { ...base.layouts };
@@ -531,6 +573,69 @@ function deriveModernABI(
   const messages = { ...base.messages };
   if (windowDirectClose === null) delete messages.windowDirectClose;
   else messages.windowDirectClose = windowDirectClose;
+  if (messageShift) {
+    messages.root = {
+      ...base.messages.root,
+      start: base.messages.root.start + messageShift,
+      soundReset: base.messages.root.soundReset + messageShift,
+    };
+    if (Array.isArray(base.messages.scriptBaseOnly))
+      messages.scriptBaseOnly = base.messages.scriptBaseOnly.map((id) => id + messageShift);
+    if (base.messages.movieInput)
+      messages.movieInput = {
+        query: base.messages.movieInput.query + messageShift,
+        gate: base.messages.movieInput.gate + messageShift,
+      };
+    if (typeof base.messages.imageOwnerOffset === 'number')
+      messages.imageOwnerOffset = base.messages.imageOwnerOffset - messageShift;
+    if (typeof base.messages.taskDumpWrapper === 'number')
+      messages.taskDumpWrapper = base.messages.taskDumpWrapper + messageShift;
+    if (typeof base.messages.areaNonReceiver === 'number')
+      messages.areaNonReceiver = base.messages.areaNonReceiver + messageShift;
+    if (typeof base.messages.tilePlaneCommand === 'number')
+      messages.tilePlaneCommand = base.messages.tilePlaneCommand + messageShift;
+    if (base.messages.scriptNotifications)
+      messages.scriptNotifications = Object.fromEntries(
+        Object.entries(base.messages.scriptNotifications).map(([k, v]) => [k, v + messageShift]),
+      );
+    messages.channels = Object.fromEntries(
+      Object.entries(base.messages.channels).map(([name, ch]) => [
+        name,
+        shiftModernCP932Channel(name, ch, messageShift),
+      ]),
+    );
+  }
+  const text =
+    messageShift || (base.configuration.extendedPreferences && mainCount >= 1080)
+      ? {
+          ...base.text,
+          resourceMessages: {
+            ...base.text.resourceMessages,
+            ...(messageShift
+              ? {
+                  first: {
+                    nv:
+                      base.text.resourceMessages.first.nv === null
+                        ? null
+                        : base.text.resourceMessages.first.nv + messageShift,
+                    cp932: base.text.resourceMessages.first.cp932 + messageShift,
+                    utf8:
+                      base.text.resourceMessages.first.utf8 === null
+                        ? null
+                        : base.text.resourceMessages.first.utf8 + messageShift,
+                  },
+                }
+              : {}),
+            ...(base.configuration.extendedPreferences && mainCount >= 1080
+              ? { maxOperation: 20 }
+              : {}),
+          },
+        }
+      : base.text;
+  const particle =
+    messageShift && typeof base.particle?.taskMessageStart === 'number'
+      ? { ...base.particle, taskMessageStart: base.particle.taskMessageStart + messageShift }
+      : base.particle;
   const main = resizeMainTable(base.tables.main, mainCount, extraDeclared);
   return {
     ...base,
@@ -539,9 +644,19 @@ function deriveModernABI(
     engineVersion,
     executableSha256,
     configuration,
+    text,
+    particle,
     sound: {
       ...base.sound,
       sameIdAllowsUnconfiguredSoundTree: true,
+      ...(messageShift
+        ? {
+            firstMessage: base.sound.firstMessage + messageShift,
+            lastMessage: base.sound.lastMessage + messageShift,
+            delegateFrom:
+              base.sound.delegateFrom === null ? null : base.sound.delegateFrom + messageShift,
+          }
+        : {}),
       ...(textToSpeech ? { textToSpeech: true, lastMessage: 227 } : {}),
     },
     graphics: cameraMessages ? { ...base.graphics, cameraMessages } : base.graphics,
@@ -650,6 +765,19 @@ const modernLanguageSelectionExtraDeclared = [
   },
 ];
 
+const modernUseSceneSkipExtraDeclared = [
+  {
+    id: 1077,
+    observedArgumentWords: [1],
+    evidence: 'reviewed-pe-2.6.1.90-92-use-scene-skip-set',
+  },
+  {
+    id: 1078,
+    observedArgumentWords: [0],
+    evidence: 'reviewed-pe-2.6.1.90-92-use-scene-skip-get',
+  },
+];
+
 const modernDisplayLogExtraDeclared = [
   {
     id: 1080,
@@ -666,6 +794,42 @@ const modernDisplayLogExtraDeclared = [
     observedArgumentWords: [9],
     evidence: 'reviewed-pe-2.6.1.90-92-display-log-append-extra',
   },
+];
+
+const modernMovieControlExtraDeclared = [
+  {
+    id: 1083,
+    observedArgumentWords: [1],
+    evidence: 'reviewed-pe-2.6.1.92-movie-pause',
+  },
+  {
+    id: 1084,
+    observedArgumentWords: [1],
+    evidence: 'reviewed-pe-2.6.1.92-movie-resume',
+  },
+  {
+    id: 1085,
+    observedArgumentWords: [2],
+    evidence: 'reviewed-pe-2.6.1.92-movie-set-rate',
+  },
+];
+
+const modernDatabaseReloadExtraDeclared = [
+  {
+    id: 1086,
+    observedArgumentWords: [1],
+    evidence: 'reviewed-pe-2.6.1.92-database-reload',
+  },
+];
+
+const legacy25DatabaseAndMathExtraDeclared = [
+  { id: 869, observedArgumentWords: [4], evidence: 'reviewed-pe-2.6.1.25-database-load' },
+  { id: 870, observedArgumentWords: [1], evidence: 'reviewed-pe-2.6.1.25-database-release' },
+  { id: 871, observedArgumentWords: [3], evidence: 'reviewed-pe-2.6.1.25-database-set-flag' },
+  { id: 872, observedArgumentWords: [2], evidence: 'reviewed-pe-2.6.1.25-database-export-flags' },
+  { id: 873, observedArgumentWords: [2], evidence: 'reviewed-pe-2.6.1.25-database-import-flags' },
+  { id: 874, observedArgumentWords: [2], evidence: 'reviewed-pe-2.6.1.25-math-pack-words' },
+  { id: 875, observedArgumentWords: [3], evidence: 'reviewed-pe-2.6.1.25-math-unpack-words' },
 ];
 
 const engine90CameraMessages = {
@@ -715,6 +879,7 @@ const engine90 = deriveModernABI(engine76, {
     ...modernSceneExtraTextDeclared,
     ...modernCameraExtraDeclared,
     ...modernLanguageSelectionExtraDeclared,
+    ...modernUseSceneSkipExtraDeclared,
   ],
   cameraMessages: engine90CameraMessages,
   textToSpeech: true,
@@ -732,7 +897,10 @@ const engine92 = deriveModernABI(engine76, {
     ...modernSceneExtraTextDeclared,
     ...modernCameraExtraDeclared,
     ...modernLanguageSelectionExtraDeclared,
+    ...modernUseSceneSkipExtraDeclared,
     ...modernDisplayLogExtraDeclared,
+    ...modernMovieControlExtraDeclared,
+    ...modernDatabaseReloadExtraDeclared,
   ],
   cameraMessages: engine92CameraMessages,
   textToSpeech: true,
@@ -774,6 +942,13 @@ function deriveEngine63FamilyABI({
     engineVersion,
     executableSha256,
     configuration,
+    fes: {
+      ...engine63.fes,
+      commonHeads: {
+        ...engine63.fes.commonHeads,
+        reviewedBindings: ['engine63-common-wait-owned-parameters'],
+      },
+    },
     text: {
       ...engine63.text,
       resourceMessages: {
@@ -1083,28 +1258,27 @@ function deriveEngine67FamilyABI({
         ? [...missingIdPathFields]
         : engine67.sound.missingIdPathFields,
     },
-    fes:
-      controlKinds || activeFes
+    fes: {
+      ...engine67.fes,
+      commonHeads: {
+        ...engine67.fes.commonHeads,
+        reviewedBindings: activeFes
+          ? [
+              'engine67-common-wait-owned-parameters',
+              'mid-common-resetactive-null',
+              'mid-common-lockactive-int32',
+            ]
+          : ['engine67-common-wait-owned-parameters'],
+      },
+      ...(controlKinds
         ? {
-            ...engine67.fes,
-            ...(activeFes
-              ? {
-                  commonHeads: {
-                    ...engine67.fes.commonHeads,
-                    reviewedBindings: [
-                      ...engine67.fes.commonHeads.reviewedBindings,
-                      'mid-common-resetactive-null',
-                      'mid-common-lockactive-int32',
-                    ],
-                  },
-                }
-              : {}),
             controlResources: {
               ...engine67.fes.controlResources,
-              kinds: [...(controlKinds ?? engine67.fes.controlResources.kinds)],
+              kinds: [...controlKinds],
             },
           }
-        : engine67.fes,
+        : {}),
+    },
     messages: {
       ...engine67.messages,
       root: { ...engine67.messages.root, soundReset: soundFirstMessage + 15 },
@@ -1284,6 +1458,8 @@ function deriveEngine23FamilyABI({
   });
   const unreviewed = { ...engine23.unreviewed };
   delete unreviewed['capabilities.windowBaseAccelerators'];
+  const hasDatabaseTail = mainCount >= 876;
+  if (hasDatabaseTail) delete unreviewed['database.nullExportPolicy'];
   return {
     ...engine23,
     id: `cs2-${engineVersion}`,
@@ -1294,6 +1470,15 @@ function deriveEngine23FamilyABI({
       ...engine23.capabilities,
       windowBaseAccelerators: true,
     },
+    ...(hasDatabaseTail
+      ? {
+          database: {
+            ...engine23.database,
+            nullExportPolicy: 'reject-unwritten',
+            nullImportPolicy: 'reject-unwritten',
+          },
+        }
+      : {}),
     unreviewed,
     configuration: {
       ...engine23.configuration,
@@ -1369,7 +1554,11 @@ function deriveEngine23FamilyABI({
     },
     tables: {
       ...engine23.tables,
-      main: resizeMainTable(engine23.tables.main, mainCount),
+      main: resizeMainTable(
+        engine23.tables.main,
+        mainCount,
+        hasDatabaseTail ? legacy25DatabaseAndMathExtraDeclared : [],
+      ),
     },
   };
 }
@@ -1515,6 +1704,8 @@ function deriveEngine19ABI({
 
   const unreviewed = { ...engine23.unreviewed };
   delete unreviewed['capabilities.windowBaseAccelerators'];
+  const hasDatabaseTail = mainCount >= 876;
+  if (hasDatabaseTail) delete unreviewed['database.nullExportPolicy'];
   return {
     ...engine23,
     id: `cs2-${engineVersion}`,
@@ -1525,6 +1716,15 @@ function deriveEngine19ABI({
       ...engine23.capabilities,
       windowBaseAccelerators: true,
     },
+    ...(hasDatabaseTail
+      ? {
+          database: {
+            ...engine23.database,
+            nullExportPolicy: 'reject-unwritten',
+            nullImportPolicy: 'reject-unwritten',
+          },
+        }
+      : {}),
     unreviewed,
     text: {
       ...engine23.text,
@@ -1586,6 +1786,10 @@ function deriveEngine19ABI({
         ...engine23.fes.commonHeads,
         shared: commonShared,
         count: commonShared.length,
+        reviewedBindings: [
+          'engine23-common-wait-frame-reference',
+          'engine23-common-resetactive-null',
+        ],
       },
     },
     messages: {
@@ -1943,8 +2147,11 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
         ...(hasUtf8FromCP932At1063 ? modernUtf8ExtraDeclared : []),
         ...(mainCount >= 1065 ? modernSceneExtraTextDeclared : []),
         ...(mainCount >= 1070 ? modernCameraExtraDeclared : []),
+        ...(mainCount >= 1079 ? modernUseSceneSkipExtraDeclared : []),
         ...(mainCount >= 1080 ? modernLanguageSelectionExtraDeclared : []),
         ...(mainCount >= 1083 ? modernDisplayLogExtraDeclared : []),
+        ...(mainCount >= 1086 ? modernMovieControlExtraDeclared : []),
+        ...(mainCount >= 1087 ? modernDatabaseReloadExtraDeclared : []),
       ],
       cameraMessages:
         mainCount >= 1070
@@ -1954,19 +2161,22 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
           : null,
     });
   }
-  // Family 2: Modern CP932 / SDK-4.01 (2.6.1.72..75)
+  // Family 2: Modern CP932 / SDK-4.01 (2.6.1.72..76 CP932, including uniform message shifts)
   else if (
     !features.string8 &&
     blockSizes[0] >= 5628 &&
     blockSizes[1] === 60 &&
     blockSizes[2] >= 28 &&
     (systemVoiceRows === null || systemVoiceRows === 48) &&
-    (soundFirst === null || soundFirst === 179) &&
-    drawEnable === 281 &&
-    (particleTaskMessageStart === null || particleTaskMessageStart === 309) &&
-    controlFirst === 372 &&
-    (scriptNotifications === null || scriptNotifications[570] === 437) &&
-    (textCp932First === null || textCp932First === 444) &&
+    drawEnable !== null &&
+    drawEnable >= 281 &&
+    drawEnable <= 283 &&
+    (soundFirst === null || soundFirst === 179 + (drawEnable - 281)) &&
+    (particleTaskMessageStart === null || particleTaskMessageStart === 309 + (drawEnable - 281)) &&
+    controlFirst === 372 + (drawEnable - 281) &&
+    (scriptNotifications === null || scriptNotifications[570] === 437 + (drawEnable - 281)) &&
+    (textCp932First === null || textCp932First === 444 + (drawEnable - 281)) &&
+    (screenMosaicFirst === null || screenMosaicFirst === 481 + (drawEnable - 281)) &&
     mainCount >= 980 &&
     mainCount <= 1150
   ) {
@@ -1978,6 +2188,8 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       executableSha256,
       mainCount,
       blockSizes,
+      messageShift: drawEnable - 281,
+      systemVoiceQueryWordIndex,
     });
   }
   // Family 3: Mid-era FreeType 60-byte (2.6.1.63..71)
@@ -2406,6 +2618,11 @@ function validateBehavior(abi) {
     throw new Error(`Invalid ABI Sound loop-point end policy ${abi.id}`);
   if (Object.hasOwn(abi.sound, 'loadMessageFormat') && abi.sound.loadMessageFormat !== 'filename')
     throw new Error(`Invalid ABI Sound load message format ${abi.id}`);
+  if (
+    Object.hasOwn(abi.configuration, 'sceneSkip') &&
+    typeof abi.configuration.sceneSkip !== 'boolean'
+  )
+    throw new Error(`Invalid ABI scene-skip policy ${abi.id}`);
   if (
     Object.hasOwn(abi.configuration, 'systemVoiceIncludesPreferenceBlocks') &&
     typeof abi.configuration.systemVoiceIncludesPreferenceBlocks !== 'boolean'

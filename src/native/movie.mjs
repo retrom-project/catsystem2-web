@@ -6,9 +6,11 @@ import { nativeReply } from '../kcs/vm.mjs';
 import { NATIVE_UNWRITTEN_WORD } from './engine-message.mjs';
 
 export const NATIVE_MOVIE_IDS = Object.freeze([
-  0x109, 0x10a, 0x10b, 0x10c, 0x10d, 0x10e, 0x1a1, 0x314, 0x3e4, 0x3e5, 0x3e6,
+  0x109, 0x10a, 0x10b, 0x10c, 0x10d, 0x10e, 0x1a1, 0x314, 0x3e4, 0x3e5, 0x3e6, 0x43b, 0x43c, 0x43d,
 ]);
-const counts = new Map(NATIVE_MOVIE_IDS.map((id, i) => [id, [1, 2, 1, 1, 1, 1, 2, 5, 2, 2, 1][i]]));
+const counts = new Map(
+  NATIVE_MOVIE_IDS.map((id, i) => [id, [1, 2, 1, 1, 1, 1, 2, 5, 2, 2, 1, 1, 1, 2][i]]),
+);
 export function nativeMovieDecibels(word) {
   const volume = word | 0;
   if (volume >= 100) return 0;
@@ -123,7 +125,9 @@ export class NativeMovies {
         owner,
         prepared: false,
         running: false,
+        paused: false,
         repeat: 0,
+        rate: 100,
         volume: 100,
         decibels: 0,
         rectangle: [0, 0, width, height],
@@ -165,6 +169,7 @@ export class NativeMovies {
     // When browser playback rejects play() (e.g. autoplay NotAllowedError),
     // roll back running as well so scripts polling 0x10d do not stall forever.
     record.running = true;
+    record.paused = false;
     const session = this.sessions.get(handle) ?? (await this.ensureSession(handle, false));
     record.windowVisible =
       this.handles.records.get(handle)?.type === 'movie' && Boolean(record.mode);
@@ -187,10 +192,44 @@ export class NativeMovies {
     const session = this.sessions.get(handle) ?? (await this.ensureSession(handle, false));
     if (!(await session.stop())) return 0;
     record.running = false;
+    record.paused = false;
     record.windowVisible = false;
     record.position = position(session.position());
     session.configure(record);
     return 1;
+  }
+  async pause(handle) {
+    const record = this.get(handle);
+    if (!record.prepared || !record.running) return 0;
+    const session = this.sessions.get(handle) ?? (await this.ensureSession(handle, false));
+    const ok = typeof session.pause === 'function' ? await session.pause() : await session.stop();
+    if (ok === false) return 0;
+    record.paused = true;
+    record.position = position(session.position());
+    session.configure(record);
+    return 1;
+  }
+  async resume(handle) {
+    const record = this.get(handle);
+    if (!record.prepared || !record.running) return 0;
+    const session = this.sessions.get(handle) ?? (await this.ensureSession(handle, false));
+    const ok = typeof session.resume === 'function' ? await session.resume() : await session.play();
+    if (this.sessions.get(handle) !== session) return 0;
+    if (!ok) {
+      if (session.playBlocked) record.running = false;
+      return 0;
+    }
+    record.paused = false;
+    session.configure(record);
+    return 1;
+  }
+  setRate(handle, word) {
+    const record = this.get(handle),
+      rate = Math.max(1, word >>> 0 || 100);
+    record.rate = rate;
+    const session = this.sessions.get(handle);
+    session?.setRate?.(rate);
+    session?.configure(record);
   }
   async ended(handle) {
     if (!this.sessions.has(handle)) return;
@@ -340,6 +379,13 @@ export async function nativeMovie(id, args, machine, task, movies, format) {
     return result(handle ? Number(movies.get(handle).prepared && movies.get(handle).running) : 0);
   if (id === 0x3e6)
     return result(handle ? Number(BigInt.asUintN(32, movies.time(handle) / 10000n)) : 0);
+  if (id === 0x43b) return result(handle ? await movies.pause(handle) : 0);
+  if (id === 0x43c) return result(handle ? await movies.resume(handle) : 0);
+  if (id === 0x43d) {
+    if (!handle) return result(0);
+    movies.setRate(handle, args[1]);
+    return result(1);
+  }
   if (handle) {
     if (id === 0x10e) await movies.redraw(handle);
     else if (id === 0x1a1) movies.volume(handle, args[1]);

@@ -181,6 +181,9 @@ function objects(configuration, extended) {
       ...(configuration.fields.abi.sound.textToSpeech
         ? fields(configuration, [['use_jtalk', 'scene.useJtalk']])
         : []),
+      ...(configuration.fields.abi.configuration.sceneSkip
+        ? fields(configuration, [['use_scene_skip', 'scene.useSceneSkip']])
+        : []),
       ...(extended
         ? fields(configuration, [
             ['enable_scene_anm', 'scene.animation'],

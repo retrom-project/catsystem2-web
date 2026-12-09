@@ -555,6 +555,19 @@ export class JSTextWriter {
   async endPosition() {
     return this.parser.cachedEnd.slice();
   }
+  async drawArea() {
+    this.parser.parse();
+    let width = 0,
+      height = 0;
+    for (const r of this.parser.rows) {
+      if (!textVisible(r)) continue;
+      const right = (r[4] + r[6]) >>> 0,
+        bottom = (r[5] + r[7]) >>> 0;
+      if (right > width) width = right;
+      if (bottom > height) height = bottom;
+    }
+    return [width | 0, height | 0];
+  }
   records() {
     return this.parser.bytes();
   }

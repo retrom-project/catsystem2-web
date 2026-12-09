@@ -2191,4 +2191,46 @@ export const MAIN_CORE_SEMANTICS = {
       review: 'declared',
     },
   },
+  1077: {
+    name: 'configuration.setUseSceneSkip',
+    family: 'configuration',
+    signature: {
+      argumentWords: 1,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'u32 enabled',
+          name: 'enabled',
+          type: {
+            bits: 32,
+            kind: 'integer',
+            signed: false,
+          },
+        },
+      ],
+      result: {
+        description: 'void',
+        kind: 'void',
+      },
+      resultWritten: false,
+      review: 'declared',
+    },
+  },
+  1078: {
+    name: 'configuration.getUseSceneSkip',
+    family: 'configuration',
+    signature: {
+      argumentWords: 0,
+      controlCodes: [1],
+      parameters: [],
+      result: {
+        bits: 32,
+        description: 'u32 enabled',
+        kind: 'integer',
+        signed: false,
+      },
+      resultWritten: true,
+      review: 'declared',
+    },
+  },
 };

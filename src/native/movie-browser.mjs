@@ -126,6 +126,18 @@ export class BrowserNativeMovie {
     this.video.pause();
     return true;
   }
+  async pause() {
+    this.video.pause();
+    return true;
+  }
+  async resume() {
+    return this.play();
+  }
+  setRate(rate) {
+    const value = Number(rate) / 100;
+    if (Number.isFinite(value) && value > 0)
+      this.video.playbackRate = Math.max(0.0625, Math.min(16, value));
+  }
   position() {
     return BigInt(Math.trunc(this.video.currentTime * 10000000 /* media time units per second  */));
   }
@@ -195,6 +207,7 @@ export class BrowserNativeMovie {
       height: `${(((bottom - top) | 0) * 100) / this.height}%`,
     });
     this.volume(record.decibels);
+    if (record.rate !== undefined) this.setRate(record.rate);
     this.video.hidden = !this.activated || !record.windowVisible;
     this.record = record;
   }

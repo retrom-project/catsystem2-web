@@ -1759,4 +1759,29 @@ export const MAIN_DATA_STRUCTURES_SEMANTICS = {
       review: 'declared',
     },
   },
+  1086: {
+    name: 'database.reload',
+    family: 'database',
+    signature: {
+      argumentWords: 1,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'handle database',
+          name: 'database',
+          type: {
+            handleKind: 'unknown',
+            kind: 'handle',
+            ownership: 'unknown',
+          },
+        },
+      ],
+      result: {
+        description: 'void',
+        kind: 'void',
+      },
+      resultWritten: false,
+      review: 'declared',
+    },
+  },
 };

@@ -2741,4 +2741,79 @@ export const MAIN_AUDIO_MEDIA_SEMANTICS = {
       review: 'declared',
     },
   },
+  1083: {
+    name: 'movie.pause',
+    family: 'movie',
+    signature: {
+      argumentWords: 1,
+      controlCodes: [1],
+      parameters: [
+        {
+          description: 'handle movie',
+          name: 'movie',
+          type: {
+            handleKind: 'unknown',
+            kind: 'handle',
+            ownership: 'unknown',
+          },
+        },
+      ],
+      result: { description: 'bool paused', kind: 'boolean' },
+      resultWritten: true,
+      review: 'declared',
+    },
+  },
+  1084: {
+    name: 'movie.resume',
+    family: 'movie',
+    signature: {
+      argumentWords: 1,
+      controlCodes: [1],
+      parameters: [
+        {
+          description: 'handle movie',
+          name: 'movie',
+          type: {
+            handleKind: 'unknown',
+            kind: 'handle',
+            ownership: 'unknown',
+          },
+        },
+      ],
+      result: { description: 'bool resumed', kind: 'boolean' },
+      resultWritten: true,
+      review: 'declared',
+    },
+  },
+  1085: {
+    name: 'movie.setRate',
+    family: 'movie',
+    signature: {
+      argumentWords: 2,
+      controlCodes: [1],
+      parameters: [
+        {
+          description: 'handle movie',
+          name: 'movie',
+          type: {
+            handleKind: 'unknown',
+            kind: 'handle',
+            ownership: 'unknown',
+          },
+        },
+        {
+          description: 'u32 percentRate',
+          name: 'percentRate',
+          type: {
+            bits: 32,
+            kind: 'integer',
+            signed: false,
+          },
+        },
+      ],
+      result: { description: 'bool updated', kind: 'boolean' },
+      resultWritten: true,
+      review: 'declared',
+    },
+  },
 };

@@ -663,7 +663,7 @@ export class FESInstance {
     if (binding === 'native-wait') {
       if (mode === 'event') return word ? { action: 'event-stop' } : {};
       const signed = word | 0;
-      if ([-1, -2, -4, -6, -7].includes(signed)) {
+      if ([-1, -2, -4, -5, -6, -7].includes(signed)) {
         this.commandDelayUntil = signed;
         return { action: 'suspend' };
       }

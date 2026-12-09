@@ -555,6 +555,13 @@ export class NativeTextTask {
       case 19:
         await writer.resourceMessage(19, w, 0);
         return 0;
+      case 20: {
+        if (!memory) throw new Error('Native text draw-area query requires sender memory');
+        const [width, height] = await writer.drawArea();
+        memory.store(w, width);
+        memory.store(l, height);
+        return reply;
+      }
       default:
         throw new Error(
           `Native text task ${this.record.id} engine message ${message} has no recovered resource adapter`,

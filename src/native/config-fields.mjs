@@ -208,6 +208,7 @@ export class NativeConfigurationFields {
     this.tts = abi.sound.textToSpeech ? { id: '', speed: 1, tone: 0 } : undefined;
     this.scene = {
       ...(abi.sound.textToSpeech ? { useJtalk: 0 } : {}),
+      ...(abi.configuration.sceneSkip ? { useSceneSkip: 0 } : {}),
       textFrame: 5,
       autoSelect: 0,
       staticLog: 0,
@@ -652,6 +653,8 @@ export class NativeConfigurationFields {
       this.scene.animation = integer(root, 'GAME/enable_scene_anm', this.scene.animation);
     if (this.abi.sound.textToSpeech)
       this.scene.useJtalk = integer(root, 'GAME/use_jtalk', this.scene.useJtalk);
+    if (this.abi.configuration.sceneSkip)
+      this.scene.useSceneSkip = integer(root, 'GAME/use_scene_skip', this.scene.useSceneSkip);
   }
   getField(name) {
     if (name === 'font.shadow') return this.style.subarray(0, 3);

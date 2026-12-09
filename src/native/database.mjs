@@ -12,7 +12,26 @@ import {
   nativeDataString,
 } from './data-text.mjs';
 
-export const NATIVE_DATABASE_IDS = Object.freeze([0x365, 0x366, 0x367, 0x368, 0x369, 0x36d, 0x36e]);
+export const NATIVE_DATABASE_IDS = Object.freeze([
+  0x365, 0x366, 0x367, 0x368, 0x369, 0x36d, 0x36e, 0x43e,
+]);
+const defaultNewlineToken = Uint8Array.of(0x5c, 0x6e);
+const joinBytes = (chunks) => {
+  let total = 0;
+  for (const chunk of chunks) total += chunk.length;
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.length;
+  }
+  return out;
+};
+const firstDatabaseCharCode = (bytes) => {
+  if (!bytes?.length) return 0;
+  if (nativeDataPair(bytes, 0)) return ((bytes[0] << 8) | bytes[1]) & 0xffff;
+  return bytes[0];
+};
 const kana = 'がぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽぁぃぅぇぉゃゅょっ',
   plain = 'かきくけこさしすせそたちつてとはひふへほはひふへほあいうえおやゆよつ',
   replacements = new Map(
@@ -37,28 +56,154 @@ export class NativeDatabase {
   constructor() {
     this.records = new Map();
     this.modified = 0;
+    this.filename = '';
+    this.newlineToken = defaultNewlineToken.slice();
+    this.suffix = defaultNewlineToken.slice();
+    this.prefix = new Uint8Array();
   }
-  async load(bytes) {
+  setFormatting(newlineToken, suffix, prefix) {
+    if (newlineToken instanceof Uint8Array) this.newlineToken = newlineToken.slice();
+    if (suffix instanceof Uint8Array) this.suffix = suffix.slice();
+    if (prefix instanceof Uint8Array) this.prefix = prefix.slice();
+  }
+  replaceNewlines(bytes) {
+    if (
+      this.newlineToken.length === 2 &&
+      this.newlineToken[0] === 0x5c &&
+      this.newlineToken[1] === 0x6e
+    )
+      return bytes.slice();
+    const out = [];
+    let start = 0;
+    for (let i = 0; i + 1 < bytes.length; i++) {
+      if (bytes[i] === 0x5c && bytes[i + 1] === 0x6e) {
+        if (i > start) out.push(bytes.subarray(start, i));
+        if (this.newlineToken.length) out.push(this.newlineToken);
+        i++;
+        start = i + 1;
+      }
+    }
+    if (!out.length) return bytes.slice();
+    if (start < bytes.length) out.push(bytes.subarray(start));
+    return joinBytes(out);
+  }
+  async load(bytes, { preserveFlags = false } = {}) {
     const table = new NativeCompiledTable();
     if (!(await table.load(bytes))) return;
     if (!table.columns.some((column) => column.name === 'ID')) return;
     let scratch = null;
     for (let index = 0; index < table.rows.length; index++) {
-      for (const name of [
-        'TITLE_S',
-        'TITLE',
-        ...Array.from({ length: 24 }, (_, i) => `IND${i + 1}`),
-        'INDEX',
-      ]) {
-        const field = table.field(index, name);
+      const titleSRaw = table.field(index, 'TITLE_S');
+      if (titleSRaw) scratch = titleSRaw;
+      const titleRaw = table.field(index, 'TITLE');
+      if (titleRaw) scratch = titleRaw;
+      const ind = Array.from({ length: 24 }, (_, i) => {
+        const field = table.field(index, `IND${i + 1}`);
         if (field) scratch = field;
-      }
+        const text = field ? nativeDataString(field) : null;
+        return text?.length ? this.replaceNewlines(text) : null;
+      });
+      const indexField = table.field(index, 'INDEX');
+      if (indexField) scratch = indexField;
       if (!scratch) throw new Error('Native database index reads an uninitialized field buffer');
       const name = normalizeDatabaseIndex(scratch),
         key = nativeDataKey(name);
       if (name.length > 255) throw new RangeError('Native database index exceeds its export field');
-      if (!this.records.has(key)) this.records.set(key, { name, flags: new Uint32Array(3) });
+      const titleS = titleSRaw ? nativeDataString(titleSRaw).slice() : new Uint8Array(),
+        title = titleRaw ? nativeDataString(titleRaw).slice() : new Uint8Array();
+      if (preserveFlags) {
+        const existing = this.records.get(key);
+        if (!existing) continue;
+        existing.titleS = titleS;
+        existing.title = title;
+        existing.ind ??= new Array(24).fill(null);
+        for (let i = 0; i < 24; i++)
+          if (existing.ind[i] !== null && ind[i] !== null) existing.ind[i] = ind[i];
+      } else if (!this.records.has(key)) {
+        this.records.set(key, {
+          name,
+          titleS,
+          title,
+          ind,
+          flags: new Uint32Array(3),
+        });
+      }
     }
+  }
+  sortedEntries() {
+    return [...this.records.values()].sort((a, b) => compareNativeBytes(a.name, b.name));
+  }
+  lookup(keyBytes) {
+    return this.records.get(nativeDataKey(normalizeDatabaseIndex(keyBytes))) ?? null;
+  }
+  find(index, startBytes = null, endBytes = null) {
+    const startCode = startBytes?.length ? firstDatabaseCharCode(startBytes) : 0,
+      endCode = endBytes?.length ? firstDatabaseCharCode(endBytes) : 0xffff,
+      targetIndex = index | 0;
+    if (targetIndex < 0) return { found: 0, key: new Uint8Array() };
+    const rows = this.sortedEntries();
+    let at = 0;
+    while (at < rows.length) {
+      const code = firstDatabaseCharCode(rows[at].name);
+      if (code >= startCode && code <= endCode) break;
+      at++;
+    }
+    let matched = 0;
+    for (; at < rows.length; at++) {
+      if (firstDatabaseCharCode(rows[at].name) > endCode) break;
+      if (matched === targetIndex) return { found: 1, key: rows[at].name.slice() };
+      matched++;
+    }
+    return { found: 0, key: new Uint8Array() };
+  }
+  appear(keyBytes) {
+    const row = this.lookup(keyBytes);
+    return row ? row.flags[0] >>> 0 : 0;
+  }
+  maxAppear(keyBytes) {
+    const row = this.lookup(keyBytes);
+    if (!row) return 0;
+    let mask = 0;
+    for (let i = 0; i < 24; i++) if (row.ind?.[i]?.length) mask |= 1 << i;
+    return mask >>> 0;
+  }
+  id(keyBytes) {
+    const target = nativeDataKey(normalizeDatabaseIndex(keyBytes)),
+      rows = this.sortedEntries(),
+      found = rows.findIndex((row) => nativeDataKey(row.name) === target);
+    return found >= 0 ? found + 1 : 0;
+  }
+  title(keyBytes) {
+    const row = this.lookup(keyBytes);
+    if (!row) return null;
+    return {
+      title: row.title ? row.title.slice() : new Uint8Array(),
+      titleS: row.titleS ? row.titleS.slice() : new Uint8Array(),
+    };
+  }
+  ind(keyBytes) {
+    const row = this.lookup(keyBytes);
+    if (!row) return null;
+    const chunks = [];
+    for (let i = 0; i < 24; i++) {
+      if ((row.flags[0] & (1 << i)) === 0 || !row.ind?.[i]?.length) continue;
+      if (this.prefix.length) chunks.push(this.prefix);
+      chunks.push(row.ind[i]);
+      if (this.suffix.length) chunks.push(this.suffix);
+    }
+    return joinBytes(chunks);
+  }
+  update(keyBytes) {
+    const row = this.lookup(keyBytes);
+    return row ? { isNew: row.flags[2] >>> 0, bits: row.flags[1] >>> 0 } : { isNew: 0, bits: 0 };
+  }
+  clearUpdate(keyBytes = null) {
+    if (keyBytes !== null) {
+      const row = this.lookup(keyBytes);
+      if (row) row.flags[1] = row.flags[2] = 0;
+      return;
+    }
+    for (const row of this.records.values()) row.flags[1] = row.flags[2] = 0;
   }
   set(name, bit) {
     const row = this.records.get(nativeDataKey(normalizeDatabaseIndex(name)));
@@ -99,7 +244,14 @@ export class NativeDatabase {
     }
   }
   snapshot() {
-    return { records: structuredClone([...this.records]), modified: this.modified };
+    return {
+      records: structuredClone([...this.records]),
+      modified: this.modified,
+      filename: this.filename,
+      newlineToken: this.newlineToken.slice(),
+      suffix: this.suffix.slice(),
+      prefix: this.prefix.slice(),
+    };
   }
 }
 export const nativeDatabaseCodec = Object.freeze({
@@ -108,6 +260,10 @@ export const nativeDatabaseCodec = Object.freeze({
     const database = new NativeDatabase();
     database.records = new Map(structuredClone(state.records));
     database.modified = state.modified;
+    database.filename = state.filename ?? '';
+    if (state.newlineToken) database.newlineToken = state.newlineToken.slice();
+    if (state.suffix) database.suffix = state.suffix.slice();
+    if (state.prefix) database.prefix = state.prefix.slice();
     return database;
   },
 });
@@ -127,10 +283,17 @@ export async function nativeDatabase(id, args, machine, services) {
   if (id === 0x365) {
     const filename = format(0);
     if (filename === null) return nativeReply(1, 0);
-    for (const index of [1, 2, 3]) if (format(index) === null) return nativeReply(1, 0);
+    const newlineToken = format(1);
+    if (newlineToken === null) return nativeReply(1, 0);
+    const suffix = format(2);
+    if (suffix === null) return nativeReply(1, 0);
+    const prefix = format(3);
+    if (prefix === null) return nativeReply(1, 0);
     const database = new NativeDatabase(),
-      name = new TextDecoder('shift_jis').decode(filename),
-      first = await services.read(name, 'database');
+      name = new TextDecoder('shift_jis').decode(filename);
+    database.filename = name;
+    database.setFormatting(newlineToken, suffix, prefix);
+    const first = await services.read(name, 'database');
     if (first?.length) {
       const bytes = await services.read(name, 'database');
       try {
@@ -143,6 +306,26 @@ export async function nativeDatabase(id, args, machine, services) {
   }
   if (id === 0x366) {
     if (handle) handles.release(handle, 'database');
+    return nativeReply(2);
+  }
+  if (id === 0x43e) {
+    if (handle) {
+      const database = handles.get(handle, 'database');
+      if (database.filename) {
+        const bytes = await services.read(database.filename, 'database');
+        if (bytes?.length) {
+          try {
+            await database.load(bytes, { preserveFlags: true });
+          } catch (error) {
+            services.diagnostic?.({
+              native: id,
+              resource: database.filename,
+              error: error.message,
+            });
+          }
+        }
+      }
+    }
     return nativeReply(2);
   }
   if (!handle) {

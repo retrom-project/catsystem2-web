@@ -83,7 +83,8 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
   assert.equal(abi90.tables.main.entries[1055].status, 'declared');
   assert.equal(abi90.tables.main.entries[1064].status, 'declared');
   assert.equal(abi90.tables.main.entries[1075].status, 'unknown');
-  assert.equal(abi90.tables.main.entries[1078].status, 'unknown');
+  assert.equal(abi90.tables.main.entries[1077].status, 'declared');
+  assert.equal(abi90.tables.main.entries[1078].status, 'declared');
   assert.equal(abi90.tables.main.entries[1079].status, 'declared');
   assert.equal(
     ['2.6.1.74', '2.6.1.76']
@@ -104,10 +105,10 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
     Object.values(base).map(({ count }) => count),
     [869, 45, 44, 51],
   );
-  assert.equal(base.main.entries.filter(({ status }) => status === 'recovered').length, 770);
+  assert.equal(base.main.entries.filter(({ status }) => status === 'recovered').length, 771);
   assert.equal(base.main.entries.filter(({ status }) => status === 'reserved').length, 57);
   assert.equal(base.main.entries.filter(({ status }) => status === 'constant-zero').length, 17);
-  assert.equal(base.main.entries.filter(({ status }) => status === 'unknown').length, 25);
+  assert.equal(base.main.entries.filter(({ status }) => status === 'unknown').length, 24);
   assert.equal(base.main.entries.filter((entry) => entry.observedArgumentWords.length).length, 447);
   assert.deepEqual(base.main.entries[464].observedArgumentWords, []);
   assert.deepEqual(base.main.entries[543].observedArgumentWords, [3]);

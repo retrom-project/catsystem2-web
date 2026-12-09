@@ -56,6 +56,7 @@ const scalarFields = Object.freeze({
   activewindow: 'window.active',
   enable_sceneanm: 'scene.animation',
   use_jtalk: 'scene.useJtalk',
+  use_sceneskip: 'scene.useSceneSkip',
 });
 const gameFields = new Set([
   'ctrlmode',
@@ -105,6 +106,7 @@ export class NativeFESConfiguration {
     return (
       FES_CONFIGURATION_FIELDS.includes(name) &&
       (name !== 'use_jtalk' || (this.textToSpeech?.() ?? this.abi.sound.textToSpeech)) &&
+      (name !== 'use_sceneskip' || Boolean(this.abi.configuration.sceneSkip)) &&
       (this.abi.configuration.extendedPreferences || !gameFields.has(name)) &&
       (volume < 5 || this.configuration.voiceLayout.muteWord !== null) &&
       (!field || field[1] * 4 < this.configuration.blocks[field[0]].length)

@@ -78,6 +78,7 @@ const textSelectionCommands = new Set([
   'insert',
   'linecnt',
   'endpos',
+  'drawarea',
 ]);
 const clone = (state) => structuredClone(state);
 const decoder = new TextDecoder('shift_jis'),
@@ -462,6 +463,20 @@ export class FESCoordinator {
       return { binding: null, word: 0 };
     }
     if (name === 'baseimg_pri') return { binding: null, word: this.baseImagePriority(args) };
+    if (name === 'm2_waiteff') return { binding: 'native-wait', word: this.m2WaitEff(args) };
+    if (name === 'm2_resetview') {
+      this.world.m2?.resetView?.();
+      return { binding: null, word: 0 };
+    }
+    if (name === 'bitcount') return { binding: null, word: this.bitCount(args) };
+    if (name === 'cursormove') return { binding: null, word: this.cursorMove(args) };
+    if (name === 'vram_get') return { binding: null, word: this.vramGet(args) };
+    if (name === 'fps_enable') return { binding: null, word: this.fpsEnable(args) };
+    if (name === 'fps_get') return { binding: null, word: this.fpsGet(args) };
+    if (name.startsWith('dic_')) {
+      const handled = this.dictionaryCommand(name, args);
+      if (handled !== undefined) return { binding: null, word: handled };
+    }
     const binding = member.entry.dispatchBinding;
     if (binding === 'active-reference-null') return { binding, word: this.resetActive() };
     if (binding === 'active-lock-int32') return { binding, word: this.lockActive(args) };
@@ -594,6 +609,14 @@ export class FESCoordinator {
     if (control === -7) {
       const index = parameters.privateIndex;
       return index < 0 || index >= 512 || instance.local(index) !== 0 ? complete() : false;
+    }
+    if (control === -5) {
+      if (objectSkip()) return complete();
+      const reference = parameters.reference;
+      if (!reference) throw new Error('Native FES m2_waiteff has no owned object reference');
+      for (const object of this.collection.selection(reference.nameBytes, reference.index))
+        if (object?.nativeType === 33 && object.nativeM2Playing) return false;
+      return complete();
     }
     if (control === -4 || control === -6) {
       if (control === -4 && objectSkip()) return complete();
@@ -802,6 +825,144 @@ export class FESCoordinator {
     }
     this.pendingRecords.push({ operation: 'active-lock', value });
     return -3;
+  }
+  commonBytes(arg) {
+    return nativeDataString(this.instance.argumentBytes(arg));
+  }
+  commonInt(arg) {
+    const bytes = this.commonBytes(arg);
+    return bytes.length ? this.instance.operandValue(bytes) | 0 : 0;
+  }
+  m2WaitEff(args) {
+    if (args[0] === undefined) return 0;
+    const reference = this.waitReference(this.commonBytes(args[0]));
+    if (
+      reference &&
+      this.collection.lookup(reference.nameBytes, reference.index === -1 ? 0 : reference.index)
+    ) {
+      this.instance.waitParameters.reference = reference;
+      return -5;
+    }
+    return 0;
+  }
+  bitCount(args) {
+    if (args.length < 2) return 0;
+    const target = this.commonInt(args[0]);
+    let value = this.commonInt(args[1]) >>> 0,
+      count = 0;
+    while (value) {
+      value = (value & (value - 1)) >>> 0;
+      count++;
+    }
+    if (target >= 0) this.instance.setGlobal(target, count);
+    return 0;
+  }
+  cursorMove(args) {
+    if (args.length < 2) return 0;
+    const x = this.commonInt(args[0]),
+      y = this.commonInt(args[1]);
+    this.pendingRecords.push({ operation: 'auto-move', x, y });
+    return 0;
+  }
+  vramGet(args) {
+    const total = args[0] !== undefined ? this.commonInt(args[0]) : -1,
+      free = args[1] !== undefined ? this.commonInt(args[1]) : -1;
+    if (total >= 0) this.instance.setGlobal(total, 256);
+    if (free >= 0) this.instance.setGlobal(free, 256);
+    return 0;
+  }
+  fpsEnable(args) {
+    this.world.fpsDisplayEnabled = args[0] !== undefined ? Boolean(this.commonInt(args[0])) : true;
+    return 0;
+  }
+  fpsGet(args) {
+    const fps = (this.world.configuration?.screen?.fps ?? 60) | 0,
+      current = args[0] !== undefined ? this.commonInt(args[0]) : -1,
+      average = args[1] !== undefined ? this.commonInt(args[1]) : -1;
+    if (current >= 0) this.instance.setGlobal(current, fps);
+    if (average >= 0) this.instance.setGlobal(average, fps);
+    return 0;
+  }
+  resolveDatabase(arg) {
+    const handle = this.commonInt(arg) >>> 0;
+    if (!handle) return null;
+    const entry = this.world.runtime.handles.records.get(handle);
+    return entry?.type === 'database' ? entry.value : null;
+  }
+  dictionaryCommand(name, args) {
+    switch (name) {
+      case 'dic_find': {
+        if (args.length < 4) return 0;
+        const db = this.resolveDatabase(args[0]),
+          outFound = this.commonInt(args[1]),
+          outKey = this.commonInt(args[2]),
+          index = this.commonInt(args[3]),
+          startBytes = args[4] !== undefined ? this.commonBytes(args[4]) : null,
+          endBytes = args[5] !== undefined ? this.commonBytes(args[5]) : null,
+          result = db ? db.find(index, startBytes, endBytes) : { found: 0, key: new Uint8Array() };
+        if (outKey >= 0) this.writeString(outKey, result.key);
+        if (outFound >= 0) this.instance.setGlobal(outFound, result.found);
+        return 0;
+      }
+      case 'dic_appear':
+      case 'dic_max_appear':
+      case 'dic_id': {
+        if (args.length < 3) return 0;
+        const db = this.resolveDatabase(args[0]),
+          outVar = this.commonInt(args[1]),
+          keyBytes = this.commonBytes(args[2]),
+          value = !db
+            ? 0
+            : name === 'dic_appear'
+              ? db.appear(keyBytes)
+              : name === 'dic_max_appear'
+                ? db.maxAppear(keyBytes)
+                : db.id(keyBytes);
+        if (outVar >= 0) this.instance.setGlobal(outVar, value);
+        return 0;
+      }
+      case 'dic_title': {
+        if (args.length < 4) return 0;
+        const db = this.resolveDatabase(args[0]),
+          outTitle = this.commonInt(args[1]),
+          outShort = this.commonInt(args[2]),
+          keyBytes = this.commonBytes(args[3]),
+          titles = db?.title(keyBytes);
+        if (titles) {
+          if (outTitle >= 0) this.writeString(outTitle, titles.title);
+          if (outShort >= 0) this.writeString(outShort, titles.titleS);
+        }
+        return 0;
+      }
+      case 'dic_ind': {
+        if (args.length < 3) return 0;
+        const db = this.resolveDatabase(args[0]),
+          outText = this.commonInt(args[1]),
+          keyBytes = this.commonBytes(args[2]),
+          text = db?.ind(keyBytes);
+        if (outText >= 0) this.writeString(outText, text ?? new Uint8Array());
+        return 0;
+      }
+      case 'dic_update': {
+        if (args.length < 4) return 0;
+        const db = this.resolveDatabase(args[0]),
+          outNew = this.commonInt(args[1]),
+          outBits = this.commonInt(args[2]),
+          keyBytes = this.commonBytes(args[3]),
+          info = db ? db.update(keyBytes) : { isNew: 0, bits: 0 };
+        if (outNew >= 0) this.instance.setGlobal(outNew, info.isNew);
+        if (outBits >= 0) this.instance.setGlobal(outBits, info.bits);
+        return 0;
+      }
+      case 'dic_update_clear': {
+        if (args.length < 1) return 0;
+        const db = this.resolveDatabase(args[0]);
+        if (db) db.clearUpdate(args[1] !== undefined ? this.commonBytes(args[1]) : null);
+        return 0;
+      }
+      default:
+        return undefined;
+    }
   }
   autoMove(args) {
     if (args[0] === undefined) return 0;
@@ -1368,7 +1529,7 @@ export class FESCoordinator {
       if (verb === 'linecnt') {
         if (!args.length) return 0;
         parameters = [context.argument(0)];
-      } else if (verb === 'endpos')
+      } else if (verb === 'endpos' || verb === 'drawarea')
         parameters = [0, 1].map((at) =>
           args[at] === undefined ? undefined : context.argument(at),
         );
@@ -1382,7 +1543,7 @@ export class FESCoordinator {
         if (
           verb === 'insert'
             ? type === 29 || type === 39
-            : verb === 'linecnt'
+            : verb === 'linecnt' || verb === 'drawarea'
               ? type === 21 || type === 37
               : textTypes.has(type)
         )
@@ -1392,7 +1553,7 @@ export class FESCoordinator {
       }
       return 0;
     }
-    if (verb === 'str' || verb === 'apend' || verb === 'name') {
+    if (verb === 'str' || verb === 'strsj' || verb === 'apend' || verb === 'name') {
       const hasTail = source.rawTail === undefined ? args.length > 0 : source.rawTail.length > 0;
       if (verb === 'apend' && !hasTail) return 0;
       const inputBytes = hasTail
