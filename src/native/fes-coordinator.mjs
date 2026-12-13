@@ -84,6 +84,21 @@ const clone = (state) => structuredClone(state);
 const decoder = new TextDecoder('shift_jis'),
   topObjectName = '_TOPOBJ_';
 
+/**
+ * @param {any} world
+ * @param {string} type
+ */
+function effectiveDeclarationType(world, type) {
+  if (
+    world?.configuration?.fields?.application?.utfMode &&
+    nativeABI(world.profile).capabilities.utf8Text
+  ) {
+    if (type === 'STRING') return 'STRING8';
+    if (type === 'LOGSTRING') return 'LOGSTRING8';
+  }
+  return type;
+}
+
 function isTopObjectName(name) {
   if (typeof name === 'string') return name === topObjectName;
   if (
@@ -329,7 +344,7 @@ export class FESCoordinator {
       // dynamic create retains the collection's independent count0 behavior.
       if (!count) count = 1;
       const created = this.collection.create(
-        this.effectiveDeclarationType(type),
+        effectiveDeclarationType(this.world, type),
         reference.nameBytes,
         count,
         { scalar },
@@ -356,19 +371,12 @@ export class FESCoordinator {
     }
   }
   effectiveDeclarationType(type) {
-    if (
-      this.world?.configuration?.fields?.application?.utfMode &&
-      nativeABI(this.world.profile).capabilities.utf8Text
-    ) {
-      if (type === 'STRING') return 'STRING8';
-      if (type === 'LOGSTRING') return 'LOGSTRING8';
-    }
-    return type;
+    return effectiveDeclarationType(this.world, type);
   }
   createObjects(typeIndex, name, count) {
     const type = (this.definitionTypes ?? FES_OBJECT_DEFINITION_ORDER)[typeIndex];
     if (!type) throw new Error('Unknown FES object factory index ' + typeIndex);
-    const created = this.collection.create(this.effectiveDeclarationType(type), name, count);
+    const created = this.collection.create(effectiveDeclarationType(this.world, type), name, count);
     this.registerObjectNames?.(name, created);
     return created;
   }

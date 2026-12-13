@@ -514,7 +514,7 @@ export class Particles {
         );
       return;
     }
-    if (sub === 'alpha') {
+    if (sub === 'alpha' || sub === 'blend') {
       if (this.banks.has(bankNumber)) this.alpha(bankNumber, this.number(words[0], 255));
       return;
     }

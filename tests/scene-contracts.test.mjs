@@ -450,3 +450,119 @@ test('parenthesized parameters stay together and literal string arguments retain
   await p.tick();
   assert.equal(p.currentMessage.text, '#literal:10');
 });
+
+test('CST presentation commands (c_plane, rect_plane, blur, bmode, clone, mode, spline, attr, after, video/vcom, rfmos, wipe) update stage and host cleanly', async () => {
+  const transitions = [];
+  const p = await scene(
+    {
+      main: [
+        command('pl 1 $80ff0080 640 480'),
+        command('pl 2 320 240'),
+        command('pl 3 rect_mask'),
+        command('pl 1 bmode 2'),
+        command('pl 4 clone pl 1'),
+        command('pl 1 after 4 2 10 20 0 128 90 90 100 0 0'),
+        command('pl 1 video intro.mpg'),
+        command('pl 1 vcom stop'),
+        command('pl 1 spline 10,100,200 20,300,400'),
+        command('pl 1 m2spline_r 10,0,0,45'),
+        command('pl 1 mcspline_s 10,120,120,100'),
+        command('pl 1 attr 2 10 20 30 40 $ff00ff'),
+        command('pl 1 attr_def 1 2 3 4 $112233'),
+        command('pl 1 color $aabbccdd'),
+        command('pl 1 shift 5 6'),
+        command('pl 1 delay 12'),
+        command('bg 0 sky'),
+        command('bg 0 blur 8 4'),
+        command('bg 0 mode sepia'),
+        command('bg 0 tone 110 95 80'),
+        command('bg 0 get 50 51'),
+        command('bg 1 clone bg 0'),
+        command('rfmos 10 8 1'),
+        command('wipe mask01 12 0'),
+      ],
+    },
+    {
+      transition: (frames, kind, name, plane) => transitions.push({ frames, kind, name, plane }),
+    },
+  );
+  await p.tick();
+  assert.equal(p.waiting.kind, 'frames');
+  p.stage.frame = p.waiting.due;
+  await p.tick();
+  assert.equal(p.waiting.kind, 'frames');
+  p.stage.frame = p.waiting.due;
+  await p.tick();
+  assert.deepEqual([...p.unsupported], []);
+  assert.equal(p.stage.planes[1].width, 640);
+  assert.equal(p.stage.planes[1].height, 480);
+  assert.equal(p.stage.planes[1].blendMode, 2);
+  assert.equal(p.stage.planes[1].color, 0xaabbccdd);
+  assert.equal(p.stage.planes[1].afterimage.count, 4);
+  assert.equal(p.stage.planes[1].video.file, 'intro.mpg');
+  assert.equal(p.stage.planes[1].video.playing, false);
+  assert.equal(p.stage.planes[1].path.steps.length, 2);
+  assert.equal(p.stage.planes[1].rotationPath.blocking, false);
+  assert.equal(p.stage.planes[1].scalePath.loop, true);
+  assert.equal(p.stage.planes[1].attributes[2].width, 30);
+  assert.equal(p.stage.planes[1].defaultAttribute.color, 0x112233);
+  assert.equal(p.stage.planes[1].delay, 12);
+  assert.equal(p.stage.planes[1].shiftX, 5);
+  assert.equal(p.stage.planes[2].width, 320);
+  assert.equal(p.stage.planes[2].height, 240);
+  assert.equal(p.stage.planes[3].rectImage, 'rect_mask');
+  assert.equal(p.stage.planes[4].blendMode, 2);
+  assert.equal(p.stage.planes[4].color, 0x80ff0080);
+  const bg0 = p.stage.image('bg', 0),
+    bg1 = p.stage.image('bg', 1);
+  assert.deepEqual(bg0.blur, [8, 4]);
+  assert.deepEqual(bg0.mode, ['sepia']);
+  assert.deepEqual(bg0.tone, [110, 95, 80]);
+  assert.equal(bg1.file, 'sky');
+  assert.deepEqual(transitions, [
+    { frames: 10, kind: 'rfmos', name: '10', plane: undefined },
+    { frames: 12, kind: 'wipe', name: 'mask01', plane: 0 },
+  ]);
+});
+
+test('CST boilerplate no-arg reset forms (tone/stop/attr_def/tonetbl/thumbnail/place/delay/shift/particle) clear cleanly without diagnostics', async () => {
+  const particleCalls = [];
+  const p = await scene(
+    {
+      main: [
+        command('bg tone'),
+        command('bg shift'),
+        command('bg delay'),
+        command('bg attr_def'),
+        command('pl stop'),
+        command('pl shift'),
+        command('pl delay'),
+        command('pl attr_def'),
+        command('tonetbl'),
+        command('tonetbl on'),
+        command('tonetbl off'),
+        command('thumbnail'),
+        command('thumbnail 0'),
+        command('place'),
+        command('place School Roof'),
+        command('particle stop'),
+        command('particle2 stop'),
+        command('particle3 stop'),
+        command('particle3 0 fade 30 0 255'),
+        command('particle3 0 set 1 2 3'),
+        command('particle3 0 alpha 200'),
+        command('particle3 0 blend 128'),
+      ],
+    },
+    {
+      particle: (verb, args) => particleCalls.push([verb, args]),
+    },
+  );
+  await p.tick();
+  assert.deepEqual([...p.unsupported], []);
+  assert.equal(p.thumbnailEnabled, false);
+  assert.equal(p.toneTableEnabled, false);
+  assert.equal(p.place, 'School Roof');
+  assert.equal(particleCalls.length, 7);
+  assert.deepEqual(particleCalls[6], ['particle3', ['0', 'blend', '128']]);
+});

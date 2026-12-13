@@ -160,8 +160,13 @@ export class ScenePlayer {
       forcedAuto: null,
       forcedMessageHidden: false,
       autoFace: false,
+      thumbnailEnabled: true,
+      toneTableEnabled: false,
+      toneTableName: null,
+      place: null,
     });
     this.stage = new Stage(game.width, game.height, (text) => this.value(text));
+    this.stage.setGlobal = (index, value) => this.setGlobal(index, value);
     /** @type {string} */
     this.language;
     /** @type {import('../types/world.d.ts').SceneStackFrame[]} */
@@ -642,9 +647,16 @@ export class ScenePlayer {
         break;
       case 'rdraw':
       case 'rwipe':
-      case 'rwmos': {
+      case 'rwmos':
+      case 'rfmos': {
         const frames = Number(verb === 'rwipe' ? args[1] : args[0]) || this.drawFrames || 15;
         this.host.transition?.(frames, verb, args[0]);
+        this.waiting = { kind: 'frames', due: this.stage.frame + frames };
+        break;
+      }
+      case 'wipe': {
+        const frames = Number(args[1]) || this.wipeFrames || 40;
+        this.host.transition?.(frames, 'wipe', args[0], args[2] !== undefined ? number(2) : null);
         this.waiting = { kind: 'frames', due: this.stage.frame + frames };
         break;
       }
@@ -739,9 +751,26 @@ export class ScenePlayer {
       case 'voiceoff':
         await this.service('voiceMuted', args[0] === undefined ? null : number(0), number(1) !== 0);
         break;
-      case 'initialize_header':
       case 'thumbnail':
+        this.thumbnailEnabled = args.length ? number(0, 1) !== 0 : true;
+        break;
       case 'tonetbl':
+        if (!args.length || args[0] === 'off' || args[0] === '0') {
+          this.toneTableEnabled = false;
+          this.toneTableName = null;
+        } else if (args[0] === 'on' || args[0] === '1') {
+          this.toneTableEnabled = true;
+        } else if (/^-?\d+$/.test(args[0])) {
+          this.diagnostic(verb, `unsupported tonetbl option ${args[0]}`);
+        } else {
+          this.toneTableEnabled = true;
+          this.toneTableName = args[0];
+        }
+        break;
+      case 'place':
+        this.place = args.length ? args.join(' ') : null;
+        break;
+      case 'initialize_header':
       case 'steam':
         this.diagnostic(verb, 'command is not implemented');
         break;
@@ -779,6 +808,10 @@ export class ScenePlayer {
       forcedAuto: this.forcedAuto,
       forcedMessageHidden: this.forcedMessageHidden,
       autoFace: this.autoFace,
+      thumbnailEnabled: this.thumbnailEnabled,
+      toneTableEnabled: this.toneTableEnabled,
+      toneTableName: this.toneTableName,
+      place: this.place,
       stage: this.stage.snapshot(),
       log: this.log.slice(-500),
     });
@@ -818,6 +851,10 @@ export class ScenePlayer {
       'forcedAuto',
       'forcedMessageHidden',
       'autoFace',
+      'thumbnailEnabled',
+      'toneTableEnabled',
+      'toneTableName',
+      'place',
       'log',
     ])
       this[key] = structuredClone(state[key]);

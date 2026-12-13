@@ -48,9 +48,11 @@ export function animate(o, key, to, frames, frame, kind = 'linear', blocking = t
 export const IMAGE_COMMANDS = new Set(
   (
     'init base pos scale blend disp delay get clone shift load def blur mode tone stop rot color ' +
+    'attr attr_def ' +
     'move amove1 amove2 amove3 ascale1 ascale2 ascale3 fade fade2 cfade mcdisp mcmove mcfade mcarc ' +
-    'arc quake mcquake shake mcshake spline mcSpline spline_s spline_r mscale mcscalecos mcscalesin ' +
-    'mrot mcrot pend mcpend vram pri bmode after video vcom clip coordmode'
+    'arc quake mcquake shake mcshake spline mcspline mcSpline m2spline ' +
+    'spline_s mcspline_s m2spline_s spline_r mcspline_r m2spline_r ' +
+    'mscale mcscalecos mcscalesin mrot mcrot pend mcpend vram pri bmode after video vcom clip coordmode'
   ).split(' '),
 );
 export class Stage {
@@ -293,6 +295,115 @@ export class Stage {
       delete o.arc;
       delete o.shake;
       delete o.path;
+      delete o.rotationPath;
+      delete o.scalePath;
+      return true;
+    }
+    if (sub === 'delay') {
+      o.delay = args.length ? n(0) : 0;
+      return true;
+    }
+    if (sub === 'shift') {
+      o.shiftX = args.length ? n(0) : 0;
+      o.shiftY = args.length > 1 ? n(1) : 0;
+      return true;
+    }
+    if (sub === 'color') {
+      if (!args.length) {
+        o.color = null;
+      } else {
+        const raw = args[0];
+        o.color = (raw.startsWith('$') ? parseInt(raw.slice(1), 16) : this.number(raw)) >>> 0;
+      }
+      return true;
+    }
+    if (sub === 'attr') {
+      o.attributes ||= {};
+      const id = args.length ? n(0) : 0;
+      if (args.length <= 1) delete o.attributes[id];
+      else {
+        const rawColor = args[5];
+        o.attributes[id] = {
+          x: n(1),
+          y: n(2),
+          width: n(3),
+          height: n(4),
+          color:
+            rawColor === undefined
+              ? 0
+              : (rawColor.startsWith('$')
+                  ? parseInt(rawColor.slice(1), 16)
+                  : this.number(rawColor)) >>> 0,
+        };
+      }
+      return true;
+    }
+    if (sub === 'attr_def') {
+      if (!args.length) delete o.defaultAttribute;
+      else {
+        const rawColor = args[4];
+        o.defaultAttribute = {
+          x: n(0),
+          y: n(1),
+          width: n(2),
+          height: n(3),
+          color:
+            rawColor === undefined
+              ? 0
+              : (rawColor.startsWith('$')
+                  ? parseInt(rawColor.slice(1), 16)
+                  : this.number(rawColor)) >>> 0,
+        };
+      }
+      return true;
+    }
+    if (sub === 'after') {
+      const count = args.length ? n(0) : 0;
+      if (count <= 0) delete o.afterimage;
+      else
+        o.afterimage = {
+          count,
+          interval: args[1] !== undefined ? n(1) : 1,
+          ox: args[2] !== undefined ? n(2) : 0,
+          oy: args[3] !== undefined ? n(3) : 0,
+          oz: args[4] !== undefined ? n(4) : 0,
+          alpha: args[5] !== undefined ? n(5) : 128,
+          sx: args[6] !== undefined ? n(6) : 100,
+          sy: args[7] !== undefined ? n(7) : 100,
+          sz: args[8] !== undefined ? n(8) : 100,
+          color: args[9] !== undefined ? n(9) >>> 0 : 0,
+          depth: args[10] !== undefined ? n(10) : 0,
+        };
+      return true;
+    }
+    if (sub === 'video') {
+      o.video = args[0] ? { file: args[0], playing: true, command: null } : null;
+      return true;
+    }
+    if (sub === 'vcom') {
+      if (o.video) {
+        const verb = args[0] || '';
+        o.video.command = { verb, params: args.slice(1) };
+        if (verb === 'stop') o.video.playing = false;
+        else if (verb === 'play') o.video.playing = true;
+      }
+      return true;
+    }
+    if (sub === 'get') {
+      const resolved = this.place(o);
+      o.lastQuery = {
+        x: Math.trunc(resolved.x),
+        y: Math.trunc(resolved.y),
+        width: o.width ?? 0,
+        height: o.height ?? 0,
+        plane: o.plane ?? 0,
+      };
+      if (args.length && typeof this.setGlobal === 'function') {
+        if (args.length >= 2) {
+          this.setGlobal(n(0), o.lastQuery.x);
+          this.setGlobal(n(1), o.lastQuery.y);
+        } else this.setGlobal(n(0), o.lastQuery.plane);
+      }
       return true;
     }
     if (sub === 'pos' || /move/.test(sub)) {
@@ -369,10 +480,23 @@ export class Stage {
       };
       return true;
     }
-    if (sub === 'quake' || sub === 'mcquake' || sub === 'spline') {
-      o[sub === 'spline' ? 'path' : 'quake'] = {
+    if (sub === 'quake' || sub === 'mcquake' || /^(?:m2|mc)?spline(?:_[rs])?$/i.test(sub)) {
+      const steps = args
+        .map((a) => a.split(',').map((part) => this.number(part, 0)))
+        .filter((a) => a.length >= 3);
+      const isQuake = sub === 'quake' || sub === 'mcquake';
+      const prop = isQuake
+        ? 'quake'
+        : /_r$/i.test(sub)
+          ? 'rotationPath'
+          : /_s$/i.test(sub)
+            ? 'scalePath'
+            : 'path';
+      o[prop] = {
         start: this.frame,
-        steps: args.map((a) => a.split(',').map(Number)).filter((a) => a.length === 3),
+        steps,
+        blocking: !/^m2/i.test(sub),
+        loop: /^mc/i.test(sub),
       };
       return true;
     }
@@ -489,7 +613,7 @@ export class Stage {
       for (const slot of slots)
         Object.assign((settings.slots[slot] ||= {}), structuredClone(values));
     };
-    if (['mode', 'tone', 'blur', 'def', 'shift'].includes(sub)) {
+    if (['mode', 'tone', 'blur', 'def', 'shift', 'delay', 'attr_def'].includes(sub)) {
       let properties;
       if (sub === 'def')
         properties = {
@@ -502,6 +626,27 @@ export class Stage {
           shiftX: this.number(parameters[0], 0),
           shiftY: this.number(parameters[1], 0),
         };
+      else if (sub === 'delay')
+        properties = {
+          delay: parameters.length ? this.number(parameters[0], 0) : 0,
+        };
+      else if (sub === 'attr_def')
+        properties = parameters.length
+          ? {
+              defaultAttribute: {
+                x: this.number(parameters[0], 0),
+                y: this.number(parameters[1], 0),
+                width: this.number(parameters[2], 0),
+                height: this.number(parameters[3], 0),
+                color:
+                  parameters[4] === undefined
+                    ? 0
+                    : (parameters[4].startsWith('$')
+                        ? parseInt(parameters[4].slice(1), 16)
+                        : this.number(parameters[4])) >>> 0,
+              },
+            }
+          : { defaultAttribute: null };
       else if (sub === 'mode') {
         if (parameters.length && !['mono', 'sepia', 'np'].includes(parameters[0])) {
           this.diagnostic(`${kind}.mode ${parameters[0]}`);
@@ -614,6 +759,8 @@ export class Stage {
       if (args[0] === 'stop') this.finish('pl');
       else if (args[0] === 'quake')
         for (const p of Object.values(this.planes)) this.setMotion(p, 'quake', args.slice(1));
+      else if (['delay', 'shift', 'attr_def'].includes(args[0]))
+        for (const p of Object.values(this.planes)) this.setMotion(p, args[0], args.slice(1));
       return;
     }
     for (const n of slots) {
@@ -624,12 +771,22 @@ export class Stage {
       const exists = !!this.planes[n],
         p = this.plane(n),
         sub = args[1];
-      if (sub.startsWith('$')) {
-        p.color = (parseInt(sub.slice(1), 16) | 0xff000000) >>> 0;
+      if (sub.startsWith('$') || /^0x[\da-f]+$/i.test(sub)) {
+        const raw = sub.startsWith('$') ? parseInt(sub.slice(1), 16) : this.number(sub);
+        p.color = (raw >>> 24 ? raw : raw | 0xff000000) >>> 0;
+        if (args[2] !== undefined) p.width = this.number(args[2], p.width);
+        if (args[3] !== undefined) p.height = this.number(args[3], p.height);
         if (!exists) p.visible = false;
       } else if (sub === 'clone') {
-        const source = this.planes[this.number(args[2])];
+        const sourceArg = args[2] === 'pl' ? args[3] : args[2],
+          source = sourceArg !== undefined ? this.planes[this.number(sourceArg)] : null;
         if (source) this.planes[n] = structuredClone(source);
+      } else if (args.length === 3 && /^-?\d+$/.test(sub) && /^-?\d+$/.test(args[2])) {
+        p.width = this.number(sub, p.width);
+        p.height = this.number(args[2], p.height);
+        delete p.color;
+      } else if (args.length === 2 && !IMAGE_COMMANDS.has(sub) && sub !== 'raster') {
+        p.rectImage = sub;
       } else if (!this.setMotion(p, sub, args.slice(2))) this.unsupported.add(`pl.${sub}`);
     }
   }
