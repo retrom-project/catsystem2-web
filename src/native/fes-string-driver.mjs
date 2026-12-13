@@ -65,8 +65,15 @@ function nvConfiguration(profile, configuration, current = null, { utf8 = false 
     bytes = nvTextConfig(profile, configuration, { fes: true, utf8 });
   if (current && abi.text.nvResetKeepsView) {
     const subView = 24 + size;
-    bytes.set(current.subarray(0, 36));
-    bytes.set(current.subarray(subView, subView + 28), subView);
+    if (abi.text.nvResetKeepsView === 'rects') {
+      bytes.set(current.subarray(0, 24), 0);
+      bytes.set(current.subarray(28, 36), 28);
+      bytes.set(current.subarray(subView, subView + 16), subView);
+      bytes.set(current.subarray(subView + 20, subView + 28), subView + 20);
+    } else {
+      bytes.set(current.subarray(0, 36));
+      bytes.set(current.subarray(subView, subView + 28), subView);
+    }
   }
   if (current && abi.text.nvResetKeepsColors) {
     const colors = current.subarray(36, 48);

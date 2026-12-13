@@ -134,6 +134,8 @@ export default {
     freeTypeVersion: '2.7.1',
     settingsCharacterBytes: 2,
     fesNVFontWritesName: false,
+    nvResetKeepsView: 'rects',
+    nvResetKeepsColors: true,
     pathBytes: 520,
     recordingPrefix: {
       units: 'characters',
@@ -162,6 +164,7 @@ export default {
         category: 349,
         fontBytes: 64,
         configBytes: 216,
+        resetKeepsLayout: true,
       },
       37: {
         dirty: 266,
@@ -177,6 +180,7 @@ export default {
         category: 367,
         fontBytes: 128,
         configBytes: 284,
+        resetKeepsLayout: true,
       },
     },
     layoutModes: [

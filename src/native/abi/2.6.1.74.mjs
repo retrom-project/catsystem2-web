@@ -131,6 +131,8 @@ export default {
     freeTypeVersion: '2.4.8',
     settingsCharacterBytes: 1,
     fesNVFontWritesName: true,
+    nvResetKeepsView: 'rects',
+    nvResetKeepsColors: true,
     pathBytes: 260,
     clipboardUsesCP932: true,
     debugPrintByteLimit: 500,
@@ -161,6 +163,7 @@ export default {
         category: null,
         fontBytes: 32,
         configBytes: 184,
+        resetKeepsLayout: true,
       },
     },
     layoutModes: [
