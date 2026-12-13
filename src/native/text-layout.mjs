@@ -8,11 +8,11 @@ export function textControl(code = 0) {
   r[10] = -1;
   return r;
 }
-function vertical(rows, c, shift) {
+function vertical(rows, c, shift, crBreaksLine = false) {
   let top = c(20) + shift[1],
     start = 0;
   for (let i = 0; i <= rows.length; i++)
-    if (i === rows.length || rows[i][1] === 0) {
+    if (i === rows.length || rows[i][1] === 0 || (crBreaksLine && rows[i][1] === 8)) {
       let size = 0;
       for (let j = start; j < i; j++) if (textVisible(rows[j])) size = Math.max(size, rows[j][7]);
       if (!size && i < rows.length) size = rows[i][7];
@@ -90,28 +90,44 @@ function pixelOffsets(rows) {
     base = (base + width) >>> 0;
   }
 }
-function kinsoku(rows, start, end, budget, spacing, profiles, punctuation) {
+function kinsoku(
+  rows,
+  start,
+  end,
+  budget,
+  spacing,
+  profiles,
+  punctuation,
+  { utf8 = false, profmode = 0, crBreaksLine = false } = {},
+) {
   const initialBudget = budget,
     forbidden = profiles[0],
-    repeated = profiles[2];
-  if (rows[end][1] === 0) return { end };
+    repeated = profiles[2],
+    isBreak = (code) => code === 0 || (crBreaksLine && code === 8),
+    isPeriod = (code) => (utf8 ? code === 46 || code === 12290 : code === punctuation.period),
+    isSpace = (code) =>
+      utf8 ? code === 0x8140 || (crBreaksLine && code === 32) : code === punctuation.space;
+  if (isBreak(rows[end][1])) return { end };
   let next = end + 1,
     previous = 65535,
     runRepeat = true;
   while (next < rows.length) {
     const r = rows[next],
       code = r[1];
-    if (code === 0) {
+    if (isBreak(code)) {
       end++;
       return { end };
     }
     if (!forbidden.has(code) && textVisible(r)) break;
-    if (previous === punctuation.period && code !== punctuation.period) {
-      while (next < rows.length && (rows[next][1] === 0 || rows[next][1] === 65535)) end = next++;
-      runRepeat = false;
-      break;
-    }
-    const space = previous !== punctuation.period && code === punctuation.space;
+    let space = false;
+    if (isPeriod(previous) && !isPeriod(code)) {
+      if (!(utf8 && crBreaksLine && code === 12301)) {
+        while (next < rows.length && (isBreak(rows[next][1]) || rows[next][1] === 65535))
+          end = next++;
+        runRepeat = false;
+        break;
+      }
+    } else space = isSpace(code);
     if (r[6] >= budget && !space) {
       const saved = end;
       let count = 0;
@@ -133,6 +149,44 @@ function kinsoku(rows, start, end, budget, spacing, profiles, punctuation) {
     end++;
     budget -= spacing + r[6];
     previous = code;
+  }
+  if (profmode) {
+    if (!runRepeat && !crBreaksLine) return { end };
+    const from = end + 1;
+    if (from >= rows.length || rows[end][1] === 32 || isBreak(rows[end][1])) return { end };
+    let at = from;
+    while (at < rows.length) {
+      const code = rows[at][1];
+      at++;
+      if (code === 32) break;
+    }
+    let width = 0;
+    for (let i = from; i < at; i++) if (!rows[i][9]) width += rows[i][6];
+    if (width >= initialBudget) {
+      if (start < end) {
+        let cur = end - 1;
+        while (cur > start && rows[cur][1] !== 32) cur--;
+        end = cur;
+      }
+      return { end };
+    }
+    end = at - 1;
+    let remaining = initialBudget - width;
+    for (; at < rows.length; at++) {
+      const r = rows[at];
+      if (!textVisible(r)) {
+        if (isBreak(r[1])) end = at;
+      } else {
+        if (!forbidden.has(r[1])) break;
+        if (r[6] > remaining) {
+          for (let back = at; back > 0; back--) if (rows[back][1] === 32) return { end: back };
+          return { end };
+        }
+        end = at;
+        remaining -= r[6];
+      }
+    }
+    return { end };
   }
   if (!runRepeat || end <= start) return { end };
   budget = initialBudget;
@@ -175,7 +229,7 @@ function kinsoku(rows, start, end, budget, spacing, profiles, punctuation) {
   for (; at < rows.length; at++) {
     const r = rows[at];
     if (!textVisible(r)) {
-      if (r[1] === 0) end = at;
+      if (isBreak(r[1])) end = at;
     } else {
       if (!forbidden.has(r[1])) break;
       if (r[6] > remaining) return { end: rollback };
@@ -188,9 +242,18 @@ function kinsoku(rows, start, end, budget, spacing, profiles, punctuation) {
 export function layoutText(
   rows,
   c,
-  { shift = [0, 0], profiles = [], cachedEnd = [0, 0], narrowEncoding = 'cp932' } = {},
+  {
+    shift = [0, 0],
+    profiles = [],
+    cachedEnd = [0, 0],
+    narrowEncoding = 'cp932',
+    utf8 = false,
+    profmode = 0,
+    crBreaksLine = false,
+  } = {},
 ) {
-  const punctuation = narrowPunctuation(narrowEncoding);
+  const punctuation = narrowPunctuation(narrowEncoding),
+    isBreak = (code) => code === 0 || (crBreaksLine && code === 8);
   let index = 0,
     y = shift[1] + c(20),
     lastSize = 0,
@@ -247,7 +310,7 @@ export function layoutText(
       while (index < rows.length) {
         const r = rows[index];
         if (!seen) seen = textVisible(r);
-        if (r[1] === 0) {
+        if (isBreak(r[1])) {
           end = index++;
           if (index < rows.length && rows[index][1] === 6) {
             end = index++;
@@ -269,7 +332,7 @@ export function layoutText(
             overflow = true;
             break;
           }
-          if (onFirstY || r[1] !== punctuation.space) probeX += r[6] + c(23);
+          if (crBreaksLine || onFirstY || r[1] !== punctuation.space) probeX += r[6] + c(23);
           else r[6] = 0;
           onFirstY = true;
         }
@@ -277,13 +340,17 @@ export function layoutText(
       }
       if (c(29)) {
         while (end > begin && profiles[1]?.has(rows[end][1])) end--;
-        const adjusted = kinsoku(rows, begin, end, c(4) - probeX, c(23), profiles, punctuation);
+        const adjusted = kinsoku(rows, begin, end, c(4) - probeX, c(23), profiles, punctuation, {
+          utf8,
+          profmode,
+          crBreaksLine,
+        });
         end = adjusted.end;
         index = end + 1;
       }
       if (overflow) {
         for (let j = end; j >= begin; j--)
-          if (rows[j][1] === 0) {
+          if (isBreak(rows[j][1])) {
             overflow = false;
             break;
           } else if (textVisible(rows[j])) break;
@@ -341,7 +408,7 @@ export function layoutText(
     } while (!paragraphEnd && index < rows.length);
     if (index === paragraphStart) break;
   }
-  vertical(rows, c, shift);
+  vertical(rows, c, shift, crBreaksLine);
   ruby(rows, c);
   if (c(3) === 1) pixelOffsets(rows);
   return { cachedEnd, highest };

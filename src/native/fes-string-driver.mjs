@@ -42,6 +42,8 @@ const payload = (bytes) => {
 const isNVType = (type) => type === 29 || type === 39;
 const nvCoreSize = (profile, type) =>
   nativeABI(profile).layouts.textCores[type === 39 ? 'utf8' : 'cp932'].configSize;
+const nvCoreTail = (profile, type) =>
+  128 + (type === 39 ? 128 : nativeABI(profile).text.settingsCharacterBytes === 2 ? 64 : 32);
 export function initializeFESString(object, { profile, configuration }) {
   if (![21, 29, 37, 39].includes(object.nativeType))
     throw new TypeError('Expected STRING, NVSTRING, STRING8 or NVSTRING8');
@@ -206,6 +208,7 @@ export class FESStringDriver {
     } else {
       const abi = nativeABI(this.world.profile),
         size = nvCoreSize(this.world.profile, object.nativeType),
+        tail = nvCoreTail(this.world.profile, object.nativeType),
         offsets = [24, 24 + size + 16],
         view = new DataView(state.nv.buffer);
       if (abi.text.fesNVFontWritesName) {
@@ -216,7 +219,7 @@ export class FESStringDriver {
         for (const offset of offsets) state.nv.set(face, offset + 128);
       } else if (fesSourceBytes(value).length >= 1024)
         throw new RangeError('FES font name exceeds the original temporary');
-      for (const offset of offsets) view.setInt32(offset + size - 4, index | 0, true);
+      for (const offset of offsets) view.setInt32(offset + tail + 20, index | 0, true);
       state.nvFontDefault = false;
     }
     state.dirty = true;
@@ -484,8 +487,10 @@ export class FESStringDriver {
   }
   nvLayout(instance, object, args, context = {}) {
     const s = this.state(object),
+      abi = nativeABI(this.world.profile),
       v = new DataView(s.nv.buffer),
       size = nvCoreSize(this.world.profile, object.nativeType),
+      tail = nvCoreTail(this.world.profile, object.nativeType),
       sub = 24 + size + 16,
       evaluated = new Map(),
       p = (i, f = 0) => {
@@ -567,19 +572,44 @@ export class FESStringDriver {
           );
         break;
       case 'shadow':
-        both(size - 20, p(1));
-        both(size - 16, p(2));
+        both(tail + 4, p(1));
+        both(tail + 8, p(2));
         s.nvShadowDefault = false;
         break;
       case 'weight': {
         const value = p(1, -1);
         both(
-          size - 24,
+          tail,
           value === -1 ? (this.world.configuration.fields.font.weight ? 700 : 400) : value,
         );
         s.nvWeightDefault = value === -1;
         return;
       }
+      case 'scrolltype':
+        if (!abi.text.layoutModes.includes('scrolltype'))
+          return { recognized: false, applied: false };
+        both(0, p(1) ? 1 : 0);
+        break;
+      case 'wipewidth':
+        if (!abi.text.layoutModes.includes('wipewidth'))
+          return { recognized: false, applied: false };
+        both(tail + 16, p(1, 100));
+        break;
+      case 'fontfix':
+        if (!abi.text.layoutModes.includes('fontfix')) return { recognized: false, applied: false };
+        both(tail + 12, p(1));
+        break;
+      case 'profmode':
+        if (!abi.text.layoutModes.includes('profmode'))
+          return { recognized: false, applied: false };
+        if (object.nativeType !== 39) return { recognized: true, applied: false };
+        both(tail + 24, p(1));
+        break;
+      case 'prof_enable':
+        if (!abi.text.layoutModes.includes('prof_enable'))
+          return { recognized: false, applied: false };
+        both(104, p(1));
+        break;
       case 'font':
       case 'fontind': {
         const index = args[0] === 'fontind' ? p(1) : 0;
@@ -774,15 +804,16 @@ export class FESStringDriver {
       this.saveLayout(object, layout);
     } else {
       const size = nvCoreSize(this.world.profile, object.nativeType),
+        tail = nvCoreTail(this.world.profile, object.nativeType),
         view = new DataView(state.nv.buffer, state.nv.byteOffset, state.nv.byteLength),
         value = state.nvFontDefault ? face() : null;
       for (const offset of [24, 24 + size + 16]) {
-        if (state.nvFixedDefault) view.setUint32(offset + size - 12, fixed, true);
+        if (state.nvFixedDefault) view.setUint32(offset + tail + 12, fixed, true);
         if (value) state.nv.set(value, offset + 128);
-        if (state.nvWeightDefault) view.setUint32(offset + size - 24, weight, true);
+        if (state.nvWeightDefault) view.setUint32(offset + tail, weight, true);
         if (state.nvShadowDefault) {
-          view.setUint32(offset + size - 20, font.rightdown, true);
-          view.setUint32(offset + size - 16, font.around, true);
+          view.setUint32(offset + tail + 4, font.rightdown, true);
+          view.setUint32(offset + tail + 8, font.around, true);
         }
       }
     }
