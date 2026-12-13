@@ -1003,8 +1003,15 @@ function sceneCheckpoints(reader) {
     !reader.callee('format', code.format.replace('@c(_)', '@c(checkpointVMBytes)'))
   )
     return false;
+  let preSameIdLayout = false;
+  if (!reader.callee('checkpointSelector', checkpointCode.selector)) {
+    const preSelector = checkpointCode.selector
+      .replace('b4bf0000', 'acbe0000')
+      .replace('b8bf0000', 'b0be0000');
+    if (!reader.callee('checkpointSelector', preSelector)) return false;
+    preSameIdLayout = true;
+  }
   const subcontracts = /** @type {const} */ ([
-    'selector',
     'selectorRelease',
     'append',
     'restore',
@@ -1025,28 +1032,46 @@ function sceneCheckpoints(reader) {
     'appendStringID',
     'deflate',
     'inflate',
-    'resolveConfig',
   ]);
   for (const name of subcontracts)
     if (!reader.callee('checkpoint' + name[0].toUpperCase() + name.slice(1), checkpointCode[name]))
       return false;
-  if (
-    reader.find(checkpointCode.actorFactory) < 0 ||
-    !reader.callee('checkpointActorConstructor', replacementCode.actorConstructor) ||
-    !reader.callee('replacementLoadConfig', replacementCode.configLoader) ||
-    !reader.callee('replacementConfigBuilder', replacementCode.configBuilder)
-  )
-    return false;
-  const builder = reader.inspection.rawFromVA(reader.roles.get('replacementConfigBuilder') ?? 0),
-    length = replacementCode.configBuilder
-      .split(' ')
-      .reduce((size, token) => size + (token.startsWith('@') ? 4 : token.length / 2), 0);
-  if (
-    builder < 0 ||
-    reader.find(checkpointCode.localRanges, builder, builder + length) < 0 ||
-    reader.roles.get('checkpointXMLText') !== reader.roles.get('replacementXMLText')
-  )
-    return false;
+  const resolvePattern = preSameIdLayout
+    ? checkpointCode.resolveConfig.replace('880a0000', '84090000').replace('680a0000', '64090000')
+    : checkpointCode.resolveConfig;
+  if (!reader.callee('checkpointResolveConfig', resolvePattern)) return false;
+  if (!preSameIdLayout) {
+    if (
+      reader.find(checkpointCode.actorFactory) < 0 ||
+      !reader.callee('checkpointActorConstructor', replacementCode.actorConstructor) ||
+      !reader.callee('replacementLoadConfig', replacementCode.configLoader) ||
+      !reader.callee('replacementConfigBuilder', replacementCode.configBuilder)
+    )
+      return false;
+    const builder = reader.inspection.rawFromVA(reader.roles.get('replacementConfigBuilder') ?? 0),
+      length = replacementCode.configBuilder
+        .split(' ')
+        .reduce((size, token) => size + (token.startsWith('@') ? 4 : token.length / 2), 0);
+    if (
+      builder < 0 ||
+      reader.find(checkpointCode.localRanges, builder, builder + length) < 0 ||
+      reader.roles.get('checkpointXMLText') !== reader.roles.get('replacementXMLText')
+    )
+      return false;
+  } else {
+    const preActorFactory = checkpointCode.actorFactory
+      .replace('6854110200', '68 @u(checkpointActorSize) ')
+      .replace('8d8128090100', '8d81 @u(checkpointActorTail) ');
+    if (reader.find(preActorFactory) < 0) return false;
+    const actorSize = reader.roles.get('checkpointActorSize') ?? 0;
+    if (actorSize < 0x20000 || actorSize > 0x22000) return false;
+    const preLocalRangesNoJmp = checkpointCode.localRanges.replace(
+      '8dbec8c1000033f6eb068d9b00000000',
+      '8dbec0c0000033f68d9b00000000',
+    );
+    const preLocalRangesJmp = checkpointCode.localRanges.replace('8dbec8c10000', '8dbec0c00000');
+    if (reader.find(preLocalRangesNoJmp) < 0 && reader.find(preLocalRangesJmp) < 0) return false;
+  }
   if (
     ![
       ['checkpointConfigTag', 'config'],

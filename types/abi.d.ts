@@ -686,6 +686,7 @@ export interface RuntimeNativeAnchors {
   readonly observedScriptNotifications?: Readonly<Record<number, number | null>>;
   readonly textCp932First: number | null;
   readonly screenMosaicFirst: number | null;
+  readonly legacy23DisplayLogLimitSlot?: number | null;
   readonly hasUtf8FromCP932At1063: boolean;
   readonly textToSpeech?: boolean;
   readonly midEmote?: {

@@ -1471,6 +1471,7 @@ function deriveEngine23FamilyABI({
   screenMosaicOffset,
   scriptNotifications,
   textCp932First,
+  legacy23DisplayLogLimitSlot = null,
 }) {
   const baseChannels = engine23.messages.channels;
   const areaDelta = areaOffset + 26;
@@ -1498,6 +1499,57 @@ function deriveEngine23FamilyABI({
   delete unreviewed['capabilities.windowBaseAccelerators'];
   const hasDatabaseTail = mainCount >= 876;
   if (hasDatabaseTail) delete unreviewed['database.nullExportPolicy'];
+  let mainTable = resizeMainTable(
+    engine23.tables.main,
+    mainCount,
+    hasDatabaseTail ? legacy25DatabaseAndMathExtraDeclared : [],
+  );
+  if (
+    legacy23DisplayLogLimitSlot !== null &&
+    legacy23DisplayLogLimitSlot >= 0x2ec &&
+    legacy23DisplayLogLimitSlot < 0x311
+  ) {
+    const start = legacy23DisplayLogLimitSlot - 6;
+    const pairs = [];
+    for (let k = 0; k < 10 && start + k < mainCount; k++) pairs.push([start + k, 0x30b + k]);
+    const rawSet = new Set(pairs.map(([raw]) => raw));
+    const canonicalToRaw = new Map(pairs.map(([raw, canonical]) => [canonical, raw]));
+    const nextSlots = {};
+    for (const [status, list] of Object.entries(mainTable.slots)) {
+      const ids = list.filter((id) => !rawSet.has(id));
+      if (ids.length) nextSlots[status] = ids;
+    }
+    nextSlots.recovered = [...(nextSlots.recovered ?? []), ...pairs.map(([raw]) => raw)].sort(
+      (a, b) => a - b,
+    );
+    const remapGroups = (baseGroups, currentGroups) => {
+      if (!currentGroups && !baseGroups) return undefined;
+      const next = [];
+      for (const group of currentGroups ?? []) {
+        const ids = group.ids.filter((id) => !rawSet.has(id));
+        if (ids.length) next.push({ ...group, ids });
+      }
+      for (const group of baseGroups ?? []) {
+        const mapped = [];
+        for (const id of group.ids) {
+          const raw = canonicalToRaw.get(id);
+          if (raw !== undefined) mapped.push(raw);
+        }
+        if (mapped.length) next.push({ ...group, ids: mapped });
+      }
+      return next.length ? next : undefined;
+    };
+    const remapped = {
+      ...mainTable,
+      slots: nextSlots,
+      canonicalAliases: Object.fromEntries(pairs),
+    };
+    for (const field of ['signatures', 'evidence', 'migrationReview', 'observedArgumentWords']) {
+      const groups = remapGroups(engine23.tables.main[field], mainTable[field]);
+      if (groups) remapped[field] = groups;
+    }
+    mainTable = remapped;
+  }
   return {
     ...engine23,
     id: `cs2-${engineVersion}`,
@@ -1625,11 +1677,7 @@ function deriveEngine23FamilyABI({
     },
     tables: {
       ...engine23.tables,
-      main: resizeMainTable(
-        engine23.tables.main,
-        mainCount,
-        hasDatabaseTail ? legacy25DatabaseAndMathExtraDeclared : [],
-      ),
+      main: mainTable,
     },
   };
 }
@@ -2409,6 +2457,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
         screenMosaicOffset,
         scriptNotifications,
         textCp932First,
+        legacy23DisplayLogLimitSlot: anchors.legacy23DisplayLogLimitSlot ?? null,
       });
     } else if (
       soundFirstMessage >= 167 &&

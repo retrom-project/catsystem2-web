@@ -494,6 +494,7 @@ export class NativeWorld {
     );
     this.objects.register(11, (record) => this.inputTask(record));
     this.objects.register(12, (record) => this.script(record));
+    this.objects.register(32, (record) => this.debugDlgTask(record));
     this.objects.register(33, (record) => this.sceneListTask(record));
     this.objects.register(34, (record) => this.fes(record));
     if (nativeABI(this.profile).text.cp932TaskKind !== 47)
@@ -628,6 +629,32 @@ export class NativeWorld {
     this.m2;
     /** @type {boolean | undefined} */
     this.quitRequested;
+  }
+  debugDlgTask(record) {
+    // Native kcTaskSceneDebug (kind 32, DebugDlg created when author/debug key is active).
+    // Browser runtimes have no Win32 debug dialog; preserve exact task message semantics:
+    // 0x13d..0x142 (init/show/update debug dialog) -> 0, base messages delegated cleanly.
+    const base = this.engineMessages.base(record);
+    let initialized = false,
+      visible = false;
+    return {
+      ...base,
+      tick: () => 1,
+      message: (words, context) => {
+        const [, id, , l] = words;
+        if (id >= 0x13d && id <= 0x142) {
+          if (id === 0x13d) initialized = true;
+          else if (id === 0x13e) visible = Boolean(l);
+          return 0;
+        }
+        return base.message(words, context);
+      },
+      snapshot: () => ({ initialized, visible }),
+      restore: (state) => {
+        initialized = Boolean(state?.initialized);
+        visible = Boolean(state?.visible);
+      },
+    };
   }
   sceneListTask(record) {
     // Native kcTaskSceneList (debug scene-jump window created when author/debug key is active).

@@ -362,3 +362,39 @@ test('startup.xml out-of-namespace <dir> entries keep archives mounted without p
     false,
   );
 });
+
+test('deriveRuntimeNativeABI remaps pre-2.6.1.23 selectionDatabase and displayLog.setBlockLimit tail slots', () => {
+  const abi = deriveRuntimeNativeABI({
+    engineVersion: '2.6.1.14',
+    executableSha256: '4'.repeat(64),
+    anchors: {
+      mainCount: 770,
+      blockSizes: [2856, 56, 28, 12],
+      systemVoiceRows: 32,
+      systemVoiceQueryWordIndex: -3211,
+      features: {
+        string8: false,
+        freeType: false,
+        m2Plane: false,
+        redirectHeads: false,
+      },
+      soundFirst: 162,
+      drawEnable: 232,
+      particleTaskMessageStart: 277,
+      controlFirst: 353,
+      scriptNotifications: { 570: 383, 571: 386, 572: 385 },
+      textCp932First: 390,
+      screenMosaicFirst: 447,
+      legacy23DisplayLogLimitSlot: 0x2fe,
+      hasUtf8FromCP932At1063: false,
+    },
+  });
+  assert.ok(abi);
+  assert.equal(abi.tables.main.entries[0x2f8].canonicalID, 0x30b);
+  assert.equal(abi.tables.main.entries[0x2f8].name, 'selectionDatabase.create');
+  assert.equal(abi.tables.main.entries[0x2fe].canonicalID, 0x311);
+  assert.equal(abi.tables.main.entries[0x2fe].name, 'displayLog.setBlockLimit');
+  assert.equal(abi.tables.main.entries[0x2ff].canonicalID, 0x312);
+  assert.equal(abi.tables.main.entries[0x300].canonicalID, 0x313);
+  assert.equal(abi.tables.main.entries[0x301].canonicalID, 0x314);
+});
