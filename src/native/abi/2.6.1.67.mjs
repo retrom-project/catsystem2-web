@@ -1508,10 +1508,10 @@ export default {
       count: 938,
       slots: {
         unknown: [
-          208, 279, 280, 281, 282, 283, 442, 443, 457, 532, 588, 600, 601, 669, 682, 688, 690, 691,
-          692, 837, 838, 839, 840, 841, 842, 843,
+          208, 442, 443, 457, 532, 588, 600, 601, 669, 682, 688, 690, 691, 692, 837, 838, 839, 840,
+          841, 842, 843,
         ],
-        declared: [287, 288],
+        declared: [279, 280, 281, 282, 283, 287, 288],
 
         recovered: [
           1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
@@ -1564,6 +1564,11 @@ export default {
         'constant-zero': mainConstantZero,
       },
       evidence: [
+        {
+          ids: [279, 280, 281, 282, 283],
+          value:
+            'Reviewed PE disassembly of main slots 279..283 (0x117..0x11b): send debug dialog open/visibility/update/clear messages (0x13d..0x141) to target kind 32 kcTaskSceneDebug task and return control 2 without writing a VM result.',
+        },
         {
           ids: [287, 288],
           value:

@@ -60,6 +60,112 @@ export const MAIN_SCENE_SEMANTICS = {
       review: 'declared',
     },
   },
+  279: {
+    name: 'debugDlg.open',
+    family: 'scene',
+    signature: {
+      argumentWords: 1,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'nativeID kind32 task',
+          name: 'task',
+          type: { kind: 'object-id', objectKind: 'debug-dlg' },
+        },
+      ],
+      result: { description: 'void', kind: 'void' },
+      resultWritten: false,
+      review: 'declared',
+    },
+  },
+  280: {
+    name: 'debugDlg.setVisible',
+    family: 'scene',
+    signature: {
+      argumentWords: 2,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'nativeID kind32 task',
+          name: 'task',
+          type: { kind: 'object-id', objectKind: 'debug-dlg' },
+        },
+        { description: 'bool visible', name: 'visible', type: { kind: 'boolean' } },
+      ],
+      result: { description: 'void', kind: 'void' },
+      resultWritten: false,
+      review: 'declared',
+    },
+  },
+  281: {
+    name: 'debugDlg.setVariableInfo',
+    family: 'scene',
+    signature: {
+      argumentWords: 2,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'nativeID kind32 task',
+          name: 'task',
+          type: { kind: 'object-id', objectKind: 'debug-dlg' },
+        },
+        {
+          description: 'vm ptr debug variable info',
+          name: 'info',
+          type: { kind: 'integer', bits: 32, signed: false },
+        },
+      ],
+      result: { description: 'void', kind: 'void' },
+      resultWritten: false,
+      review: 'declared',
+    },
+  },
+  282: {
+    name: 'debugDlg.setString',
+    family: 'scene',
+    signature: {
+      argumentWords: 2,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'nativeID kind32 task',
+          name: 'task',
+          type: { kind: 'object-id', objectKind: 'debug-dlg' },
+        },
+        {
+          description: 'format* text',
+          name: 'text',
+          type: {
+            addressSpace: 'unknown',
+            direction: 'unknown',
+            kind: 'pointer',
+            target: { encoding: 'unknown', kind: 'format-string' },
+          },
+        },
+      ],
+      result: { description: 'void', kind: 'void' },
+      resultWritten: false,
+      review: 'declared',
+    },
+  },
+  283: {
+    name: 'debugDlg.clear',
+    family: 'scene',
+    signature: {
+      argumentWords: 1,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'nativeID kind32 task',
+          name: 'task',
+          type: { kind: 'object-id', objectKind: 'debug-dlg' },
+        },
+      ],
+      result: { description: 'void', kind: 'void' },
+      resultWritten: false,
+      review: 'declared',
+    },
+  },
   287: {
     name: 'sceneList.open',
     family: 'scene',

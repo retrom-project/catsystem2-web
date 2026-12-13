@@ -559,6 +559,24 @@ export class NativeWorld {
     installNativeRenderSources(this);
     installNativeUnicodeOutput(this);
     installNativeFormattedFileOutput(this);
+    for (const [slot, msgId, hasL] of [
+      [0x117, 0x13d, false],
+      [0x118, 0x13e, true],
+      [0x119, 0x13f, false],
+      [0x11a, 0x140, false],
+      [0x11b, 0x141, false],
+    ])
+      this.runtime.register('main', slot, async (args, _machine, task) => {
+        const target = this.resolveTaskID(args[0] >>> 0, task.id);
+        if (target != null && this.objects.objects.has(target))
+          await this.objects.send(target, [
+            this.nativeTaskID(task.id),
+            msgId,
+            0,
+            hasL ? (args[1] ?? 0) >>> 0 : 0,
+          ]);
+        return nativeReply(2);
+      });
     this.runtime.register('main', 0x11f, async (args, _machine, task) => {
       const target = this.resolveTaskID(args[0] >>> 0, task.id);
       if (target != null && this.objects.objects.has(target))
