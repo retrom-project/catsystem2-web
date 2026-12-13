@@ -566,6 +566,7 @@ function deriveModernABI(
     windowDirectClose = null,
     messageShift = 0,
     systemVoiceQueryWordIndex = null,
+    compositeWideBase = false,
   },
 ) {
   const configuration = {
@@ -666,7 +667,11 @@ function deriveModernABI(
         : {}),
       ...(textToSpeech ? { textToSpeech: true, lastMessage: 227 } : {}),
     },
-    graphics: cameraMessages ? { ...base.graphics, cameraMessages } : base.graphics,
+    graphics: {
+      ...base.graphics,
+      compositeWideBase,
+      ...(cameraMessages ? { cameraMessages } : {}),
+    },
     ...(mainCount >= 1083 ? { displayLog: { blockRecordWords: 8 } } : {}),
     layouts,
     messages,
@@ -2198,10 +2203,14 @@ function dynamicProfileName(engineVersion, executableSha256) {
  * @returns {NativeABI}
  */
 export function refineVerifiedNativeABI(base, { executableSha256, anchors, structure }) {
-  const growth = anchors?.wrapperEvidence?.globalFileGrowthBytes;
+  const growth = anchors?.wrapperEvidence?.globalFileGrowthBytes,
+    needGrowth = growth === 0x80000 && base.globalFile?.growthBytes !== growth,
+    observedCompositeWideBase = anchors?.wrapperEvidence?.compositeWideBase,
+    needCompositeWideBase =
+      typeof observedCompositeWideBase === 'boolean' &&
+      Boolean(base.graphics?.compositeWideBase) !== observedCompositeWideBase;
   if (
-    growth !== 0x80000 ||
-    base.globalFile?.growthBytes === growth ||
+    (!needGrowth && !needCompositeWideBase) ||
     !/^[a-f0-9]{64}$/.test(executableSha256) ||
     !structure ||
     structure.mainCount > base.tables.main.count ||
@@ -2217,7 +2226,10 @@ export function refineVerifiedNativeABI(base, { executableSha256, anchors, struc
       ...base,
       profile,
       executableSha256,
-      globalFile: { ...base.globalFile, growthBytes: growth },
+      ...(needGrowth ? { globalFile: { ...base.globalFile, growthBytes: growth } } : {}),
+      ...(needCompositeWideBase
+        ? { graphics: { ...base.graphics, compositeWideBase: observedCompositeWideBase } }
+        : {}),
     }),
   );
   dynamicABIs.set(profile, resolved);
@@ -2304,6 +2316,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     templateProfile = engine76.profile;
     candidate = deriveModernABI(engine76, {
       textToSpeech: anchors.textToSpeech === true,
+      compositeWideBase: anchors.wrapperEvidence?.compositeWideBase === true,
       engineVersion,
       profile,
       executableSha256,

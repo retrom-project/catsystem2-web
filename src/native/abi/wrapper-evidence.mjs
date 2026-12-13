@@ -3,6 +3,7 @@
 // Read-only subcontracts, not a new admission path. Never execute PE code.
 import { ContractReader, platformImport } from './mid-emote-evidence.mjs';
 import { HEADER_CGL_CODE as memoryCode } from './mid-emote-code.mjs';
+import { readPEHandlerInstructions } from '../pe-instructions.mjs';
 /** @typedef {import('../../../types/engine.d.ts').NativePEInspection} NativePEInspection */
 /** @param {Uint8Array} bytes @param {number} at @param {number} size */
 const hex = (bytes, at, size) =>
@@ -135,6 +136,128 @@ function globalFileGrowth(bytes, inspection) {
   return null;
 }
 
+const widePercentSUnderscore = Uint8Array.of(0x25, 0x00, 0x73, 0x00, 0x5f, 0x00, 0x00, 0x00);
+
+/**
+ * Inspect slot 0x1cc's composite image factory to determine whether it formats
+ * the narrow CP932 basename directly through wsprintfW(L"%s_") without first
+ * converting it via MultiByteToWideChar. Returns:
+ * - `true` when the wide L"%s_" wsprintfW call omits narrow-to-wide conversion;
+ * - `false` when narrow-to-wide conversion precedes wsprintfW(L"%s_");
+ * - `undefined` when no wide L"%s_" composite factory is present.
+ * @param {Uint8Array} bytes
+ * @param {NativePEInspection} inspection
+ * @returns {boolean | undefined}
+ */
+export function nativeCompositeWideBase(bytes, inspection) {
+  const at1cc = inspection.slotOffset(0x1cc);
+  if (at1cc < 0) return undefined;
+  const reader = new ContractReader(bytes, inspection),
+    view = reader.view;
+  const resolveImport = (/** @type {readonly string[]} */ libs, /** @type {string} */ sym) => {
+    for (const lib of libs) {
+      const va = platformImport(reader, lib, sym);
+      if (va !== null) return va;
+    }
+    return null;
+  };
+  const wsprintfW = resolveImport(['USER32.dll', 'USER32.DLL', 'user32.dll'], 'wsprintfW');
+  if (wsprintfW === null) return undefined;
+  const mb2wc = resolveImport(
+    ['KERNEL32.dll', 'KERNEL32.DLL', 'kernel32.dll'],
+    'MultiByteToWideChar',
+  );
+  const handlerInsts = readPEHandlerInstructions(bytes, at1cc, 180);
+  if (!handlerInsts) return undefined;
+  /** @param {import('../pe-instructions.mjs').PEInstruction} inst */
+  const directCallTarget = (inst) => {
+    if (inst.opcode !== 0xe8 || inst.immediateSize !== 4) return null;
+    const nextVA = inspection.vaFromRaw(inst.offset + inst.length);
+    if (nextVA < 0) return null;
+    const target = (nextVA + view.getInt32(inst.immediateOffset, true)) >>> 0;
+    return inspection.isCodeVA(target) ? target : null;
+  };
+  /** @param {import('../pe-instructions.mjs').PEInstruction} inst @param {number | null} iatVA */
+  const isIndirectCallTo = (inst, iatVA) =>
+    iatVA !== null &&
+    inst.opcode === 0xff &&
+    inst.length >= 6 &&
+    bytes[inst.opcodeOffset + 1] === 0x15 &&
+    view.getUint32(inst.opcodeOffset + 2, true) === iatVA;
+  /** @param {number} va */
+  const isWideBaseFmt = (va) => {
+    const raw = inspection.rawFromVA(va);
+    if (raw < 0 || raw + widePercentSUnderscore.length > bytes.length) return false;
+    return widePercentSUnderscore.every((b, idx) => bytes[raw + idx] === b);
+  };
+  /** @param {import('../pe-instructions.mjs').PEInstruction} inst */
+  const isBranch = (inst) =>
+    (inst.opcode >= 0x70 && inst.opcode <= 0x7f) ||
+    inst.opcode === 0xeb ||
+    inst.opcode === 0xe9 ||
+    (inst.opcode === 0x0f &&
+      inst.opcode2 !== undefined &&
+      inst.opcode2 >= 0x80 &&
+      inst.opcode2 <= 0x8f);
+  /** @param {number} codeVA @param {number} depth @returns {boolean} */
+  const callsMb2Wc = (codeVA, depth) => {
+    if (mb2wc === null || depth < 0 || !inspection.isCodeVA(codeVA)) return false;
+    const raw = inspection.rawFromVA(codeVA);
+    if (raw < 0) return false;
+    const insts = readPEHandlerInstructions(bytes, raw, 96);
+    if (!insts) return false;
+    for (const inst of insts) {
+      if (isIndirectCallTo(inst, mb2wc)) return true;
+      if (depth > 0) {
+        const callee = directCallTarget(inst);
+        if (callee !== null && callsMb2Wc(callee, depth - 1)) return true;
+      }
+    }
+    return false;
+  };
+  for (const inst of handlerInsts) {
+    const factoryVA = directCallTarget(inst);
+    if (factoryVA === null) continue;
+    const factoryRaw = inspection.rawFromVA(factoryVA);
+    if (factoryRaw < 0) continue;
+    const factoryInsts = readPEHandlerInstructions(bytes, factoryRaw, 768);
+    if (!factoryInsts) continue;
+    for (let i = 0; i < factoryInsts.length; i++) {
+      if (!isIndirectCallTo(factoryInsts[i], wsprintfW)) continue;
+      let pushesWideBaseFmt = false;
+      for (let j = i - 1; j >= Math.max(0, i - 5); j--) {
+        const prev = factoryInsts[j];
+        if (isBranch(prev)) break;
+        if (
+          prev.opcode === 0x68 &&
+          prev.immediateSize === 4 &&
+          isWideBaseFmt(view.getUint32(prev.immediateOffset, true))
+        ) {
+          pushesWideBaseFmt = true;
+          break;
+        }
+      }
+      if (!pushesWideBaseFmt) continue;
+      let convertsNarrowBase = false;
+      for (let j = i - 1; j >= Math.max(0, i - 16); j--) {
+        const prev = factoryInsts[j];
+        if (isBranch(prev)) break;
+        if (isIndirectCallTo(prev, mb2wc)) {
+          convertsNarrowBase = true;
+          break;
+        }
+        const callee = directCallTarget(prev);
+        if (callee !== null && callsMb2Wc(callee, 2)) {
+          convertsNarrowBase = true;
+          break;
+        }
+      }
+      return !convertsNarrowBase;
+    }
+  }
+  return undefined;
+}
+
 /**
  * @param {Uint8Array} bytes
  * @param {NativePEInspection} inspection
@@ -145,9 +268,11 @@ function scanNativeWrapperEvidence(bytes, inspection) {
     reset = sendWrapper(bytes, inspection, 1065, 1),
     attach = sendWrapper(bytes, inspection, 1066, 2),
     detach = sendWrapper(bytes, inspection, 1067, 1),
-    growthBytes = globalFileGrowth(bytes, inspection);
+    growthBytes = globalFileGrowth(bytes, inspection),
+    compositeWideBase = nativeCompositeWideBase(bytes, inspection);
   return {
     ...(growthBytes !== null ? { globalFileGrowthBytes: growthBytes } : {}),
+    ...(compositeWideBase !== undefined ? { compositeWideBase } : {}),
     drawRasterGate:
       drawMessage !== null && nativeDrawValueGate(bytes, inspection, drawMessage)
         ? {
