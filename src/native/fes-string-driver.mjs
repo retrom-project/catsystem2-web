@@ -992,7 +992,13 @@ export class FESStringDriver {
         s.pagePending = false;
       }
       if (s.remaining !== 0) {
-        s.remaining = await send(nv ? 6 : 5);
+        const reply = await send(nv ? 6 : 5);
+        s.remaining =
+          mode === 'cp932' &&
+          messages.cp932UsesNativeMessages &&
+          this.world.text?.remainingIsComplete
+            ? Number(!reply)
+            : reply;
         if (!nv && messages.maxOperation >= 17) s.remainingPage = await send(17);
       }
       scratch.cursorWritten = 0;

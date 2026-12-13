@@ -1521,6 +1521,7 @@ function deriveEngine23FamilyABI({
   textCp932First,
   legacy23DisplayLogLimitSlot = null,
   earlyTextTaskKind47 = false,
+  cp932RemainingIsComplete = false,
 }) {
   const baseChannels = engine23.messages.channels;
   const areaDelta = areaOffset + 26;
@@ -1599,6 +1600,21 @@ function deriveEngine23FamilyABI({
     }
     mainTable = remapped;
   }
+  if (cp932RemainingIsComplete) {
+    mainTable = {
+      ...mainTable,
+      evidence: [
+        ...(mainTable.evidence ?? []).flatMap((group) => {
+          const ids = group.ids.filter((id) => id !== 616);
+          return ids.length ? [{ ...group, ids }] : [];
+        }),
+        {
+          ids: [616],
+          value: `Own ${engineVersion} Main616 forwards kind${earlyTextTaskKind47 ? 47 : 48} raw${textCp932First + 5}: the receiver negates its parsed pending-glyph count to a completion boolean, without parsing pending source. Empty/finished/cleared records return 1; undrawn records return 0.`,
+        },
+      ],
+    };
+  }
   return {
     ...engine23,
     id: `cs2-${engineVersion}`,
@@ -1633,6 +1649,7 @@ function deriveEngine23FamilyABI({
           cp932: textCp932First,
           ...(earlyTextTaskKind47 ? { nv: null } : {}),
         },
+        ...(cp932RemainingIsComplete ? { cp932RemainingIsComplete: true } : {}),
       },
     },
     particle: {
@@ -2106,8 +2123,7 @@ function deriveEngine19ABI({
                 }),
                 {
                   ids: [616],
-                  value:
-                    'Own 2.5.3.19 Main616 forwards kind47 raw395: the receiver negates its parsed pending-glyph count to a completion boolean, without parsing pending source. Empty/finished/cleared records return 1; undrawn records return 0.',
+                  value: `Own ${engineVersion} Main616 forwards kind47 raw${textCp932First + 5}: the receiver negates its parsed pending-glyph count to a completion boolean, without parsing pending source. Empty/finished/cleared records return 1; undrawn records return 0.`,
                 },
               ],
             }
@@ -2557,6 +2573,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
         textCp932First,
         legacy23DisplayLogLimitSlot: anchors.legacy23DisplayLogLimitSlot ?? null,
         earlyTextTaskKind47: anchors.earlyTextTaskKind47 === true,
+        cp932RemainingIsComplete: anchors.wrapperEvidence?.cp932RemainingIsComplete === true,
       });
     } else if (
       soundFirstMessage >= 167 &&
@@ -2634,6 +2651,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       screenMosaicOffset,
       scriptNotifications,
       textCp932First,
+      cp932RemainingIsComplete: anchors.wrapperEvidence?.cp932RemainingIsComplete === true,
     });
   }
 

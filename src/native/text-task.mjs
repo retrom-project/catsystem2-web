@@ -32,7 +32,9 @@ export class NativeTextService {
       executable = world.bootstrapOwner?.executable;
     this.remainingIsComplete = Boolean(
       abi.text.resourceMessages.cp932RemainingIsComplete &&
-        (!executable || executable.sha256 === abi.executableSha256),
+        (!executable ||
+          executable.sha256 === abi.executableSha256 ||
+          executable.abiObservation?.anchors?.wrapperEvidence?.cp932RemainingIsComplete === true),
     );
     this.core = new NativeTextRuntime({ profile: world.profile }, { world, glyphs });
     this.fes = null;

@@ -137,6 +137,78 @@ function globalFileGrowth(bytes, inspection) {
 }
 
 const widePercentSUnderscore = Uint8Array.of(0x25, 0x00, 0x73, 0x00, 0x5f, 0x00, 0x00, 0x00);
+const remainingWrapperPrefix = '8b4c24088b018b40108d542408528b5424108b126a006a006a0068';
+const remainingWrapperSuffix = '528b510452ffd08b4c24108b5424088911b801000000c21000';
+
+/**
+ * Inspect slot 616 and `.?AVkcTaskStringPlane2@@`'s message receiver (vtable[7])
+ * to determine whether the CP932 remaining query (op 5) negates its pending-glyph
+ * count into a completion boolean (`neg eax; sbb eax,eax; inc eax`) or stores the
+ * raw remaining count directly. Returns:
+ * - `true` when the verified op 5 branch negates the count into a completion boolean;
+ * - `false` when the verified op 5 branch stores the raw count directly;
+ * - `undefined` when the wrapper or receiver shape is absent.
+ * @param {Uint8Array} bytes
+ * @param {NativePEInspection} inspection
+ * @returns {boolean | undefined}
+ */
+export function nativeCP932RemainingIsComplete(bytes, inspection) {
+  const at616 = inspection.slotOffset(616);
+  if (at616 < 0) return undefined;
+  const prefixLen = remainingWrapperPrefix.length / 2,
+    suffixLen = remainingWrapperSuffix.length / 2;
+  if (at616 + prefixLen + 4 + suffixLen > bytes.length) return undefined;
+  if (hex(bytes, at616, prefixLen) !== remainingWrapperPrefix) return undefined;
+  const immediate = at616 + prefixLen;
+  if (hex(bytes, immediate + 4, suffixLen) !== remainingWrapperSuffix) return undefined;
+  const reader = new ContractReader(bytes, inspection),
+    view = reader.view,
+    rawMessage = view.getUint32(immediate, true);
+  if (rawMessage < 380 || rawMessage > 520) return undefined;
+  const receiver = reader.virtualMethod('.?AVkcTaskStringPlane2@@', 7);
+  if (receiver < 0) return undefined;
+  const scanEnd = Math.min(bytes.length - 22, receiver + 768);
+  for (let at = receiver; at <= scanEnd; at++) {
+    if (
+      bytes[at] !== 0x8d ||
+      bytes[at + 1] !== 0x88 ||
+      bytes[at + 6] !== 0x83 ||
+      bytes[at + 7] !== 0xf9 ||
+      bytes[at + 9] !== 0x0f ||
+      bytes[at + 10] !== 0x87 ||
+      bytes[at + 15] !== 0xff ||
+      bytes[at + 16] !== 0x24 ||
+      bytes[at + 17] !== 0x8d
+    )
+      continue;
+    const sub = -view.getInt32(at + 2, true),
+      maxOp = bytes[at + 8],
+      index = rawMessage - sub;
+    if (index < 0 || index > maxOp) continue;
+    const table = inspection.rawFromVA(view.getUint32(at + 18, true));
+    if (table < 0 || table + (index + 1) * 4 > bytes.length) continue;
+    const branch = inspection.rawFromVA(view.getUint32(table + index * 4, true));
+    if (branch < receiver || branch >= receiver + 4096 || branch + 19 > bytes.length) continue;
+    if (
+      bytes[branch] !== 0x8b ||
+      bytes[branch + 1] !== 0x96 ||
+      bytes[branch + 6] !== 0x52 ||
+      bytes[branch + 7] !== 0xe8 ||
+      bytes[branch + 12] !== 0x8b ||
+      bytes[branch + 13] !== 0x4d ||
+      bytes[branch + 14] !== 0x1c
+    )
+      continue;
+    const nextVA = inspection.vaFromRaw(branch + 12);
+    if (nextVA < 0) continue;
+    const targetVA = (nextVA + view.getInt32(branch + 8, true)) >>> 0;
+    if (!inspection.isCodeVA(targetVA)) continue;
+    if (branch + 24 <= bytes.length && hex(bytes, branch + 15, 9) === 'f7d81bc040890133c0')
+      return true;
+    if (hex(bytes, branch + 15, 4) === '890133c0') return false;
+  }
+  return undefined;
+}
 
 /**
  * Inspect slot 0x1cc's composite image factory to determine whether it formats
@@ -269,10 +341,12 @@ function scanNativeWrapperEvidence(bytes, inspection) {
     attach = sendWrapper(bytes, inspection, 1066, 2),
     detach = sendWrapper(bytes, inspection, 1067, 1),
     growthBytes = globalFileGrowth(bytes, inspection),
-    compositeWideBase = nativeCompositeWideBase(bytes, inspection);
+    compositeWideBase = nativeCompositeWideBase(bytes, inspection),
+    cp932RemainingIsComplete = nativeCP932RemainingIsComplete(bytes, inspection);
   return {
     ...(growthBytes !== null ? { globalFileGrowthBytes: growthBytes } : {}),
     ...(compositeWideBase !== undefined ? { compositeWideBase } : {}),
+    ...(cp932RemainingIsComplete !== undefined ? { cp932RemainingIsComplete } : {}),
     drawRasterGate:
       drawMessage !== null && nativeDrawValueGate(bytes, inspection, drawMessage)
         ? {
