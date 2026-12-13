@@ -8,7 +8,11 @@ import { NativeFileStorage } from '../src/native/storage.mjs';
 import { NativeMT19937, ParticleRandom } from '../src/ppi/random.mjs';
 import { NativeSystemClock } from '../src/native/clock.mjs';
 import { nativeStartupCode, nativeStartupSeed } from '../src/native/startup-author.mjs';
-import { findNativeStartupResource } from '../src/native/startup-resources.mjs';
+import {
+  findNativeStartupResource,
+  readNativeStartupVCode2,
+} from '../src/native/startup-resources.mjs';
+import { StartupBlowfish } from '../src/native/startup-blowfish.mjs';
 import { parseNativeXML, findNativeXML } from '../src/native/xml.mjs';
 import { NativeXMLNode } from '../src/native/xml-node.mjs';
 import {
@@ -660,3 +664,66 @@ for (const [profile, reviewedDefault] of [
       environment.restore();
     }
   });
+
+test('pre-KEY_CODE executables extract compiled-in default Blowfish key for V_CODE decryption', () => {
+  const secretKey = 'windmill';
+  const encrypted = Uint8Array.from({ length: 16 }, (_, i) => (i * 37 + 19) & 0xff);
+  const rawExpected = new StartupBlowfish(new TextEncoder().encode(secretKey)).decryptResource(
+    encrypted,
+  );
+  const zero = rawExpected.indexOf(0);
+  const expected = rawExpected.subarray(0, zero < 0 ? rawExpected.length : zero);
+  // Build a minimal PE with V_CODE/DATA resource and a .text section pushing ("windmill", 8) before FindResourceA(..., "DATA", "V_CODE")
+  const basePe = startupVersionImage('2.5.3.15', [
+    { type: 'V_CODE', name: 'DATA', language: 0x411, bytes: encrypted },
+  ]);
+  const nt = new DataView(basePe.buffer, basePe.byteOffset).getUint32(0x3c, true);
+  const opt = nt + 24;
+  const optSize = new DataView(basePe.buffer, basePe.byteOffset).getUint16(nt + 20, true);
+  const oldSections = new DataView(basePe.buffer, basePe.byteOffset).getUint16(nt + 6, true);
+  const imageBase = new DataView(basePe.buffer, basePe.byteOffset).getUint32(opt + 28, true);
+  const lastSecOff = opt + optSize + (oldSections - 1) * 40;
+  const lastRva = new DataView(basePe.buffer, basePe.byteOffset).getUint32(lastSecOff + 12, true);
+  const lastVSize = new DataView(basePe.buffer, basePe.byteOffset).getUint32(lastSecOff + 8, true);
+  const textRva = ((lastRva + Math.max(lastVSize, 0x1000) + 0xfff) & ~0xfff) >>> 0;
+  const textRaw = ((basePe.length + 0x1ff) & ~0x1ff) >>> 0;
+  const textSize = 0x200;
+  const pe = new Uint8Array(textRaw + textSize);
+  pe.set(basePe);
+  const dv = new DataView(pe.buffer);
+  dv.setUint16(nt + 6, oldSections + 1, true);
+  dv.setUint32(opt + 56, textRva + 0x1000, true);
+  const newSec = opt + optSize + oldSections * 40;
+  pe.set(new TextEncoder().encode('.text\0\0\0'), newSec);
+  dv.setUint32(newSec + 8, textSize, true);
+  dv.setUint32(newSec + 12, textRva, true);
+  dv.setUint32(newSec + 16, textSize, true);
+  dv.setUint32(newSec + 20, textRaw, true);
+  dv.setUint32(newSec + 36, 0x60000020, true);
+  const keyOff = textRaw + 0x80,
+    vcodeOff = textRaw + 0x90,
+    dataOff = textRaw + 0xa0;
+  pe.set(new TextEncoder().encode('windmill\0'), keyOff);
+  pe.set(new TextEncoder().encode('V_CODE\0'), vcodeOff);
+  pe.set(new TextEncoder().encode('DATA\0'), dataOff);
+  const keyVA = (imageBase + textRva + 0x80) >>> 0,
+    vcodeVA = (imageBase + textRva + 0x90) >>> 0,
+    dataVA = (imageBase + textRva + 0xa0) >>> 0;
+  let at = textRaw + 0x10;
+  pe[at++] = 0x6a;
+  pe[at++] = secretKey.length;
+  pe[at++] = 0x68;
+  dv.setUint32(at, keyVA, true);
+  at += 4;
+  pe[at++] = 0xe8;
+  dv.setInt32(at, 0x20, true);
+  at += 4;
+  pe[at++] = 0x68;
+  dv.setUint32(at, vcodeVA, true);
+  at += 4;
+  pe[at++] = 0x68;
+  dv.setUint32(at, dataVA, true);
+  at += 4;
+  const decoded = readNativeStartupVCode2(pe, 0x411);
+  assert.deepEqual(decoded, expected);
+});

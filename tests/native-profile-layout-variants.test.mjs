@@ -209,3 +209,59 @@ test(
     );
   },
 );
+
+test('early 2.6.1.x Family 4 executable derives shifted sound messages from PE anchors', async () => {
+  const bytes = structuredTestPE({
+    version: '2.6.1.14',
+    mainCount: 770,
+    blockSizes: [2856, 56, 28],
+    scriptNotify570: 386,
+    systemVoiceRows: 32,
+    slotImmediates: {
+      156: 164,
+      262: 256,
+      272: 280,
+      520: 328,
+      571: 389,
+      572: 388,
+      611: 393,
+      690: 406,
+    },
+  });
+  const selected = await selectNativeProfile({
+    names: () => ['cs2.exe'],
+    require: async () => bytes,
+  });
+  assert.match(selected.profile, /^dynamic-engine-2\.6\.1\.14-/);
+  const abi = nativeABI(selected.profile);
+  assert.equal(abi.sound.firstMessage, 162);
+  assert.equal(abi.sound.lastMessage, 193);
+  assert.equal(abi.sound.delegateFrom, 194);
+  assert.equal(abi.messages.root.soundReset, 177);
+  assert.equal(abi.text.resourceMessages.first.cp932, 393);
+});
+
+test('startup.xml out-of-namespace <dir> entries keep archives mounted without path-escape throws', async () => {
+  const xml =
+    '<?xml version="1.0" encoding="utf-8"?><document><APP><title>Escape Test</title></APP><INT>' +
+    '<int00><name>image</name><int>image.int</int><ext>hg3</ext><dir>..\\..\\game\\image</dir></int00>' +
+    '<int01><name>config</name><int>config.int</int><ext>xml</ext><dir>config</dir></int01>' +
+    '</INT></document>';
+  const file = (bytes) => new BlobFile(new Blob([bytes]));
+  const input = new Map([
+    ['main.kcs', file(Uint8Array.of(1))],
+    ['config/startup.xml', file(new TextEncoder().encode(xml))],
+    ['config/other.xml', file(new TextEncoder().encode('<ok/>'))],
+  ]);
+  const game = new GameFiles(input);
+  await game.open();
+  assert.equal(game.title, 'Escape Test');
+  assert.deepEqual(game.ignoredStartupDirectories, [
+    { archive: 'image.int', directory: '..\\..\\game\\image' },
+  ]);
+  const candidates = game.nativeSearch.candidates('probe.hg3', 3);
+  assert.equal(
+    candidates.some((c) => c.kind === 'loose' && c.path.includes('..')),
+    false,
+  );
+});

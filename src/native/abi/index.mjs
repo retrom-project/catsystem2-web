@@ -1440,6 +1440,7 @@ function deriveEngine23FamilyABI({
   mainCount,
   systemVoiceQueryWordIndex,
   particleTaskMessageStart,
+  soundFirstMessage = 166,
   areaOffset,
   screenPrimaryOffset,
   screenMosaicOffset,
@@ -1450,6 +1451,18 @@ function deriveEngine23FamilyABI({
   const areaDelta = areaOffset + 26;
   const screenPrimaryDelta = screenPrimaryOffset + 35;
   const screenMosaicDelta = screenMosaicOffset + 69;
+  const soundShift = 179 - soundFirstMessage;
+  const soundLastMessage = soundFirstMessage + 31;
+  const soundMessages = Array.from({ length: 32 }, (_, i) => soundFirstMessage + i).filter(
+    (id) => id !== soundFirstMessage + 20 && id !== soundFirstMessage + 23,
+  );
+  const toMessage = (min, offset = 0) => ({ min, max: min, offset });
+  const toSound = (id) => toMessage(id + soundShift, -soundShift);
+  const fesSoundOffsets = [0, 2, 3, 4, 5, 6, 7, 10, 21, 26, 30, 31];
+  const cursorVisibility = engine23.messages.cursorVisibility;
+  const baseSoundMessages = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21,
+  ].map((id) => toMessage(id));
   const shiftRule = (rule, delta, newOffset) => ({
     ...rule,
     min: rule.min + delta,
@@ -1495,11 +1508,44 @@ function deriveEngine23FamilyABI({
       ...engine23.particle,
       taskMessageStart: particleTaskMessageStart,
     },
+    sound: {
+      ...engine23.sound,
+      firstMessage: soundFirstMessage,
+      lastMessage: soundLastMessage,
+      delegateFrom: soundLastMessage + 1,
+    },
     messages: {
       ...engine23.messages,
+      root: {
+        ...engine23.messages.root,
+        soundReset: soundFirstMessage + 15,
+      },
       scriptNotifications,
       channels: {
         ...baseChannels,
+        ...(soundFirstMessage !== 166
+          ? {
+              sound: {
+                unmapped: 'reject',
+                canonical: [
+                  toMessage(19),
+                  toMessage(20, 1),
+                  ...baseSoundMessages,
+                  toMessage(cursorVisibility, 22 - cursorVisibility),
+                  ...soundMessages.map((id) => toMessage(id, soundShift)),
+                ],
+                raw: [
+                  ...baseSoundMessages,
+                  toMessage(22, cursorVisibility - 22),
+                  ...soundMessages.map(toSound),
+                ],
+              },
+              fesSound: {
+                unmapped: 'reject',
+                raw: fesSoundOffsets.map((offset) => toSound(soundFirstMessage + offset)),
+              },
+            }
+          : {}),
         base: {
           ...baseChannels.base,
           raw: baseChannels.base.raw.map((rule) =>
@@ -2316,7 +2362,8 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
           };
     if (systemVoiceRows !== null && systemVoiceRows !== voiceRecords.count) return null;
     if (
-      soundFirstMessage === 166 &&
+      soundFirstMessage >= 160 &&
+      soundFirstMessage <= 166 &&
       blockSizes[0] === 2856 &&
       mainCount >= 760 &&
       mainCount <= 890
@@ -2329,6 +2376,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
         mainCount,
         systemVoiceQueryWordIndex,
         particleTaskMessageStart,
+        soundFirstMessage,
         areaOffset,
         screenPrimaryOffset,
         screenMosaicOffset,

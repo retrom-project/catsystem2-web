@@ -1020,6 +1020,8 @@ export class GameFiles {
       }
     }
     this.startupAliases = new Map();
+    /** @type {{ archive: string; directory: string }[]} */
+    this.ignoredStartupDirectories = [];
     this.nativeResources = undefined;
     this.startupBytes = startup ?? null;
     if (startup) {
@@ -1045,7 +1047,15 @@ export class GameFiles {
         for (const entry of this.nativeResources.entries) {
           if (!entry.archive || !entry.directory || isInstallationMediaPath(entry.archive))
             continue;
-          const prefix = `${resourcePath(entry.directory)}/`,
+          const directoryPath = tryResourcePath(entry.directory);
+          if (!directoryPath) {
+            this.ignoredStartupDirectories.push({
+              archive: entry.archive,
+              directory: entry.directory,
+            });
+            continue;
+          }
+          const prefix = `${directoryPath}/`,
             archivePrefix = `${resourcePath(entry.archive)}/`,
             snapshotLoose = [...this.looseQualifiedKeys];
           for (const name of snapshotLoose) {
@@ -1083,11 +1093,14 @@ export class GameFiles {
         (path) => logicalArchiveName(path) === `${resourcePath(entry.archive)}.fwp`,
       );
       if (!media) continue;
-      const prefix = entry.directory ? `${resourcePath(entry.directory)}/` : '',
+      const directoryPath = entry.directory ? tryResourcePath(entry.directory) : '',
+        prefix = directoryPath ? `${directoryPath}/` : '',
         suffix = entry.extension ? `.${entry.extension.toLowerCase()}` : '',
-        loose = [...sources.loose.keys()].some(
-          (path) => path.startsWith(prefix) && (!suffix || path.endsWith(suffix)),
-        ),
+        loose =
+          directoryPath !== null &&
+          [...sources.loose.keys()].some(
+            (path) => path.startsWith(prefix) && (!suffix || path.endsWith(suffix)),
+          ),
         patch = sources.overrides.some((archive) =>
           [...archive.entries.keys()].some((path) => !suffix || path.endsWith(suffix)),
         );
@@ -1603,6 +1616,18 @@ function resolveGameRootEntries(entries) {
     rebased.push([parts.slice(minDepth).join('/'), file]);
   }
   return rebased.length ? rebased : entries;
+}
+
+/**
+ * @param {string} name
+ * @returns {string | null}
+ */
+function tryResourcePath(name) {
+  try {
+    return resourcePath(name);
+  } catch {
+    return null;
+  }
 }
 
 /**
