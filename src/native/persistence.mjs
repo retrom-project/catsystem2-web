@@ -290,11 +290,15 @@ const counts = new Map([
 export function nativePersistence(id, args, machine, services = {}) {
   if (!counts.has(id)) return undefined;
   const optionalRecord = id === 576 || id === 689;
-  if (
-    optionalRecord &&
-    !(services.profile && nativeABI(services.profile).globalFile.optionalTaskRecords)
-  )
-    return undefined;
+  if (optionalRecord) {
+    const abi = services.profile ? nativeABI(services.profile) : null;
+    const entry = abi?.tables.main.entries[id];
+    const enabled =
+      Boolean(abi?.globalFile.optionalTaskRecords) ||
+      (abi?.globalFile.optionalTaskRecords !== false &&
+        (entry?.status === 'recovered' || entry?.status === 'declared'));
+    if (!enabled) return undefined;
+  }
   if (args.length !== counts.get(id))
     throw new Error(
       `KCS persistence native 0x${id.toString(16)} expects ${counts.get(id)} arguments`,
@@ -395,7 +399,7 @@ export function nativePersistence(id, args, machine, services = {}) {
     const [, entry, target] = args,
       record = container.read(entry);
     if (record === null) {
-      if (!entry) throw new Error('Unreviewed lookup of unwritten CSS record zero');
+      if (!(entry >>> 0)) throw new Error('Unreviewed lookup of unwritten CSS record zero');
       return result(0);
     }
     const world = services.world;
