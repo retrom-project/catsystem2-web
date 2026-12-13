@@ -1782,6 +1782,7 @@ export class FESInstance {
       case 'dbgstr':
       case 'dbgstru8':
       case 'debug':
+        if (!args.length) break;
         this.player.debugLog({
           kind: head,
           value:

@@ -104,7 +104,12 @@ function evaluateTokens(tokens, text, context, depth, operand) {
       node = { kind: 'variable', local: token === '\\', index };
     } else if (/^(0x[\da-f]+|\d+)$/i.test(token))
       node = { kind: 'number', value: Number(token) | 0 };
-    else {
+    else if (typeof token === 'string' && Object.hasOwn(precedence, token)) {
+      // Native shunting-yard builds a binary node with a NULL left child when
+      // a binary operator lacks a left operand (e.g. `/55`), and evalNode
+      // returns 0 before evaluating either child.
+      return { kind: 'binary', op: token, left: null, right: expression(precedence[token] + 1) };
+    } else {
       if (operand && token?.kind !== 'identifier')
         throw new Error(`Unsupported FES operand token in ${text}`);
       let index;
@@ -195,6 +200,7 @@ function evaluateTokens(tokens, text, context, depth, operand) {
       target.set(value);
       return value | 0;
     }
+    if (!node.left || !node.right) return 0;
     const left = run(node.left);
     if (node.op === '&&' && !left) return 0;
     if (node.op === '||' && left) return 1;
