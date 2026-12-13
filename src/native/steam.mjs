@@ -83,6 +83,14 @@ export class NativeSteam {
     if (!this.statsReady) return 0;
     return Number(Boolean(this.entry(name)?.unlocked));
   }
+  achievementUnlockCount() {
+    if (!this.statsReady) return 0;
+    let count = 0;
+    for (const entry of this.achievements.values()) {
+      if (entry.unlocked) count++;
+    }
+    return count;
+  }
   resetAllStats() {
     if (!this.enabled || this.achievements === null) return;
     for (const entry of this.achievements.values()) entry.unlocked = 0;

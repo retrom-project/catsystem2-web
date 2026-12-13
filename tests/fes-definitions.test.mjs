@@ -496,3 +496,27 @@ test('TABLE awaits the real table owner before FILE and the following command ca
     /immediate JavaScript table loader/,
   );
 });
+
+test('VIEWPORT objects and VIEWPORT definition column apply coordinates, resource refs and plane bindings', async () => {
+  const f = fixture(),
+    vp = f.collection.create('VIEWPORT', 'vp', 1)[0],
+    plane = f.collection.create('PLANE', 'pl_com', 1)[0];
+  assert.equal(vp.nativeType, 40);
+  await f.model.row(['POS', 'SIZE'], 'vp', ['100,50', '320,240']);
+  assert.deepEqual([vp.x, vp.y, vp.width, vp.height], [100, 50, 320, 240]);
+  await f.model.row(['POS2', 'SIZE2'], 'vp', ['sys_line_main:1', 'sys_line_main:2']);
+  assert.equal(vp.positionPending, true);
+  assert.equal(vp.sizePending, true);
+  assert.equal(vp.positionReference.name, 'sys_line_main');
+  assert.equal(vp.positionReference.index, 1);
+  assert.equal(vp.sizeReference.index, 2);
+  await f.model.row(['SIZE', 'PRI', 'DISP', 'VIEWPORT'], 'pl_com', [
+    '1280,720',
+    '39000',
+    '1',
+    'vp',
+  ]);
+  assert.equal(plane.viewportReference.name, 'vp');
+  assert.equal(plane.viewportReference.index, 0);
+  assert.equal(f.diagnostics.length, 0);
+});

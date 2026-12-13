@@ -15,6 +15,7 @@ import {
 import {
   nativeABI,
   nativeABIByVersion,
+  deriveRuntimeNativeABI,
   refineVerifiedNativeABI,
   runtimeNativeABIObservation,
   clearDynamicABIs,
@@ -209,3 +210,191 @@ test(
     );
   },
 );
+
+test('early 2.6.1.x Family 4 executable derives shifted sound messages from PE anchors', async () => {
+  const bytes = structuredTestPE({
+    version: '2.6.1.14',
+    mainCount: 770,
+    blockSizes: [2856, 56, 28],
+    scriptNotify570: 386,
+    systemVoiceRows: 32,
+    slotImmediates: {
+      156: 164,
+      262: 256,
+      272: 280,
+      520: 328,
+      571: 389,
+      572: 388,
+      611: 393,
+      690: 406,
+    },
+  });
+  const selected = await selectNativeProfile({
+    names: () => ['cs2.exe'],
+    require: async () => bytes,
+  });
+  assert.match(selected.profile, /^dynamic-engine-2\.6\.1\.14-/);
+  const abi = nativeABI(selected.profile);
+  assert.equal(abi.sound.firstMessage, 162);
+  assert.equal(abi.sound.lastMessage, 193);
+  assert.equal(abi.sound.delegateFrom, 194);
+  assert.equal(abi.messages.root.soundReset, 177);
+  assert.equal(abi.text.resourceMessages.first.cp932, 393);
+});
+
+test('dynamic ABI derivation wires soundConfigEx, activeFes and expanded 192-byte sound query slots', async () => {
+  const sha = '11'.repeat(32);
+  const mid67 = deriveRuntimeNativeABI({
+    engineVersion: '2.6.1.70',
+    executableSha256: sha,
+    anchors: {
+      mainCount: 996,
+      blockSizes: [5628, 60, 28, 12],
+      systemVoiceRows: 48,
+      systemVoiceQueryWordIndex: -3204,
+      features: {
+        string8: false,
+        freeType: true,
+        m2Plane: true,
+        redirectHeads: true,
+        soundConfigEx: true,
+        viewport: false,
+      },
+      soundFirst: 177,
+      drawEnable: 276,
+      particleTaskMessageStart: 304,
+      controlFirst: 367,
+      scriptNotifications: { 570: 425, 571: 428, 572: 427 },
+      textCp932First: 432,
+      screenMosaicFirst: 469,
+      hasUtf8FromCP932At1063: false,
+      midEmote: {
+        driver: false,
+        mainSlots: [],
+        voiceSelector: false,
+        pathIndex: false,
+        soundQueries: false,
+        soundQuerySlots: Array.from({ length: 26 }, (_, i) => 938 + i),
+        history: false,
+        activeFes: true,
+      },
+    },
+  });
+  assert.ok(mid67);
+  assert.equal(mid67.fes.commonHeads.shared.includes('getsndconfex'), true);
+  assert.equal(mid67.fes.commonHeads.shared.includes('setsndconfex'), true);
+  assert.equal(
+    mid67.fes.commonHeads.reviewedBindings.includes('mid-common-lockactive-int32'),
+    true,
+  );
+  assert.equal(mid67.tables.main.entries[938].status, 'declared');
+  assert.equal(mid67.tables.main.entries[963].status, 'declared');
+
+  const legacy48 = deriveRuntimeNativeABI({
+    engineVersion: '2.6.1.48',
+    executableSha256: '22'.repeat(32),
+    anchors: {
+      mainCount: 934,
+      blockSizes: [5628, 56, 28, 12],
+      systemVoiceRows: 48,
+      systemVoiceQueryWordIndex: -3204,
+      features: {
+        string8: false,
+        freeType: false,
+        m2Plane: true,
+        redirectHeads: false,
+        soundConfigEx: false,
+        viewport: false,
+      },
+      soundFirst: 170,
+      drawEnable: 270,
+      particleTaskMessageStart: 298,
+      controlFirst: 357,
+      scriptNotifications: { 570: 416, 571: 419, 572: 418 },
+      textCp932First: 423,
+      screenMosaicFirst: 459,
+      hasUtf8FromCP932At1063: false,
+      midEmote: {
+        driver: false,
+        mainSlots: [],
+        voiceSelector: false,
+        pathIndex: false,
+        soundQueries: false,
+        history: false,
+        activeFes: true,
+      },
+    },
+  });
+  assert.ok(legacy48);
+  assert.equal(
+    legacy48.fes.commonHeads.reviewedBindings.includes('engine63-common-lockactive-int32'),
+    true,
+  );
+  assert.equal(
+    legacy48.fes.commonHeads.reviewedBindings.includes('engine63-common-resetactive-null'),
+    true,
+  );
+  assert.equal(legacy48.tables.main.entries[287].status, 'declared');
+  assert.equal(legacy48.tables.main.entries[288].status, 'declared');
+});
+
+test('startup.xml out-of-namespace <dir> entries keep archives mounted without path-escape throws', async () => {
+  const xml =
+    '<?xml version="1.0" encoding="utf-8"?><document><APP><title>Escape Test</title></APP><INT>' +
+    '<int00><name>image</name><int>image.int</int><ext>hg3</ext><dir>..\\..\\game\\image</dir></int00>' +
+    '<int01><name>config</name><int>config.int</int><ext>xml</ext><dir>config</dir></int01>' +
+    '</INT></document>';
+  const file = (bytes) => new BlobFile(new Blob([bytes]));
+  const input = new Map([
+    ['main.kcs', file(Uint8Array.of(1))],
+    ['config/startup.xml', file(new TextEncoder().encode(xml))],
+    ['config/other.xml', file(new TextEncoder().encode('<ok/>'))],
+  ]);
+  const game = new GameFiles(input);
+  await game.open();
+  assert.equal(game.title, 'Escape Test');
+  assert.deepEqual(game.ignoredStartupDirectories, [
+    { archive: 'image.int', directory: '..\\..\\game\\image' },
+  ]);
+  const candidates = game.nativeSearch.candidates('probe.hg3', 3);
+  assert.equal(
+    candidates.some((c) => c.kind === 'loose' && c.path.includes('..')),
+    false,
+  );
+});
+
+test('deriveRuntimeNativeABI remaps pre-2.6.1.23 selectionDatabase and displayLog.setBlockLimit tail slots', () => {
+  const abi = deriveRuntimeNativeABI({
+    engineVersion: '2.6.1.14',
+    executableSha256: '4'.repeat(64),
+    anchors: {
+      mainCount: 770,
+      blockSizes: [2856, 56, 28, 12],
+      systemVoiceRows: 32,
+      systemVoiceQueryWordIndex: -3211,
+      features: {
+        string8: false,
+        freeType: false,
+        m2Plane: false,
+        redirectHeads: false,
+      },
+      soundFirst: 162,
+      drawEnable: 232,
+      particleTaskMessageStart: 277,
+      controlFirst: 353,
+      scriptNotifications: { 570: 383, 571: 386, 572: 385 },
+      textCp932First: 390,
+      screenMosaicFirst: 447,
+      legacy23DisplayLogLimitSlot: 0x2fe,
+      hasUtf8FromCP932At1063: false,
+    },
+  });
+  assert.ok(abi);
+  assert.equal(abi.tables.main.entries[0x2f8].canonicalID, 0x30b);
+  assert.equal(abi.tables.main.entries[0x2f8].name, 'selectionDatabase.create');
+  assert.equal(abi.tables.main.entries[0x2fe].canonicalID, 0x311);
+  assert.equal(abi.tables.main.entries[0x2fe].name, 'displayLog.setBlockLimit');
+  assert.equal(abi.tables.main.entries[0x2ff].canonicalID, 0x312);
+  assert.equal(abi.tables.main.entries[0x300].canonicalID, 0x313);
+  assert.equal(abi.tables.main.entries[0x301].canonicalID, 0x314);
+});

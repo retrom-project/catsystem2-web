@@ -172,6 +172,7 @@ function deriveLegacy63ABI({
   textResourceMessages,
   includeM2Plane,
   includeRedirectHeads,
+  activeFes = false,
 }) {
   const shiftedBaseIds = [13, 15, 16, 17, 23, 24, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38];
   const shiftedSoundBaseIds = [13, 15, 16, 17, 22, 23, 24, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38];
@@ -404,7 +405,13 @@ function deriveLegacy63ABI({
         ...engine63.fes.commonHeads,
         shared: commonShared,
         count: commonShared.length,
-        reviewedBindings: ['engine63-common-wait-owned-parameters'],
+        reviewedBindings: activeFes
+          ? [
+              'engine63-common-wait-owned-parameters',
+              'engine63-common-resetactive-null',
+              'engine63-common-lockactive-int32',
+            ]
+          : ['engine63-common-wait-owned-parameters'],
       },
     },
     startup: {
@@ -559,6 +566,7 @@ function deriveModernABI(
     windowDirectClose = null,
     messageShift = 0,
     systemVoiceQueryWordIndex = null,
+    compositeWideBase = false,
   },
 ) {
   const configuration = {
@@ -659,7 +667,11 @@ function deriveModernABI(
         : {}),
       ...(textToSpeech ? { textToSpeech: true, lastMessage: 227 } : {}),
     },
-    graphics: cameraMessages ? { ...base.graphics, cameraMessages } : base.graphics,
+    graphics: {
+      ...base.graphics,
+      compositeWideBase,
+      ...(cameraMessages ? { cameraMessages } : {}),
+    },
     ...(mainCount >= 1083 ? { displayLog: { blockRecordWords: 8 } } : {}),
     layouts,
     messages,
@@ -920,6 +932,7 @@ function deriveEngine63FamilyABI({
   screenMosaicOffset = -41,
   scriptNotifications = { 570: 423, 571: 426, 572: 425 },
   textCp932First = 430,
+  activeFes = false,
 }) {
   const shiftRule = (rule, { shiftBounds = false, delta = 0 }) => ({
     ...rule,
@@ -946,7 +959,13 @@ function deriveEngine63FamilyABI({
       ...engine63.fes,
       commonHeads: {
         ...engine63.fes.commonHeads,
-        reviewedBindings: ['engine63-common-wait-owned-parameters'],
+        reviewedBindings: activeFes
+          ? [
+              'engine63-common-wait-owned-parameters',
+              'engine63-common-resetactive-null',
+              'engine63-common-lockactive-int32',
+            ]
+          : ['engine63-common-wait-owned-parameters'],
       },
     },
     text: {
@@ -1147,11 +1166,14 @@ function deriveEngine67FamilyABI({
   aliasedMainSlots = null,
   reservedMainSlots = null,
   activeFes = false,
+  includeSoundConfigEx = false,
   sceneHistory = false,
   headerCGLists = false,
   modernHistoryRecords = false,
   sceneCheckpoints = false,
   soundFilenameIdentities = false,
+  screenEffectExtra = false,
+  planeEffect = false,
 } = {}) {
   const shiftRule = (rule, { shiftBounds = false, delta = 0 }) => ({
     ...rule,
@@ -1214,6 +1236,22 @@ function deriveEngine67FamilyABI({
     configuration,
     unreviewed,
     ...(headerCGLists ? { gallery: { ...engine67.gallery, listVariantWidth: [64, 256] } } : {}),
+    ...(screenEffectExtra
+      ? {
+          graphics: {
+            ...engine67.graphics,
+            screenEffectFloatArguments: {
+              ...engine67.graphics.screenEffectFloatArguments,
+              967: [2, 3, 4, 5, 6],
+              968: [],
+              969: [],
+              970: [],
+              971: [4, 5, 6, 8, 9],
+              972: [],
+            },
+          },
+        }
+      : {}),
     ...(sceneHistory || modernHistoryRecords
       ? {
           scene: {
@@ -1262,6 +1300,16 @@ function deriveEngine67FamilyABI({
       ...engine67.fes,
       commonHeads: {
         ...engine67.fes.commonHeads,
+        ...(includeSoundConfigEx
+          ? (() => {
+              const shared = [
+                ...engine67.fes.commonHeads.shared,
+                'getsndconfex',
+                'setsndconfex',
+              ].sort();
+              return { shared, count: shared.length };
+            })()
+          : {}),
         reviewedBindings: activeFes
           ? [
               'engine67-common-wait-owned-parameters',
@@ -1342,6 +1390,7 @@ function deriveEngine67FamilyABI({
           unmapped: 'reject',
           raw: [
             { min: 377, max: 388, offset: screenPrimaryOffset },
+            ...(screenEffectExtra ? [{ min: 390, max: 395, offset: screenPrimaryOffset }] : []),
             { min: 516, max: 523, offset: screenMosaicOffset },
           ],
           canonical: [
@@ -1350,6 +1399,15 @@ function deriveEngine67FamilyABI({
               max: 388 + screenPrimaryOffset,
               offset: -screenPrimaryOffset,
             },
+            ...(screenEffectExtra
+              ? [
+                  {
+                    min: 390 + screenPrimaryOffset,
+                    max: 395 + screenPrimaryOffset,
+                    offset: -screenPrimaryOffset,
+                  },
+                ]
+              : []),
             {
               min: 516 + screenMosaicOffset,
               max: 523 + screenMosaicOffset,
@@ -1357,6 +1415,21 @@ function deriveEngine67FamilyABI({
             },
           ],
         },
+        ...(planeEffect
+          ? {
+              planeMovie: {
+                unmapped: 'reject',
+                raw: [
+                  { min: 43, max: 44, offset: -2 },
+                  { min: 87, max: 88, offset: -2 },
+                ],
+                canonical: [
+                  { min: 41, max: 42, offset: 2 },
+                  { min: 85, max: 86, offset: 2 },
+                ],
+              },
+            }
+          : {}),
         area: {
           unmapped: 'reject',
           raw: baseChannels.area.raw.map((rule) => ({ ...rule, offset: areaOffset })),
@@ -1440,16 +1513,32 @@ function deriveEngine23FamilyABI({
   mainCount,
   systemVoiceQueryWordIndex,
   particleTaskMessageStart,
+  soundFirstMessage = 166,
   areaOffset,
   screenPrimaryOffset,
   screenMosaicOffset,
   scriptNotifications,
   textCp932First,
+  legacy23DisplayLogLimitSlot = null,
+  earlyTextTaskKind47 = false,
+  cp932RemainingIsComplete = false,
 }) {
   const baseChannels = engine23.messages.channels;
   const areaDelta = areaOffset + 26;
   const screenPrimaryDelta = screenPrimaryOffset + 35;
   const screenMosaicDelta = screenMosaicOffset + 69;
+  const soundShift = 179 - soundFirstMessage;
+  const soundLastMessage = soundFirstMessage + 31;
+  const soundMessages = Array.from({ length: 32 }, (_, i) => soundFirstMessage + i).filter(
+    (id) => id !== soundFirstMessage + 20 && id !== soundFirstMessage + 23,
+  );
+  const toMessage = (min, offset = 0) => ({ min, max: min, offset });
+  const toSound = (id) => toMessage(id + soundShift, -soundShift);
+  const fesSoundOffsets = [0, 2, 3, 4, 5, 6, 7, 10, 21, 26, 30, 31];
+  const cursorVisibility = engine23.messages.cursorVisibility;
+  const baseSoundMessages = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21,
+  ].map((id) => toMessage(id));
   const shiftRule = (rule, delta, newOffset) => ({
     ...rule,
     min: rule.min + delta,
@@ -1460,6 +1549,72 @@ function deriveEngine23FamilyABI({
   delete unreviewed['capabilities.windowBaseAccelerators'];
   const hasDatabaseTail = mainCount >= 876;
   if (hasDatabaseTail) delete unreviewed['database.nullExportPolicy'];
+  let mainTable = resizeMainTable(
+    engine23.tables.main,
+    mainCount,
+    hasDatabaseTail ? legacy25DatabaseAndMathExtraDeclared : [],
+  );
+  if (
+    legacy23DisplayLogLimitSlot !== null &&
+    legacy23DisplayLogLimitSlot >= 0x2ec &&
+    legacy23DisplayLogLimitSlot < 0x311
+  ) {
+    const start = legacy23DisplayLogLimitSlot - 6;
+    const pairs = [];
+    for (let k = 0; k < 10 && start + k < mainCount; k++) pairs.push([start + k, 0x30b + k]);
+    const rawSet = new Set(pairs.map(([raw]) => raw));
+    const canonicalToRaw = new Map(pairs.map(([raw, canonical]) => [canonical, raw]));
+    const nextSlots = {};
+    for (const [status, list] of Object.entries(mainTable.slots)) {
+      const ids = list.filter((id) => !rawSet.has(id));
+      if (ids.length) nextSlots[status] = ids;
+    }
+    nextSlots.recovered = [...(nextSlots.recovered ?? []), ...pairs.map(([raw]) => raw)].sort(
+      (a, b) => a - b,
+    );
+    const remapGroups = (baseGroups, currentGroups) => {
+      if (!currentGroups && !baseGroups) return undefined;
+      const next = [];
+      for (const group of currentGroups ?? []) {
+        const ids = group.ids.filter((id) => !rawSet.has(id));
+        if (ids.length) next.push({ ...group, ids });
+      }
+      for (const group of baseGroups ?? []) {
+        const mapped = [];
+        for (const id of group.ids) {
+          const raw = canonicalToRaw.get(id);
+          if (raw !== undefined) mapped.push(raw);
+        }
+        if (mapped.length) next.push({ ...group, ids: mapped });
+      }
+      return next.length ? next : undefined;
+    };
+    const remapped = {
+      ...mainTable,
+      slots: nextSlots,
+      canonicalAliases: Object.fromEntries(pairs),
+    };
+    for (const field of ['signatures', 'evidence', 'migrationReview', 'observedArgumentWords']) {
+      const groups = remapGroups(engine23.tables.main[field], mainTable[field]);
+      if (groups) remapped[field] = groups;
+    }
+    mainTable = remapped;
+  }
+  if (cp932RemainingIsComplete) {
+    mainTable = {
+      ...mainTable,
+      evidence: [
+        ...(mainTable.evidence ?? []).flatMap((group) => {
+          const ids = group.ids.filter((id) => id !== 616);
+          return ids.length ? [{ ...group, ids }] : [];
+        }),
+        {
+          ids: [616],
+          value: `Own ${engineVersion} Main616 forwards kind${earlyTextTaskKind47 ? 47 : 48} raw${textCp932First + 5}: the receiver negates its parsed pending-glyph count to a completion boolean, without parsing pending source. Empty/finished/cleared records return 1; undrawn records return 0.`,
+        },
+      ],
+    };
+  }
   return {
     ...engine23,
     id: `cs2-${engineVersion}`,
@@ -1486,20 +1641,59 @@ function deriveEngine23FamilyABI({
     },
     text: {
       ...engine23.text,
+      ...(earlyTextTaskKind47 ? { cp932TaskKind: 47, remainingTaskKinds: [47] } : {}),
       resourceMessages: {
         ...engine23.text.resourceMessages,
-        first: { ...engine23.text.resourceMessages.first, cp932: textCp932First },
+        first: {
+          ...engine23.text.resourceMessages.first,
+          cp932: textCp932First,
+          ...(earlyTextTaskKind47 ? { nv: null } : {}),
+        },
+        ...(cp932RemainingIsComplete ? { cp932RemainingIsComplete: true } : {}),
       },
     },
     particle: {
       ...engine23.particle,
       taskMessageStart: particleTaskMessageStart,
     },
+    sound: {
+      ...engine23.sound,
+      firstMessage: soundFirstMessage,
+      lastMessage: soundLastMessage,
+      delegateFrom: soundLastMessage + 1,
+    },
     messages: {
       ...engine23.messages,
+      root: {
+        ...engine23.messages.root,
+        soundReset: soundFirstMessage + 15,
+      },
       scriptNotifications,
       channels: {
         ...baseChannels,
+        ...(soundFirstMessage !== 166
+          ? {
+              sound: {
+                unmapped: 'reject',
+                canonical: [
+                  toMessage(19),
+                  toMessage(20, 1),
+                  ...baseSoundMessages,
+                  toMessage(cursorVisibility, 22 - cursorVisibility),
+                  ...soundMessages.map((id) => toMessage(id, soundShift)),
+                ],
+                raw: [
+                  ...baseSoundMessages,
+                  toMessage(22, cursorVisibility - 22),
+                  ...soundMessages.map(toSound),
+                ],
+              },
+              fesSound: {
+                unmapped: 'reject',
+                raw: fesSoundOffsets.map((offset) => toSound(soundFirstMessage + offset)),
+              },
+            }
+          : {}),
         base: {
           ...baseChannels.base,
           raw: baseChannels.base.raw.map((rule) =>
@@ -1554,11 +1748,7 @@ function deriveEngine23FamilyABI({
     },
     tables: {
       ...engine23.tables,
-      main: resizeMainTable(
-        engine23.tables.main,
-        mainCount,
-        hasDatabaseTail ? legacy25DatabaseAndMathExtraDeclared : [],
-      ),
+      main: mainTable,
     },
   };
 }
@@ -1933,8 +2123,7 @@ function deriveEngine19ABI({
                 }),
                 {
                   ids: [616],
-                  value:
-                    'Own 2.5.3.19 Main616 forwards kind47 raw395: the receiver negates its parsed pending-glyph count to a completion boolean, without parsing pending source. Empty/finished/cleared records return 1; undrawn records return 0.',
+                  value: `Own ${engineVersion} Main616 forwards kind47 raw${textCp932First + 5}: the receiver negates its parsed pending-glyph count to a completion boolean, without parsing pending source. Empty/finished/cleared records return 1; undrawn records return 0.`,
                 },
               ],
             }
@@ -2030,10 +2219,14 @@ function dynamicProfileName(engineVersion, executableSha256) {
  * @returns {NativeABI}
  */
 export function refineVerifiedNativeABI(base, { executableSha256, anchors, structure }) {
-  const growth = anchors?.wrapperEvidence?.globalFileGrowthBytes;
+  const growth = anchors?.wrapperEvidence?.globalFileGrowthBytes,
+    needGrowth = growth === 0x80000 && base.globalFile?.growthBytes !== growth,
+    observedCompositeWideBase = anchors?.wrapperEvidence?.compositeWideBase,
+    needCompositeWideBase =
+      typeof observedCompositeWideBase === 'boolean' &&
+      Boolean(base.graphics?.compositeWideBase) !== observedCompositeWideBase;
   if (
-    growth !== 0x80000 ||
-    base.globalFile?.growthBytes === growth ||
+    (!needGrowth && !needCompositeWideBase) ||
     !/^[a-f0-9]{64}$/.test(executableSha256) ||
     !structure ||
     structure.mainCount > base.tables.main.count ||
@@ -2049,7 +2242,10 @@ export function refineVerifiedNativeABI(base, { executableSha256, anchors, struc
       ...base,
       profile,
       executableSha256,
-      globalFile: { ...base.globalFile, growthBytes: growth },
+      ...(needGrowth ? { globalFile: { ...base.globalFile, growthBytes: growth } } : {}),
+      ...(needCompositeWideBase
+        ? { graphics: { ...base.graphics, compositeWideBase: observedCompositeWideBase } }
+        : {}),
     }),
   );
   dynamicABIs.set(profile, resolved);
@@ -2136,6 +2332,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     templateProfile = engine76.profile;
     candidate = deriveModernABI(engine76, {
       textToSpeech: anchors.textToSpeech === true,
+      compositeWideBase: anchors.wrapperEvidence?.compositeWideBase === true,
       engineVersion,
       profile,
       executableSha256,
@@ -2223,31 +2420,16 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
             screenMosaicOffset,
             scriptNotifications,
             textCp932First,
+            activeFes: anchors.midEmote?.activeFes ?? false,
           })
-        : deriveEngine67FamilyABI({
-            engineVersion,
-            profile,
-            executableSha256,
-            mainCount,
-            systemVoiceQueryWordIndex,
-            particleTaskMessageStart,
-            soundFirstMessage,
-            areaOffset,
-            controlOffset,
-            screenPrimaryOffset,
-            screenMosaicOffset,
-            scriptNotifications,
-            textCp932First,
-            controlKinds: [40, 41, 42],
-            ...(anchors.midEmote?.driver
-              ? {
-                  emoteDriver: 'native',
-                  requiredRenderer: true,
-                  emoteFes: true,
-                  applicationServices: ['startup-sound', 'textures', 'title', 'm2', 'root-script'],
-                }
-              : {}),
-            emoteMainSlots: [
+        : (() => {
+            const screenEffectExtra =
+              anchors.midEmote?.screenEffectExtraBase === 390 + screenPrimaryOffset;
+            const scenePathSlots = (
+              anchors.midEmote?.canonicalScenePathSlots ??
+              (anchors.midEmote?.canonicalScenePaths ? [979, 981, 982, 993] : [])
+            ).filter((id) => id < mainCount);
+            const emoteMainSlots = [
               ...new Set([
                 ...(anchors.midEmote?.driver ? [906, 907, 908, 909, 921, 925] : []),
                 ...(anchors.midEmote?.driver
@@ -2255,22 +2437,27 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
                   : []),
                 ...(anchors.midEmote?.soundQueries ? [938, 939, 942, 943, 944, 946] : []),
               ]),
-            ].sort((a, b) => a - b),
-            ...(anchors.midEmote?.driver && anchors.midEmote.soundLevels
-              ? { m2LevelArrayMessage: 209 }
-              : {}),
-            aliasedMainSlots: {
+            ].sort((a, b) => a - b);
+            const aliasedMainSlots = {
               ...(anchors.midEmote?.soundQueries ? { 949: 950, 953: 954, 954: 956 } : {}),
               ...Object.fromEntries(
                 (anchors.midEmote?.soundQuerySlots ?? []).map((id) => [id, id]),
               ),
+              ...Object.fromEntries(
+                (anchors.midEmote?.soundEffectiveVolumeSlots ?? [])
+                  .filter((id) => id < mainCount)
+                  .map((id) => [id, id]),
+              ),
+              ...(screenEffectExtra
+                ? { 967: 967, 968: 968, 969: 969, 970: 970, 971: 971, 972: 972 }
+                : {}),
               ...(anchors.midEmote?.scriptReplacements ? { 1002: 1002 } : {}),
               ...(anchors.midEmote?.soundFilenameIdentities ? { 1000: 1000, 1001: 1001 } : {}),
               ...(anchors.midEmote?.sceneCheckpoints ? { 991: 991, 992: 992, 994: 994 } : {}),
               ...(anchors.midEmote?.canonicalHistory ? { 977: 977, 978: 978, 980: 980 } : {}),
-              ...(anchors.midEmote?.canonicalScenePaths
-                ? { 979: 979, 981: 981, 982: 982, 993: 993 }
-                : {}),
+              ...Object.fromEntries(scenePathSlots.map((id) => [id, id])),
+              ...(anchors.midEmote?.planeEffect ? { 988: 988, 989: 989 } : {}),
+              ...(anchors.midEmote?.globalFileRemoveFile ? { 990: 990 } : {}),
               ...(anchors.midEmote?.soundQueries && anchors.midEmote.soundKeyQueries?.includes(955)
                 ? { 955: 957 }
                 : {}),
@@ -2286,14 +2473,62 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
                 : {}),
               ...(anchors.midEmote?.pathIndex ? { 971: 982 } : {}),
               ...(anchors.midEmote?.history ? { 966: 977, 967: 978, 969: 980 } : {}),
-            },
-            activeFes: anchors.midEmote?.activeFes ?? false,
-            sceneHistory: Boolean(anchors.midEmote?.history || anchors.midEmote?.canonicalHistory),
-            headerCGLists: anchors.midEmote?.headerCGLists ?? false,
-            modernHistoryRecords: anchors.midEmote?.modernHistoryRecords ?? false,
-            sceneCheckpoints: anchors.midEmote?.sceneCheckpoints ?? false,
-            soundFilenameIdentities: anchors.midEmote?.soundFilenameIdentities ?? false,
-          });
+            };
+            const claimed = new Set([
+              ...emoteMainSlots,
+              ...Object.keys(aliasedMainSlots).map(Number),
+            ]);
+            const reservedMainSlots = (anchors.midEmote?.reservedMainSlots ?? [])
+              .filter((id) => id < mainCount && !claimed.has(id))
+              .sort((a, b) => a - b);
+            return deriveEngine67FamilyABI({
+              engineVersion,
+              profile,
+              executableSha256,
+              mainCount,
+              systemVoiceQueryWordIndex,
+              particleTaskMessageStart,
+              soundFirstMessage,
+              areaOffset,
+              controlOffset,
+              screenPrimaryOffset,
+              screenMosaicOffset,
+              scriptNotifications,
+              textCp932First,
+              controlKinds: [40, 41, 42],
+              ...(anchors.midEmote?.driver
+                ? {
+                    emoteDriver: 'native',
+                    requiredRenderer: true,
+                    emoteFes: true,
+                    applicationServices: [
+                      'startup-sound',
+                      'textures',
+                      'title',
+                      'm2',
+                      'root-script',
+                    ],
+                  }
+                : {}),
+              emoteMainSlots,
+              ...(anchors.midEmote?.driver && anchors.midEmote.soundLevels
+                ? { m2LevelArrayMessage: 209 }
+                : {}),
+              aliasedMainSlots,
+              ...(reservedMainSlots.length ? { reservedMainSlots } : {}),
+              activeFes: anchors.midEmote?.activeFes ?? false,
+              includeSoundConfigEx: Boolean(features.soundConfigEx),
+              sceneHistory: Boolean(
+                anchors.midEmote?.history || anchors.midEmote?.canonicalHistory,
+              ),
+              headerCGLists: anchors.midEmote?.headerCGLists ?? false,
+              modernHistoryRecords: anchors.midEmote?.modernHistoryRecords ?? false,
+              sceneCheckpoints: anchors.midEmote?.sceneCheckpoints ?? false,
+              soundFilenameIdentities: anchors.midEmote?.soundFilenameIdentities ?? false,
+              screenEffectExtra,
+              planeEffect: anchors.midEmote?.planeEffect ?? false,
+            });
+          })();
   }
   // Family 4: Legacy 56-byte (2.6.1.23..62)
   else if (
@@ -2316,7 +2551,8 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
           };
     if (systemVoiceRows !== null && systemVoiceRows !== voiceRecords.count) return null;
     if (
-      soundFirstMessage === 166 &&
+      soundFirstMessage >= 160 &&
+      soundFirstMessage <= 166 &&
       blockSizes[0] === 2856 &&
       mainCount >= 760 &&
       mainCount <= 890
@@ -2329,11 +2565,15 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
         mainCount,
         systemVoiceQueryWordIndex,
         particleTaskMessageStart,
+        soundFirstMessage,
         areaOffset,
         screenPrimaryOffset,
         screenMosaicOffset,
         scriptNotifications,
         textCp932First,
+        legacy23DisplayLogLimitSlot: anchors.legacy23DisplayLogLimitSlot ?? null,
+        earlyTextTaskKind47: anchors.earlyTextTaskKind47 === true,
+        cp932RemainingIsComplete: anchors.wrapperEvidence?.cp932RemainingIsComplete === true,
       });
     } else if (
       soundFirstMessage >= 167 &&
@@ -2375,6 +2615,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
         },
         includeM2Plane,
         includeRedirectHeads,
+        activeFes: anchors.midEmote?.activeFes ?? false,
       });
     }
   }
@@ -2410,6 +2651,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       screenMosaicOffset,
       scriptNotifications,
       textCp932First,
+      cp932RemainingIsComplete: anchors.wrapperEvidence?.cp932RemainingIsComplete === true,
     });
   }
 

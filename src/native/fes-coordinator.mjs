@@ -84,6 +84,21 @@ const clone = (state) => structuredClone(state);
 const decoder = new TextDecoder('shift_jis'),
   topObjectName = '_TOPOBJ_';
 
+/**
+ * @param {any} world
+ * @param {string} type
+ */
+function effectiveDeclarationType(world, type) {
+  if (
+    world?.configuration?.fields?.application?.utfMode &&
+    nativeABI(world.profile).capabilities.utf8Text
+  ) {
+    if (type === 'STRING') return 'STRING8';
+    if (type === 'LOGSTRING') return 'LOGSTRING8';
+  }
+  return type;
+}
+
 function isTopObjectName(name) {
   if (typeof name === 'string') return name === topObjectName;
   if (
@@ -328,7 +343,12 @@ export class FESCoordinator {
       // This normal declaration caller changes zero to one before creation;
       // dynamic create retains the collection's independent count0 behavior.
       if (!count) count = 1;
-      const created = this.collection.create(type, reference.nameBytes, count, { scalar });
+      const created = this.collection.create(
+        effectiveDeclarationType(this.world, type),
+        reference.nameBytes,
+        count,
+        { scalar },
+      );
       this.registerObjectNames(reference.nameBytes, created);
       if (type === 'BUTTON')
         this.instance.keyNames.add(fesByteView(this.collection.reference(created[0]).nameBytes));
@@ -350,10 +370,13 @@ export class FESCoordinator {
       if (object) bank.setName(name, index, object.handle);
     }
   }
+  effectiveDeclarationType(type) {
+    return effectiveDeclarationType(this.world, type);
+  }
   createObjects(typeIndex, name, count) {
     const type = (this.definitionTypes ?? FES_OBJECT_DEFINITION_ORDER)[typeIndex];
     if (!type) throw new Error('Unknown FES object factory index ' + typeIndex);
-    const created = this.collection.create(type, name, count);
+    const created = this.collection.create(effectiveDeclarationType(this.world, type), name, count);
     this.registerObjectNames?.(name, created);
     return created;
   }
@@ -758,11 +781,38 @@ export class FESCoordinator {
   systemVoiceCommand(name, args) {
     return fesSystemVoiceCommand(this, name, args);
   }
-  writeString(index, bytes) {
+  stringBank() {
     const record = this.world.objects.objects.get(this.instance.runtimeID),
       handle = record?.context.stringBank;
-    if (!handle) throw new Error('FES string output requires its owning string bank');
-    this.world.runtime.handles.get(handle, 'string-bank').setBytes(index, bytes);
+    return handle ? this.world.runtime.handles.get(handle, 'string-bank') : null;
+  }
+  writeString(index, bytes) {
+    const bank = this.stringBank();
+    if (!bank) throw new Error('FES string output requires its owning string bank');
+    bank.setBytes(index, bytes);
+  }
+  clearStringRange(start, end) {
+    const bank = this.stringBank();
+    if (!bank) return;
+    const first = start | 0,
+      last = end | 0;
+    if (first > last) return;
+    if (last - first > bank.entries.size * 2) {
+      for (const key of [...bank.entries.keys()]) {
+        const signed = key | 0;
+        if (signed >= first && signed <= last) {
+          bank.entries.delete(key);
+          bank.displaySpans.delete(key);
+          bank.dirty = true;
+        }
+      }
+      return;
+    }
+    for (let index = first; index <= last; index++) {
+      const key = index >>> 0;
+      if (bank.entries.delete(key)) bank.dirty = true;
+      bank.displaySpans.delete(key);
+    }
   }
   beforeStep() {
     if (this.closed) return;
@@ -1174,7 +1224,7 @@ export class FESCoordinator {
       await this.effects.model.allocate(effect);
       entry.effectTaskID = effect.taskId;
       entry.effectOwnedBitmaps = effect.ownedBitmaps.slice();
-    } else if (![3, 4, 9, 10, 24, 25, 29, 33, 36, 37, 38, 39].includes(type))
+    } else if (![3, 4, 9, 10, 24, 25, 29, 33, 36, 37, 38, 39, 40].includes(type))
       throw new Error('Unimplemented FES resource allocator raw' + type);
     for (const id of [
       entry.cleanupTaskID,
@@ -1231,6 +1281,7 @@ export class FESCoordinator {
     else if (this.logs.supports(object)) await this.logs.update(instance, object, options);
     else if (this.particles.supports(object))
       await this.particles.update(instance, object, options);
+    else if (type === 40) await this.planes.updateViewport(instance, object);
     else if (effectTypes.has(type)) await this.effects.update(object, options);
     else if (![0, 34, 35].includes(type))
       throw new Error('Unimplemented FES resource driver raw' + type);

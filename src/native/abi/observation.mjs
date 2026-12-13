@@ -116,6 +116,7 @@ const midContracts = new Map([
   [958, ['soundKeyQueries', 'sound.key.mastervol']],
   [960, ['soundKeyQueries', 'sound.key.mute']],
   [961, ['voiceSelector', 'emote.message547']],
+  [964, ['soundEffectiveVolumeSlots', 'sound.effectiveVolume']],
   [966, ['history', 'displayLog.appendPath']],
   [967, ['history', 'scene.setPathExtra']],
   [969, ['history', 'scene.messageCount']],
@@ -126,10 +127,14 @@ const midContracts = new Map([
   [980, ['canonicalHistory', 'scene.messageCount']],
   [981, ['canonicalScenePaths', 'scene.copyExtra']],
   [982, ['canonicalScenePaths', 'scene.lastPathIndex']],
+  [988, ['planeEffect', 'movie.planeEffectLoad']],
+  [989, ['planeEffect', 'movie.planeEffectBorrow']],
+  [990, ['globalFileRemoveFile', 'globalFile.removeFile']],
   [991, ['sceneCheckpoints', 'scene.appendCheckpoint']],
   [992, ['sceneCheckpoints', 'scene.restoreCheckpoint']],
   [993, ['canonicalScenePaths', 'scene.copyPath']],
   [994, ['sceneCheckpoints', 'scene.pruneCheckpoints']],
+  [995, ['soundEffectiveVolumeSlots', 'sound.effectiveVoiceVolume']],
   [1002, ['scriptReplacements', 'script.replaceConfigured']],
   [1000, ['soundFilenameIdentities', 'sound.sameIdForFilename']],
   [1001, ['soundFilenameIdentities', 'sound.idForFilename']],
@@ -154,17 +159,30 @@ function slotAssessment(abi, origin, table, entry) {
       ['reset', 'attach', 'detach'].every((field) => camera[field] === cameraMessages[field]),
     cameraSlot = table === 'main' && entry.id >= 1065 && entry.id <= 1069;
   const contract = table === 'main' ? midContracts.get(entry.id) : null,
+    screenEffectExtraMatch =
+      table === 'main' &&
+      entry.id >= 967 &&
+      entry.id <= 972 &&
+      typeof origin.anchors?.midEmote?.screenEffectExtraBase === 'number' &&
+      entry.name === `screenEffect.command${entry.id.toString(16).toUpperCase()}` &&
+      ['declared', 'recovered'].includes(entry.status),
     recognizedMid =
-      contract &&
-      (contract[0] === 'mainSlots'
-        ? origin.anchors?.midEmote?.mainSlots?.includes(entry.id) &&
-          abi.plugins.emoteDriver === 'native'
-        : contract[0] === 'soundKeyQueries'
-          ? origin.anchors?.midEmote?.soundKeyQueries?.includes(entry.id)
-          : origin.anchors?.midEmote?.[contract[0]] === true) &&
-      entry.name === contract[1] &&
-      ['declared', 'recovered'].includes(entry.status) &&
-      (contract[0] !== 'driver' || abi.plugins.emoteDriver === 'native');
+      screenEffectExtraMatch ||
+      (contract &&
+        (contract[0] === 'mainSlots'
+          ? origin.anchors?.midEmote?.mainSlots?.includes(entry.id) &&
+            abi.plugins.emoteDriver === 'native'
+          : contract[0] === 'soundKeyQueries'
+            ? origin.anchors?.midEmote?.soundKeyQueries?.includes(entry.id)
+            : contract[0] === 'soundEffectiveVolumeSlots'
+              ? origin.anchors?.midEmote?.soundEffectiveVolumeSlots?.includes(entry.id)
+              : contract[0] === 'canonicalScenePaths'
+                ? origin.anchors?.midEmote?.canonicalScenePaths === true ||
+                  origin.anchors?.midEmote?.canonicalScenePathSlots?.includes(entry.id)
+                : origin.anchors?.midEmote?.[contract[0]] === true) &&
+        entry.name === contract[1] &&
+        ['declared', 'recovered'].includes(entry.status) &&
+        (contract[0] !== 'driver' || abi.plugins.emoteDriver === 'native'));
   const reasons = [],
     lowConfidence = recognizedMid
       ? []
@@ -203,8 +221,8 @@ function slotAssessment(abi, origin, table, entry) {
       wrapperSubcontracts: origin.anchors?.wrapperEvidence ?? null,
       midEmoteContract: recognizedMid
         ? {
-            group: contract[0],
-            semantic: contract[1],
+            group: screenEffectExtraMatch ? 'screenEffectExtraBase' : contract[0],
+            semantic: screenEffectExtraMatch ? entry.name : contract[1],
             basis: 'native-caller-receiver-layout-and-lifecycle',
           }
         : null,

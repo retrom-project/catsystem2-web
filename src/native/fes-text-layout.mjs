@@ -84,11 +84,24 @@ export class NativeFESTextLayout {
     if (this.abi.resetKeepsLayout) {
       const current = this.config(),
         words = new DataView(config.buffer),
-        fontEnd = config.indexOf(0, 128) + 1,
+        charBytes = this.definition.text.settingsCharacterBytes,
+        fontLimit = 128 + this.abi.fontBytes,
         wipeOffset = (this.abi.wipe - 191) * 4;
+      let fontEnd = fontLimit;
+      if (charBytes === 1) {
+        const nul = config.indexOf(0, 128);
+        if (nul >= 128 && nul < fontLimit) fontEnd = nul + 1;
+      } else {
+        for (let at = 128; at + 1 < fontLimit; at += 2) {
+          if (words.getUint16(at, true) === 0) {
+            fontEnd = at + 2;
+            break;
+          }
+        }
+      }
       config.set(current.subarray(0, 12));
       for (let i = 0; i < 3; i++) words.setUint32(12 + i * 4, this.word(this.abi.colors + i), true);
-      config.set(current.subarray(fontEnd, 128 + this.abi.fontBytes), fontEnd);
+      config.set(current.subarray(fontEnd, fontLimit), fontEnd);
       config.set(current.subarray(wipeOffset, wipeOffset + 4), wipeOffset);
       this.word(this.abi.dirty, 1);
     }

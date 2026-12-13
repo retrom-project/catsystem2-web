@@ -2500,10 +2500,10 @@ export class ParticlesGL {
         depth.validMask |= flags & 6;
     }
   }
-  drawTexturePages(draws, { blendMode, context }) {
+  drawTexturePages(draws, { blendMode, context, scissor }) {
     if (draws.length)
       withNativeTextureConsumerScope(this, () =>
-        this.#drawGeometry(null, null, { blendMode, context, texturePages: draws }),
+        this.#drawGeometry(null, null, { blendMode, context, scissor, texturePages: draws }),
       );
   }
   #bindGeometryTexture(
@@ -2964,7 +2964,7 @@ export class ParticlesGL {
       !opaqueTarget && Boolean(mask & 8),
     );
     capability(gl.STENCIL_TEST, s.get(52));
-    setShadowScissor(this, s.get(174));
+    setShadowScissor(this, Boolean(s.get(174) || scissor));
     const rectangle = scissor || context?.scissor || [0, 0, this.target.width, this.target.height];
     gl.scissor(
       Math.floor(rectangle[0]),

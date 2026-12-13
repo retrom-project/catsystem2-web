@@ -131,6 +131,8 @@ export default {
     freeTypeVersion: '2.4.8',
     settingsCharacterBytes: 1,
     fesNVFontWritesName: true,
+    nvResetKeepsView: 'rects',
+    nvResetKeepsColors: true,
     pathBytes: 260,
     clipboardUsesCP932: true,
     debugPrintByteLimit: 500,
@@ -161,6 +163,7 @@ export default {
         category: null,
         fontBytes: 32,
         configBytes: 184,
+        resetKeepsLayout: true,
       },
     },
     layoutModes: [
@@ -320,7 +323,7 @@ export default {
     fontPreferenceLimit: null,
     extendedQueries: false,
   },
-  globalFile: { growthBytes: 65536 },
+  globalFile: { growthBytes: 65536, optionalTaskRecords: true },
   stringBank: { emptyGetResult: 1 },
   database: { nullExportPolicy: 'sentinel', rawHeapAllocationFailureReturnsZero: true },
   sound: {
@@ -1139,6 +1142,7 @@ export default {
           1001, 1002, 1006,
         ],
 
+        declared: [279, 280, 281, 282, 283, 287, 288],
         reserved: [
           0, 2, 3, 141, 169, 170, 172, 173, 180, 182, 184, 185, 187, 188, 189, 190, 191, 429, 439,
           543, 544, 545, 546, 547, 548, 550, 552, 553, 556, 559, 560, 561, 562, 563, 573, 574, 578,
@@ -1151,9 +1155,8 @@ export default {
           925,
         ],
         unknown: [
-          279, 280, 281, 282, 283, 287, 288, 361, 428, 442, 443, 457, 533, 600, 601, 648, 663, 669,
-          682, 688, 690, 691, 692, 837, 838, 839, 840, 841, 842, 843, 973, 983, 984, 985, 986, 987,
-          1003, 1004, 1005, 1007, 1008,
+          361, 428, 442, 443, 457, 533, 600, 601, 648, 663, 669, 682, 688, 690, 691, 692, 837, 838,
+          839, 840, 841, 842, 843, 973, 983, 984, 985, 986, 987, 1003, 1004, 1005, 1007, 1008,
         ],
       },
       signatures: [
@@ -1567,6 +1570,16 @@ export default {
         { ids: [521, 535, 860, 977], value: [8] },
       ],
       evidence: [
+        {
+          ids: [279, 280, 281, 282, 283],
+          value:
+            'Reviewed PE disassembly of main slots 279..283 (0x117..0x11b): send debug dialog open/visibility/update/clear messages (0x13d..0x141) to target kind 32 kcTaskSceneDebug task and return control 2 without writing a VM result.',
+        },
+        {
+          ids: [287, 288],
+          value:
+            'Reviewed PE disassembly of main slots 287 (0x11f) and 288 (0x120): send debug scene-list open/visibility messages (0x143/0x144) to target kind 33 kcTaskSceneList task and return control 2 without writing a VM result.',
+        },
         {
           ids: [82],
           value:

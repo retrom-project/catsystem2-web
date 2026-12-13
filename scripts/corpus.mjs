@@ -60,14 +60,22 @@ if (args.includes('--decode'))
   }
 const host = new BootHost();
 host.stopAt = new Set([0x1bf]);
-const main = new KCSMachine(await readKCS(await game.require('main.kcs')), host);
-main.run(5000000, () => host.stopped !== null);
+let bootError = null;
+let main = null;
+try {
+  main = new KCSMachine(await readKCS(await game.require('main.kcs')), host);
+  main.run(5000000, () => host.stopped !== null);
+} catch (e) {
+  bootError = e.message;
+  result.errors.push({ name: 'main.kcs', error: e.message });
+}
 result.boot = {
-  steps: main.steps,
+  steps: main?.steps ?? 0,
   request: host.stopped,
   natives: Object.fromEntries([...host.calls].map(([id, count]) => [id.toString(16), count])),
+  ...(bootError ? { error: bootError } : {}),
 };
-if (args.includes('--walk')) {
+if (args.includes('--walk') && !bootError) {
   const entry = args[args.indexOf('--walk') + 1];
   if (!entry) throw new Error('--walk needs a scene entry');
   const scenes = new Set(),

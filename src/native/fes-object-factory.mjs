@@ -47,6 +47,7 @@ export function initializeFESPlane(object) {
     resourceFile: '',
     resourcePending: false,
     blendMode: 0,
+    viewportReference: null,
   });
   if (object.nativeType === 4)
     Object.assign(object, {
@@ -58,6 +59,19 @@ export function initializeFESPlane(object) {
       beforeCount: 0,
     });
   return object;
+}
+
+export function initializeFESViewport(object) {
+  return Object.assign(object, {
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+    positionReference: null,
+    sizeReference: null,
+    positionPending: false,
+    sizePending: false,
+  });
 }
 
 // Existing sound/text/M2 authorities specialize their own tails. The image
@@ -98,6 +112,7 @@ export function createFESTypedObject(
   } else if (raw >= 13 && raw <= 15) initializeFESControl(object);
   else if (raw === 24 || raw === 38) initializeFESLog(object);
   else if (raw === 23) initializeFESParticle(object);
+  else if (raw === 40) initializeFESViewport(object);
   else if (raw !== 0 && raw !== 34 && raw !== 35 && !effects.has(raw)) specialized = true;
   if (specialized) {
     if (typeof initializeSpecial !== 'function' || initializeSpecial(object) !== true)

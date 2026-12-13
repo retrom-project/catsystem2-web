@@ -9,6 +9,11 @@ import {
   SCENE_CHECKPOINT_CODE as checkpointCode,
   SCENE_PATH_CODE as pathCode,
   SOUND_FILENAME_IDENTITY_CODE as identityCode,
+  SOUND_EFFECTIVE_VOLUME_CODE as effectiveSoundCode,
+  SCREEN_EFFECT_EXTRA_CODE as screenExtraCode,
+  PLANE_EFFECT_CODE as planeEffectCode,
+  GLOBAL_FILE_REMOVE_CODE as removeFileCode,
+  EARLY_TASK_FACTORY_CODE as earlyFactoryCode,
 } from './mid-emote-code.mjs';
 /** @typedef {import('../../../types/engine.d.ts').NativePEInspection} NativePEInspection */
 
@@ -80,8 +85,8 @@ export class ContractReader {
       this.bytes[at + text.length] === 0
     );
   }
-  /** @param {string} name @param {number} method */
-  virtualMethod(name, method) {
+  /** @param {string} name */
+  vtableRaw(name) {
     const word = (/** @type {number} */ at) => this.view.getUint32(at, true),
       references = (/** @type {number} */ value) => {
         const result = [];
@@ -104,11 +109,18 @@ export class ContractReader {
             )
           )
             continue;
-          return this.inspection.rawFromVA(word(vtable + method * 4));
+          return vtable;
         }
       }
     }
     return -1;
+  }
+  /** @param {string} name @param {number} method */
+  virtualMethod(name, method) {
+    const vtable = this.vtableRaw(name);
+    return vtable >= 0
+      ? this.inspection.rawFromVA(this.view.getUint32(vtable + method * 4, true))
+      : -1;
   }
 }
 
@@ -139,70 +151,131 @@ function expandedSoundQueries(reader) {
     )
       return [];
   }
-  const fields = [0xa0, 0xa4, 0xa8, 0x80, 0xac, 0xb0, 0xb4];
-  /** @type {Array<[string, number, string]>} */
-  const namespaces = [
-    ['Filename', 943, soundCode.filenameMatch],
-    ['Type', 950, soundCode.typeMatch],
-    ['Key', 957, soundCode.keyMatch],
+  const variants = [
+    {
+      fields: [0xa0, 0xa4, 0xa8, 0x80, 0xac, 0xb0, 0xb4],
+      deltas: [
+        ['expandedPartsBegin', 0x24],
+        ['expandedPartsEnd', 0x28],
+        ['expandedVolumeField', 0xd0],
+        ['expandedPlayField', 0xd4],
+        ['expandedSysplayField', 0xd8],
+        ['expandedMuteField', 0xe4],
+      ],
+      lookup: soundCode.lookup,
+      filenameMatch: soundCode.filenameMatch,
+      typeMatch: soundCode.typeMatch,
+      keyMatch: soundCode.keyMatch,
+    },
+    {
+      // Pre-2.6.1.74 expanded sound tree (192-byte nodes, without sameid at 0x9c -> -4 shift from 0x9c onward).
+      fields: [0x9c, 0xa0, 0xa4, 0x80, 0xa8, 0xac, 0xb0],
+      deltas: [
+        ['expandedPartsBegin', 0x24],
+        ['expandedPartsEnd', 0x28],
+        ['expandedVolumeField', 0xcc],
+        ['expandedPlayField', 0xd0],
+        ['expandedSysplayField', 0xd4],
+        ['expandedMuteField', 0xe0],
+      ],
+      lookup: soundCode.lookup
+        .replaceAll('b89d829753', 'b8abaaaa2a')
+        .replaceAll('c1fa06', 'c1fa05')
+        .replaceAll('81c7c4000000', '81c7c0000000'),
+      filenameMatch: soundCode.filenameMatch
+        .replaceAll('b89d829753', 'b8abaaaa2a')
+        .replaceAll('c1fa06', 'c1fa05')
+        .replaceAll('81c7c4000000', '81c7c0000000')
+        .replaceAll('8eb8000000', '8eb4000000')
+        .replaceAll('8ebc000000', '8eb8000000')
+        .replaceAll('86b8000000', '86b4000000'),
+      typeMatch: soundCode.typeMatch
+        .replaceAll('b89d829753', 'b8abaaaa2a')
+        .replaceAll('c1fa06', 'c1fa05')
+        .replaceAll('81c7c4000000', '81c7c0000000')
+        .replaceAll('8eb8000000', '8eb4000000')
+        .replaceAll('8ebc000000', '8eb8000000')
+        .replaceAll('86b8000000', '86b4000000'),
+      keyMatch: soundCode.keyMatch
+        .replaceAll('b89d829753', 'b8abaaaa2a')
+        .replaceAll('c1fa06', 'c1fa05')
+        .replaceAll('81c7c4000000', '81c7c0000000')
+        .replaceAll('8eb8000000', '8eb4000000')
+        .replaceAll('8ebc000000', '8eb8000000')
+        .replaceAll('86b8000000', '86b4000000'),
+    },
   ];
-  for (const [namespace, first, match] of namespaces) {
-    const lookup = `expanded${namespace}Lookup`,
-      matcher = `expanded${namespace}Match`;
-    for (const [index, member] of fields.entries()) {
-      const role = `expanded${namespace}${index}`,
-        word = new DataView(new ArrayBuffer(4));
-      word.setUint32(0, member, true);
-      const memberHex = [...new Uint8Array(word.buffer)]
-        .map((v) => v.toString(16).padStart(2, '0'))
-        .join('');
-      const value =
-        index === 6
-          ? `85c075058d7064eb0e8bb0${memberHex}33c083feff0f44f0`
-          : index === 5
-            ? `85c0750583ceffeb068bb0${memberHex}`
-            : `be${index === 1 || index === 2 ? '01000000' : '64000000'}85c074068bb0${memberHex}`;
-      const getter = code.filenameVolume
-        .replace('filenameLookup', lookup)
-        .replace('be6400000085c074068bb098000000', value);
+  const baseRoles = new Map(reader.roles);
+  for (const variant of variants) {
+    reader.roles = new Map(baseRoles);
+    /** @type {Array<[string, number, string]>} */
+    const namespaces = [
+      ['Filename', 943, variant.filenameMatch],
+      ['Type', 950, variant.typeMatch],
+      ['Key', 957, variant.keyMatch],
+    ];
+    let ok = true;
+    for (const [namespace, first, match] of namespaces) {
+      const lookup = `expanded${namespace}Lookup`,
+        matcher = `expanded${namespace}Match`;
+      for (const [index, member] of variant.fields.entries()) {
+        const role = `expanded${namespace}${index}`,
+          word = new DataView(new ArrayBuffer(4));
+        word.setUint32(0, member, true);
+        const memberHex = [...new Uint8Array(word.buffer)]
+          .map((v) => v.toString(16).padStart(2, '0'))
+          .join('');
+        const value =
+          index === 6
+            ? `85c075058d7064eb0e8bb0${memberHex}33c083feff0f44f0`
+            : index === 5
+              ? `85c0750583ceffeb068bb0${memberHex}`
+              : `be${index === 1 || index === 2 ? '01000000' : '64000000'}85c074068bb0${memberHex}`;
+        const getter = code.filenameVolume
+          .replace('filenameLookup', lookup)
+          .replace('be6400000085c074068bb098000000', value);
+        if (
+          !reader.match(
+            reader.inspection.slotOffset(Number(first) + index),
+            code.main943.replace('filenameVolume', role),
+          ) ||
+          !reader.callee(role, getter)
+        ) {
+          ok = false;
+          break;
+        }
+      }
       if (
-        !reader.match(
-          reader.inspection.slotOffset(Number(first) + index),
-          code.main943.replace('filenameVolume', role),
-        ) ||
-        !reader.callee(role, getter)
-      )
-        return [];
+        !ok ||
+        !reader.callee(lookup, variant.lookup.replaceAll('expandedRecordMatch', matcher)) ||
+        !reader.callee(matcher, String(match))
+      ) {
+        ok = false;
+        break;
+      }
     }
     if (
-      !reader.callee(lookup, soundCode.lookup.replaceAll('expandedRecordMatch', matcher)) ||
-      !reader.callee(matcher, String(match))
+      !ok ||
+      ![
+        'format',
+        'lowerSoundKey',
+        'soundCP932Pair',
+        'lowerSoundByte',
+        'keyStringCompare',
+        'keyBytesCompare',
+      ].every((role) => reader.callee(role, code[role]))
     )
-      return [];
+      continue;
+    const loaded = reader.roles.get('expandedLoadedField');
+    if (loaded === undefined || loaded < 4 || loaded > 0x100000 || loaded % 4) continue;
+    if (
+      variant.deltas.every(
+        ([role, delta]) => reader.roles.get(String(role)) === loaded + Number(delta),
+      )
+    )
+      return Array.from({ length: 26 }, (_, index) => 938 + index);
   }
-  if (
-    ![
-      'format',
-      'lowerSoundKey',
-      'soundCP932Pair',
-      'lowerSoundByte',
-      'keyStringCompare',
-      'keyBytesCompare',
-    ].every((role) => reader.callee(role, code[role]))
-  )
-    return [];
-  const loaded = reader.roles.get('expandedLoadedField');
-  if (loaded === undefined || loaded < 4 || loaded > 0x100000 || loaded % 4) return [];
-  for (const [role, delta] of [
-    ['expandedPartsBegin', 0x24],
-    ['expandedPartsEnd', 0x28],
-    ['expandedVolumeField', 0xd0],
-    ['expandedPlayField', 0xd4],
-    ['expandedSysplayField', 0xd8],
-    ['expandedMuteField', 0xe4],
-  ])
-    if (reader.roles.get(String(role)) !== loaded + Number(delta)) return [];
-  return Array.from({ length: 26 }, (_, index) => 938 + index);
+  return [];
 }
 
 /**
@@ -942,8 +1015,15 @@ function sceneCheckpoints(reader) {
     !reader.callee('format', code.format.replace('@c(_)', '@c(checkpointVMBytes)'))
   )
     return false;
+  let preSameIdLayout = false;
+  if (!reader.callee('checkpointSelector', checkpointCode.selector)) {
+    const preSelector = checkpointCode.selector
+      .replace('b4bf0000', 'acbe0000')
+      .replace('b8bf0000', 'b0be0000');
+    if (!reader.callee('checkpointSelector', preSelector)) return false;
+    preSameIdLayout = true;
+  }
   const subcontracts = /** @type {const} */ ([
-    'selector',
     'selectorRelease',
     'append',
     'restore',
@@ -964,28 +1044,46 @@ function sceneCheckpoints(reader) {
     'appendStringID',
     'deflate',
     'inflate',
-    'resolveConfig',
   ]);
   for (const name of subcontracts)
     if (!reader.callee('checkpoint' + name[0].toUpperCase() + name.slice(1), checkpointCode[name]))
       return false;
-  if (
-    reader.find(checkpointCode.actorFactory) < 0 ||
-    !reader.callee('checkpointActorConstructor', replacementCode.actorConstructor) ||
-    !reader.callee('replacementLoadConfig', replacementCode.configLoader) ||
-    !reader.callee('replacementConfigBuilder', replacementCode.configBuilder)
-  )
-    return false;
-  const builder = reader.inspection.rawFromVA(reader.roles.get('replacementConfigBuilder') ?? 0),
-    length = replacementCode.configBuilder
-      .split(' ')
-      .reduce((size, token) => size + (token.startsWith('@') ? 4 : token.length / 2), 0);
-  if (
-    builder < 0 ||
-    reader.find(checkpointCode.localRanges, builder, builder + length) < 0 ||
-    reader.roles.get('checkpointXMLText') !== reader.roles.get('replacementXMLText')
-  )
-    return false;
+  const resolvePattern = preSameIdLayout
+    ? checkpointCode.resolveConfig.replace('880a0000', '84090000').replace('680a0000', '64090000')
+    : checkpointCode.resolveConfig;
+  if (!reader.callee('checkpointResolveConfig', resolvePattern)) return false;
+  if (!preSameIdLayout) {
+    if (
+      reader.find(checkpointCode.actorFactory) < 0 ||
+      !reader.callee('checkpointActorConstructor', replacementCode.actorConstructor) ||
+      !reader.callee('replacementLoadConfig', replacementCode.configLoader) ||
+      !reader.callee('replacementConfigBuilder', replacementCode.configBuilder)
+    )
+      return false;
+    const builder = reader.inspection.rawFromVA(reader.roles.get('replacementConfigBuilder') ?? 0),
+      length = replacementCode.configBuilder
+        .split(' ')
+        .reduce((size, token) => size + (token.startsWith('@') ? 4 : token.length / 2), 0);
+    if (
+      builder < 0 ||
+      reader.find(checkpointCode.localRanges, builder, builder + length) < 0 ||
+      reader.roles.get('checkpointXMLText') !== reader.roles.get('replacementXMLText')
+    )
+      return false;
+  } else {
+    const preActorFactory = checkpointCode.actorFactory
+      .replace('6854110200', '68 @u(checkpointActorSize) ')
+      .replace('8d8128090100', '8d81 @u(checkpointActorTail) ');
+    if (reader.find(preActorFactory) < 0) return false;
+    const actorSize = reader.roles.get('checkpointActorSize') ?? 0;
+    if (actorSize < 0x20000 || actorSize > 0x22000) return false;
+    const preLocalRangesNoJmp = checkpointCode.localRanges.replace(
+      '8dbec8c1000033f6eb068d9b00000000',
+      '8dbec0c0000033f68d9b00000000',
+    );
+    const preLocalRangesJmp = checkpointCode.localRanges.replace('8dbec8c10000', '8dbec0c00000');
+    if (reader.find(preLocalRangesNoJmp) < 0 && reader.find(preLocalRangesJmp) < 0) return false;
+  }
   if (
     ![
       ['checkpointConfigTag', 'config'],
@@ -1055,33 +1153,196 @@ function canonicalHistory(reader) {
 }
 
 /**
+ * Effective volume getters (slots 964 and optional 995) share the proved
+ * expanded sound tree owner, parts vector, master fields and lowercasing.
+ * @param {ContractReader} reader
+ */
+function soundEffectiveVolumeSlots(reader) {
+  if (!expandedSoundQueries(reader).length) return [];
+  const baseRoles = new Map(reader.roles);
+  const callee192Mute = effectiveSoundCode.calleeMute
+    .replaceAll('b89d829753', 'b8abaaaa2a')
+    .replaceAll('c1fa06', 'c1fa05')
+    .replaceAll('81c7c4000000', '81c7c0000000');
+  const variants = [
+    {
+      callee: callee192Mute,
+      fn: effectiveSoundCode.filenameMatch192Mute,
+      cat: effectiveSoundCode.categoryMatch192Mute,
+      volHex: '9c000000',
+      voiceHex: 'a8000000',
+    },
+    {
+      callee: effectiveSoundCode.calleeNoMute192,
+      fn: effectiveSoundCode.filenameMatch192NoMute,
+      cat: effectiveSoundCode.categoryMatch192NoMute,
+      volHex: '9c000000',
+      voiceHex: null,
+    },
+    {
+      callee: effectiveSoundCode.calleeMute,
+      fn: effectiveSoundCode.filenameMatch196Mute,
+      cat: effectiveSoundCode.categoryMatch196Mute,
+      volHex: 'a0000000',
+      voiceHex: 'ac000000',
+    },
+  ];
+  for (const variant of variants) {
+    reader.roles = new Map(baseRoles);
+    if (
+      !reader.match(reader.inspection.slotOffset(964), effectiveSoundCode.wrapper) ||
+      !reader.callee('effectiveCallee', variant.callee) ||
+      !reader.callee('effFilenameMatch', variant.fn)
+    )
+      continue;
+    const baseFnMatch = reader.roles.get('effFilenameMatch');
+    if (baseFnMatch === undefined) continue;
+    reader.roles.set('effBaseFilenameMatch', baseFnMatch);
+    if (!reader.callee('effCategoryMatch', variant.cat)) continue;
+    const slots = [964];
+    if (variant.voiceHex && 995 < reader.inspection.main.count) {
+      const voice = new ContractReader(reader.bytes, reader.inspection);
+      voice.roles = new Map(baseRoles);
+      voice.roles.set('effBaseFilenameMatch', baseFnMatch);
+      if (
+        voice.match(reader.inspection.slotOffset(995), effectiveSoundCode.wrapper) &&
+        voice.callee('effectiveCallee', variant.callee) &&
+        voice.callee('effFilenameMatch', variant.fn.replaceAll(variant.volHex, variant.voiceHex)) &&
+        voice.callee('effCategoryMatch', variant.cat.replaceAll(variant.volHex, variant.voiceHex))
+      )
+        slots.push(995);
+    }
+    return slots;
+  }
+  return [];
+}
+
+/**
+ * Extended screen-effect wrappers (slots 967..972) emit six consecutive raw
+ * screen messages. Returns the base raw message ID (slot 967) for drift checks.
+ * @param {ContractReader} reader
+ */
+function screenEffectExtraBase(reader) {
+  const slots = /** @type {const} */ ([967, 968, 969, 970, 971, 972]);
+  if (
+    !slots.every((slot) =>
+      reader.match(reader.inspection.slotOffset(slot), screenExtraCode[`main${slot}`]),
+    )
+  )
+    return null;
+  const base = reader.roles.get('screenMsg967');
+  if (base === undefined || base < 300 || base > 500) return null;
+  if (!slots.every((slot, index) => reader.roles.get(`screenMsg${slot}`) === base + index))
+    return null;
+  return base;
+}
+
+/**
+ * Plane movie and plane effect wrappers share the same formatter, category
+ * resolver and -2 planeMovie raw channel (41/42 load, 85/86 borrow).
+ * @param {ContractReader} reader
+ */
+function planeEffect(reader) {
+  const slots = /** @type {const} */ ([701, 702, 988, 989]);
+  if (
+    !slots.every((slot) =>
+      reader.match(reader.inspection.slotOffset(slot), planeEffectCode[`main${slot}`]),
+    ) ||
+    !reader.callee('format', code.format)
+  )
+    return false;
+  return (
+    reader.string('movie', reader.inspection.rawFromVA(reader.roles.get('planeMovieTag') ?? 0)) &&
+    reader.string('veff', reader.inspection.rawFromVA(reader.roles.get('planeEffectTag') ?? 0))
+  );
+}
+
+/**
+ * Slot 990 (globalFile.removeFile) constructs a temporary kcGlobalFile, formats
+ * the filename beneath task+0xc0 and invokes KERNEL32!DeleteFileA.
+ * @param {ContractReader} reader
+ */
+function globalFileRemoveFile(reader) {
+  if (
+    !reader.match(reader.inspection.slotOffset(990), removeFileCode.main990) ||
+    !reader.callee('format', code.format) ||
+    (!reader.callee('checkpointGlobalCreate', pathCode.globalCreate) &&
+      !reader.callee(
+        'checkpointGlobalCreate',
+        pathCode.globalCreate.replaceAll('00000800', '00000100'),
+      )) ||
+    !reader.callee('removeFileRun', removeFileCode.removeFileRun) ||
+    !reader.callee('removeFileDelete', removeFileCode.removeFileDelete) ||
+    !reader.callee('removeFileDtor', removeFileCode.removeFileDtor) ||
+    !reader.callee('checkpointAllocate', cglCode.allocate.replaceAll('cgl', 'checkpoint')) ||
+    !reader.callee('checkpointRelease', cglCode.release.replaceAll('cgl', 'checkpoint'))
+  )
+    return false;
+  const sep = reader.inspection.rawFromVA(reader.roles.get('removeFileSep') ?? 0);
+  if (sep < 0 || sep + 2 > reader.bytes.length) return false;
+  if (reader.bytes[sep] !== 0x5c || reader.bytes[sep + 1] !== 0) return false;
+  const hasImport = (/** @type {string} */ role, /** @type {string} */ symbol) =>
+    ['KERNEL32.dll', 'KERNEL32.DLL', 'kernel32.dll'].some((library) => {
+      const imported = platformImport(reader, library, symbol);
+      return imported !== null && imported === reader.roles.get(role);
+    });
+  return (
+    hasImport('checkpointHeapAlloc', 'HeapAlloc') &&
+    hasImport('checkpointHeapFree', 'HeapFree') &&
+    hasImport('removeFileDeleteFileA', 'DeleteFileA')
+  );
+}
+
+/**
+ * Optional plugin main slots (965, 966, 974, 975, 976) that share slot 0's exact
+ * no-op body (mov eax, 2; ret 0x10) when E-mote or JavaScript are not linked.
+ * @param {ContractReader} reader
+ */
+function reservedNoopMainSlots(reader) {
+  const noop = 'b802000000c21000';
+  if (!reader.match(reader.inspection.slotOffset(0), noop)) return [];
+  const slot0VA = reader.view.getUint32(reader.inspection.main.rawOffset, true);
+  const result = [];
+  for (const slot of [965, 966, 974, 975, 976]) {
+    if (slot >= reader.inspection.main.count) continue;
+    const va = reader.view.getUint32(reader.inspection.main.rawOffset + slot * 4, true);
+    if (va === slot0VA && reader.match(reader.inspection.slotOffset(slot), noop)) result.push(slot);
+  }
+  return result;
+}
+
+/**
  * Raw GlobalFile transfers, metadata copying and last-path reads agree on the
  * same 48-byte payload and 8-byte links. Copying a path clears its destination
  * first and copies names/positions without borrowing strings or extra buffers.
+ * Base slots [979, 981, 982] are proved independently when slot 993 is absent.
  * @param {ContractReader} reader
  */
-function canonicalScenePaths(reader) {
-  const slots = /** @type {const} */ ([979, 981, 982, 993]),
-    helpers = /** @type {const} */ ([
-      'copyExtra',
-      'copyPath',
-      'insertNode',
-      'allocateNode',
-      'globalFromRaw',
-      'globalCreate',
-    ]);
+function canonicalScenePathSlots(reader) {
+  const baseSlots = /** @type {const} */ ([979, 981, 982]),
+    baseHelpers = /** @type {const} */ (['copyExtra', 'globalFromRaw', 'globalCreate']);
   if (
-    !slots.every((slot) =>
+    !baseSlots.every((slot) =>
       reader.match(reader.inspection.slotOffset(slot), pathCode[`main${slot}`]),
     ) ||
-    !helpers.every((name) =>
+    !baseHelpers.every((name) =>
       reader.callee('checkpoint' + name[0].toUpperCase() + name.slice(1), pathCode[name]),
     ) ||
     !reader.callee('checkpointGetExtra', checkpointCode.getExtra) ||
-    !reader.callee('checkpointLastPath', checkpointCode.lastPath)
+    !reader.callee('checkpointLastPath', checkpointCode.lastPath) ||
+    !checkpointMemory(reader)
   )
-    return false;
-  return checkpointMemory(reader);
+    return [];
+  const slots = [979, 981, 982];
+  if (
+    993 < reader.inspection.main.count &&
+    reader.match(reader.inspection.slotOffset(993), pathCode.main993) &&
+    /** @type {const} */ (['copyPath', 'insertNode', 'allocateNode']).every((name) =>
+      reader.callee('checkpoint' + name[0].toUpperCase() + name.slice(1), pathCode[name]),
+    )
+  )
+    slots.push(993);
+  return slots;
 }
 
 /** @param {ContractReader} base */
@@ -1151,11 +1412,8 @@ function reportCommand(base) {
 
 /** @param {ContractReader} reader */
 function activeFes(reader) {
-  for (const [name, pattern] of [
-    ['lockactive', code.lockActive],
-    ['resetactive', code.resetActive],
-  ]) {
-    let found = false;
+  /** @param {string} name @param {string} pattern */
+  const findHeadHandler = (name, pattern) => {
     for (
       let at = reader.bytes.indexOf(name.charCodeAt(0));
       at >= 0;
@@ -1165,37 +1423,82 @@ function activeFes(reader) {
         at + 36 <= reader.bytes.length &&
         reader.string(name, at) &&
         reader.match(reader.inspection.rawFromVA(reader.view.getUint32(at + 32, true)), pattern)
-      ) {
-        found = true;
-        break;
-      }
+      )
+        return true;
     }
-    if (!found) return false;
-  }
-  if (
-    !reader.callee('appendActiveRecord', code.appendActiveRecord) ||
-    !reader.callee('growActiveQueue', code.growActiveQueue)
-  )
     return false;
+  };
   const tick = reader.virtualMethod('.?AVkcTaskFEScript@@', 2);
+  if (tick < 0) return false;
+  const initialRoles = new Map(reader.roles);
+
+  // Path 1: Mid-era MSVC (2.6.1.67..71) frame-pointer handlers + deque active queue.
   if (
-    tick < 0 ||
-    reader.find(code.activeRecordDispatch, tick, tick + 5120) < 0 ||
-    !reader.callee('popActiveRecord', code.popActiveRecord)
-  )
-    return false;
-  const cases = reader.inspection.rawFromVA(reader.roles.get('activeCases') ?? 0);
-  if (cases < 0 || cases + 23 * 4 > reader.bytes.length) return false;
-  return (
-    reader.match(
-      reader.inspection.rawFromVA(reader.view.getUint32(cases + 11 * 4, true)),
-      code.activeRecordReset,
-    ) &&
-    reader.match(
-      reader.inspection.rawFromVA(reader.view.getUint32(cases + 22 * 4, true)),
-      code.activeRecordLock,
-    )
-  );
+    findHeadHandler('lockactive', code.lockActive) &&
+    findHeadHandler('resetactive', code.resetActive) &&
+    reader.callee('appendActiveRecord', code.appendActiveRecord) &&
+    reader.callee('growActiveQueue', code.growActiveQueue)
+  ) {
+    const baseRoles = new Map(reader.roles);
+    const midVariants = [
+      { rec: 'c008', lock: 'c408', reset: 'd008' },
+      { rec: 'c408', lock: 'c808', reset: 'd408' },
+    ];
+    for (const { rec, lock, reset } of midVariants) {
+      reader.roles = new Map(baseRoles);
+      const dispatch = code.activeRecordDispatch.replaceAll('c008', rec);
+      if (
+        reader.find(dispatch, tick, tick + 5120) < 0 ||
+        !reader.callee('popActiveRecord', code.popActiveRecord)
+      )
+        continue;
+      const cases = reader.inspection.rawFromVA(reader.roles.get('activeCases') ?? 0);
+      if (cases < 0 || cases + 23 * 4 > reader.bytes.length) continue;
+      const resetAt = reader.inspection.rawFromVA(reader.view.getUint32(cases + 11 * 4, true)),
+        lockAt = reader.inspection.rawFromVA(reader.view.getUint32(cases + 22 * 4, true));
+      const lockOk = reader.match(lockAt, code.activeRecordLock.replace('c408', lock));
+      const resetOk = [
+        ['6a59', '688d000000'],
+        ['6a5b', '688f000000'],
+      ].some(([planeMsg, clearMsg]) =>
+        reader.match(
+          resetAt,
+          code.activeRecordReset
+            .replace('d008', reset)
+            .replaceAll('6a59', planeMsg)
+            .replace('688d000000', clearMsg),
+        ),
+      );
+      if (lockOk && resetOk) return true;
+    }
+  }
+
+  // Path 2: Legacy engine63 family (2.6.1.48..62) FPO handlers + tick switch (11=resetactive, 22=lockactive).
+  reader.roles = new Map(initialRoles);
+  const legacyLockActive =
+    '81ec18040000a1 @d(_) 33c489842414040000538b9c242c040000568bb42424040000578d44240c6a145033ffe8 @c(_) 83c4088d4c2420518b0e6a0153e8 @c(_) 85c0740f8b4e248d54242052e8 @c(_) 8bf88b8ebc0500008d44240c50c744241016000000897c2414c744241800000000c744241c00000000c744242000000000e8 @c(appendActiveRecordLegacy) 8b8c24200400005f5e5b33ccb8fdffffffe8 @c(_) 81c418040000c21400';
+  const legacyResetActive =
+    '83ec148b4c24188b89bc05000033c08944240489442408894424108d042450c74424040b000000c744241024000000e8 @c(appendActiveRecordLegacy) 33c083c414c21400';
+  const legacyAppend =
+    '568bf18b461c4039461477076a01e8 @c(_) 8b4614578b7e18037e1c3bc777022bf88b4e10833cb90075106a14e8 @c(_) 8b561083c4048904ba8b46108b04b85f85c074208b4c24088b1189108b51048950048b51088950088b510c89500c8b4910894810ff461c5ec20400';
+  const legacyDispatch = '8b8424dc08000083f8280f87 @c(_) ff2485 @d(activeCases)';
+  if (
+    findHeadHandler('lockactive', legacyLockActive) &&
+    findHeadHandler('resetactive', legacyResetActive) &&
+    reader.callee('appendActiveRecordLegacy', legacyAppend) &&
+    reader.find(legacyDispatch, tick, tick + 5120) >= 0
+  ) {
+    const cases = reader.inspection.rawFromVA(reader.roles.get('activeCases') ?? 0);
+    if (cases >= 0 && cases + 23 * 4 <= reader.bytes.length) {
+      const resetAt = reader.inspection.rawFromVA(reader.view.getUint32(cases + 11 * 4, true)),
+        lockAt = reader.inspection.rawFromVA(reader.view.getUint32(cases + 22 * 4, true)),
+        legacyResetHead =
+          '8b9c24ec0800008bcee8 @c(_) 80bee0010000008dbee0010000743b8b96a00100008b068d4c2420518b4e046a016a006a006a57528b5010518bceffd2',
+        legacyLock = '8b8c24e0080000898e9c030000e9 @c(_)';
+      if (reader.match(resetAt, legacyResetHead) && reader.match(lockAt, legacyLock)) return true;
+    }
+  }
+  return false;
 }
 
 /** @param {Uint8Array} bytes @param {NativePEInspection} inspection */
@@ -1212,6 +1515,48 @@ export function nativeMidSoundLevelsEvidence(bytes, inspection) {
   try {
     const reader = new ContractReader(bytes, inspection);
     return m2Driver(reader) && soundLevels(reader);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Prove pre-2.6.1.23 task factory layout where kind 46 constructs kcTaskMesList
+ * and kind 47 constructs kcTaskStringPlane2 (without kcTaskStringPlaneNv).
+ * @param {Uint8Array} bytes
+ * @param {NativePEInspection} inspection
+ */
+export function nativeEarlyTextTaskKind47Evidence(bytes, inspection) {
+  try {
+    const reader = new ContractReader(bytes, inspection);
+    const mesListVtableRaw = reader.vtableRaw('.?AVkcTaskMesList@@'),
+      stringPlane2VtableRaw = reader.vtableRaw('.?AVkcTaskStringPlane2@@');
+    if (mesListVtableRaw < 0 || stringPlane2VtableRaw < 0) return false;
+    if (reader.find(earlyFactoryCode.factory47) < 0) return false;
+    const cases = inspection.rawFromVA(reader.roles.get('earlyFactoryCases') ?? 0);
+    if (cases < 0 || cases + 48 * 4 > bytes.length) return false;
+    const case46 = inspection.rawFromVA(reader.view.getUint32(cases + 46 * 4, true)),
+      case47 = inspection.rawFromVA(reader.view.getUint32(cases + 47 * 4, true));
+    if (
+      !reader.match(case46, earlyFactoryCode.case46MesList) ||
+      !reader.match(case47, earlyFactoryCode.case47StringPlane2)
+    )
+      return false;
+    const mesListCtor = inspection.rawFromVA(reader.roles.get('earlyMesListCtor') ?? 0),
+      stringPlane2Ctor = inspection.rawFromVA(reader.roles.get('earlyStringPlane2Ctor') ?? 0);
+    if (mesListCtor < 0 || stringPlane2Ctor < 0) return false;
+    const checkVtable = (
+      /** @type {number} */ ctorRaw,
+      /** @type {number} */ expectedVtableRaw,
+    ) => {
+      const check = new ContractReader(bytes, inspection);
+      check.roles.set('expectedVtable', inspection.vaFromRaw(expectedVtableRaw));
+      return check.find(earlyFactoryCode.vtableStore, ctorRaw, ctorRaw + 128) >= 0;
+    };
+    return (
+      checkVtable(mesListCtor, mesListVtableRaw) &&
+      checkVtable(stringPlane2Ctor, stringPlane2VtableRaw)
+    );
   } catch {
     return false;
   }
@@ -1307,6 +1652,12 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
         ['appendScenePath', 'appendScenePathNode', 'allocateScenePathNode', 'scenePathIndex'].every(
           (role) => path.callee(role, code[role]),
         );
+    const effectiveVolumeSlots = soundEffectiveVolumeSlots(make()),
+      scenePathSlots = canonicalScenePathSlots(make()),
+      screenExtraBase = screenEffectExtraBase(make()),
+      hasPlaneEffect = planeEffect(make()),
+      hasRemoveFile = globalFileRemoveFile(make()),
+      reservedSlots = reservedNoopMainSlots(make());
     return {
       driver,
       soundLevels: hasSoundLevels,
@@ -1315,13 +1666,19 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
       pathIndex,
       soundQueries,
       ...(soundQuerySlots.length ? { soundQuerySlots } : {}),
+      ...(effectiveVolumeSlots.length ? { soundEffectiveVolumeSlots: effectiveVolumeSlots } : {}),
       ...(soundFilenameIdentities(make()) ? { soundFilenameIdentities: true } : {}),
       ...(headerCGLists(make()) ? { headerCGLists: true } : {}),
       ...(modernHistoryRecords(make()) ? { modernHistoryRecords: true } : {}),
       ...(scriptReplacements(make()) ? { scriptReplacements: true } : {}),
       ...(sceneCheckpoints(make()) ? { sceneCheckpoints: true } : {}),
       ...(canonicalHistory(make()) ? { canonicalHistory: true } : {}),
-      ...(canonicalScenePaths(make()) ? { canonicalScenePaths: true } : {}),
+      ...(scenePathSlots.length === 4 ? { canonicalScenePaths: true } : {}),
+      ...(scenePathSlots.length ? { canonicalScenePathSlots: scenePathSlots } : {}),
+      ...(screenExtraBase !== null ? { screenEffectExtraBase: screenExtraBase } : {}),
+      ...(hasPlaneEffect ? { planeEffect: true } : {}),
+      ...(hasRemoveFile ? { globalFileRemoveFile: true } : {}),
+      ...(reservedSlots.length ? { reservedMainSlots: reservedSlots } : {}),
       soundKeyQueries,
       history,
       activeFes: activeFes(make()),

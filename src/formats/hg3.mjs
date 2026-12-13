@@ -120,16 +120,27 @@ export class HG3 {
         }
         if (values) for (let i = 0; i < length; i++) rgba[i * 4 + 3] = values[i];
       }
-      // The original JPEG helper writes decoded scanlines directly into
-      // bottom-up DIB storage. Expose logical RGBA rows like the HG kernels.
-      if (!webp) {
-        frame.rgba = new Uint8ClampedArray(rgba.length);
-        for (let y = 0; y < height; y++)
-          frame.rgba.set(
-            rgba.subarray(y * width * 4, (y + 1) * width * 4),
-            (height - 1 - y) * width * 4,
-          );
-      } else frame.rgba = rgba;
+      // Both img_jpg and img_wbp decode raw scanlines into native bottom-up DIB
+      // storage, so both must be flipped vertically to logical top-down rows.
+      // Native CImage interprets imageMode === 0 as BGR and imageMode === 1 as RGB:
+      // - decodeNativeJPEG() already swaps R<->B for standalone BGR DIB loads, so
+      //   swap back to true RGB when imageMode === 1 (standard RGB JPEG in HG3).
+      // - WebP decodes raw RGBA without swapping, so swap R<->B when imageMode === 0
+      //   (BGR DIB pixels encoded directly as WebP RGBA).
+      const swapRB = webp ? frame.imageMode === 0 : frame.imageMode === 1;
+      frame.rgba = new Uint8ClampedArray(rgba.length);
+      for (let y = 0; y < height; y++) {
+        const srcRow = y * width * 4,
+          dstRow = (height - 1 - y) * width * 4;
+        if (swapRB) {
+          for (let x = 0; x < width * 4; x += 4) {
+            frame.rgba[dstRow + x] = rgba[srcRow + x + 2];
+            frame.rgba[dstRow + x + 1] = rgba[srcRow + x + 1];
+            frame.rgba[dstRow + x + 2] = rgba[srcRow + x];
+            frame.rgba[dstRow + x + 3] = rgba[srcRow + x + 3];
+          }
+        } else frame.rgba.set(rgba.subarray(srcRow, srcRow + width * 4), dstRow);
+      }
     } else {
       frame.rgba = new Uint8ClampedArray(width * height * 4);
       const parts = [...sections].filter(([name]) => /^img\d+$/.test(name));

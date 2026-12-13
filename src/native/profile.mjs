@@ -16,6 +16,7 @@ import {
   nativeMidEmoteEvidence,
   nativeMidActiveFESEvidence,
   nativeMidSoundLevelsEvidence,
+  nativeEarlyTextTaskKind47Evidence,
 } from './abi/mid-emote-evidence.mjs';
 /** @typedef {import('../../types/abi.d.ts').NativeABI} NativeABI */
 /** @typedef {import('../../types/abi.d.ts').RuntimeNativeAnchors} RuntimeNativeAnchors */
@@ -531,6 +532,39 @@ export function verifyNativeExecutableStructure(bytes, abi) {
 }
 
 /**
+ * Locate displayLog.setBlockLimit in pre-2.6.1.23 builds whose main table is
+ * shorter than 2.6.1.23 (e.g. 2.6.1.14, 770 slots), where selectionDatabase
+ * and displayLog.setBlockLimit..movie.rectangle sit earlier because fewer
+ * questionDatabase slots existed.
+ * @param {Uint8Array} bytes
+ * @param {(slot: number) => number} slotOffset
+ * @param {number} mainCount
+ * @returns {number | null}
+ */
+function findLegacy23DisplayLogLimitSlot(bytes, slotOffset, mainCount) {
+  if (mainCount >= 869 || mainCount < 750) return null;
+  const setLimitPrefix = [
+    0x8b, 0x4c, 0x24, 0x0c, 0x8b, 0x01, 0x85, 0xc0, 0x74, 0x0f, 0x8b, 0x49, 0x04, 0x50, 0x89, 0x88,
+    0xec, 0x00, 0x00, 0x00, 0xe8,
+  ];
+  const selCreateTail = [0xba, 0x08, 0x00, 0x00, 0x00, 0xe8];
+  for (let slot = 0x2ec; slot < mainCount; slot++) {
+    const off = slotOffset(slot);
+    if (off < 0 || off + setLimitPrefix.length > bytes.length) continue;
+    if (!setLimitPrefix.every((b, i) => bytes[off + i] === b)) continue;
+    const selOff = slotOffset(slot - 6);
+    if (
+      selOff >= 0 &&
+      selOff + 11 <= bytes.length &&
+      bytes[selOff] === 0xb9 &&
+      selCreateTail.every((b, i) => bytes[selOff + 5 + i] === b)
+    )
+      return slot;
+  }
+  return null;
+}
+
+/**
  * @param {Uint8Array} bytes
  * @returns {RuntimeNativeAnchors | null}
  */
@@ -579,6 +613,8 @@ export function extractRuntimeNativeAnchors(bytes) {
       freeType: hasAsciiMarker(bytes, 'FreeType'),
       m2Plane: hasAsciiMarker(bytes, 'M2PLANE'),
       redirectHeads: hasAsciiMarker(bytes, '_redirect'),
+      soundConfigEx: hasAsciiMarker(bytes, 'getsndconfex') && hasAsciiMarker(bytes, 'setsndconfex'),
+      viewport: hasAsciiMarker(bytes, 'VIEWPORT'),
     },
     soundFirst: singleImm(156),
     drawEnable: singleImm(262),
@@ -591,6 +627,10 @@ export function extractRuntimeNativeAnchors(bytes) {
     observedScriptNotifications: { 570: notify570, 571: notify571, 572: notify572 },
     textCp932First: singleImm(611),
     screenMosaicFirst: singleImm(690),
+    legacy23DisplayLogLimitSlot: findLegacy23DisplayLogLimitSlot(bytes, slotOffset, main.count),
+    ...(main.count < 869 && nativeEarlyTextTaskKind47Evidence(bytes, inspected)
+      ? { earlyTextTaskKind47: true }
+      : {}),
     hasUtf8FromCP932At1063: main.count > 1063 && isUtf8FromCP932Stub(bytes, slotOffset(1063)),
     wrapperEvidence: nativeWrapperEvidence(bytes, inspected),
     midEmote: nativeMidEmoteEvidence(bytes, inspected),

@@ -108,7 +108,7 @@ test('an unstarted happy bank does not invent native private state or consume RN
   }
 });
 
-test('the distinct sample dust identity remains unreviewed under the existing same-name warning policy', () => {
+test('the reviewed wander dust identity selects its variant while unfamiliar dust bytes retain the same-name warning policy', () => {
   const registry = new PPIRegistry({ implementations: PPI_IMPLEMENTATIONS }),
     warnings = [],
     known = VERIFIED_PPI_VERSIONS.find(
@@ -116,18 +116,28 @@ test('the distinct sample dust identity remains unreviewed under the existing sa
         entry.name === 'dust' &&
         entry.sha256 === '8e0528946bc29332879a636eb169b07370e08e1739ba1f60bb6a3543e0e6bec9',
     ),
-    sample = {
+    wander = {
       ...known,
       path: 'ptclpi/dust.ppi',
       sha256: '431411cb40d0c49f61b900de7f9005be9e625b03b4afa22313d28f1db512bc28',
+    },
+    unfamiliar = {
+      ...known,
+      path: 'ptclpi/dust.ppi',
+      sha256: '05'.repeat(32),
     };
   assert.ok(known);
+  const selectedWander = registry.select(wander, (message) => warnings.push(message));
+  assert.equal(selectedWander.implementation, PPI_IMPLEMENTATIONS.dust.variants['dust-wander']);
+  assert.equal(selectedWander.moduleKey, 'dust::dust-wander');
+  assert.equal(registry.reviewed(wander)?.variant, 'dust-wander');
+  assert.equal(warnings.length, 0);
   for (let n = 0; n < 2; n++) {
-    const selected = registry.select(sample, (message) => warnings.push(message));
+    const selected = registry.select(unfamiliar, (message) => warnings.push(message));
     assert.equal(selected.implementation, PPI_IMPLEMENTATIONS.dust);
     assert.equal(selected.moduleKey, 'dust');
   }
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /Unverified PPI.*continuing with dust-js/);
-  assert.equal(registry.reviewed(sample), undefined);
+  assert.equal(registry.reviewed(unfamiliar), undefined);
 });

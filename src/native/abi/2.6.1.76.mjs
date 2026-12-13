@@ -134,6 +134,8 @@ export default {
     freeTypeVersion: '2.7.1',
     settingsCharacterBytes: 2,
     fesNVFontWritesName: false,
+    nvResetKeepsView: 'rects',
+    nvResetKeepsColors: true,
     pathBytes: 520,
     recordingPrefix: {
       units: 'characters',
@@ -162,6 +164,7 @@ export default {
         category: 349,
         fontBytes: 64,
         configBytes: 216,
+        resetKeepsLayout: true,
       },
       37: {
         dirty: 266,
@@ -177,6 +180,7 @@ export default {
         category: 367,
         fontBytes: 128,
         configBytes: 284,
+        resetKeepsLayout: true,
       },
     },
     layoutModes: [
@@ -857,7 +861,7 @@ export default {
           1026, 1027, 1028, 1029, 1030, 1031, 1033, 1034, 1035, 1036, 1037, 1038, 1039, 1040, 1041,
           1042, 1043, 1044, 1045, 1046, 1047, 1048, 1049, 1050, 1051, 1052, 1053, 1054,
         ],
-        declared: [1014, 1015, 1016, 1017],
+        declared: [279, 280, 281, 282, 283, 287, 288, 1014, 1015, 1016, 1017],
         reserved: [
           0, 2, 3, 141, 169, 170, 172, 173, 180, 182, 184, 185, 187, 188, 189, 190, 191, 429, 439,
           543, 544, 545, 546, 547, 548, 550, 552, 553, 556, 559, 560, 561, 562, 563, 573, 574, 578,
@@ -868,9 +872,9 @@ export default {
           171, 174, 175, 176, 177, 178, 179, 181, 183, 186, 236, 432, 551, 554, 555, 575, 580,
         ],
         unknown: [
-          279, 280, 281, 282, 283, 287, 288, 361, 428, 442, 443, 457, 533, 600, 601, 648, 663, 669,
-          682, 688, 690, 691, 692, 837, 838, 839, 840, 841, 842, 843, 973, 983, 984, 985, 986, 987,
-          1003, 1004, 1005, 1007, 1008, 1009, 1018, 1019, 1020, 1021, 1022, 1023, 1032,
+          361, 428, 442, 443, 457, 533, 600, 601, 648, 663, 669, 682, 688, 690, 691, 692, 837, 838,
+          839, 840, 841, 842, 843, 973, 983, 984, 985, 986, 987, 1003, 1004, 1005, 1007, 1008, 1009,
+          1018, 1019, 1020, 1021, 1022, 1023, 1032,
         ],
       },
       signatures: [
@@ -932,8 +936,8 @@ export default {
         },
         {
           ids: [
-            279, 280, 281, 282, 283, 287, 288, 361, 442, 457, 533, 600, 663, 682, 690, 692, 837,
-            838, 843, 973, 983, 984, 985, 986, 987, 1003, 1007, 1018, 1019, 1020, 1021, 1023,
+            361, 442, 457, 533, 600, 663, 682, 690, 692, 837, 838, 843, 973, 983, 984, 985, 986,
+            987, 1003, 1007, 1018, 1019, 1020, 1021, 1023,
           ],
           fields: {
             controlCodes: [2],
@@ -1089,6 +1093,16 @@ export default {
         { ids: [521, 535, 860, 977], value: [8] },
       ],
       evidence: [
+        {
+          ids: [279, 280, 281, 282, 283],
+          value:
+            'Reviewed PE disassembly of main slots 279..283 (0x117..0x11b): send debug dialog open/visibility/update/clear messages (0x13d..0x141) to target kind 32 kcTaskSceneDebug task and return control 2 without writing a VM result.',
+        },
+        {
+          ids: [287, 288],
+          value:
+            'Reviewed PE disassembly of main slots 287 (0x11f) and 288 (0x120): send debug scene-list open/visibility messages to target kind 33 kcTaskSceneList task and return control 2 without writing a VM result.',
+        },
         {
           ids: [82],
           value:

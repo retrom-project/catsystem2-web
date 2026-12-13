@@ -668,6 +668,8 @@ export interface RuntimeNativeAnchorFeatures {
   readonly freeType: boolean;
   readonly m2Plane: boolean;
   readonly redirectHeads: boolean;
+  readonly soundConfigEx?: boolean;
+  readonly viewport?: boolean;
 }
 
 export interface RuntimeNativeAnchors {
@@ -684,6 +686,8 @@ export interface RuntimeNativeAnchors {
   readonly observedScriptNotifications?: Readonly<Record<number, number | null>>;
   readonly textCp932First: number | null;
   readonly screenMosaicFirst: number | null;
+  readonly legacy23DisplayLogLimitSlot?: number | null;
+  readonly earlyTextTaskKind47?: boolean;
   readonly hasUtf8FromCP932At1063: boolean;
   readonly textToSpeech?: boolean;
   readonly midEmote?: {
@@ -694,6 +698,7 @@ export interface RuntimeNativeAnchors {
     readonly pathIndex: boolean;
     readonly soundQueries: boolean;
     readonly soundQuerySlots?: readonly number[];
+    readonly soundEffectiveVolumeSlots?: readonly number[];
     readonly soundFilenameIdentities?: boolean;
     readonly headerCGLists?: boolean;
     readonly modernHistoryRecords?: boolean;
@@ -701,12 +706,19 @@ export interface RuntimeNativeAnchors {
     readonly sceneCheckpoints?: boolean;
     readonly canonicalHistory?: boolean;
     readonly canonicalScenePaths?: boolean;
+    readonly canonicalScenePathSlots?: readonly number[];
+    readonly screenEffectExtraBase?: number;
+    readonly planeEffect?: boolean;
+    readonly globalFileRemoveFile?: boolean;
+    readonly reservedMainSlots?: readonly number[];
     readonly soundKeyQueries?: readonly number[];
     readonly history: boolean;
     readonly activeFes: boolean;
   } | null;
   readonly wrapperEvidence?: {
     readonly globalFileGrowthBytes?: number;
+    readonly compositeWideBase?: boolean;
+    readonly cp932RemainingIsComplete?: boolean;
     readonly drawRasterGate: {
       readonly rawMessage: number;
       readonly canonicalMessage: number;

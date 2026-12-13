@@ -65,8 +65,15 @@ function nvConfiguration(profile, configuration, current = null, { utf8 = false 
     bytes = nvTextConfig(profile, configuration, { fes: true, utf8 });
   if (current && abi.text.nvResetKeepsView) {
     const subView = 24 + size;
-    bytes.set(current.subarray(0, 36));
-    bytes.set(current.subarray(subView, subView + 28), subView);
+    if (abi.text.nvResetKeepsView === 'rects') {
+      bytes.set(current.subarray(0, 24), 0);
+      bytes.set(current.subarray(28, 36), 28);
+      bytes.set(current.subarray(subView, subView + 16), subView);
+      bytes.set(current.subarray(subView + 20, subView + 28), subView + 20);
+    } else {
+      bytes.set(current.subarray(0, 36));
+      bytes.set(current.subarray(subView, subView + 28), subView);
+    }
   }
   if (current && abi.text.nvResetKeepsColors) {
     const colors = current.subarray(36, 48);
@@ -724,6 +731,10 @@ export class FESStringDriver {
       markFESObjectDirty(instance, object);
     }
     if (isNVType(object.nativeType) && has('DIV')) this.setDivision(object, get('DIV'));
+    if (has('VIEWPORT')) {
+      object.viewportReference = structuredClone(get('VIEWPORT'));
+      markFESObjectDirty(instance, object);
+    }
     return true;
   }
   configurationChanged(object) {
@@ -981,7 +992,13 @@ export class FESStringDriver {
         s.pagePending = false;
       }
       if (s.remaining !== 0) {
-        s.remaining = await send(nv ? 6 : 5);
+        const reply = await send(nv ? 6 : 5);
+        s.remaining =
+          mode === 'cp932' &&
+          messages.cp932UsesNativeMessages &&
+          this.world.text?.remainingIsComplete
+            ? Number(!reply)
+            : reply;
         if (!nv && messages.maxOperation >= 17) s.remainingPage = await send(17);
       }
       scratch.cursorWritten = 0;
@@ -1062,6 +1079,10 @@ export class FESStringDriver {
     const sleeping = !!instance.player.nativeInput?.state.sleeping;
     await send(47, null, 0, Number(object.disp && !sleeping));
     object.textSleepMask = sleeping;
+    if (object.viewportReference && this.world.planesFES?.resolveViewportRect) {
+      const viewportRect = await this.world.planesFES.resolveViewportRect(instance, object);
+      this.world.graphics.setPlaneViewport?.(object.nativeTaskID, viewportRect);
+    }
     if (object.resourcePending) {
       object.resourcePending = false;
       await send(86);

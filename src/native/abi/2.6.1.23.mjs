@@ -1174,6 +1174,7 @@ const legacyControlInput = [
   [9, 10],
   [60, 64],
 ];
+const mainDeclared = [279, 280, 281, 282, 283, 287, 288];
 const mainReserved = [
   0, 2, 3, 141, 169, 170, 172, 173, 180, 182, 184, 185, 187, 188, 189, 190, 191, 429, 439, 464, 543,
   544, 545, 546, 547, 548, 550, 552, 553, 556, 559, 560, 561, 562, 563, 573, 574, 578, 579, 581,
@@ -1908,11 +1909,22 @@ export default {
   tables: {
     main: {
       ...tables(mainCount, mainEvidence, {
+        declared: mainDeclared,
         reserved: mainReserved,
         'constant-zero': mainConstantZero,
       }),
       evidence: [
         ...mainEvidence,
+        {
+          ids: [279, 280, 281, 282, 283],
+          value:
+            'Reviewed PE disassembly of main slots 279..283 (0x117..0x11b) in 2.6.1.23 and earlier derived builds (2.5.3.15/2.5.3.19/2.6.1.14): send debug dialog open/visibility/variable-info/string/clear messages to target kind 32 kcTaskSceneDebug task and return control 2 without writing a VM result.',
+        },
+        {
+          ids: [287, 288],
+          value:
+            'Reviewed PE disassembly of main slots 287 (0x11f) and 288 (0x120) in 2.6.1.23 and earlier derived builds (2.5.3.15/2.5.3.19/2.6.1.14): send debug scene-list open/visibility messages to target kind 33 kcTaskSceneList task and return control 2 without writing a VM result.',
+        },
         {
           ids: mainReserved,
           value: 'Own 2.6.1.23 shared 0x479660 body returns control 2 without reads or output',

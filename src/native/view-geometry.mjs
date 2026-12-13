@@ -96,7 +96,7 @@ export function installNativeViewGeometry(world) {
   const abi = nativeABI(world.profile);
   for (const entry of abi.tables.main.entries)
     if (NATIVE_VIEW_GEOMETRY_OPERATIONS.includes(entry.name))
-      world.runtime.register('main', entry.id, (args, machine) =>
+      world.runtime.register('main', entry.canonicalID ?? entry.id, (args, machine) =>
         nativeViewGeometry(
           entry.name,
           args,

@@ -126,6 +126,57 @@ export class FESPlaneDriver {
     object.height = metadata.getInt32(12, true);
     // The original SIZE2 source remains active for every later size rebuild.
   }
+  async updateViewport(instance, object) {
+    if (object.deleted) return;
+    const prevX = object.x,
+      prevY = object.y,
+      prevW = object.width,
+      prevH = object.height;
+    if (object.positionPending && object.positionReference) {
+      object.positionPending = false;
+      const metadata = await this.metadata(instance, object, object.positionReference);
+      object.x = f(metadata.getInt32(0, true));
+      object.y = f(metadata.getInt32(4, true));
+    }
+    if (object.sizePending && object.sizeReference) {
+      object.sizePending = false;
+      const metadata = await this.metadata(instance, object, object.sizeReference);
+      object.width = metadata.getInt32(8, true);
+      object.height = metadata.getInt32(12, true);
+    }
+    const changed =
+      object.dirty ||
+      object.x !== prevX ||
+      object.y !== prevY ||
+      object.width !== prevW ||
+      object.height !== prevH;
+    object.dirty = false;
+    if (changed && instance.collection) {
+      for (const candidate of instance.objects) {
+        if (candidate.deleted || !candidate.viewportReference) continue;
+        const vp = instance.collection.lookup(
+          candidate.viewportReference.nameBytes,
+          candidate.viewportReference.index,
+        );
+        if (vp === object) candidate.dirty = true;
+      }
+    }
+  }
+  async resolveViewportRect(instance, object) {
+    if (!object.viewportReference || !instance.collection) return null;
+    const vp = instance.collection.lookup(
+      object.viewportReference.nameBytes,
+      object.viewportReference.index,
+    );
+    if (!vp || vp.deleted || vp.nativeType !== 40) return null;
+    if (vp.positionPending || vp.sizePending) await this.updateViewport(instance, vp);
+    const left = truncateFloat32(vp.x),
+      top = truncateFloat32(vp.y),
+      width = vp.width | 0,
+      height = vp.height | 0;
+    if (width <= 0 || height <= 0) return null;
+    return [left, top, (left + width) | 0, (top + height) | 0];
+  }
   async update(instance, object, options = {}) {
     const had = this.activeTasks.has(object),
       previous = this.activeTasks.get(object);
@@ -260,6 +311,8 @@ export class FESPlaneDriver {
       await this.send(instance, object, 59, 1, object.color);
       await this.send(instance, object, 47, 0, Number(object.disp && !sleeping));
       await this.send(instance, object, 81, 0, object.blendMode);
+      const viewportRect = await this.resolveViewportRect(instance, object);
+      this.world.graphics.setPlaneViewport?.(this.taskID(object), viewportRect);
       object.dirty = false;
       // SimplePlane86 is a separately proven empty branch; consume only its
       // authored pending request without inventing a file-backed graph.

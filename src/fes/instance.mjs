@@ -1263,6 +1263,66 @@ export class FESInstance {
         this.player.strings[p(0)] = formatted;
         break;
       }
+      case 'clearstrvar': {
+        if (this.runtime && this.runtime.collection.lookup(encodeCP932(head), 0))
+          return this.executeNativeHead(words, args, bytes, execution, pc, mode);
+        const tokens =
+          typeof host.soundConfigTokens === 'function' ? host.soundConfigTokens(bytes) : words;
+        if (tokens[1] === undefined) break;
+        const start = this.value(this.soundArgument(tokens[1])) | 0,
+          end = tokens[2] !== undefined ? this.value(this.soundArgument(tokens[2])) | 0 : start;
+        if (start > end) break;
+        if (this.runtime) {
+          this.runtime.clearStringRange(start, end);
+          break;
+        }
+        if (typeof host.clearStringBankRange === 'function') {
+          host.clearStringBankRange(start, end);
+          break;
+        }
+        if (end - start > 10000) {
+          for (const key of Object.keys(this.player.strings)) {
+            if (!/^-?\d+$/.test(key)) continue;
+            const n = Number(key) | 0;
+            if (n >= start && n <= end) delete this.player.strings[key];
+          }
+        } else {
+          for (let index = start; index <= end; index++) {
+            delete this.player.strings[index >>> 0];
+            if (index < 0) delete this.player.strings[index];
+          }
+        }
+        break;
+      }
+      case 'strvar_beta': {
+        if (this.runtime && this.runtime.collection.lookup(encodeCP932(head), 0))
+          return this.executeNativeHead(words, args, bytes, execution, pc, mode);
+        if (this.runtime && !this.runtime.stringBank()) break;
+        const tokens =
+          typeof host.soundConfigTokens === 'function' ? host.soundConfigTokens(bytes) : words;
+        if (tokens[1] === undefined) break;
+        const firstArg = fesNarrowText(this.argumentBytes(tokens[1]));
+        if (firstArg === 'get') {
+          if (tokens[2] === undefined || tokens[3] === undefined) break;
+          const target = this.value(this.soundArgument(tokens[2])) | 0,
+            source = this.value(this.soundArgument(tokens[3])) | 0;
+          if (host.copyStringBankBytes?.(target, source)) break;
+          const raw = host.stringBankBytes?.(source);
+          if (raw instanceof Uint8Array && host.setStringBankBytes?.(target, raw)) break;
+          this.player.strings[target] = this.player.strings[source] ?? '';
+          break;
+        }
+        const target = this.value(this.soundArgument(tokens[1])) | 0,
+          rawTail = fesRawTail(nativeDataString(bytes), 2);
+        if (!rawTail.length) break;
+        if (host.setStringBankBytes?.(target, rawTail)) break;
+        const narrowEncoding = host.narrowEncoding || 'cp932',
+          decoded = decodeNarrowBytes(rawTail, narrowEncoding, host.textCharacterMap);
+        this.player.strings[target] = this.runtime
+          ? decoded
+          : decoded.replace(/\$str(\d+)/g, (_, n) => this.player.strings[n] ?? '');
+        break;
+      }
       case 'setstbl':
         this.player.stringTable[p(0)] = this.text(args[1]);
         break;
@@ -1537,6 +1597,18 @@ export class FESInstance {
           this.setGlobal(
             this.value(this.soundArgument(tokens[1])),
             Number(Boolean(host.steam?.enabled)),
+          );
+        break;
+      }
+      case 'steam_achievementunlockcount': {
+        if (this.runtime && this.runtime.collection.lookup(encodeCP932(head), 0))
+          return this.executeNativeHead(words, args, bytes, execution, pc, mode);
+        const tokens =
+          typeof host.soundConfigTokens === 'function' ? host.soundConfigTokens(bytes) : words;
+        if (tokens[1] !== undefined)
+          this.setGlobal(
+            this.value(this.soundArgument(tokens[1])),
+            host.steam?.achievementUnlockCount?.() ?? 0,
           );
         break;
       }
