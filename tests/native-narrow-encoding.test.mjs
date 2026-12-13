@@ -21,6 +21,7 @@ import {
   FIXED_TEXT_FAMILY,
 } from '../src/render/native-text.mjs';
 import { NativeConfiguration } from '../src/native/config.mjs';
+import { FESCoordinator } from '../src/native/fes-coordinator.mjs';
 import { parseNativeXML } from '../src/native/xml.mjs';
 import { encodeCP932 } from '../src/kcs/strings.mjs';
 import { GameFiles } from '../src/files.mjs';
@@ -394,4 +395,47 @@ test('decodeStartupTitle respects Shift_JIS XML declaration even when GBK bytes 
   game.applyStartup(startup, emptySources);
   game.applyStartupTitleEncoding('gbk');
   assert.equal(game.title, '小雪');
+});
+
+test('startup.xml <APP><utfmode>1</utfmode> promotes FES STRING/LOGSTRING to STRING8/LOGSTRING8 on UTF-8 ABIs', () => {
+  const xml = (utfmode) =>
+    new TextEncoder().encode(
+      `<?xml version="1.0" encoding="utf-8"?><document><APP><title>Radio</title><utfmode>${utfmode}</utfmode></APP></document>`,
+    );
+  const utfOn = new NativeConfiguration({
+    profile: 'island-engine-2.6.1.80',
+    startup: parseNativeXML(xml(1), 'utf-8'),
+  });
+  const utfOff = new NativeConfiguration({
+    profile: 'island-engine-2.6.1.80',
+    startup: parseNativeXML(xml(0), 'utf-8'),
+  });
+  const legacy = new NativeConfiguration({
+    profile: 'sdk-4.01-engine-2.6.1.74',
+    startup: parseNativeXML(xml(1), 'utf-8'),
+  });
+  assert.equal(utfOn.fields.application.utfMode, 1);
+  assert.equal(utfOff.fields.application.utfMode, 0);
+  const resolve = (world, type) =>
+    FESCoordinator.prototype.effectiveDeclarationType.call({ world }, type);
+  assert.equal(
+    resolve({ profile: 'island-engine-2.6.1.80', configuration: utfOn }, 'STRING'),
+    'STRING8',
+  );
+  assert.equal(
+    resolve({ profile: 'island-engine-2.6.1.80', configuration: utfOn }, 'LOGSTRING'),
+    'LOGSTRING8',
+  );
+  assert.equal(
+    resolve({ profile: 'island-engine-2.6.1.80', configuration: utfOn }, 'PLANE'),
+    'PLANE',
+  );
+  assert.equal(
+    resolve({ profile: 'island-engine-2.6.1.80', configuration: utfOff }, 'STRING'),
+    'STRING',
+  );
+  assert.equal(
+    resolve({ profile: 'sdk-4.01-engine-2.6.1.74', configuration: legacy }, 'STRING'),
+    'STRING',
+  );
 });

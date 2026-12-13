@@ -204,6 +204,7 @@ export class NativeConfigurationFields {
     this.application = {
       title: nativeABIBehavior(profile, 'configuration.defaults.title'),
       touch: 0,
+      utfMode: 0,
     };
     this.tts = abi.sound.textToSpeech ? { id: '', speed: 1, tone: 0 } : undefined;
     this.scene = {
@@ -357,6 +358,7 @@ export class NativeConfigurationFields {
       this.application.title = text(root, 'APP/title', this.application.title);
     }
     this.application.touch = integer(root, 'APP/touch', this.application.touch);
+    this.application.utfMode = integer(root, 'APP/utfmode', this.application.utfMode);
     for (const [field, path] of [
       ['size', 'size'],
       ['grid', 'vt'],

@@ -328,7 +328,12 @@ export class FESCoordinator {
       // This normal declaration caller changes zero to one before creation;
       // dynamic create retains the collection's independent count0 behavior.
       if (!count) count = 1;
-      const created = this.collection.create(type, reference.nameBytes, count, { scalar });
+      const created = this.collection.create(
+        this.effectiveDeclarationType(type),
+        reference.nameBytes,
+        count,
+        { scalar },
+      );
       this.registerObjectNames(reference.nameBytes, created);
       if (type === 'BUTTON')
         this.instance.keyNames.add(fesByteView(this.collection.reference(created[0]).nameBytes));
@@ -350,10 +355,20 @@ export class FESCoordinator {
       if (object) bank.setName(name, index, object.handle);
     }
   }
+  effectiveDeclarationType(type) {
+    if (
+      this.world?.configuration?.fields?.application?.utfMode &&
+      nativeABI(this.world.profile).capabilities.utf8Text
+    ) {
+      if (type === 'STRING') return 'STRING8';
+      if (type === 'LOGSTRING') return 'LOGSTRING8';
+    }
+    return type;
+  }
   createObjects(typeIndex, name, count) {
     const type = (this.definitionTypes ?? FES_OBJECT_DEFINITION_ORDER)[typeIndex];
     if (!type) throw new Error('Unknown FES object factory index ' + typeIndex);
-    const created = this.collection.create(type, name, count);
+    const created = this.collection.create(this.effectiveDeclarationType(type), name, count);
     this.registerObjectNames?.(name, created);
     return created;
   }
