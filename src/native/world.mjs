@@ -494,7 +494,9 @@ export class NativeWorld {
     );
     this.objects.register(11, (record) => this.inputTask(record));
     this.objects.register(12, (record) => this.script(record));
+    this.objects.register(33, (record) => this.sceneListTask(record));
     this.objects.register(34, (record) => this.fes(record));
+    this.objects.register(47, (record) => this.mesListTask(record));
     installNativeGraphics(this);
     if (nativeABI(this.profile).capabilities.effekseerTask)
       this.objects.register(61, (record, _objects, options) =>
@@ -555,6 +557,23 @@ export class NativeWorld {
     installNativeRenderSources(this);
     installNativeUnicodeOutput(this);
     installNativeFormattedFileOutput(this);
+    this.runtime.register('main', 0x11f, async (args, _machine, task) => {
+      const target = this.resolveTaskID(args[0] >>> 0, task.id);
+      if (target != null && this.objects.objects.has(target))
+        await this.objects.send(target, [this.nativeTaskID(task.id), 0x143, 0, 0]);
+      return nativeReply(2);
+    });
+    this.runtime.register('main', 0x120, async (args, _machine, task) => {
+      const target = this.resolveTaskID(args[0] >>> 0, task.id);
+      if (target != null && this.objects.objects.has(target))
+        await this.objects.send(target, [
+          this.nativeTaskID(task.id),
+          0x144,
+          0,
+          (args[1] ?? 0) >>> 0,
+        ]);
+      return nativeReply(2);
+    });
     if (nativeABI(this.profile).capabilities.windowReturnTitle)
       this.runtime.register('main', 0x41e, (args) => {
         if (args.length) throw new Error('Native return-title window request expects no arguments');
@@ -608,6 +627,63 @@ export class NativeWorld {
     this.m2;
     /** @type {boolean | undefined} */
     this.quitRequested;
+  }
+  sceneListTask(record) {
+    // Native kcTaskSceneList (debug scene-jump window created when author/debug key is active).
+    // Browser runtimes have no Win32 debug dialog; preserve exact task message semantics:
+    // 0x143 (init/open) -> 0, 0x144 (show/hide) -> 0, base messages delegated cleanly.
+    const base = this.engineMessages.base(record);
+    let initialized = false,
+      visible = false;
+    return {
+      ...base,
+      tick: () => 1,
+      message: (words, context) => {
+        const [, id, , l] = words;
+        if (id === 0x143) {
+          initialized = true;
+          return 0;
+        }
+        if (id === 0x144) {
+          visible = Boolean(l);
+          return 0;
+        }
+        return base.message(words, context);
+      },
+      snapshot: () => ({ initialized, visible }),
+      restore: (state) => {
+        initialized = Boolean(state?.initialized);
+        visible = Boolean(state?.visible);
+      },
+    };
+  }
+  mesListTask(record) {
+    // Native kcTaskMesList (debug message-list window created when author/debug key is active).
+    // Handles its version-specific scriptNotifications messages (0x1b5..0x1b8 in 2.6.1.74) -> 0.
+    const base = this.engineMessages.base(record);
+    const notes = nativeABI(this.profile).messages.scriptNotifications ?? {};
+    const first = notes[570] ?? 0x1b5;
+    const handled = new Set([first, first + 1, first + 2, first + 3, ...Object.values(notes)]);
+    let initialized = false,
+      visible = false;
+    return {
+      ...base,
+      tick: () => 1,
+      message: (words, context) => {
+        const [, id, , l] = words;
+        if (handled.has(id)) {
+          if (id === first) initialized = true;
+          else if (id === first + 1) visible = Boolean(l);
+          return 0;
+        }
+        return base.message(words, context);
+      },
+      snapshot: () => ({ initialized, visible }),
+      restore: (state) => {
+        initialized = Boolean(state?.initialized);
+        visible = Boolean(state?.visible);
+      },
+    };
   }
   base(record) {
     return this.engineMessages.base(record);

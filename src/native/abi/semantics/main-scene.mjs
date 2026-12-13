@@ -60,6 +60,61 @@ export const MAIN_SCENE_SEMANTICS = {
       review: 'declared',
     },
   },
+  287: {
+    name: 'sceneList.open',
+    family: 'scene',
+    signature: {
+      argumentWords: 1,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'nativeID kind33 task',
+          name: 'task',
+          type: {
+            kind: 'object-id',
+            objectKind: 'scene-list',
+          },
+        },
+      ],
+      result: {
+        description: 'void',
+        kind: 'void',
+      },
+      resultWritten: false,
+      review: 'declared',
+    },
+  },
+  288: {
+    name: 'sceneList.setVisible',
+    family: 'scene',
+    signature: {
+      argumentWords: 2,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'nativeID kind33 task',
+          name: 'task',
+          type: {
+            kind: 'object-id',
+            objectKind: 'scene-list',
+          },
+        },
+        {
+          description: 'bool visible',
+          name: 'visible',
+          type: {
+            kind: 'boolean',
+          },
+        },
+      ],
+      result: {
+        description: 'void',
+        kind: 'void',
+      },
+      resultWritten: false,
+      review: 'declared',
+    },
+  },
   220: {
     name: 'taskScene.load',
     family: 'taskScene',

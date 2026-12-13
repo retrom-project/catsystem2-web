@@ -172,6 +172,7 @@ function deriveLegacy63ABI({
   textResourceMessages,
   includeM2Plane,
   includeRedirectHeads,
+  activeFes = false,
 }) {
   const shiftedBaseIds = [13, 15, 16, 17, 23, 24, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38];
   const shiftedSoundBaseIds = [13, 15, 16, 17, 22, 23, 24, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38];
@@ -404,7 +405,13 @@ function deriveLegacy63ABI({
         ...engine63.fes.commonHeads,
         shared: commonShared,
         count: commonShared.length,
-        reviewedBindings: ['engine63-common-wait-owned-parameters'],
+        reviewedBindings: activeFes
+          ? [
+              'engine63-common-wait-owned-parameters',
+              'engine63-common-resetactive-null',
+              'engine63-common-lockactive-int32',
+            ]
+          : ['engine63-common-wait-owned-parameters'],
       },
     },
     startup: {
@@ -920,6 +927,7 @@ function deriveEngine63FamilyABI({
   screenMosaicOffset = -41,
   scriptNotifications = { 570: 423, 571: 426, 572: 425 },
   textCp932First = 430,
+  activeFes = false,
 }) {
   const shiftRule = (rule, { shiftBounds = false, delta = 0 }) => ({
     ...rule,
@@ -946,7 +954,13 @@ function deriveEngine63FamilyABI({
       ...engine63.fes,
       commonHeads: {
         ...engine63.fes.commonHeads,
-        reviewedBindings: ['engine63-common-wait-owned-parameters'],
+        reviewedBindings: activeFes
+          ? [
+              'engine63-common-wait-owned-parameters',
+              'engine63-common-resetactive-null',
+              'engine63-common-lockactive-int32',
+            ]
+          : ['engine63-common-wait-owned-parameters'],
       },
     },
     text: {
@@ -1147,6 +1161,7 @@ function deriveEngine67FamilyABI({
   aliasedMainSlots = null,
   reservedMainSlots = null,
   activeFes = false,
+  includeSoundConfigEx = false,
   sceneHistory = false,
   headerCGLists = false,
   modernHistoryRecords = false,
@@ -1262,6 +1277,16 @@ function deriveEngine67FamilyABI({
       ...engine67.fes,
       commonHeads: {
         ...engine67.fes.commonHeads,
+        ...(includeSoundConfigEx
+          ? (() => {
+              const shared = [
+                ...engine67.fes.commonHeads.shared,
+                'getsndconfex',
+                'setsndconfex',
+              ].sort();
+              return { shared, count: shared.length };
+            })()
+          : {}),
         reviewedBindings: activeFes
           ? [
               'engine67-common-wait-owned-parameters',
@@ -2269,6 +2294,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
             screenMosaicOffset,
             scriptNotifications,
             textCp932First,
+            activeFes: anchors.midEmote?.activeFes ?? false,
           })
         : deriveEngine67FamilyABI({
             engineVersion,
@@ -2334,6 +2360,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
               ...(anchors.midEmote?.history ? { 966: 977, 967: 978, 969: 980 } : {}),
             },
             activeFes: anchors.midEmote?.activeFes ?? false,
+            includeSoundConfigEx: Boolean(features.soundConfigEx),
             sceneHistory: Boolean(anchors.midEmote?.history || anchors.midEmote?.canonicalHistory),
             headerCGLists: anchors.midEmote?.headerCGLists ?? false,
             modernHistoryRecords: anchors.midEmote?.modernHistoryRecords ?? false,
@@ -2423,6 +2450,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
         },
         includeM2Plane,
         includeRedirectHeads,
+        activeFes: anchors.midEmote?.activeFes ?? false,
       });
     }
   }

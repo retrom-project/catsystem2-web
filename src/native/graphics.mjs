@@ -598,6 +598,12 @@ export class NativeGraphics {
       registrationWord: graph.registrationWord,
     };
   }
+  setPlaneViewport(taskID, rect) {
+    if (taskID == null) return;
+    const task = this.tasks.get(taskID >>> 0);
+    if (!task) return;
+    task.state.viewport = rect ? rect.slice(0, 4) : null;
+  }
   graphHandle(taskID) {
     const task = this.tasks.get(taskID >>> 0);
     return task?.graph ? (task.record.nativeID ?? taskID) >>> 0 : -1;
@@ -903,6 +909,7 @@ export class NativeGraphicTask {
       colorOverride: 0,
       coordMode: 0,
       vramType: 1,
+      viewport: null,
       after: null,
     };
     this.bindState(this.state);
@@ -2122,6 +2129,7 @@ export class NativeGraphicTask {
           blendMode: state.blendMode,
           context: this.graphics.d3dContext,
           drawType: 0,
+          ...(state.viewport ? { scissor: state.viewport } : {}),
         },
       );
       return;
@@ -2146,6 +2154,7 @@ export class NativeGraphicTask {
         blendMode: state.blendMode,
         context: this.graphics.d3dContext,
         drawType: 0,
+        ...(state.viewport ? { scissor: state.viewport } : {}),
       };
       const draws = typeof gpu.drawTexturePages === 'function' ? [] : null;
       const pageIndices = [],
@@ -2214,7 +2223,12 @@ export class NativeGraphicTask {
         (vertices, triangle) => this.graphics.effectVertices(inputGraph, vertices, triangle),
       ),
       WHITE,
-      { blendMode: state.blendMode, context: this.graphics.d3dContext, drawType: 0 },
+      {
+        blendMode: state.blendMode,
+        context: this.graphics.d3dContext,
+        drawType: 0,
+        ...(state.viewport ? { scissor: state.viewport } : {}),
+      },
     );
   }
   snapshot() {

@@ -15,6 +15,7 @@ import {
 import {
   nativeABI,
   nativeABIByVersion,
+  deriveRuntimeNativeABI,
   refineVerifiedNativeABI,
   runtimeNativeABIObservation,
   clearDynamicABIs,
@@ -239,6 +240,102 @@ test('early 2.6.1.x Family 4 executable derives shifted sound messages from PE a
   assert.equal(abi.sound.delegateFrom, 194);
   assert.equal(abi.messages.root.soundReset, 177);
   assert.equal(abi.text.resourceMessages.first.cp932, 393);
+});
+
+test('dynamic ABI derivation wires soundConfigEx, activeFes and expanded 192-byte sound query slots', async () => {
+  const sha = '11'.repeat(32);
+  const mid67 = deriveRuntimeNativeABI({
+    engineVersion: '2.6.1.70',
+    executableSha256: sha,
+    anchors: {
+      mainCount: 996,
+      blockSizes: [5628, 60, 28, 12],
+      systemVoiceRows: 48,
+      systemVoiceQueryWordIndex: -3204,
+      features: {
+        string8: false,
+        freeType: true,
+        m2Plane: true,
+        redirectHeads: true,
+        soundConfigEx: true,
+        viewport: false,
+      },
+      soundFirst: 177,
+      drawEnable: 276,
+      particleTaskMessageStart: 304,
+      controlFirst: 367,
+      scriptNotifications: { 570: 425, 571: 428, 572: 427 },
+      textCp932First: 432,
+      screenMosaicFirst: 469,
+      hasUtf8FromCP932At1063: false,
+      midEmote: {
+        driver: false,
+        mainSlots: [],
+        voiceSelector: false,
+        pathIndex: false,
+        soundQueries: false,
+        soundQuerySlots: Array.from({ length: 26 }, (_, i) => 938 + i),
+        history: false,
+        activeFes: true,
+      },
+    },
+  });
+  assert.ok(mid67);
+  assert.equal(mid67.fes.commonHeads.shared.includes('getsndconfex'), true);
+  assert.equal(mid67.fes.commonHeads.shared.includes('setsndconfex'), true);
+  assert.equal(
+    mid67.fes.commonHeads.reviewedBindings.includes('mid-common-lockactive-int32'),
+    true,
+  );
+  assert.equal(mid67.tables.main.entries[938].status, 'declared');
+  assert.equal(mid67.tables.main.entries[963].status, 'declared');
+
+  const legacy48 = deriveRuntimeNativeABI({
+    engineVersion: '2.6.1.48',
+    executableSha256: '22'.repeat(32),
+    anchors: {
+      mainCount: 934,
+      blockSizes: [5628, 56, 28, 12],
+      systemVoiceRows: 48,
+      systemVoiceQueryWordIndex: -3204,
+      features: {
+        string8: false,
+        freeType: false,
+        m2Plane: true,
+        redirectHeads: false,
+        soundConfigEx: false,
+        viewport: false,
+      },
+      soundFirst: 170,
+      drawEnable: 270,
+      particleTaskMessageStart: 298,
+      controlFirst: 357,
+      scriptNotifications: { 570: 416, 571: 419, 572: 418 },
+      textCp932First: 423,
+      screenMosaicFirst: 459,
+      hasUtf8FromCP932At1063: false,
+      midEmote: {
+        driver: false,
+        mainSlots: [],
+        voiceSelector: false,
+        pathIndex: false,
+        soundQueries: false,
+        history: false,
+        activeFes: true,
+      },
+    },
+  });
+  assert.ok(legacy48);
+  assert.equal(
+    legacy48.fes.commonHeads.reviewedBindings.includes('engine63-common-lockactive-int32'),
+    true,
+  );
+  assert.equal(
+    legacy48.fes.commonHeads.reviewedBindings.includes('engine63-common-resetactive-null'),
+    true,
+  );
+  assert.equal(legacy48.tables.main.entries[287].status, 'declared');
+  assert.equal(legacy48.tables.main.entries[288].status, 'declared');
 });
 
 test('startup.xml out-of-namespace <dir> entries keep archives mounted without path-escape throws', async () => {

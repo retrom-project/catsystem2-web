@@ -668,6 +668,8 @@ export interface RuntimeNativeAnchorFeatures {
   readonly freeType: boolean;
   readonly m2Plane: boolean;
   readonly redirectHeads: boolean;
+  readonly soundConfigEx?: boolean;
+  readonly viewport?: boolean;
 }
 
 export interface RuntimeNativeAnchors {

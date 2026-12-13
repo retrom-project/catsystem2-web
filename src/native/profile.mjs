@@ -579,6 +579,8 @@ export function extractRuntimeNativeAnchors(bytes) {
       freeType: hasAsciiMarker(bytes, 'FreeType'),
       m2Plane: hasAsciiMarker(bytes, 'M2PLANE'),
       redirectHeads: hasAsciiMarker(bytes, '_redirect'),
+      soundConfigEx: hasAsciiMarker(bytes, 'getsndconfex') && hasAsciiMarker(bytes, 'setsndconfex'),
+      viewport: hasAsciiMarker(bytes, 'VIEWPORT'),
     },
     soundFirst: singleImm(156),
     drawEnable: singleImm(262),

@@ -139,70 +139,131 @@ function expandedSoundQueries(reader) {
     )
       return [];
   }
-  const fields = [0xa0, 0xa4, 0xa8, 0x80, 0xac, 0xb0, 0xb4];
-  /** @type {Array<[string, number, string]>} */
-  const namespaces = [
-    ['Filename', 943, soundCode.filenameMatch],
-    ['Type', 950, soundCode.typeMatch],
-    ['Key', 957, soundCode.keyMatch],
+  const variants = [
+    {
+      fields: [0xa0, 0xa4, 0xa8, 0x80, 0xac, 0xb0, 0xb4],
+      deltas: [
+        ['expandedPartsBegin', 0x24],
+        ['expandedPartsEnd', 0x28],
+        ['expandedVolumeField', 0xd0],
+        ['expandedPlayField', 0xd4],
+        ['expandedSysplayField', 0xd8],
+        ['expandedMuteField', 0xe4],
+      ],
+      lookup: soundCode.lookup,
+      filenameMatch: soundCode.filenameMatch,
+      typeMatch: soundCode.typeMatch,
+      keyMatch: soundCode.keyMatch,
+    },
+    {
+      // Pre-2.6.1.74 expanded sound tree (192-byte nodes, without sameid at 0x9c -> -4 shift from 0x9c onward).
+      fields: [0x9c, 0xa0, 0xa4, 0x80, 0xa8, 0xac, 0xb0],
+      deltas: [
+        ['expandedPartsBegin', 0x24],
+        ['expandedPartsEnd', 0x28],
+        ['expandedVolumeField', 0xcc],
+        ['expandedPlayField', 0xd0],
+        ['expandedSysplayField', 0xd4],
+        ['expandedMuteField', 0xe0],
+      ],
+      lookup: soundCode.lookup
+        .replaceAll('b89d829753', 'b8abaaaa2a')
+        .replaceAll('c1fa06', 'c1fa05')
+        .replaceAll('81c7c4000000', '81c7c0000000'),
+      filenameMatch: soundCode.filenameMatch
+        .replaceAll('b89d829753', 'b8abaaaa2a')
+        .replaceAll('c1fa06', 'c1fa05')
+        .replaceAll('81c7c4000000', '81c7c0000000')
+        .replaceAll('8eb8000000', '8eb4000000')
+        .replaceAll('8ebc000000', '8eb8000000')
+        .replaceAll('86b8000000', '86b4000000'),
+      typeMatch: soundCode.typeMatch
+        .replaceAll('b89d829753', 'b8abaaaa2a')
+        .replaceAll('c1fa06', 'c1fa05')
+        .replaceAll('81c7c4000000', '81c7c0000000')
+        .replaceAll('8eb8000000', '8eb4000000')
+        .replaceAll('8ebc000000', '8eb8000000')
+        .replaceAll('86b8000000', '86b4000000'),
+      keyMatch: soundCode.keyMatch
+        .replaceAll('b89d829753', 'b8abaaaa2a')
+        .replaceAll('c1fa06', 'c1fa05')
+        .replaceAll('81c7c4000000', '81c7c0000000')
+        .replaceAll('8eb8000000', '8eb4000000')
+        .replaceAll('8ebc000000', '8eb8000000')
+        .replaceAll('86b8000000', '86b4000000'),
+    },
   ];
-  for (const [namespace, first, match] of namespaces) {
-    const lookup = `expanded${namespace}Lookup`,
-      matcher = `expanded${namespace}Match`;
-    for (const [index, member] of fields.entries()) {
-      const role = `expanded${namespace}${index}`,
-        word = new DataView(new ArrayBuffer(4));
-      word.setUint32(0, member, true);
-      const memberHex = [...new Uint8Array(word.buffer)]
-        .map((v) => v.toString(16).padStart(2, '0'))
-        .join('');
-      const value =
-        index === 6
-          ? `85c075058d7064eb0e8bb0${memberHex}33c083feff0f44f0`
-          : index === 5
-            ? `85c0750583ceffeb068bb0${memberHex}`
-            : `be${index === 1 || index === 2 ? '01000000' : '64000000'}85c074068bb0${memberHex}`;
-      const getter = code.filenameVolume
-        .replace('filenameLookup', lookup)
-        .replace('be6400000085c074068bb098000000', value);
+  const baseRoles = new Map(reader.roles);
+  for (const variant of variants) {
+    reader.roles = new Map(baseRoles);
+    /** @type {Array<[string, number, string]>} */
+    const namespaces = [
+      ['Filename', 943, variant.filenameMatch],
+      ['Type', 950, variant.typeMatch],
+      ['Key', 957, variant.keyMatch],
+    ];
+    let ok = true;
+    for (const [namespace, first, match] of namespaces) {
+      const lookup = `expanded${namespace}Lookup`,
+        matcher = `expanded${namespace}Match`;
+      for (const [index, member] of variant.fields.entries()) {
+        const role = `expanded${namespace}${index}`,
+          word = new DataView(new ArrayBuffer(4));
+        word.setUint32(0, member, true);
+        const memberHex = [...new Uint8Array(word.buffer)]
+          .map((v) => v.toString(16).padStart(2, '0'))
+          .join('');
+        const value =
+          index === 6
+            ? `85c075058d7064eb0e8bb0${memberHex}33c083feff0f44f0`
+            : index === 5
+              ? `85c0750583ceffeb068bb0${memberHex}`
+              : `be${index === 1 || index === 2 ? '01000000' : '64000000'}85c074068bb0${memberHex}`;
+        const getter = code.filenameVolume
+          .replace('filenameLookup', lookup)
+          .replace('be6400000085c074068bb098000000', value);
+        if (
+          !reader.match(
+            reader.inspection.slotOffset(Number(first) + index),
+            code.main943.replace('filenameVolume', role),
+          ) ||
+          !reader.callee(role, getter)
+        ) {
+          ok = false;
+          break;
+        }
+      }
       if (
-        !reader.match(
-          reader.inspection.slotOffset(Number(first) + index),
-          code.main943.replace('filenameVolume', role),
-        ) ||
-        !reader.callee(role, getter)
-      )
-        return [];
+        !ok ||
+        !reader.callee(lookup, variant.lookup.replaceAll('expandedRecordMatch', matcher)) ||
+        !reader.callee(matcher, String(match))
+      ) {
+        ok = false;
+        break;
+      }
     }
     if (
-      !reader.callee(lookup, soundCode.lookup.replaceAll('expandedRecordMatch', matcher)) ||
-      !reader.callee(matcher, String(match))
+      !ok ||
+      ![
+        'format',
+        'lowerSoundKey',
+        'soundCP932Pair',
+        'lowerSoundByte',
+        'keyStringCompare',
+        'keyBytesCompare',
+      ].every((role) => reader.callee(role, code[role]))
     )
-      return [];
+      continue;
+    const loaded = reader.roles.get('expandedLoadedField');
+    if (loaded === undefined || loaded < 4 || loaded > 0x100000 || loaded % 4) continue;
+    if (
+      variant.deltas.every(
+        ([role, delta]) => reader.roles.get(String(role)) === loaded + Number(delta),
+      )
+    )
+      return Array.from({ length: 26 }, (_, index) => 938 + index);
   }
-  if (
-    ![
-      'format',
-      'lowerSoundKey',
-      'soundCP932Pair',
-      'lowerSoundByte',
-      'keyStringCompare',
-      'keyBytesCompare',
-    ].every((role) => reader.callee(role, code[role]))
-  )
-    return [];
-  const loaded = reader.roles.get('expandedLoadedField');
-  if (loaded === undefined || loaded < 4 || loaded > 0x100000 || loaded % 4) return [];
-  for (const [role, delta] of [
-    ['expandedPartsBegin', 0x24],
-    ['expandedPartsEnd', 0x28],
-    ['expandedVolumeField', 0xd0],
-    ['expandedPlayField', 0xd4],
-    ['expandedSysplayField', 0xd8],
-    ['expandedMuteField', 0xe4],
-  ])
-    if (reader.roles.get(String(role)) !== loaded + Number(delta)) return [];
-  return Array.from({ length: 26 }, (_, index) => 938 + index);
+  return [];
 }
 
 /**
@@ -1151,11 +1212,8 @@ function reportCommand(base) {
 
 /** @param {ContractReader} reader */
 function activeFes(reader) {
-  for (const [name, pattern] of [
-    ['lockactive', code.lockActive],
-    ['resetactive', code.resetActive],
-  ]) {
-    let found = false;
+  /** @param {string} name @param {string} pattern */
+  const findHeadHandler = (name, pattern) => {
     for (
       let at = reader.bytes.indexOf(name.charCodeAt(0));
       at >= 0;
@@ -1165,37 +1223,82 @@ function activeFes(reader) {
         at + 36 <= reader.bytes.length &&
         reader.string(name, at) &&
         reader.match(reader.inspection.rawFromVA(reader.view.getUint32(at + 32, true)), pattern)
-      ) {
-        found = true;
-        break;
-      }
+      )
+        return true;
     }
-    if (!found) return false;
-  }
-  if (
-    !reader.callee('appendActiveRecord', code.appendActiveRecord) ||
-    !reader.callee('growActiveQueue', code.growActiveQueue)
-  )
     return false;
+  };
   const tick = reader.virtualMethod('.?AVkcTaskFEScript@@', 2);
+  if (tick < 0) return false;
+  const initialRoles = new Map(reader.roles);
+
+  // Path 1: Mid-era MSVC (2.6.1.67..71) frame-pointer handlers + deque active queue.
   if (
-    tick < 0 ||
-    reader.find(code.activeRecordDispatch, tick, tick + 5120) < 0 ||
-    !reader.callee('popActiveRecord', code.popActiveRecord)
-  )
-    return false;
-  const cases = reader.inspection.rawFromVA(reader.roles.get('activeCases') ?? 0);
-  if (cases < 0 || cases + 23 * 4 > reader.bytes.length) return false;
-  return (
-    reader.match(
-      reader.inspection.rawFromVA(reader.view.getUint32(cases + 11 * 4, true)),
-      code.activeRecordReset,
-    ) &&
-    reader.match(
-      reader.inspection.rawFromVA(reader.view.getUint32(cases + 22 * 4, true)),
-      code.activeRecordLock,
-    )
-  );
+    findHeadHandler('lockactive', code.lockActive) &&
+    findHeadHandler('resetactive', code.resetActive) &&
+    reader.callee('appendActiveRecord', code.appendActiveRecord) &&
+    reader.callee('growActiveQueue', code.growActiveQueue)
+  ) {
+    const baseRoles = new Map(reader.roles);
+    const midVariants = [
+      { rec: 'c008', lock: 'c408', reset: 'd008' },
+      { rec: 'c408', lock: 'c808', reset: 'd408' },
+    ];
+    for (const { rec, lock, reset } of midVariants) {
+      reader.roles = new Map(baseRoles);
+      const dispatch = code.activeRecordDispatch.replaceAll('c008', rec);
+      if (
+        reader.find(dispatch, tick, tick + 5120) < 0 ||
+        !reader.callee('popActiveRecord', code.popActiveRecord)
+      )
+        continue;
+      const cases = reader.inspection.rawFromVA(reader.roles.get('activeCases') ?? 0);
+      if (cases < 0 || cases + 23 * 4 > reader.bytes.length) continue;
+      const resetAt = reader.inspection.rawFromVA(reader.view.getUint32(cases + 11 * 4, true)),
+        lockAt = reader.inspection.rawFromVA(reader.view.getUint32(cases + 22 * 4, true));
+      const lockOk = reader.match(lockAt, code.activeRecordLock.replace('c408', lock));
+      const resetOk = [
+        ['6a59', '688d000000'],
+        ['6a5b', '688f000000'],
+      ].some(([planeMsg, clearMsg]) =>
+        reader.match(
+          resetAt,
+          code.activeRecordReset
+            .replace('d008', reset)
+            .replaceAll('6a59', planeMsg)
+            .replace('688d000000', clearMsg),
+        ),
+      );
+      if (lockOk && resetOk) return true;
+    }
+  }
+
+  // Path 2: Legacy engine63 family (2.6.1.48..62) FPO handlers + tick switch (11=resetactive, 22=lockactive).
+  reader.roles = new Map(initialRoles);
+  const legacyLockActive =
+    '81ec18040000a1 @d(_) 33c489842414040000538b9c242c040000568bb42424040000578d44240c6a145033ffe8 @c(_) 83c4088d4c2420518b0e6a0153e8 @c(_) 85c0740f8b4e248d54242052e8 @c(_) 8bf88b8ebc0500008d44240c50c744241016000000897c2414c744241800000000c744241c00000000c744242000000000e8 @c(appendActiveRecordLegacy) 8b8c24200400005f5e5b33ccb8fdffffffe8 @c(_) 81c418040000c21400';
+  const legacyResetActive =
+    '83ec148b4c24188b89bc05000033c08944240489442408894424108d042450c74424040b000000c744241024000000e8 @c(appendActiveRecordLegacy) 33c083c414c21400';
+  const legacyAppend =
+    '568bf18b461c4039461477076a01e8 @c(_) 8b4614578b7e18037e1c3bc777022bf88b4e10833cb90075106a14e8 @c(_) 8b561083c4048904ba8b46108b04b85f85c074208b4c24088b1189108b51048950048b51088950088b510c89500c8b4910894810ff461c5ec20400';
+  const legacyDispatch = '8b8424dc08000083f8280f87 @c(_) ff2485 @d(activeCases)';
+  if (
+    findHeadHandler('lockactive', legacyLockActive) &&
+    findHeadHandler('resetactive', legacyResetActive) &&
+    reader.callee('appendActiveRecordLegacy', legacyAppend) &&
+    reader.find(legacyDispatch, tick, tick + 5120) >= 0
+  ) {
+    const cases = reader.inspection.rawFromVA(reader.roles.get('activeCases') ?? 0);
+    if (cases >= 0 && cases + 23 * 4 <= reader.bytes.length) {
+      const resetAt = reader.inspection.rawFromVA(reader.view.getUint32(cases + 11 * 4, true)),
+        lockAt = reader.inspection.rawFromVA(reader.view.getUint32(cases + 22 * 4, true)),
+        legacyResetHead =
+          '8b9c24ec0800008bcee8 @c(_) 80bee0010000008dbee0010000743b8b96a00100008b068d4c2420518b4e046a016a006a006a57528b5010518bceffd2',
+        legacyLock = '8b8c24e0080000898e9c030000e9 @c(_)';
+      if (reader.match(resetAt, legacyResetHead) && reader.match(lockAt, legacyLock)) return true;
+    }
+  }
+  return false;
 }
 
 /** @param {Uint8Array} bytes @param {NativePEInspection} inspection */

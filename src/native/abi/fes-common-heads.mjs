@@ -422,6 +422,17 @@ const reviewRegistrations = freeze([
     ],
   },
   {
+    shared: freeze([...engine67.fes.commonHeads.shared, 'getsndconfex', 'setsndconfex'].sort()),
+    additions: engine67.fes.commonHeads.additions,
+    reviews: [
+      engine67WaitReview,
+      engine67ResetReview,
+      engine67LockReview,
+      midResetReview,
+      midLockReview,
+    ],
+  },
+  {
     shared: sharedNames,
     additions: sdkAdditions,
     reviews: [sdkResetReview, sdkLockReview, sdkWaitReview],

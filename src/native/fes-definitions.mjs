@@ -63,6 +63,7 @@ const decoder = new TextDecoder('shift_jis'),
     ['DIV', 63],
     ['EXPOS', 64],
     ['PATHMODE', 65],
+    ['VIEWPORT', 66],
   ]),
   fieldNames = new Map(
     [...columns].filter(([name]) => name !== 'ID').map(([name, code]) => [code, name]),
@@ -83,8 +84,8 @@ function diagnostic(report, message) {
 export function compileFESDefinitionColumns(source, { expandToken, report } = {}) {
   const result = [];
   for (const token of source) {
-    if (result.length === 66) {
-      diagnostic(report, 'FES definition has more than66 columns');
+    if (result.length === 67) {
+      diagnostic(report, 'FES definition has more than67 columns');
       break;
     }
     const name = string(expand(token, expandToken)),
@@ -189,7 +190,9 @@ export function readFESDefinitionRecord(
       fields.set(field, field === 'DEFAULT' ? fesByteView(source) : string(source));
       if (field === 'FILE') record.fileBytes = new Uint8Array(source);
     } else if (
-      ['PL', 'PARENT', 'KEY_U', 'KEY_D', 'KEY_L', 'KEY_R', 'POS2', 'SIZE2'].includes(field)
+      ['PL', 'PARENT', 'KEY_U', 'KEY_D', 'KEY_L', 'KEY_R', 'POS2', 'SIZE2', 'VIEWPORT'].includes(
+        field,
+      )
     ) {
       let value = reference(source);
       if (field.startsWith('KEY_') && value.name === '0')
@@ -447,6 +450,41 @@ export class FESDefinitionModel {
       }
       if (has('TYPE')) object.planeType = get('TYPE') === 2 ? 2 : 1;
       if (has('EXPOS')) object.planeProperty = get('EXPOS') | 0;
+      if (has('VIEWPORT')) {
+        object.viewportReference = structuredClone(get('VIEWPORT'));
+        markFESObjectDirty(instance, object);
+      }
+      return;
+    }
+    if (type === 40) {
+      if (has('POS') && (get('POS')[0] !== undefined || get('POS')[1] !== undefined)) {
+        const value = get('POS');
+        vector(
+          instance,
+          object,
+          ['x', 'y'],
+          [
+            value[0] === undefined ? object.x : Math.fround(value[0]),
+            value[1] === undefined ? object.y : Math.fround(value[1]),
+          ],
+        );
+      }
+      if (has('SIZE')) {
+        const value = get('SIZE');
+        const width = value[0] | 0,
+          height = (value[1] ?? 0) | 0;
+        if (object.width !== width || object.height !== height) {
+          object.width = width;
+          object.height = height;
+          markFESObjectDirty(instance, object);
+        }
+      }
+      if (has('POS2'))
+        resource(instance, object, 'positionReference', get('POS2'), 'positionPending');
+      if (has('SIZE2')) {
+        resource(instance, object, 'sizeReference', get('SIZE2'), 'sizePending');
+        markFESObjectDirty(instance, object);
+      }
       return;
     }
     if (type >= 13 && type <= 15) {

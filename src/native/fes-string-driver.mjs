@@ -724,6 +724,10 @@ export class FESStringDriver {
       markFESObjectDirty(instance, object);
     }
     if (isNVType(object.nativeType) && has('DIV')) this.setDivision(object, get('DIV'));
+    if (has('VIEWPORT')) {
+      object.viewportReference = structuredClone(get('VIEWPORT'));
+      markFESObjectDirty(instance, object);
+    }
     return true;
   }
   configurationChanged(object) {
@@ -1062,6 +1066,10 @@ export class FESStringDriver {
     const sleeping = !!instance.player.nativeInput?.state.sleeping;
     await send(47, null, 0, Number(object.disp && !sleeping));
     object.textSleepMask = sleeping;
+    if (object.viewportReference && this.world.planesFES?.resolveViewportRect) {
+      const viewportRect = await this.world.planesFES.resolveViewportRect(instance, object);
+      this.world.graphics.setPlaneViewport?.(object.nativeTaskID, viewportRect);
+    }
     if (object.resourcePending) {
       object.resourcePending = false;
       await send(86);

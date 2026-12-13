@@ -1174,7 +1174,7 @@ export class FESCoordinator {
       await this.effects.model.allocate(effect);
       entry.effectTaskID = effect.taskId;
       entry.effectOwnedBitmaps = effect.ownedBitmaps.slice();
-    } else if (![3, 4, 9, 10, 24, 25, 29, 33, 36, 37, 38, 39].includes(type))
+    } else if (![3, 4, 9, 10, 24, 25, 29, 33, 36, 37, 38, 39, 40].includes(type))
       throw new Error('Unimplemented FES resource allocator raw' + type);
     for (const id of [
       entry.cleanupTaskID,
@@ -1231,6 +1231,7 @@ export class FESCoordinator {
     else if (this.logs.supports(object)) await this.logs.update(instance, object, options);
     else if (this.particles.supports(object))
       await this.particles.update(instance, object, options);
+    else if (type === 40) await this.planes.updateViewport(instance, object);
     else if (effectTypes.has(type)) await this.effects.update(object, options);
     else if (![0, 34, 35].includes(type))
       throw new Error('Unimplemented FES resource driver raw' + type);

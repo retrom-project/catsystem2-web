@@ -41,6 +41,7 @@ export const FES_OBJECT_TYPES = Object.freeze({
   STRING8: 37,
   LOGSTRING8: 38,
   NVSTRING8: 39,
+  VIEWPORT: 40,
 });
 
 // Factory indexes 33..35 intentionally differ from runtime object type codes.
