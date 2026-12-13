@@ -16,7 +16,7 @@ import { exprode } from './exprode.mjs';
 import { prism } from './prism.mjs';
 import { rubble } from './rubble.mjs';
 import { star } from './star.mjs';
-import { dust } from './dust.mjs';
+import { dust, dust_wander } from './dust.mjs';
 import { matrix_rain, matrix_snow } from './matrix-precipitation.mjs';
 import { spark, spark_ex } from './spark.mjs';
 import { modify } from './modify.mjs';
@@ -86,7 +86,7 @@ const definitions = {
   paper,
   sakura,
   fall_spark,
-  dust,
+  dust: { ...dust, variants: { 'dust-wander': dust_wander } },
   star,
   rubble,
   ice,
@@ -95,10 +95,10 @@ const definitions = {
   photon,
   a_photon: photon,
   exprode,
-  prism,
+  prism: { ...prism, variants: { 'wc-prism': wc_prism } },
   matrix_rain,
   matrix_snow,
-  spark,
+  spark: { ...spark, variants: { spark2 } },
   spark_ex,
   modify,
   hanabi,
@@ -147,7 +147,7 @@ const definitions = {
   blur,
   dash,
   em_sweat,
-  steam,
+  steam: { ...steam, variants: { 'wc-steam': wc_steam } },
   em_angry,
   em_double: { ...em_double, variants: { 'em-double-2.1': em_double_21 } },
   em_question,

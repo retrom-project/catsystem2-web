@@ -115,6 +115,12 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     version: 0x20001,
     sha256: 'a52b9e01131618b990865f9b9ef9ca20b871435bfbe4b7aed774c4385748cf95',
   },
+  {
+    name: 'prism',
+    version: 131074,
+    sha256: '8b8bbe1635eb4993cbe24c280586a187fd50946b5a3c5be8e7d4abd9482ef1a4',
+    variant: 'wc-prism',
+  },
 
   {
     name: 'star',
@@ -137,6 +143,12 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     sha256: '4b7bd73d6135eb161f858e9c7e8261c64542aaab8321ba013bd0355ba8706c5a',
   },
   {
+    name: 'spark',
+    version: 0x20001,
+    sha256: '76f5294c4ad8e3c35c4954496cd9a695216381f341edefa20977fda5c4129120',
+    variant: 'spark2',
+  },
+  {
     name: 'spark_ex',
     version: 131073,
     sha256: 'bfe589c4957394b262cf5f5fc0a7a6f371848817e61a2158a602cb2db520d1a7',
@@ -145,6 +157,12 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     name: 'dust',
     version: 131073,
     sha256: '8e0528946bc29332879a636eb169b07370e08e1739ba1f60bb6a3543e0e6bec9',
+  },
+  {
+    name: 'dust',
+    version: 131073,
+    sha256: '431411cb40d0c49f61b900de7f9005be9e625b03b4afa22313d28f1db512bc28',
+    variant: 'dust-wander',
   },
   {
     name: 'fall_spark',
@@ -376,6 +394,12 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     name: 'steam',
     version: 131073,
     sha256: '940362f102707ae6098ea8517d1f7940e6499dbf62e9369050100b5158e989bd',
+  },
+  {
+    name: 'steam',
+    version: 131074,
+    sha256: '5265655bec679ebf7e6537b93e44ff52d3aa7f3a147e80318fb036c21862a334',
+    variant: 'wc-steam',
   },
   {
     name: 'wc_roundy',
