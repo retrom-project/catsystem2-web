@@ -1167,6 +1167,8 @@ function deriveEngine67FamilyABI({
   modernHistoryRecords = false,
   sceneCheckpoints = false,
   soundFilenameIdentities = false,
+  screenEffectExtra = false,
+  planeEffect = false,
 } = {}) {
   const shiftRule = (rule, { shiftBounds = false, delta = 0 }) => ({
     ...rule,
@@ -1229,6 +1231,22 @@ function deriveEngine67FamilyABI({
     configuration,
     unreviewed,
     ...(headerCGLists ? { gallery: { ...engine67.gallery, listVariantWidth: [64, 256] } } : {}),
+    ...(screenEffectExtra
+      ? {
+          graphics: {
+            ...engine67.graphics,
+            screenEffectFloatArguments: {
+              ...engine67.graphics.screenEffectFloatArguments,
+              967: [2, 3, 4, 5, 6],
+              968: [],
+              969: [],
+              970: [],
+              971: [4, 5, 6, 8, 9],
+              972: [],
+            },
+          },
+        }
+      : {}),
     ...(sceneHistory || modernHistoryRecords
       ? {
           scene: {
@@ -1367,6 +1385,7 @@ function deriveEngine67FamilyABI({
           unmapped: 'reject',
           raw: [
             { min: 377, max: 388, offset: screenPrimaryOffset },
+            ...(screenEffectExtra ? [{ min: 390, max: 395, offset: screenPrimaryOffset }] : []),
             { min: 516, max: 523, offset: screenMosaicOffset },
           ],
           canonical: [
@@ -1375,6 +1394,15 @@ function deriveEngine67FamilyABI({
               max: 388 + screenPrimaryOffset,
               offset: -screenPrimaryOffset,
             },
+            ...(screenEffectExtra
+              ? [
+                  {
+                    min: 390 + screenPrimaryOffset,
+                    max: 395 + screenPrimaryOffset,
+                    offset: -screenPrimaryOffset,
+                  },
+                ]
+              : []),
             {
               min: 516 + screenMosaicOffset,
               max: 523 + screenMosaicOffset,
@@ -1382,6 +1410,21 @@ function deriveEngine67FamilyABI({
             },
           ],
         },
+        ...(planeEffect
+          ? {
+              planeMovie: {
+                unmapped: 'reject',
+                raw: [
+                  { min: 43, max: 44, offset: -2 },
+                  { min: 87, max: 88, offset: -2 },
+                ],
+                canonical: [
+                  { min: 41, max: 42, offset: 2 },
+                  { min: 85, max: 86, offset: 2 },
+                ],
+              },
+            }
+          : {}),
         area: {
           unmapped: 'reject',
           raw: baseChannels.area.raw.map((rule) => ({ ...rule, offset: areaOffset })),
@@ -1472,6 +1515,7 @@ function deriveEngine23FamilyABI({
   scriptNotifications,
   textCp932First,
   legacy23DisplayLogLimitSlot = null,
+  earlyTextTaskKind47 = false,
 }) {
   const baseChannels = engine23.messages.channels;
   const areaDelta = areaOffset + 26;
@@ -1576,9 +1620,14 @@ function deriveEngine23FamilyABI({
     },
     text: {
       ...engine23.text,
+      ...(earlyTextTaskKind47 ? { cp932TaskKind: 47, remainingTaskKinds: [47] } : {}),
       resourceMessages: {
         ...engine23.text.resourceMessages,
-        first: { ...engine23.text.resourceMessages.first, cp932: textCp932First },
+        first: {
+          ...engine23.text.resourceMessages.first,
+          cp932: textCp932First,
+          ...(earlyTextTaskKind47 ? { nv: null } : {}),
+        },
       },
     },
     particle: {
@@ -2344,30 +2393,14 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
             textCp932First,
             activeFes: anchors.midEmote?.activeFes ?? false,
           })
-        : deriveEngine67FamilyABI({
-            engineVersion,
-            profile,
-            executableSha256,
-            mainCount,
-            systemVoiceQueryWordIndex,
-            particleTaskMessageStart,
-            soundFirstMessage,
-            areaOffset,
-            controlOffset,
-            screenPrimaryOffset,
-            screenMosaicOffset,
-            scriptNotifications,
-            textCp932First,
-            controlKinds: [40, 41, 42],
-            ...(anchors.midEmote?.driver
-              ? {
-                  emoteDriver: 'native',
-                  requiredRenderer: true,
-                  emoteFes: true,
-                  applicationServices: ['startup-sound', 'textures', 'title', 'm2', 'root-script'],
-                }
-              : {}),
-            emoteMainSlots: [
+        : (() => {
+            const screenEffectExtra =
+              anchors.midEmote?.screenEffectExtraBase === 390 + screenPrimaryOffset;
+            const scenePathSlots = (
+              anchors.midEmote?.canonicalScenePathSlots ??
+              (anchors.midEmote?.canonicalScenePaths ? [979, 981, 982, 993] : [])
+            ).filter((id) => id < mainCount);
+            const emoteMainSlots = [
               ...new Set([
                 ...(anchors.midEmote?.driver ? [906, 907, 908, 909, 921, 925] : []),
                 ...(anchors.midEmote?.driver
@@ -2375,22 +2408,27 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
                   : []),
                 ...(anchors.midEmote?.soundQueries ? [938, 939, 942, 943, 944, 946] : []),
               ]),
-            ].sort((a, b) => a - b),
-            ...(anchors.midEmote?.driver && anchors.midEmote.soundLevels
-              ? { m2LevelArrayMessage: 209 }
-              : {}),
-            aliasedMainSlots: {
+            ].sort((a, b) => a - b);
+            const aliasedMainSlots = {
               ...(anchors.midEmote?.soundQueries ? { 949: 950, 953: 954, 954: 956 } : {}),
               ...Object.fromEntries(
                 (anchors.midEmote?.soundQuerySlots ?? []).map((id) => [id, id]),
               ),
+              ...Object.fromEntries(
+                (anchors.midEmote?.soundEffectiveVolumeSlots ?? [])
+                  .filter((id) => id < mainCount)
+                  .map((id) => [id, id]),
+              ),
+              ...(screenEffectExtra
+                ? { 967: 967, 968: 968, 969: 969, 970: 970, 971: 971, 972: 972 }
+                : {}),
               ...(anchors.midEmote?.scriptReplacements ? { 1002: 1002 } : {}),
               ...(anchors.midEmote?.soundFilenameIdentities ? { 1000: 1000, 1001: 1001 } : {}),
               ...(anchors.midEmote?.sceneCheckpoints ? { 991: 991, 992: 992, 994: 994 } : {}),
               ...(anchors.midEmote?.canonicalHistory ? { 977: 977, 978: 978, 980: 980 } : {}),
-              ...(anchors.midEmote?.canonicalScenePaths
-                ? { 979: 979, 981: 981, 982: 982, 993: 993 }
-                : {}),
+              ...Object.fromEntries(scenePathSlots.map((id) => [id, id])),
+              ...(anchors.midEmote?.planeEffect ? { 988: 988, 989: 989 } : {}),
+              ...(anchors.midEmote?.globalFileRemoveFile ? { 990: 990 } : {}),
               ...(anchors.midEmote?.soundQueries && anchors.midEmote.soundKeyQueries?.includes(955)
                 ? { 955: 957 }
                 : {}),
@@ -2406,15 +2444,62 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
                 : {}),
               ...(anchors.midEmote?.pathIndex ? { 971: 982 } : {}),
               ...(anchors.midEmote?.history ? { 966: 977, 967: 978, 969: 980 } : {}),
-            },
-            activeFes: anchors.midEmote?.activeFes ?? false,
-            includeSoundConfigEx: Boolean(features.soundConfigEx),
-            sceneHistory: Boolean(anchors.midEmote?.history || anchors.midEmote?.canonicalHistory),
-            headerCGLists: anchors.midEmote?.headerCGLists ?? false,
-            modernHistoryRecords: anchors.midEmote?.modernHistoryRecords ?? false,
-            sceneCheckpoints: anchors.midEmote?.sceneCheckpoints ?? false,
-            soundFilenameIdentities: anchors.midEmote?.soundFilenameIdentities ?? false,
-          });
+            };
+            const claimed = new Set([
+              ...emoteMainSlots,
+              ...Object.keys(aliasedMainSlots).map(Number),
+            ]);
+            const reservedMainSlots = (anchors.midEmote?.reservedMainSlots ?? [])
+              .filter((id) => id < mainCount && !claimed.has(id))
+              .sort((a, b) => a - b);
+            return deriveEngine67FamilyABI({
+              engineVersion,
+              profile,
+              executableSha256,
+              mainCount,
+              systemVoiceQueryWordIndex,
+              particleTaskMessageStart,
+              soundFirstMessage,
+              areaOffset,
+              controlOffset,
+              screenPrimaryOffset,
+              screenMosaicOffset,
+              scriptNotifications,
+              textCp932First,
+              controlKinds: [40, 41, 42],
+              ...(anchors.midEmote?.driver
+                ? {
+                    emoteDriver: 'native',
+                    requiredRenderer: true,
+                    emoteFes: true,
+                    applicationServices: [
+                      'startup-sound',
+                      'textures',
+                      'title',
+                      'm2',
+                      'root-script',
+                    ],
+                  }
+                : {}),
+              emoteMainSlots,
+              ...(anchors.midEmote?.driver && anchors.midEmote.soundLevels
+                ? { m2LevelArrayMessage: 209 }
+                : {}),
+              aliasedMainSlots,
+              ...(reservedMainSlots.length ? { reservedMainSlots } : {}),
+              activeFes: anchors.midEmote?.activeFes ?? false,
+              includeSoundConfigEx: Boolean(features.soundConfigEx),
+              sceneHistory: Boolean(
+                anchors.midEmote?.history || anchors.midEmote?.canonicalHistory,
+              ),
+              headerCGLists: anchors.midEmote?.headerCGLists ?? false,
+              modernHistoryRecords: anchors.midEmote?.modernHistoryRecords ?? false,
+              sceneCheckpoints: anchors.midEmote?.sceneCheckpoints ?? false,
+              soundFilenameIdentities: anchors.midEmote?.soundFilenameIdentities ?? false,
+              screenEffectExtra,
+              planeEffect: anchors.midEmote?.planeEffect ?? false,
+            });
+          })();
   }
   // Family 4: Legacy 56-byte (2.6.1.23..62)
   else if (
@@ -2458,6 +2543,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
         scriptNotifications,
         textCp932First,
         legacy23DisplayLogLimitSlot: anchors.legacy23DisplayLogLimitSlot ?? null,
+        earlyTextTaskKind47: anchors.earlyTextTaskKind47 === true,
       });
     } else if (
       soundFirstMessage >= 167 &&

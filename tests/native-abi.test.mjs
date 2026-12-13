@@ -106,9 +106,10 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
     [869, 45, 44, 51],
   );
   assert.equal(base.main.entries.filter(({ status }) => status === 'recovered').length, 771);
+  assert.equal(base.main.entries.filter(({ status }) => status === 'declared').length, 7);
   assert.equal(base.main.entries.filter(({ status }) => status === 'reserved').length, 57);
   assert.equal(base.main.entries.filter(({ status }) => status === 'constant-zero').length, 17);
-  assert.equal(base.main.entries.filter(({ status }) => status === 'unknown').length, 24);
+  assert.equal(base.main.entries.filter(({ status }) => status === 'unknown').length, 17);
   assert.equal(base.main.entries.filter((entry) => entry.observedArgumentWords.length).length, 447);
   assert.deepEqual(base.main.entries[464].observedArgumentWords, []);
   assert.deepEqual(base.main.entries[543].observedArgumentWords, [3]);
@@ -350,7 +351,9 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
     assert.equal(signature.resultWritten, control === 1);
     assert.deepEqual(signature.controlCodes, [control]);
   }
-  for (const id of [287, 288, 688]) assert.equal(base.main.entries[id].status, 'unknown');
+  for (const id of [279, 280, 281, 282, 283, 287, 288])
+    assert.equal(base.main.entries[id].status, 'declared');
+  assert.equal(base.main.entries[688].status, 'unknown');
   const unknown = nativeABI('sdk-4.01-engine-2.6.1.74').tables.main.entries[688];
   assert.equal(unknown.name, null);
   assert.equal(unknown.signature.parameters, null);

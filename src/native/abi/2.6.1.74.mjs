@@ -320,7 +320,7 @@ export default {
     fontPreferenceLimit: null,
     extendedQueries: false,
   },
-  globalFile: { growthBytes: 65536 },
+  globalFile: { growthBytes: 65536, optionalTaskRecords: true },
   stringBank: { emptyGetResult: 1 },
   database: { nullExportPolicy: 'sentinel', rawHeapAllocationFailureReturnsZero: true },
   sound: {

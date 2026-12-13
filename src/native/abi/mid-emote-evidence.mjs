@@ -9,6 +9,11 @@ import {
   SCENE_CHECKPOINT_CODE as checkpointCode,
   SCENE_PATH_CODE as pathCode,
   SOUND_FILENAME_IDENTITY_CODE as identityCode,
+  SOUND_EFFECTIVE_VOLUME_CODE as effectiveSoundCode,
+  SCREEN_EFFECT_EXTRA_CODE as screenExtraCode,
+  PLANE_EFFECT_CODE as planeEffectCode,
+  GLOBAL_FILE_REMOVE_CODE as removeFileCode,
+  EARLY_TASK_FACTORY_CODE as earlyFactoryCode,
 } from './mid-emote-code.mjs';
 /** @typedef {import('../../../types/engine.d.ts').NativePEInspection} NativePEInspection */
 
@@ -80,8 +85,8 @@ export class ContractReader {
       this.bytes[at + text.length] === 0
     );
   }
-  /** @param {string} name @param {number} method */
-  virtualMethod(name, method) {
+  /** @param {string} name */
+  vtableRaw(name) {
     const word = (/** @type {number} */ at) => this.view.getUint32(at, true),
       references = (/** @type {number} */ value) => {
         const result = [];
@@ -104,11 +109,18 @@ export class ContractReader {
             )
           )
             continue;
-          return this.inspection.rawFromVA(word(vtable + method * 4));
+          return vtable;
         }
       }
     }
     return -1;
+  }
+  /** @param {string} name @param {number} method */
+  virtualMethod(name, method) {
+    const vtable = this.vtableRaw(name);
+    return vtable >= 0
+      ? this.inspection.rawFromVA(this.view.getUint32(vtable + method * 4, true))
+      : -1;
   }
 }
 
@@ -1141,33 +1153,196 @@ function canonicalHistory(reader) {
 }
 
 /**
+ * Effective volume getters (slots 964 and optional 995) share the proved
+ * expanded sound tree owner, parts vector, master fields and lowercasing.
+ * @param {ContractReader} reader
+ */
+function soundEffectiveVolumeSlots(reader) {
+  if (!expandedSoundQueries(reader).length) return [];
+  const baseRoles = new Map(reader.roles);
+  const callee192Mute = effectiveSoundCode.calleeMute
+    .replaceAll('b89d829753', 'b8abaaaa2a')
+    .replaceAll('c1fa06', 'c1fa05')
+    .replaceAll('81c7c4000000', '81c7c0000000');
+  const variants = [
+    {
+      callee: callee192Mute,
+      fn: effectiveSoundCode.filenameMatch192Mute,
+      cat: effectiveSoundCode.categoryMatch192Mute,
+      volHex: '9c000000',
+      voiceHex: 'a8000000',
+    },
+    {
+      callee: effectiveSoundCode.calleeNoMute192,
+      fn: effectiveSoundCode.filenameMatch192NoMute,
+      cat: effectiveSoundCode.categoryMatch192NoMute,
+      volHex: '9c000000',
+      voiceHex: null,
+    },
+    {
+      callee: effectiveSoundCode.calleeMute,
+      fn: effectiveSoundCode.filenameMatch196Mute,
+      cat: effectiveSoundCode.categoryMatch196Mute,
+      volHex: 'a0000000',
+      voiceHex: 'ac000000',
+    },
+  ];
+  for (const variant of variants) {
+    reader.roles = new Map(baseRoles);
+    if (
+      !reader.match(reader.inspection.slotOffset(964), effectiveSoundCode.wrapper) ||
+      !reader.callee('effectiveCallee', variant.callee) ||
+      !reader.callee('effFilenameMatch', variant.fn)
+    )
+      continue;
+    const baseFnMatch = reader.roles.get('effFilenameMatch');
+    if (baseFnMatch === undefined) continue;
+    reader.roles.set('effBaseFilenameMatch', baseFnMatch);
+    if (!reader.callee('effCategoryMatch', variant.cat)) continue;
+    const slots = [964];
+    if (variant.voiceHex && 995 < reader.inspection.main.count) {
+      const voice = new ContractReader(reader.bytes, reader.inspection);
+      voice.roles = new Map(baseRoles);
+      voice.roles.set('effBaseFilenameMatch', baseFnMatch);
+      if (
+        voice.match(reader.inspection.slotOffset(995), effectiveSoundCode.wrapper) &&
+        voice.callee('effectiveCallee', variant.callee) &&
+        voice.callee('effFilenameMatch', variant.fn.replaceAll(variant.volHex, variant.voiceHex)) &&
+        voice.callee('effCategoryMatch', variant.cat.replaceAll(variant.volHex, variant.voiceHex))
+      )
+        slots.push(995);
+    }
+    return slots;
+  }
+  return [];
+}
+
+/**
+ * Extended screen-effect wrappers (slots 967..972) emit six consecutive raw
+ * screen messages. Returns the base raw message ID (slot 967) for drift checks.
+ * @param {ContractReader} reader
+ */
+function screenEffectExtraBase(reader) {
+  const slots = /** @type {const} */ ([967, 968, 969, 970, 971, 972]);
+  if (
+    !slots.every((slot) =>
+      reader.match(reader.inspection.slotOffset(slot), screenExtraCode[`main${slot}`]),
+    )
+  )
+    return null;
+  const base = reader.roles.get('screenMsg967');
+  if (base === undefined || base < 300 || base > 500) return null;
+  if (!slots.every((slot, index) => reader.roles.get(`screenMsg${slot}`) === base + index))
+    return null;
+  return base;
+}
+
+/**
+ * Plane movie and plane effect wrappers share the same formatter, category
+ * resolver and -2 planeMovie raw channel (41/42 load, 85/86 borrow).
+ * @param {ContractReader} reader
+ */
+function planeEffect(reader) {
+  const slots = /** @type {const} */ ([701, 702, 988, 989]);
+  if (
+    !slots.every((slot) =>
+      reader.match(reader.inspection.slotOffset(slot), planeEffectCode[`main${slot}`]),
+    ) ||
+    !reader.callee('format', code.format)
+  )
+    return false;
+  return (
+    reader.string('movie', reader.inspection.rawFromVA(reader.roles.get('planeMovieTag') ?? 0)) &&
+    reader.string('veff', reader.inspection.rawFromVA(reader.roles.get('planeEffectTag') ?? 0))
+  );
+}
+
+/**
+ * Slot 990 (globalFile.removeFile) constructs a temporary kcGlobalFile, formats
+ * the filename beneath task+0xc0 and invokes KERNEL32!DeleteFileA.
+ * @param {ContractReader} reader
+ */
+function globalFileRemoveFile(reader) {
+  if (
+    !reader.match(reader.inspection.slotOffset(990), removeFileCode.main990) ||
+    !reader.callee('format', code.format) ||
+    (!reader.callee('checkpointGlobalCreate', pathCode.globalCreate) &&
+      !reader.callee(
+        'checkpointGlobalCreate',
+        pathCode.globalCreate.replaceAll('00000800', '00000100'),
+      )) ||
+    !reader.callee('removeFileRun', removeFileCode.removeFileRun) ||
+    !reader.callee('removeFileDelete', removeFileCode.removeFileDelete) ||
+    !reader.callee('removeFileDtor', removeFileCode.removeFileDtor) ||
+    !reader.callee('checkpointAllocate', cglCode.allocate.replaceAll('cgl', 'checkpoint')) ||
+    !reader.callee('checkpointRelease', cglCode.release.replaceAll('cgl', 'checkpoint'))
+  )
+    return false;
+  const sep = reader.inspection.rawFromVA(reader.roles.get('removeFileSep') ?? 0);
+  if (sep < 0 || sep + 2 > reader.bytes.length) return false;
+  if (reader.bytes[sep] !== 0x5c || reader.bytes[sep + 1] !== 0) return false;
+  const hasImport = (/** @type {string} */ role, /** @type {string} */ symbol) =>
+    ['KERNEL32.dll', 'KERNEL32.DLL', 'kernel32.dll'].some((library) => {
+      const imported = platformImport(reader, library, symbol);
+      return imported !== null && imported === reader.roles.get(role);
+    });
+  return (
+    hasImport('checkpointHeapAlloc', 'HeapAlloc') &&
+    hasImport('checkpointHeapFree', 'HeapFree') &&
+    hasImport('removeFileDeleteFileA', 'DeleteFileA')
+  );
+}
+
+/**
+ * Optional plugin main slots (965, 966, 974, 975, 976) that share slot 0's exact
+ * no-op body (mov eax, 2; ret 0x10) when E-mote or JavaScript are not linked.
+ * @param {ContractReader} reader
+ */
+function reservedNoopMainSlots(reader) {
+  const noop = 'b802000000c21000';
+  if (!reader.match(reader.inspection.slotOffset(0), noop)) return [];
+  const slot0VA = reader.view.getUint32(reader.inspection.main.rawOffset, true);
+  const result = [];
+  for (const slot of [965, 966, 974, 975, 976]) {
+    if (slot >= reader.inspection.main.count) continue;
+    const va = reader.view.getUint32(reader.inspection.main.rawOffset + slot * 4, true);
+    if (va === slot0VA && reader.match(reader.inspection.slotOffset(slot), noop)) result.push(slot);
+  }
+  return result;
+}
+
+/**
  * Raw GlobalFile transfers, metadata copying and last-path reads agree on the
  * same 48-byte payload and 8-byte links. Copying a path clears its destination
  * first and copies names/positions without borrowing strings or extra buffers.
+ * Base slots [979, 981, 982] are proved independently when slot 993 is absent.
  * @param {ContractReader} reader
  */
-function canonicalScenePaths(reader) {
-  const slots = /** @type {const} */ ([979, 981, 982, 993]),
-    helpers = /** @type {const} */ ([
-      'copyExtra',
-      'copyPath',
-      'insertNode',
-      'allocateNode',
-      'globalFromRaw',
-      'globalCreate',
-    ]);
+function canonicalScenePathSlots(reader) {
+  const baseSlots = /** @type {const} */ ([979, 981, 982]),
+    baseHelpers = /** @type {const} */ (['copyExtra', 'globalFromRaw', 'globalCreate']);
   if (
-    !slots.every((slot) =>
+    !baseSlots.every((slot) =>
       reader.match(reader.inspection.slotOffset(slot), pathCode[`main${slot}`]),
     ) ||
-    !helpers.every((name) =>
+    !baseHelpers.every((name) =>
       reader.callee('checkpoint' + name[0].toUpperCase() + name.slice(1), pathCode[name]),
     ) ||
     !reader.callee('checkpointGetExtra', checkpointCode.getExtra) ||
-    !reader.callee('checkpointLastPath', checkpointCode.lastPath)
+    !reader.callee('checkpointLastPath', checkpointCode.lastPath) ||
+    !checkpointMemory(reader)
   )
-    return false;
-  return checkpointMemory(reader);
+    return [];
+  const slots = [979, 981, 982];
+  if (
+    993 < reader.inspection.main.count &&
+    reader.match(reader.inspection.slotOffset(993), pathCode.main993) &&
+    /** @type {const} */ (['copyPath', 'insertNode', 'allocateNode']).every((name) =>
+      reader.callee('checkpoint' + name[0].toUpperCase() + name.slice(1), pathCode[name]),
+    )
+  )
+    slots.push(993);
+  return slots;
 }
 
 /** @param {ContractReader} base */
@@ -1345,6 +1520,48 @@ export function nativeMidSoundLevelsEvidence(bytes, inspection) {
   }
 }
 
+/**
+ * Prove pre-2.6.1.23 task factory layout where kind 46 constructs kcTaskMesList
+ * and kind 47 constructs kcTaskStringPlane2 (without kcTaskStringPlaneNv).
+ * @param {Uint8Array} bytes
+ * @param {NativePEInspection} inspection
+ */
+export function nativeEarlyTextTaskKind47Evidence(bytes, inspection) {
+  try {
+    const reader = new ContractReader(bytes, inspection);
+    const mesListVtableRaw = reader.vtableRaw('.?AVkcTaskMesList@@'),
+      stringPlane2VtableRaw = reader.vtableRaw('.?AVkcTaskStringPlane2@@');
+    if (mesListVtableRaw < 0 || stringPlane2VtableRaw < 0) return false;
+    if (reader.find(earlyFactoryCode.factory47) < 0) return false;
+    const cases = inspection.rawFromVA(reader.roles.get('earlyFactoryCases') ?? 0);
+    if (cases < 0 || cases + 48 * 4 > bytes.length) return false;
+    const case46 = inspection.rawFromVA(reader.view.getUint32(cases + 46 * 4, true)),
+      case47 = inspection.rawFromVA(reader.view.getUint32(cases + 47 * 4, true));
+    if (
+      !reader.match(case46, earlyFactoryCode.case46MesList) ||
+      !reader.match(case47, earlyFactoryCode.case47StringPlane2)
+    )
+      return false;
+    const mesListCtor = inspection.rawFromVA(reader.roles.get('earlyMesListCtor') ?? 0),
+      stringPlane2Ctor = inspection.rawFromVA(reader.roles.get('earlyStringPlane2Ctor') ?? 0);
+    if (mesListCtor < 0 || stringPlane2Ctor < 0) return false;
+    const checkVtable = (
+      /** @type {number} */ ctorRaw,
+      /** @type {number} */ expectedVtableRaw,
+    ) => {
+      const check = new ContractReader(bytes, inspection);
+      check.roles.set('expectedVtable', inspection.vaFromRaw(expectedVtableRaw));
+      return check.find(earlyFactoryCode.vtableStore, ctorRaw, ctorRaw + 128) >= 0;
+    };
+    return (
+      checkVtable(mesListCtor, mesListVtableRaw) &&
+      checkVtable(stringPlane2Ctor, stringPlane2VtableRaw)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** @param {Uint8Array} bytes @param {NativePEInspection} inspection */
 export function nativeMidEmoteEvidence(bytes, inspection) {
   const make = () => new ContractReader(bytes, inspection),
@@ -1435,6 +1652,12 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
         ['appendScenePath', 'appendScenePathNode', 'allocateScenePathNode', 'scenePathIndex'].every(
           (role) => path.callee(role, code[role]),
         );
+    const effectiveVolumeSlots = soundEffectiveVolumeSlots(make()),
+      scenePathSlots = canonicalScenePathSlots(make()),
+      screenExtraBase = screenEffectExtraBase(make()),
+      hasPlaneEffect = planeEffect(make()),
+      hasRemoveFile = globalFileRemoveFile(make()),
+      reservedSlots = reservedNoopMainSlots(make());
     return {
       driver,
       soundLevels: hasSoundLevels,
@@ -1443,13 +1666,19 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
       pathIndex,
       soundQueries,
       ...(soundQuerySlots.length ? { soundQuerySlots } : {}),
+      ...(effectiveVolumeSlots.length ? { soundEffectiveVolumeSlots: effectiveVolumeSlots } : {}),
       ...(soundFilenameIdentities(make()) ? { soundFilenameIdentities: true } : {}),
       ...(headerCGLists(make()) ? { headerCGLists: true } : {}),
       ...(modernHistoryRecords(make()) ? { modernHistoryRecords: true } : {}),
       ...(scriptReplacements(make()) ? { scriptReplacements: true } : {}),
       ...(sceneCheckpoints(make()) ? { sceneCheckpoints: true } : {}),
       ...(canonicalHistory(make()) ? { canonicalHistory: true } : {}),
-      ...(canonicalScenePaths(make()) ? { canonicalScenePaths: true } : {}),
+      ...(scenePathSlots.length === 4 ? { canonicalScenePaths: true } : {}),
+      ...(scenePathSlots.length ? { canonicalScenePathSlots: scenePathSlots } : {}),
+      ...(screenExtraBase !== null ? { screenEffectExtraBase: screenExtraBase } : {}),
+      ...(hasPlaneEffect ? { planeEffect: true } : {}),
+      ...(hasRemoveFile ? { globalFileRemoveFile: true } : {}),
+      ...(reservedSlots.length ? { reservedMainSlots: reservedSlots } : {}),
       soundKeyQueries,
       history,
       activeFes: activeFes(make()),

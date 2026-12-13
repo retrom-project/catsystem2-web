@@ -16,6 +16,7 @@ import {
   nativeMidEmoteEvidence,
   nativeMidActiveFESEvidence,
   nativeMidSoundLevelsEvidence,
+  nativeEarlyTextTaskKind47Evidence,
 } from './abi/mid-emote-evidence.mjs';
 /** @typedef {import('../../types/abi.d.ts').NativeABI} NativeABI */
 /** @typedef {import('../../types/abi.d.ts').RuntimeNativeAnchors} RuntimeNativeAnchors */
@@ -627,6 +628,9 @@ export function extractRuntimeNativeAnchors(bytes) {
     textCp932First: singleImm(611),
     screenMosaicFirst: singleImm(690),
     legacy23DisplayLogLimitSlot: findLegacy23DisplayLogLimitSlot(bytes, slotOffset, main.count),
+    ...(main.count < 869 && nativeEarlyTextTaskKind47Evidence(bytes, inspected)
+      ? { earlyTextTaskKind47: true }
+      : {}),
     hasUtf8FromCP932At1063: main.count > 1063 && isUtf8FromCP932Stub(bytes, slotOffset(1063)),
     wrapperEvidence: nativeWrapperEvidence(bytes, inspected),
     midEmote: nativeMidEmoteEvidence(bytes, inspected),

@@ -497,8 +497,8 @@ export class NativeWorld {
     this.objects.register(32, (record) => this.debugDlgTask(record));
     this.objects.register(33, (record) => this.sceneListTask(record));
     this.objects.register(34, (record) => this.fes(record));
-    if (nativeABI(this.profile).text.cp932TaskKind !== 47)
-      this.objects.register(47, (record) => this.mesListTask(record));
+    const mesListKind = nativeABI(this.profile).text.cp932TaskKind === 47 ? 46 : 47;
+    this.objects.register(mesListKind, (record) => this.mesListTask(record));
     installNativeGraphics(this);
     if (nativeABI(this.profile).capabilities.effekseerTask)
       this.objects.register(61, (record, _objects, options) =>
