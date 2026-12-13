@@ -781,11 +781,38 @@ export class FESCoordinator {
   systemVoiceCommand(name, args) {
     return fesSystemVoiceCommand(this, name, args);
   }
-  writeString(index, bytes) {
+  stringBank() {
     const record = this.world.objects.objects.get(this.instance.runtimeID),
       handle = record?.context.stringBank;
-    if (!handle) throw new Error('FES string output requires its owning string bank');
-    this.world.runtime.handles.get(handle, 'string-bank').setBytes(index, bytes);
+    return handle ? this.world.runtime.handles.get(handle, 'string-bank') : null;
+  }
+  writeString(index, bytes) {
+    const bank = this.stringBank();
+    if (!bank) throw new Error('FES string output requires its owning string bank');
+    bank.setBytes(index, bytes);
+  }
+  clearStringRange(start, end) {
+    const bank = this.stringBank();
+    if (!bank) return;
+    const first = start | 0,
+      last = end | 0;
+    if (first > last) return;
+    if (last - first > bank.entries.size * 2) {
+      for (const key of [...bank.entries.keys()]) {
+        const signed = key | 0;
+        if (signed >= first && signed <= last) {
+          bank.entries.delete(key);
+          bank.displaySpans.delete(key);
+          bank.dirty = true;
+        }
+      }
+      return;
+    }
+    for (let index = first; index <= last; index++) {
+      const key = index >>> 0;
+      if (bank.entries.delete(key)) bank.dirty = true;
+      bank.displaySpans.delete(key);
+    }
   }
   beforeStep() {
     if (this.closed) return;

@@ -105,6 +105,9 @@ const KNOWN_FES_TOP_COMMANDS = new Set([
   'rfmos',
   'wbreak',
   'strvar',
+  'strvar_beta',
+  'clearstrvar',
+  'steam_achievementunlockcount',
   'setstbl',
   'getstbl',
   'strcmp',
@@ -1124,8 +1127,13 @@ export async function scanGame(targetPath, options = {}) {
               if (contractStatus === 'missing') {
                 addMapHit(missingContractCommands, head, fesName);
               } else if (!contractStatus) {
-                // Skip bare object invocations referencing macro/dynamic names with a known verb
-                if (verb && KNOWN_FES_OBJECT_VERBS.has(verb.toLowerCase())) continue;
+                // Skip bare object invocations referencing macro/dynamic/removed names with a known verb or #SUBCOMMAND
+                if (
+                  verb &&
+                  (KNOWN_FES_OBJECT_VERBS.has(verb.toLowerCase()) ||
+                    subcommands.has(verb.toLowerCase()))
+                )
+                  continue;
                 addMapHit(unknownFesCommands, head, fesName);
               }
             }

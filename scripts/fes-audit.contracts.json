@@ -2175,9 +2175,9 @@
       "names": ["Steam queries and achievement/screenshot commands"],
       "status": "partial",
       "source": "https://cs2.suki.jp/download",
-      "implementation": "src/fes",
-      "evidence": [],
-      "note": "Achievement and screenshot commands retain the original null-manager no-call branch and an explicit optional provider; no unlock result is fabricated. Steam query coverage and complete platform behavior remain partial.",
+      "implementation": "src/fes/instance.mjs; src/native/steam.mjs",
+      "evidence": ["tests/fes-contracts.test.mjs", "tests/p1-fes-commands.test.mjs"],
+      "note": "Achievement unlock, unlock-count query (steam_achievementunlockcount), stats reset, broadcast/enable queries and screenshot commands retain the original null-manager branch and an explicit optional provider; no unlock result is fabricated. Complete platform behavior remains partial.",
       "signatures": []
     },
     {
@@ -2190,6 +2190,17 @@
       "evidence": ["tests/fes-automoveex-default.test.mjs", "docs/native/native-fes-task.md"],
       "note": "Frozen74/76 default wrappers require raw numeric X/Y, optionally copy frames (default8), preserve signed-low16 OR packing and enqueue return0 in the existing FIFO. The dequeue-time autocur gate reaches owning Top Input125, the unique savedMouse writer and Input137 with copied words; actual138 viewport/tick behavior stays authoritative. Both registered profiles cover evaluate-once/missing operands, packed negative X, raw frame bits, no forced flush and the current gate. Ordinary automove XY/w4 and restoremove remain unchanged; unknown slots and unregistered ABIs stay disabled.",
       "signatures": []
+    },
+    {
+      "id": "fes-extension.clearstrvar",
+      "domain": "fes-extension",
+      "names": ["clearstrvar"],
+      "status": "implemented",
+      "source": "https://cs2.suki.jp/download",
+      "implementation": "src/fes/instance.mjs; src/native/fes-coordinator.mjs",
+      "evidence": ["tests/p1-fes-commands.test.mjs"],
+      "note": "Recovered from CatSystem2 2.6.1.90/2.6.1.92 common command table: evaluates start and optional end index (default start) and erases inclusive string-bank entries and display provenance when start <= end.",
+      "signatures": ["clearstrvar (start) [end]"]
     },
     {
       "id": "fes-extension.drag---dragimg---draghelp---btnsimulate",
@@ -2214,15 +2225,15 @@
       "signatures": []
     },
     {
-      "id": "fes-extension.namebtn",
+      "id": "fes-extension.steam_achievementunlockcount",
       "domain": "fes-extension",
-      "names": ["namebtn"],
-      "status": "missing",
+      "names": ["steam_achievementunlockcount"],
+      "status": "implemented",
       "source": "https://cs2.suki.jp/download",
-      "implementation": "src/fes",
-      "evidence": [],
-      "note": "Present in frozen SDK FES; not covered by current official command index. Native signature and behavior need recovery.",
-      "signatures": []
+      "implementation": "src/fes/instance.mjs; src/native/steam.mjs",
+      "evidence": ["tests/p1-fes-commands.test.mjs"],
+      "note": "Recovered from CatSystem2 2.6.1.92 common command table: evaluates target global index and writes the count of unlocked achievements in NativeSteam when enabled and stats are ready, or 0 when Steam is absent, disabled, or unready.",
+      "signatures": ["steam_achievementunlockcount (var)"]
     },
     {
       "id": "fes-extension.strvar-get",
@@ -2234,6 +2245,17 @@
       "evidence": ["tests/fes-contracts.test.mjs"],
       "note": "SDK 4.01 uses indexed string copying. Independent public fixture covers expression-based source/destination indices.",
       "signatures": []
+    },
+    {
+      "id": "fes-extension.strvar_beta",
+      "domain": "fes-extension",
+      "names": ["strvar_beta"],
+      "status": "implemented",
+      "source": "https://cs2.suki.jp/download",
+      "implementation": "src/fes/instance.mjs",
+      "evidence": ["tests/p1-fes-commands.test.mjs"],
+      "note": "Recovered from CatSystem2 2.6.1.90/2.6.1.92 common command table: supports 'strvar_beta get (dst) (src)' indexed string copy and verbatim raw-tail storage after the second ASCII space without tokenization, escape rewriting, or printf formatting.",
+      "signatures": ["strvar_beta (no) (raw text)", "strvar_beta get (dst) (src)"]
     },
     {
       "id": "fes-extension.sysvoiceex",
