@@ -375,11 +375,16 @@ export class FESStringDriver {
       case 'apend':
         if (args.length || context.rawTail?.length) {
           const input = this.input(instance, target, args, context);
-          s.sourceDisplaySpans.push(
-            ...(this.displayInputs.get(input) ?? []).map((span) => ({
-              ...span,
-              offset: s.source.length + span.offset,
-            })),
+          const nextLength = s.source.length + input.length;
+          s.sourceDisplaySpans = copyDisplayTextSpans(
+            [
+              ...s.sourceDisplaySpans,
+              ...(this.displayInputs.get(input) ?? []).map((span) => ({
+                ...span,
+                offset: s.source.length + span.offset,
+              })),
+            ],
+            nextLength,
           );
           s.source = join(s.source, input);
           s.remaining = -1;

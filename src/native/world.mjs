@@ -77,7 +77,12 @@ import { installNativeScreenCapture } from './screen-capture.mjs';
 import { installNativeBitmapMemory } from './bitmap-memory.mjs';
 import { installNativeImageCommands } from './image-commands.mjs';
 import { installNativeConfigurationQueries } from './configuration-query.mjs';
-import { nativeDataString } from './data-text.mjs';
+import {
+  cp932LiteralDisplaySpans,
+  detectFESTextEncoding,
+  nativeDataString,
+  sliceDisplayTextSpans,
+} from './data-text.mjs';
 import { installNativeScalarMath } from './scalar-math.mjs';
 import { installNativeInputCommands } from './input-commands.mjs';
 import {
@@ -955,6 +960,42 @@ export class NativeWorld {
   fesHost(record) {
     const world = this;
     const hasChild = (owner) => owner.childTaskID != null || owner.kcsTaskID != null;
+    let pendingRowDisplay = null;
+    let pendingRowClearScheduled = false;
+    const schedulePendingRowClear = () => {
+      if (pendingRowClearScheduled) return;
+      pendingRowClearScheduled = true;
+      queueMicrotask(() => {
+        pendingRowClearScheduled = false;
+        pendingRowDisplay = null;
+      });
+    };
+    const lastSubarrayIndex = (haystack, needle) => {
+      if (!needle.length || needle.length > haystack.length) return -1;
+      for (let i = haystack.length - needle.length; i >= 0; i--) {
+        let match = true;
+        for (let j = 0; j < needle.length; j++) {
+          if (haystack[i + j] !== needle[j]) {
+            match = false;
+            break;
+          }
+        }
+        if (match) return i;
+      }
+      return -1;
+    };
+    const fesLiteralSourceSpans = (bytes, instance) => {
+      if (world.narrowEncoding === 'cp932' || !instance) return [];
+      const runtime = instance.runtime;
+      const scriptEncoding =
+        typeof runtime?.scriptEncoding === 'function'
+          ? runtime.scriptEncoding()
+          : runtime?.scriptNarrowEncoding;
+      if (scriptEncoding !== 'cp932') return [];
+      if (runtime?.targetsUTF8TextObject?.(bytes)) return [];
+      if (detectFESTextEncoding(bytes, world.narrowEncoding) !== 'cp932') return [];
+      return cp932LiteralDisplaySpans(bytes);
+    };
     return Object.assign(Object.create(this.host), {
       steam: world.steam,
       async initializeSteam() {
@@ -974,11 +1015,21 @@ export class NativeWorld {
           bank ? bank.expandBytes(source) : source,
         );
       },
-      nativeFESDisplayStringBytes(bytes) {
+      nativeFESDisplayStringBytes(bytes, instance) {
         const bank = record.context?.stringBank
-          ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
-          : null;
-        return bank ? bank.expandDisplayBytes(bytes) : { bytes: bytes.slice(), spans: [] };
+            ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
+            : null,
+          sourceSpans = fesLiteralSourceSpans(bytes, instance),
+          expanded = bank
+            ? bank.expandDisplayBytes(bytes, sourceSpans)
+            : { bytes: bytes.slice(), spans: sourceSpans };
+        if (world.narrowEncoding !== 'cp932' && expanded.spans.length) {
+          pendingRowDisplay = { bytes: expanded.bytes, spans: expanded.spans };
+          schedulePendingRowClear();
+        } else {
+          pendingRowDisplay = null;
+        }
+        return expanded;
       },
       nativeFESDisplayArgumentBytes(token, sourceSpans = []) {
         const bank = record.context?.stringBank
@@ -1009,7 +1060,18 @@ export class NativeWorld {
           ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
           : null;
         if (!bank) return false;
-        bank.setBytes(index, bytes);
+        const value = bytes instanceof Uint8Array ? nativeDataString(bytes) : new Uint8Array();
+        let displaySpans = [];
+        if (world.narrowEncoding !== 'cp932' && pendingRowDisplay && value.length) {
+          const { bytes: rowBytes, spans: rowSpans } = pendingRowDisplay;
+          const matchAt = lastSubarrayIndex(rowBytes, value);
+          if (matchAt >= 0) {
+            displaySpans = sliceDisplayTextSpans(rowSpans, matchAt, matchAt + value.length);
+          } else if (detectFESTextEncoding(value, world.narrowEncoding) === 'cp932') {
+            displaySpans = cp932LiteralDisplaySpans(value);
+          }
+        }
+        bank.setBytes(index, bytes, displaySpans);
         return true;
       },
       copyStringBankBytes(target, source) {
@@ -1030,6 +1092,7 @@ export class NativeWorld {
         return world.window.action('fes-message-box', message);
       },
       inputText(defaultText, options = {}) {
+        pendingRowDisplay = null;
         if (typeof world.host.nativeWindowAction === 'function')
           return world.window.action('fes-input-text', {
             caption: options.caption ?? '',

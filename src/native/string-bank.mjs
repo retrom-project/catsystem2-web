@@ -67,7 +67,7 @@ function expandStringBytes(source, entries, displayEntries, sourceSpans = []) {
     retain(at++);
   }
   const bytes = Uint8Array.from(out);
-  return { bytes, spans };
+  return { bytes, spans: copyDisplayTextSpans(spans, bytes.length) };
 }
 
 export class NativeStringBank {

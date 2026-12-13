@@ -59,7 +59,7 @@ import { nativeABI, nativeFESCommonHead } from './abi/index.mjs';
 import { lookupFESCommonHead } from './abi/fes-common-heads.mjs';
 import { replaceFESToneTable, clearFESToneTable } from './fes-tone-table.mjs';
 import { readNativeResource } from './resource-file.mjs';
-import { nativeDataString } from './data-text.mjs';
+import { detectFESProgramEncoding, nativeDataString } from './data-text.mjs';
 import { FESPlatformFrontends } from './fes-platform-frontends.mjs';
 import { fesSystemVoiceCommand } from './fes-system-voice.mjs';
 
@@ -118,6 +118,8 @@ export class FESCoordinator {
       definitionTypes: nativeABI(world.profile).fes.definitionTypes,
       top: null,
       pendingRecords: [],
+      _scriptNarrowFallback: world.narrowEncoding,
+      scriptNarrowEncoding: detectFESProgramEncoding(instance.program, world.narrowEncoding),
     });
     this.platform = new FESPlatformFrontends(this);
     this.targets = new Map();
@@ -372,6 +374,54 @@ export class FESCoordinator {
   }
   effectiveDeclarationType(type) {
     return effectiveDeclarationType(this.world, type);
+  }
+  scriptEncoding() {
+    if (this._scriptNarrowFallback !== this.world.narrowEncoding) {
+      this._scriptNarrowFallback = this.world.narrowEncoding;
+      this.scriptNarrowEncoding = detectFESProgramEncoding(
+        this.instance.program,
+        this.world.narrowEncoding,
+      );
+    }
+    return this.scriptNarrowEncoding;
+  }
+  targetsUTF8TextObject(bytes) {
+    if (
+      this.world?.configuration?.fields?.application?.utfMode &&
+      nativeABI(this.world.profile).capabilities.utf8Text
+    )
+      return true;
+    const line = fesByteView(bytes);
+    let at = 0;
+    while (at < line.length && (line[at] === ' ' || line[at] === '\t')) at++;
+    if (line.startsWith('if', at) && (line[at + 2] === ' ' || line[at + 2] === '(')) {
+      const open = line.indexOf('(', at + 2);
+      if (open >= 0) {
+        let depth = 0,
+          i = open;
+        for (; i < line.length; i++) {
+          if (line[i] === '(') depth++;
+          else if (line[i] === ')' && --depth === 0) {
+            i++;
+            break;
+          }
+        }
+        while (i < line.length && (line[i] === ' ' || line[i] === '\t')) i++;
+        at = i;
+      }
+    }
+    let end = at;
+    while (end < line.length && line[end] !== ' ' && line[end] !== '\t' && line[end] !== '[') end++;
+    if (end <= at) return false;
+    let head = line.slice(at, end);
+    if (this.instance.macros?.has(head)) {
+      const expanded = fesByteView(this.instance.macros.get(head));
+      const cut = expanded.search(/[ \t[]/);
+      head = cut < 0 ? expanded : expanded.slice(0, cut);
+    }
+    if (!head) return false;
+    const object = this.collection.lookup(head, 0);
+    return Boolean(object && (object.nativeType === 37 || object.nativeType === 39));
   }
   createObjects(typeIndex, name, count) {
     const type = (this.definitionTypes ?? FES_OBJECT_DEFINITION_ORDER)[typeIndex];
