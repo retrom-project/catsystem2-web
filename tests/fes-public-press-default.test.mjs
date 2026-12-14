@@ -235,7 +235,7 @@ const source = ascii(
     'break',
     '#SyncFail.PUSH_L',
     '$2=++$2',
-    'fw_hash',
+    'dbgtime',
     'break',
     '#SyncFail.RELEASE_L',
     '$3=++$3',
@@ -245,7 +245,7 @@ const source = ascii(
     'break',
     '#ReleaseFail.RELEASE_L',
     '$5=++$5',
-    'fw_hash',
+    'dbgtime',
     'break',
     '#AsyncFail.PUSH_L',
     '$6=++$6',
@@ -526,7 +526,7 @@ for (const profile of startupProfiles) {
         () => fPlayer.press(),
         (error) => {
           assert.strictEqual(error, synchronousError);
-          assert.match(error.message, /FES native common handler is pending: fw_hash/);
+          assert.match(error.message, /FES native common handler is pending: dbgtime/);
           return true;
         },
       );
@@ -542,7 +542,7 @@ for (const profile of startupProfiles) {
         () => fPlayer.press(),
         (error) => {
           assert.strictEqual(error, synchronousError);
-          assert.match(error.message, /FES native common handler is pending: fw_hash/);
+          assert.match(error.message, /FES native common handler is pending: dbgtime/);
           return true;
         },
       );
@@ -964,8 +964,8 @@ const clickBlocks = {
   'CloseHit.FOCUS': ['clipboard (:close-hit)', '$26=++$26', 'break'],
   'CloseHit.PUSH_L': ['$27=++$27', 'break'],
   'CloseHit.RELEASE_L': ['$28=++$28', 'break'],
-  'BadU.UNFOCUS': ['$29=++$29', 'fw_hash', 'break'],
-  'BadF.FOCUS': ['$30=++$30', 'fw_hash', 'break'],
+  'BadU.UNFOCUS': ['$29=++$29', 'dbgtime', 'break'],
+  'BadF.FOCUS': ['$30=++$30', 'dbgtime', 'break'],
   'AsyncBadU.UNFOCUS': ['$31=++$31', '@ m2att', '$32=++$32', 'break'],
   'AsyncBadF.FOCUS': ['$33=++$33', '@ m2att', '$34=++$34', 'break'],
   'Decline.FOCUS': ['clipboard (:decline-click)', 'break'],
@@ -1401,7 +1401,7 @@ for (const profile of startupProfiles) {
           () => clickAt(root, get('Plain')),
           (error) => {
             assert.strictEqual(error, synchronousError);
-            assert.match(error.message, /FES native common handler is pending: fw_hash/);
+            assert.match(error.message, /FES native common handler is pending: dbgtime/);
             return true;
           },
         );
@@ -1416,7 +1416,7 @@ for (const profile of startupProfiles) {
           () => clickAt(root, badF),
           (error) => {
             assert.strictEqual(error, synchronousError);
-            assert.match(error.message, /FES native common handler is pending: fw_hash/);
+            assert.match(error.message, /FES native common handler is pending: dbgtime/);
             return true;
           },
         );
@@ -1514,10 +1514,10 @@ const rightBlocks = {
   'Kill.RELEASE_R': ['$17=++$17', 'break'],
   'Close.PUSH_R': ['clipboard (:right-close)', '$18=++$18', 'break'],
   'Close.RELEASE_R': ['$19=++$19', 'break'],
-  'SyncFail.PUSH_R': ['$20=++$20', 'fw_hash', 'break'],
+  'SyncFail.PUSH_R': ['$20=++$20', 'dbgtime', 'break'],
   'SyncFail.RELEASE_R': ['$21=++$21', 'break'],
   'ReleaseFail.PUSH_R': ['$22=++$22', 'break'],
-  'ReleaseFail.RELEASE_R': ['$23=++$23', 'fw_hash', 'break'],
+  'ReleaseFail.RELEASE_R': ['$23=++$23', 'dbgtime', 'break'],
   'AsyncFail.PUSH_R': ['$24=++$24', '@ m2att', '$25=++$25', 'break'],
   'AsyncFail.RELEASE_R': ['$26=++$26', 'break'],
   'AsyncRelease.PUSH_R': ['$27=++$27', 'break'],
@@ -1862,8 +1862,8 @@ for (const profile of startupProfiles) {
           }
         });
         for (const [name, pattern, slots] of [
-          ['SyncFail', /FES native common handler is pending: fw_hash/, [20, 21]],
-          ['ReleaseFail', /FES native common handler is pending: fw_hash/, [22, 23]],
+          ['SyncFail', /FES native common handler is pending: dbgtime/, [20, 21]],
+          ['ReleaseFail', /FES native common handler is pending: dbgtime/, [22, 23]],
         ]) {
           const object = get(name);
           fes.focus({ s: root, o: object });

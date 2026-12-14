@@ -118,6 +118,8 @@ export class FESCoordinator {
       definitionTypes: nativeABI(world.profile).fes.definitionTypes,
       top: null,
       pendingRecords: [],
+      fwInitialized: false,
+      fwStatus: 0,
       _scriptNarrowFallback: world.narrowEncoding,
       scriptNarrowEncoding: detectFESProgramEncoding(instance.program, world.narrowEncoding),
     });
@@ -546,6 +548,12 @@ export class FESCoordinator {
     if (name === 'vram_get') return { binding: null, word: this.vramGet(args) };
     if (name === 'fps_enable') return { binding: null, word: this.fpsEnable(args) };
     if (name === 'fps_get') return { binding: null, word: this.fpsGet(args) };
+    if (name === 'psversion') return { binding: null, word: this.pixelShaderVersion(args) };
+    if (name === 'opensiteenc') return { binding: null, word: this.platform.openSiteEncoded(args) };
+    if (name.startsWith('fw_')) {
+      const handled = this.frontwingCommand(name, args);
+      if (handled !== undefined) return { binding: null, word: handled };
+    }
     if (name.startsWith('dic_')) {
       const handled = this.dictionaryCommand(name, args);
       if (handled !== undefined) return { binding: null, word: handled };
@@ -983,6 +991,72 @@ export class FESCoordinator {
     if (average >= 0) this.instance.setGlobal(average, fps);
     return 0;
   }
+  pixelShaderVersion(args) {
+    if (args[0] === undefined) return 0;
+    const bytes = this.commonBytes(args[0]);
+    if (bytes.length >= 512)
+      throw new RangeError('FES psversion operand exceeds its 512-byte temporary');
+    const target = bytes.length ? this.instance.operandValue(bytes) | 0 : 0;
+    // D3D9 PixelShaderVersion low 16 bits: (major << 8) | minor (0x0300 = PS 3.0).
+    const version = (this.world.host?.nativePixelShaderVersion ?? 0x0300) & 0xffff;
+    if (target >= 0) this.instance.setGlobal(target, version);
+    return 0;
+  }
+  frontwingCommand(name, args) {
+    switch (name) {
+      case 'fw_init':
+        this.pendingRecords.push({ operation: 'fw-init' });
+        return -3;
+      case 'fw_destroy':
+        this.pendingRecords.push({ operation: 'fw-destroy' });
+        return -3;
+      case 'fw_auth':
+      case 'fw_hash': {
+        if (args[0] === undefined || args[1] === undefined) return 0;
+        const first = this.commonBytes(args[0]),
+          second = this.commonBytes(args[1]);
+        if (first.length >= 2048 || second.length >= 2048)
+          throw new RangeError(`FES ${name} operand exceeds its 2048-byte temporary`);
+        this.pendingRecords.push({ operation: name === 'fw_auth' ? 'fw-auth' : 'fw-hash' });
+        return -3;
+      }
+      case 'fw_limitpos': {
+        if (args[0] === undefined) return 0;
+        const bytes = this.commonBytes(args[0]);
+        if (bytes.length >= 1024)
+          throw new RangeError('FES fw_limitpos operand exceeds its 1024-byte temporary');
+        const value = bytes.length ? this.instance.operandValue(bytes) | 0 : 0;
+        this.pendingRecords.push({ operation: 'fw-limitpos', value });
+        return -3;
+      }
+      case 'fw_activate':
+        this.pendingRecords.push({ operation: 'fw-activate' });
+        return -3;
+      case 'fw_status': {
+        if (args[0] === undefined) return 0;
+        const bytes = this.commonBytes(args[0]);
+        if (bytes.length >= 1024)
+          throw new RangeError('FES fw_status operand exceeds its 1024-byte temporary');
+        const target = bytes.length ? this.instance.operandValue(bytes) | 0 : 0;
+        if (target >= 0) this.instance.setGlobal(target, this.fwStatus | 0);
+        return 0;
+      }
+      case 'fw_actcode': {
+        if (args[0] === undefined) return 0;
+        const bytes = this.commonBytes(args[0]);
+        if (bytes.length >= 1024)
+          throw new RangeError('FES fw_actcode operand exceeds its 1024-byte temporary');
+        const index = bytes.length ? this.instance.operandValue(bytes) | 0 : 0;
+        this.pendingRecords.push({ operation: 'fw-actcode', index });
+        return -3;
+      }
+      case 'fw_uniquecode':
+        this.pendingRecords.push({ operation: 'fw-uniquecode' });
+        return -3;
+      default:
+        return undefined;
+    }
+  }
   resolveDatabase(arg) {
     const handle = this.commonInt(arg) >>> 0;
     if (!handle) return null;
@@ -1183,6 +1257,21 @@ export class FESCoordinator {
       } else if (record.operation === 'base-priority') {
         const draw = this.world.graphics.drawTasks.get(this.instance.player.surface);
         if (draw) await draw.setBasePriority(record.value);
+      } else if (record.operation === 'fw-init') {
+        this.fwInitialized = true;
+      } else if (record.operation === 'fw-destroy') {
+        this.fwInitialized = false;
+      } else if (
+        record.operation === 'fw-auth' ||
+        record.operation === 'fw-hash' ||
+        record.operation === 'fw-limitpos'
+      ) {
+        // Browser-hosted packages have no Windows optical-disc activation backend.
+      } else if (record.operation === 'fw-activate' || record.operation === 'fw-uniquecode') {
+        if (this.fwInitialized) this.fwStatus = 0;
+      } else if (record.operation === 'fw-actcode') {
+        if (this.fwInitialized && record.index >= 0 && this.stringBank())
+          this.writeString(record.index, new Uint8Array());
       } else throw new Error('Unknown FES scheduling operation');
     }
   }
@@ -1825,6 +1914,8 @@ export class FESCoordinator {
         .filter(([handle]) => !soundTypes.has(this.collection.graph.get(handle)?.nativeType))
         .map(([handle, target]) => [handle, target.snapshot()]),
       pendingRecords: clone(this.pendingRecords),
+      fwInitialized: this.fwInitialized,
+      fwStatus: this.fwStatus,
       ownedTaskIDs: [...this.ownedTaskIDs],
     };
   }
@@ -1850,6 +1941,8 @@ export class FESCoordinator {
     this.bindMotionGraph();
     this.effects.restore(state.effects);
     this.pendingRecords = clone(state.pendingRecords);
+    this.fwInitialized = Boolean(state.fwInitialized);
+    this.fwStatus = (state.fwStatus ?? 0) | 0;
     this.platform.restore(state.platform);
     this.ownedTaskIDs = new Set(state.ownedTaskIDs);
     await this.resources.restore(state.resources);
@@ -1869,6 +1962,8 @@ export class FESCoordinator {
     this.reclaimingMetadata = metadataOnly;
     await this.platform.close();
     this.pendingRecords.length = 0;
+    this.fwInitialized = false;
+    this.fwStatus = 0;
     await this.collection.close();
     await this.resources.close();
     this.effects.model.entries.clear();

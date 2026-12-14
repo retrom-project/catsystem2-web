@@ -195,7 +195,7 @@ const source = ascii(
     'break',
     '#Choice.SYNC_FAIL',
     '$58=++$58',
-    'fw_hash',
+    'dbgtime',
     'break',
     '#Choice.ASYNC_FAIL',
     '$59=++$59',
@@ -410,7 +410,7 @@ for (const profile of startupProfiles) {
           () => fRoot.event(fFirst, 'SYNC_FAIL'),
           (error) => {
             assert.strictEqual(error, synchronousError);
-            assert.match(error.message, /FES native common handler is pending: fw_hash/);
+            assert.match(error.message, /FES native common handler is pending: dbgtime/);
             return true;
           },
         );
