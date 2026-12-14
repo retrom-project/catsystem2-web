@@ -227,17 +227,20 @@ export class NativeImageComposites {
               }
               s.source = null;
               await output.changed();
-            } else
-              await output.blit(source, {
-                dx,
-                dy: output.height - dy - height,
-                sx,
-                sy: source.height - sy - height,
-                width,
-                height,
-                copy: v.bpp === 3,
-                flipY: Boolean(v.blendType),
-              });
+            } else {
+              const blend = v.blendType ?? 0;
+              if (!(v.bpp === 3 && blend))
+                await output.blit(source, {
+                  dx,
+                  dy: output.height - dy - height,
+                  sx,
+                  sy: source.height - sy - height,
+                  width,
+                  height,
+                  copy: v.bpp === 3,
+                  blendType: blend,
+                });
+            }
           }
           const attrs = new Map((s.attributes ?? []).map((v) => [v.id, v]));
           for (const attr of v.attributes ?? []) attrs.set(attr.id, structuredClone(attr));
