@@ -122,19 +122,32 @@ test(
 );
 
 test('no implementation fails explicitly with name/version/hash, without choosing a fallback', async () => {
-  const r = new JSPluginRuntime({ registry: registry() });
+  const r = new JSPluginRuntime({ registry: registry() }),
+    unverified = new Uint8Array(bytes.length + 1);
+  unverified.set(bytes);
   try {
-    await assert.rejects(r.create(bytes, { ...options, name: 'ptclpi/missing.ppi' }), (error) => {
-      assert.equal(error.code, 'CATSYSTEM2_PPI_UNSUPPORTED');
-      assert.match(
-        error.message,
-        /missing\.ppi PPI=2\.2 sha256=[0-9a-f]{64}; no JavaScript implementation/,
-      );
-      return true;
-    });
+    await assert.rejects(
+      r.create(unverified, { ...options, name: 'ptclpi/missing.ppi' }),
+      (error) => {
+        assert.equal(error.code, 'CATSYSTEM2_PPI_UNSUPPORTED');
+        assert.match(
+          error.message,
+          /missing\.ppi PPI=2\.2 sha256=[0-9a-f]{64}; no JavaScript implementation/,
+        );
+        return true;
+      },
+    );
     assert.equal(r.instances.size, 0);
     assert.equal(r.modules.size, 0);
     assert.equal(ppiVersion(bytes.subarray(0, 20)), null);
+    // Byte-identical verified bytes shipped under another basename resolve and restore cleanly.
+    const aliased = await r.create(bytes, { ...options, name: 'ptclpi/aliased.ppi' });
+    assert.equal(aliased.module.key, 'aliased');
+    assert.equal(aliased.module.implementation, authoredPPI);
+    const saved = r.snapshot(),
+      restored = await JSPluginRuntime.fromSnapshot(saved, { registry: registry() });
+    assert.deepEqual(restored.snapshot(), saved);
+    restored.close();
   } finally {
     r.close();
   }

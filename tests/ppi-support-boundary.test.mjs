@@ -51,7 +51,7 @@ test('deferred names and speech-provider names have no particle implementation o
   }
 });
 
-test('happy uses its proved definition and existing diagnostic identity policy without admitting other names', () => {
+test('happy uses its proved definition, allows exact verified hash aliases, and rejects unverified alternate names', () => {
   const registry = new PPIRegistry({ implementations: PPI_IMPLEMENTATIONS }),
     warnings = [],
     known = VERIFIED_PPI_VERSIONS.find((entry) => entry.name === 'happy');
@@ -59,6 +59,13 @@ test('happy uses its proved definition and existing diagnostic identity policy w
     warnings.push(message),
   );
   assert.equal(exact.implementation.name, 'happy-js');
+  assert.equal(warnings.length, 0);
+  const aliased = registry.select(
+    { ...known, name: 'renamed_happy', path: 'ptclpi/renamed_happy.ppi' },
+    (message) => warnings.push(message),
+  );
+  assert.equal(aliased.implementation, exact.implementation);
+  assert.equal(aliased.moduleKey, 'renamed_happy');
   assert.equal(warnings.length, 0);
   const unfamiliar = { ...known, path: 'happy.ppi', version: 0x20009, sha256: '01'.repeat(32) };
   for (let i = 0; i < 2; i++)
@@ -68,8 +75,56 @@ test('happy uses its proved definition and existing diagnostic identity policy w
     );
   assert.equal(warnings.length, 1);
   assert.throws(
-    () => registry.select({ ...known, name: 'renamed_happy', path: 'renamed_happy.ppi' }),
+    () =>
+      registry.select({
+        ...known,
+        name: 'renamed_happy',
+        path: 'renamed_happy.ppi',
+        sha256: '02'.repeat(32),
+      }),
     /no JavaScript implementation/,
+  );
+});
+
+test('verified hash fallback resolves byte-identical renamed PPIs and their variants without mis-aliasing different hashes', () => {
+  const registry = new PPIRegistry({ implementations: PPI_IMPLEMENTATIONS }),
+    warnings = [],
+    wcMirror = VERIFIED_PPI_VERSIONS.find((entry) => entry.name === 'wc_mirror'),
+    wcDark = VERIFIED_PPI_VERSIONS.find((entry) => entry.name === 'wc_dark'),
+    dustWander = VERIFIED_PPI_VERSIONS.find(
+      (entry) => entry.name === 'dust' && entry.variant === 'dust-wander',
+    );
+  assert.ok(wcMirror && wcDark && dustWander);
+  const mirror = registry.select(
+    { ...wcMirror, name: 'mirror', path: 'ptclpi/mirror.ppi' },
+    (message) => warnings.push(message),
+  );
+  assert.equal(mirror.implementation, PPI_IMPLEMENTATIONS.wc_mirror);
+  assert.equal(mirror.moduleKey, 'mirror');
+
+  const wcDust = registry.select(
+    { ...dustWander, name: 'wc_dust', path: 'ptclpi/wc_dust.ppi' },
+    (message) => warnings.push(message),
+  );
+  assert.equal(wcDust.implementation, PPI_IMPLEMENTATIONS.dust.variants['dust-wander']);
+  assert.equal(wcDust.moduleKey, 'wc_dust::dust-wander');
+
+  const wizDark = registry.select({ ...wcDark, name: 'dark', path: 'ptclpi/dark.ppi' }, (message) =>
+    warnings.push(message),
+  );
+  assert.equal(wizDark.implementation, PPI_IMPLEMENTATIONS.wc_dark);
+  assert.equal(warnings.length, 0);
+
+  // A different dark.ppi binary must NOT alias wc_dark.
+  assert.throws(
+    () =>
+      registry.select({
+        name: 'dark',
+        path: 'ptclpi/dark.ppi',
+        version: 0x20001,
+        sha256: 'a58f167065a00000000000000000000000000000000000000000000000000000',
+      }),
+    (error) => error.code === 'CATSYSTEM2_PPI_UNSUPPORTED',
   );
 });
 

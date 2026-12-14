@@ -44,9 +44,15 @@ or development snapshot migrations.
 The basename selects the default implementation. The small verified list records
 name, PPI version and SHA-256, with an optional stable `variant` key for a proved
 behavioral difference. That complete identity selects the definition's matching
-`variants` entry; a version number alone cannot select a variant. Algorithms do
-not inspect file hashes. Other versions or hashes produce one console warning
-and use the default implementation. A bounded,
+`variants` entry; a version number alone cannot select a variant. When a shipped
+filename has no direct implementation by basename, an exact verified `(version,
+SHA-256)` match against an implemented entry resolves to that canonical
+implementation (and its declared variant if any), allowing byte-identical
+binaries shipped under alternate filenames (such as `mirror.ppi` matching
+`wc_mirror.ppi` or `wc_*.ppi` aliases) to run without mis-aliasing unverified
+same-name binaries. Algorithms do not inspect file hashes. Other versions or
+hashes under an implemented basename produce one console warning and use the
+default implementation. A bounded,
 best-effort file read recognizes the export3 constant for diagnostics; unfamiliar
 or truncated data without a known original identity reports `unknown` and still
 continues a supported name.

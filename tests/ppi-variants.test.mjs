@@ -128,9 +128,18 @@ test('only a complete reviewed identity selects its declared variant; unknown id
   assert.equal(warnings.length, 3);
   assert.ok(warnings.every((message) => message.endsWith('continuing with authored-js')));
   assert.throws(
-    () => r.select({ ...identity, name: variant, path: variant + '.ppi' }),
+    () =>
+      r.select({
+        ...identity,
+        name: variant,
+        path: variant + '.ppi',
+        sha256: '09'.repeat(32),
+      }),
     /no JavaScript implementation/,
   );
+  const aliasedVariant = r.select({ ...identity, name: 'alt_authored', path: 'alt_authored.ppi' });
+  assert.equal(aliasedVariant.implementation, alternate);
+  assert.equal(aliasedVariant.moduleKey, 'alt_authored::authored-loop');
   assert.throws(
     () => registry([{ ...reviewed, variant: 'missing' }]).select(identity),
     /reviewed variant missing/,
