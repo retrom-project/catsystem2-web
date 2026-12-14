@@ -165,6 +165,11 @@ export interface NativeWorldMovies {
 }
 
 export interface NativeWorldParticles {
+  host?: {
+    unsupported?: Iterable<string>;
+    events?: unknown[];
+    [key: string]: unknown;
+  };
   drawItems(): unknown[];
   [key: string]: unknown;
 }
