@@ -1474,30 +1474,49 @@ function activeFes(reader) {
     }
   }
 
-  // Path 2: Legacy engine63 family (2.6.1.48..62) FPO handlers + tick switch (11=resetactive, 22=lockactive).
-  reader.roles = new Map(initialRoles);
-  const legacyLockActive =
+  // Path 2: Legacy engine63 family (2.6.1.37..62) FPO handlers + tick switch (11=resetactive, 22=lockactive).
+  const legacyLockActiveBase =
     '81ec18040000a1 @d(_) 33c489842414040000538b9c242c040000568bb42424040000578d44240c6a145033ffe8 @c(_) 83c4088d4c2420518b0e6a0153e8 @c(_) 85c0740f8b4e248d54242052e8 @c(_) 8bf88b8ebc0500008d44240c50c744241016000000897c2414c744241800000000c744241c00000000c744242000000000e8 @c(appendActiveRecordLegacy) 8b8c24200400005f5e5b33ccb8fdffffffe8 @c(_) 81c418040000c21400';
-  const legacyResetActive =
+  const legacyResetActiveBase =
     '83ec148b4c24188b89bc05000033c08944240489442408894424108d042450c74424040b000000c744241024000000e8 @c(appendActiveRecordLegacy) 33c083c414c21400';
   const legacyAppend =
     '568bf18b461c4039461477076a01e8 @c(_) 8b4614578b7e18037e1c3bc777022bf88b4e10833cb90075106a14e8 @c(_) 8b561083c4048904ba8b46108b04b85f85c074208b4c24088b1189108b51048950048b51088950088b510c89500c8b4910894810ff461c5ec20400';
-  const legacyDispatch = '8b8424dc08000083f8280f87 @c(_) ff2485 @d(activeCases)';
-  if (
-    findHeadHandler('lockactive', legacyLockActive) &&
-    findHeadHandler('resetactive', legacyResetActive) &&
-    reader.callee('appendActiveRecordLegacy', legacyAppend) &&
-    reader.find(legacyDispatch, tick, tick + 5120) >= 0
-  ) {
+  const legacyVariants = [
+    {
+      queue: 'bc05',
+      rec: 'dc08',
+      maxCase: '28',
+      lock: 'e008',
+      resetHead:
+        '8b9c24ec0800008bcee8 @c(_) 80bee0010000008dbee0010000743b8b96a00100008b068d4c2420518b4e046a016a006a006a57528b5010518bceffd2',
+    },
+    {
+      queue: '9c05',
+      rec: 'bc08',
+      maxCase: '26',
+      lock: 'c008',
+      resetHead:
+        '8b9c24cc0800008bcee8 @c(_) 80bee0010000008dbee001000074398b96a00100008b068d4c2424518b4e046a0155556a57528b5010518bceffd2',
+    },
+  ];
+  for (const { queue, rec, maxCase, lock, resetHead } of legacyVariants) {
+    reader.roles = new Map(initialRoles);
+    const legacyLockActive = legacyLockActiveBase.replace('bc05', queue);
+    const legacyResetActive = legacyResetActiveBase.replace('bc05', queue);
+    const legacyDispatch = `8b8424${rec}000083f8${maxCase}0f87 @c(_) ff2485 @d(activeCases)`;
+    if (
+      !findHeadHandler('lockactive', legacyLockActive) ||
+      !findHeadHandler('resetactive', legacyResetActive) ||
+      !reader.callee('appendActiveRecordLegacy', legacyAppend) ||
+      reader.find(legacyDispatch, tick, tick + 5120) < 0
+    )
+      continue;
     const cases = reader.inspection.rawFromVA(reader.roles.get('activeCases') ?? 0);
-    if (cases >= 0 && cases + 23 * 4 <= reader.bytes.length) {
-      const resetAt = reader.inspection.rawFromVA(reader.view.getUint32(cases + 11 * 4, true)),
-        lockAt = reader.inspection.rawFromVA(reader.view.getUint32(cases + 22 * 4, true)),
-        legacyResetHead =
-          '8b9c24ec0800008bcee8 @c(_) 80bee0010000008dbee0010000743b8b96a00100008b068d4c2420518b4e046a016a006a006a57528b5010518bceffd2',
-        legacyLock = '8b8c24e0080000898e9c030000e9 @c(_)';
-      if (reader.match(resetAt, legacyResetHead) && reader.match(lockAt, legacyLock)) return true;
-    }
+    if (cases < 0 || cases + 23 * 4 > reader.bytes.length) continue;
+    const resetAt = reader.inspection.rawFromVA(reader.view.getUint32(cases + 11 * 4, true)),
+      lockAt = reader.inspection.rawFromVA(reader.view.getUint32(cases + 22 * 4, true)),
+      legacyLock = `8b8c24${lock}0000898e9c030000e9 @c(_)`;
+    if (reader.match(resetAt, resetHead) && reader.match(lockAt, legacyLock)) return true;
   }
   return false;
 }

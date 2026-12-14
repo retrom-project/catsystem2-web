@@ -492,6 +492,7 @@ const engine37 = deriveLegacy63ABI({
   },
   includeM2Plane: false,
   includeRedirectHeads: false,
+  activeFes: true,
 });
 
 const engine39 = deriveLegacy63ABI({
@@ -524,6 +525,7 @@ const engine39 = deriveLegacy63ABI({
   },
   includeM2Plane: false,
   includeRedirectHeads: false,
+  activeFes: true,
 });
 
 const engine58 = deriveLegacy63ABI({
@@ -549,6 +551,7 @@ const engine58 = deriveLegacy63ABI({
   },
   includeM2Plane: true,
   includeRedirectHeads: true,
+  activeFes: true,
 });
 
 function shiftModernCP932Channel(name, channel, delta) {
@@ -605,6 +608,7 @@ function deriveModernABI(
     systemVoiceQueryWordIndex = null,
     compositeWideBase = false,
     utf8MessageBox = false,
+    utf8CrBreaksLine = null,
     emoteDriver = null,
     requiredRenderer = null,
     emoteProgramHeaderTokens = null,
@@ -660,31 +664,40 @@ function deriveModernABI(
       ]),
     );
   }
+  const hasUtf8CrBreaksLine =
+    utf8CrBreaksLine ?? (base.configuration.extendedPreferences && mainCount >= 1065);
+  const hasResourceMessageUpdate =
+    Boolean(messageShift) || (base.configuration.extendedPreferences && mainCount >= 1080);
   const text =
-    messageShift || (base.configuration.extendedPreferences && mainCount >= 1080)
+    hasResourceMessageUpdate || hasUtf8CrBreaksLine
       ? {
           ...base.text,
-          resourceMessages: {
-            ...base.text.resourceMessages,
-            ...(messageShift
-              ? {
-                  first: {
-                    nv:
-                      base.text.resourceMessages.first.nv === null
-                        ? null
-                        : base.text.resourceMessages.first.nv + messageShift,
-                    cp932: base.text.resourceMessages.first.cp932 + messageShift,
-                    utf8:
-                      base.text.resourceMessages.first.utf8 === null
-                        ? null
-                        : base.text.resourceMessages.first.utf8 + messageShift,
-                  },
-                }
-              : {}),
-            ...(base.configuration.extendedPreferences && mainCount >= 1080
-              ? { maxOperation: 20 }
-              : {}),
-          },
+          ...(hasUtf8CrBreaksLine ? { utf8CrBreaksLine: true } : {}),
+          ...(hasResourceMessageUpdate
+            ? {
+                resourceMessages: {
+                  ...base.text.resourceMessages,
+                  ...(messageShift
+                    ? {
+                        first: {
+                          nv:
+                            base.text.resourceMessages.first.nv === null
+                              ? null
+                              : base.text.resourceMessages.first.nv + messageShift,
+                          cp932: base.text.resourceMessages.first.cp932 + messageShift,
+                          utf8:
+                            base.text.resourceMessages.first.utf8 === null
+                              ? null
+                              : base.text.resourceMessages.first.utf8 + messageShift,
+                        },
+                      }
+                    : {}),
+                  ...(base.configuration.extendedPreferences && mainCount >= 1080
+                    ? { maxOperation: 20 }
+                    : {}),
+                },
+              }
+            : {}),
         }
       : base.text;
   const particle =
@@ -831,11 +844,11 @@ const modernCameraExtraDeclared = [
   },
 ];
 
-const modernSoundCharacterRuleExtraDeclared = [
+const modernLanguagePlaceholderExtraDeclared = [
   {
     id: 1062,
     observedArgumentWords: [2],
-    evidence: 'reviewed-pe-2.6.1.80-92-sound-character-rule',
+    evidence: 'reviewed-pe-2.6.1.80-92-language-expand-placeholder',
   },
 ];
 
@@ -1007,7 +1020,7 @@ const engine80 = deriveModernABI(engine76, {
   mainCount: 1065,
   extraDeclared: [
     ...modernEmodefExtraDeclared,
-    ...modernSoundCharacterRuleExtraDeclared,
+    ...modernLanguagePlaceholderExtraDeclared,
     ...modernUtf8ExtraDeclared,
     ...modernSceneExtraTextDeclared,
   ],
@@ -1020,7 +1033,7 @@ const engine90 = deriveModernABI(engine76, {
   mainCount: 1080,
   extraDeclared: [
     ...modernEmodefExtraDeclared,
-    ...modernSoundCharacterRuleExtraDeclared,
+    ...modernLanguagePlaceholderExtraDeclared,
     ...modernUtf8ExtraDeclared,
     ...modernSceneExtraTextDeclared,
     ...modernCameraExtraDeclared,
@@ -1039,7 +1052,7 @@ const engine92 = deriveModernABI(engine76, {
   mainCount: 1087,
   extraDeclared: [
     ...modernEmodefExtraDeclared,
-    ...modernSoundCharacterRuleExtraDeclared,
+    ...modernLanguagePlaceholderExtraDeclared,
     ...modernUtf8ExtraDeclared,
     ...modernSceneExtraTextDeclared,
     ...modernCameraExtraDeclared,
@@ -1062,7 +1075,7 @@ const engine92Amakano2Plus = deriveModernABI(engine76, {
   mainCount: 1087,
   extraDeclared: [
     ...modernEmodefExtraDeclared,
-    ...modernSoundCharacterRuleExtraDeclared,
+    ...modernLanguagePlaceholderExtraDeclared,
     ...modernUtf8ExtraDeclared,
     ...modernSceneExtraTextDeclared,
     ...modernCameraExtraDeclared,
@@ -1638,6 +1651,8 @@ function deriveEngine67FamilyABI({
 }
 
 const engine68 = deriveEngine67FamilyABI({
+  controlKinds: [40, 41, 42],
+  includeSoundConfigEx: true,
   m2LevelArrayMessage: 209,
   activeFes: true,
   emoteDriver: 'native',
@@ -2522,6 +2537,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       textToSpeech: anchors.textToSpeech === true,
       compositeWideBase: anchors.wrapperEvidence?.compositeWideBase === true,
       utf8MessageBox: engineVersionAtLeast(engineVersion, '2.6.1.90'),
+      utf8CrBreaksLine: mainCount >= 1065 || engineVersionAtLeast(engineVersion, '2.6.1.80'),
       emoteProgramHeaderTokens: anchors.midEmote?.emoteProgramHeaderTokens ?? null,
       engineVersion,
       profile,
@@ -2530,7 +2546,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       blockSizes,
       extraDeclared: [
         ...(mainCount >= 1062 ? modernEmodefExtraDeclared : []),
-        ...(mainCount >= 1063 ? modernSoundCharacterRuleExtraDeclared : []),
+        ...(mainCount >= 1063 ? modernLanguagePlaceholderExtraDeclared : []),
         ...(hasUtf8FromCP932At1063 ? modernUtf8ExtraDeclared : []),
         ...(mainCount >= 1065 ? modernSceneExtraTextDeclared : []),
         ...(mainCount >= 1070 ? modernCameraExtraDeclared : []),
@@ -3141,6 +3157,11 @@ function validateBehavior(abi) {
     throw new Error(`Invalid ABI FES frame decode policy ${abi.id}`);
   if (Object.hasOwn(abi.fes ?? {}, 'utf8MessageBox') && typeof abi.fes.utf8MessageBox !== 'boolean')
     throw new Error(`Invalid ABI FES UTF-8 message box policy ${abi.id}`);
+  if (
+    Object.hasOwn(abi.text ?? {}, 'utf8CrBreaksLine') &&
+    typeof abi.text.utf8CrBreaksLine !== 'boolean'
+  )
+    throw new Error(`Invalid ABI text UTF-8 CR line-break policy ${abi.id}`);
   if (
     Object.hasOwn(abi.plugins ?? {}, 'emoteProgramHeaderTokens') &&
     abi.plugins.emoteProgramHeaderTokens !== 2 &&
