@@ -13,14 +13,17 @@ test('bare DEFINE counts use raw integer expressions without property units', ()
   assert.equal(instance.declaredGroups.n, 1);
   assert.equal(instance.objects.length, 1);
   assert.equal(instance.objects[0].key, 'n[0]');
-  assert.throws(
-    () =>
-      new FESInstance(
-        'unsupported-unit',
-        parseProgram('#DEFINE\nCIMAGE n[2%]\n#START\nbreak\n'),
-        new FESPlayer(null, null),
-      ),
-    /Incomplete expression: 2%/,
+  // Native kcInterpriter evaluates `2%` as trailing binary `%` with NULL left
+  // child -> 0, proving #DEFINE does not strip `%` as a unit suffix (which would be 2).
+  const trailing = new FESInstance(
+    'unsupported-unit',
+    parseProgram('#DEFINE\nCIMAGE n[2%]\n#START\nbreak\n'),
+    new FESPlayer(null, null),
+  );
+  assert.equal(
+    trailing.declaredGroups.n,
+    0,
     'count text must not use the property getter percentage-suffix convenience',
   );
+  assert.equal(trailing.objects.length, 0);
 });

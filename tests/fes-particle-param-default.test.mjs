@@ -310,25 +310,14 @@ for (const profile of profiles) {
         traces.at(-1).events.some(([kind]) => kind === 'lookup'),
         false,
       );
-      await assert.rejects(notify(h, 'UNITS'), /expression/);
-      assert.equal(h.instance.global(45), 0);
-      assert.deepEqual(
-        traces
-          .at(-1)
-          .events.filter(([kind]) => kind === 'get')
-          .map(([, index]) => index),
-        [0],
-      );
-      assert.equal(
-        traces.at(-1).events.some(([kind]) => kind === 'lookup'),
-        false,
-      );
-      for (const object of live) {
-        assert.deepEqual([...object.registers], zero);
-        assert.equal(object.dirty, false);
-        assert.equal(Boolean(child(h, object).implementation.bank), false);
-      }
-      assert.deepEqual(messages, []);
+      // Trailing `%` is evaluated as native binary `%` with NULL left child -> 0 (not 3),
+      // confirming PARTICLE param does not strip `%` as a coordinate unit suffix.
+      await notify(h, 'UNITS');
+      assert.equal(h.instance.global(45), 1);
+      parsed(traces.at(-1), [0], [0, 1, 2]);
+      assert.deepEqual(messages, packets(h, liveChildren, zero));
+      for (const object of live) assert.deepEqual([...object.registers], zero);
+      assert.equal(Boolean(child(h, live[0]).implementation.bank), false);
       assert.deepEqual(reads, []);
       assert.equal(h.world.nativeEngine, undefined);
     } finally {

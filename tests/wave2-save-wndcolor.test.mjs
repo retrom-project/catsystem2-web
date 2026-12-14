@@ -326,10 +326,15 @@ test('FES expressions with a leading binary operator evaluate to 0 like native s
   }
   assert.equal(globals.get(1), 7, 'missing left child must not evaluate right-side mutations');
 
+  // Trailing binary operators (e.g. `2%`, `970^`, `\(200+131) =`) also pop a
+  // NULL left child in native shunting-yard and return 0 without side effects.
+  assert.equal(evaluate('2%', context), 0);
+
   // Unrelated syntax errors keep throwing.
   assert.throws(() => evaluate('window.alert(1)', context), /Unexpected/);
   assert.throws(() => evaluate('$missing', context), /Invalid variable index/);
-  assert.throws(() => evaluate('2%', context), /Incomplete expression/);
+  assert.throws(() => evaluate('(1 + 2', context), /Missing '\)'/);
+  assert.throws(() => evaluate('', context), /Incomplete expression/);
 
   // End-to-end FESPlayer execution matching yukikoi langselect.fes `debug /55` / `debug /56` / `debug \55`.
   const output = [];

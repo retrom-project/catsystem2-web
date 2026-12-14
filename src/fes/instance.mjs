@@ -445,12 +445,16 @@ export class FESInstance {
       for (let i = 0; i < Math.min(columns.length, values.length); i++)
         o.nativeDefinition[columns[i]] = values[i];
     }
+    const scalar = (sourceValue) => {
+      const first = sourceValue.split(',', 1)[0];
+      return first.trim() ? this.value(first) : 0;
+    };
     for (let i = 0; i < Math.min(columns.length, values.length); i++) {
       const column = columns[i],
         value = values[i],
         pair =
           /^(POS|SIZE|POS2|SIZE2|BASE|VRAM|KEYBLOCK)$/.test(column) && !value.includes(':')
-            ? value.split(',').map((v) => this.value(v))
+            ? value.split(',').map((v) => (v.trim() ? this.value(v) : 0))
             : [],
         ref = /^(POS2|SIZE2)$/.test(column) ? this.frameReference(value) : null;
       switch (column) {
@@ -512,29 +516,29 @@ export class FESInstance {
           }
           break;
         case 'PRI':
-          o.pri = this.value(value);
+          o.pri = scalar(value);
           break;
         case 'DISP':
-          o.disp = this.value(value) !== 0;
+          o.disp = scalar(value) !== 0;
           break;
         case 'ENABLE':
-          o.enable = this.value(value) !== 0;
+          o.enable = scalar(value) !== 0;
           break;
         case 'BLEND':
-          if (['SOUND', 'SNDTABLE'].includes(o.type)) o.soundBypassVolume = this.value(value);
-          else o.alpha = this.value(value);
+          if (['SOUND', 'SNDTABLE'].includes(o.type)) o.soundBypassVolume = scalar(value);
+          else o.alpha = scalar(value);
           break;
         case 'TYPE':
-          o.hitTransparent = this.value(value) !== 0;
+          o.hitTransparent = scalar(value) !== 0;
           break;
         case 'CHANNEL':
-          o.channel = this.value(value);
+          o.channel = scalar(value);
           break;
         case 'DIV':
-          o.div = this.value(value);
+          o.div = scalar(value);
           break;
         case 'STYPE':
-          o.soundType = this.value(value);
+          o.soundType = scalar(value);
           break;
         case 'PL':
           o.plane = value;
@@ -546,16 +550,16 @@ export class FESInstance {
           o.group = value;
           break;
         case 'COUNT':
-          o.count = Number(value);
+          o.count = scalar(value);
           break;
         case 'COLOR':
-          o.color = this.value(value) >>> 0;
+          o.color = scalar(value) >>> 0;
           break;
         case 'IDN':
-          o.idIndex = this.value(value);
+          o.idIndex = scalar(value);
           break;
         default:
-          if (/^ID\.\d+$/.test(column)) o.ids[+column.slice(3)] = Number(value);
+          if (/^ID\.\d+$/.test(column)) o.ids[+column.slice(3)] = scalar(value);
           else if (
             !(
               this.player.nativeControls?.supports(o) ||
@@ -1079,7 +1083,13 @@ export class FESInstance {
     if (this.runtime && head === '\\\\')
       return this.executeNativeHead(words, args, bytes, execution, pc, mode);
     if (/^(?:\+\+|--)?[$\\]/.test(head)) {
-      assign(fesNarrowText(bytes), this);
+      const context =
+        head.startsWith('\\\\') && !this.player.nativeNamedVariable
+          ? Object.assign(Object.create(this), {
+              player: { ...this.player, nativeNamedVariable: () => undefined },
+            })
+          : this;
+      assign(fesNarrowText(bytes), context);
       return {};
     }
     const profile = this.runtime?.world?.profile;

@@ -270,6 +270,7 @@ export class FESDefinitionModel {
         try {
           return this.instance.value(source);
         } catch (error) {
+          if (!source.trim()) return 0;
           if (this.instance.runtime) return this.instance.runtime.evaluateBankExpression(source);
           throw error;
         }
