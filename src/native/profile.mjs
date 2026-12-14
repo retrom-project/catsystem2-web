@@ -17,6 +17,7 @@ import {
   nativeMidActiveFESEvidence,
   nativeMidSoundLevelsEvidence,
   nativeEarlyTextTaskKind47Evidence,
+  hasProvedNativeEmote,
 } from './abi/mid-emote-evidence.mjs';
 /** @typedef {import('../../types/abi.d.ts').NativeABI} NativeABI */
 /** @typedef {import('../../types/abi.d.ts').RuntimeNativeAnchors} RuntimeNativeAnchors */
@@ -180,9 +181,10 @@ const reviewedBuilds = Object.freeze({
     localized: true,
   }),
   '0e1dde51e86e9152d8e1d27b82efb15916cb9f82d23dd30990212fafd96c8b9f': 'sdk-4.01-engine-2.6.1.74',
-  '8d19d81e0516b85be17af6f11482d96da3da3cae297e9fe90d3614aac4d27fd4': 'sdk-4.01-engine-2.6.1.74',
+  '8d19d81e0516b85be17af6f11482d96da3da3cae297e9fe90d3614aac4d27fd4':
+    'amakano-ss-plus-engine-2.6.1.74',
   '66825cea7b9a4e237681958ea98b934cbf823eae42d37b58f7504768933b94bd': Object.freeze({
-    profile: 'sdk-4.01-engine-2.6.1.74',
+    profile: 'amakano-ss-plus-engine-2.6.1.74',
     narrowEncoding: 'gbk',
     localized: true,
   }),
@@ -804,9 +806,20 @@ async function selectNativeProfileInner(game, explicit) {
     }
     const versionABI = version ? nativeABIByVersion(version) : null;
     const verified = versionABI ? verifyNativeExecutableStructure(bytes, versionABI) : null;
-    if (versionABI && verified && verified.mainCount <= versionABI.tables.main.count) {
+    const structuralAnchors =
+      versionABI && verified && verified.mainCount <= versionABI.tables.main.count
+        ? extractRuntimeNativeAnchors(bytes)
+        : null;
+    const placeholderDowngrade =
+      versionABI?.plugins.emoteDriver === 'placeholder' && hasProvedNativeEmote(structuralAnchors);
+    if (
+      versionABI &&
+      verified &&
+      verified.mainCount <= versionABI.tables.main.count &&
+      !placeholderDowngrade
+    ) {
       observed.push({ name, version, sha256, reason: 'verified version structure fallback' });
-      const anchors = extractRuntimeNativeAnchors(bytes),
+      const anchors = structuralAnchors,
         refined = refineVerifiedNativeABI(versionABI, {
           executableSha256: sha256,
           anchors,

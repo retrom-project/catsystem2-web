@@ -173,6 +173,12 @@ function deriveLegacy63ABI({
   includeM2Plane,
   includeRedirectHeads,
   activeFes = false,
+  emoteDriver = null,
+  requiredRenderer = null,
+  emoteFes = null,
+  emoteMainSlots = null,
+  m2LevelArrayMessage = null,
+  applicationServices = null,
 }) {
   const shiftedBaseIds = [13, 15, 16, 17, 23, 24, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38];
   const shiftedSoundBaseIds = [13, 15, 16, 17, 22, 23, 24, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38];
@@ -198,10 +204,26 @@ function deriveLegacy63ABI({
   soundConfig.firstMessage = soundFirstMessage;
   soundConfig.lastMessage = soundLastMessage;
   soundConfig.delegateFrom = soundLastMessage + 1;
+  if (m2LevelArrayMessage !== null) soundConfig.m2LevelArrayMessage = m2LevelArrayMessage;
 
   const commonShared = includeRedirectHeads
     ? [...engine63.fes.commonHeads.shared]
     : engine63.fes.commonHeads.shared.filter((head) => !head.startsWith('_redirect'));
+
+  const unreviewed = { ...engine63.unreviewed };
+  if (emoteDriver !== null) delete unreviewed['plugins.emoteDriver'];
+  if (requiredRenderer !== null) delete unreviewed['plugins.requiredRenderer'];
+  if (emoteFes !== null) delete unreviewed['capabilities.emoteFes'];
+  let mainTable = resizeMainTable(engine63.tables.main, mainCount);
+  if (Array.isArray(emoteMainSlots) && emoteMainSlots.length) {
+    const promoted = emoteMainSlots.filter((id) => id < mainCount);
+    if (promoted.length)
+      mainTable = promoteMainSlots(
+        mainTable,
+        promoted,
+        `Engine ${engineVersion} native E-mote main table slots dispatch canonical M2 task messages.`,
+      );
+  }
 
   return {
     ...engine63,
@@ -209,6 +231,16 @@ function deriveLegacy63ABI({
     profile,
     engineVersion,
     executableSha256,
+    unreviewed,
+    plugins: {
+      ...engine63.plugins,
+      ...(emoteDriver !== null ? { emoteDriver } : {}),
+      ...(requiredRenderer !== null ? { requiredRenderer } : {}),
+    },
+    capabilities: {
+      ...engine63.capabilities,
+      ...(emoteFes !== null ? { emoteFes } : {}),
+    },
     text: {
       ...engine63.text,
       configurationLayout: {
@@ -417,10 +449,11 @@ function deriveLegacy63ABI({
     startup: {
       ...engine63.startup,
       loosePath: 'config/startup.xml',
+      ...(Array.isArray(applicationServices) ? { applicationServices } : {}),
     },
     tables: {
       ...engine63.tables,
-      main: resizeMainTable(engine63.tables.main, mainCount),
+      main: mainTable,
     },
   };
 }
@@ -567,6 +600,15 @@ function deriveModernABI(
     messageShift = 0,
     systemVoiceQueryWordIndex = null,
     compositeWideBase = false,
+    utf8MessageBox = false,
+    emoteDriver = null,
+    requiredRenderer = null,
+    emoteFes = null,
+    embeddedJavaScript = null,
+    recordQueues = null,
+    effekseerTask = null,
+    emoteMainSlots = null,
+    reservedMainSlots = null,
   },
 ) {
   const configuration = {
@@ -644,7 +686,25 @@ function deriveModernABI(
     messageShift && typeof base.particle?.taskMessageStart === 'number'
       ? { ...base.particle, taskMessageStart: base.particle.taskMessageStart + messageShift }
       : base.particle;
-  const main = resizeMainTable(base.tables.main, mainCount, extraDeclared);
+  let main = resizeMainTable(base.tables.main, mainCount, extraDeclared);
+  if (Array.isArray(emoteMainSlots) && emoteMainSlots.length) {
+    const promoted = emoteMainSlots.filter((id) => id < mainCount);
+    if (promoted.length)
+      main = promoteMainSlots(
+        main,
+        promoted,
+        `Engine ${engineVersion} native E-mote main table slots dispatch canonical M2 task messages.`,
+        { preserveObservedArgumentWords: true },
+      );
+  }
+  if (Array.isArray(reservedMainSlots) && reservedMainSlots.length) {
+    const demoted = reservedMainSlots.filter((id) => id < mainCount);
+    if (demoted.length)
+      main = promoteMainSlots(main, demoted, null, {
+        status: 'reserved',
+        preserveObservedArgumentWords: true,
+      });
+  }
   return {
     ...base,
     id: `cs2-${engineVersion}`,
@@ -654,6 +714,29 @@ function deriveModernABI(
     configuration,
     text,
     particle,
+    ...(emoteDriver !== null || requiredRenderer !== null
+      ? {
+          plugins: {
+            ...base.plugins,
+            ...(emoteDriver !== null ? { emoteDriver } : {}),
+            ...(requiredRenderer !== null ? { requiredRenderer } : {}),
+          },
+        }
+      : {}),
+    ...(emoteFes !== null ||
+    embeddedJavaScript !== null ||
+    recordQueues !== null ||
+    effekseerTask !== null
+      ? {
+          capabilities: {
+            ...base.capabilities,
+            ...(emoteFes !== null ? { emoteFes } : {}),
+            ...(embeddedJavaScript !== null ? { embeddedJavaScript } : {}),
+            ...(recordQueues !== null ? { recordQueues } : {}),
+            ...(effekseerTask !== null ? { effekseerTask } : {}),
+          },
+        }
+      : {}),
     sound: {
       ...base.sound,
       sameIdAllowsUnconfiguredSoundTree: true,
@@ -673,6 +756,7 @@ function deriveModernABI(
       ...(cameraMessages ? { cameraMessages } : {}),
     },
     ...(mainCount >= 1083 ? { displayLog: { blockRecordWords: 8 } } : {}),
+    ...(utf8MessageBox ? { fes: { ...base.fes, utf8MessageBox: true } } : {}),
     layouts,
     messages,
     tables: {
@@ -858,12 +942,51 @@ const engine92CameraMessages = {
   detach: 0x251,
 };
 
+const modernEmoteMainSlots = [...Array.from({ length: 28 }, (_, i) => 906 + i), 965, 966];
+
+const modernRecordQueueExtraDeclared = [
+  { id: 1010, observedArgumentWords: [1], evidence: 'reviewed-pe-2.6.1.74-record-queue' },
+  { id: 1011, observedArgumentWords: [1], evidence: 'reviewed-pe-2.6.1.74-record-queue' },
+  { id: 1012, observedArgumentWords: [2], evidence: 'reviewed-pe-2.6.1.74-record-queue' },
+  { id: 1013, observedArgumentWords: [2], evidence: 'reviewed-pe-2.6.1.74-record-queue' },
+];
+
+const modernEffekseerExtraDeclared = [
+  { id: 1014, observedArgumentWords: [2], evidence: 'reviewed-pe-2.6.1.74-effekseer' },
+  { id: 1015, observedArgumentWords: [1], evidence: 'reviewed-pe-2.6.1.74-effekseer' },
+  { id: 1016, observedArgumentWords: [2], evidence: 'reviewed-pe-2.6.1.74-effekseer' },
+  { id: 1017, observedArgumentWords: [1], evidence: 'reviewed-pe-2.6.1.74-effekseer' },
+];
+
 const engine73 = deriveModernABI(engine74, {
   engineVersion: '2.6.1.73',
   profile: 'amakano-engine-2.6.1.73',
   executableSha256: 'd64ab86658427268e892baddc0a1bd14b25aefc209c7b0b0652e37d1f0f1f35d',
   mainCount: 1003,
   windowDirectClose: engine74.messages.windowDirectClose,
+  emoteDriver: 'native',
+  requiredRenderer: true,
+  emoteFes: true,
+  embeddedJavaScript: false,
+  emoteMainSlots: modernEmoteMainSlots,
+  reservedMainSlots: [974, 975, 976],
+});
+
+const engine74Amakano = deriveModernABI(engine74, {
+  engineVersion: '2.6.1.74',
+  profile: 'amakano-ss-plus-engine-2.6.1.74',
+  executableSha256: '8d19d81e0516b85be17af6f11482d96da3da3cae297e9fe90d3614aac4d27fd4',
+  mainCount: 1024,
+  windowDirectClose: engine74.messages.windowDirectClose,
+  emoteDriver: 'native',
+  requiredRenderer: true,
+  emoteFes: true,
+  embeddedJavaScript: false,
+  recordQueues: true,
+  effekseerTask: true,
+  emoteMainSlots: modernEmoteMainSlots,
+  reservedMainSlots: [974, 975, 976, 1006],
+  extraDeclared: [...modernRecordQueueExtraDeclared, ...modernEffekseerExtraDeclared],
 });
 
 const engine80 = deriveModernABI(engine76, {
@@ -895,6 +1018,7 @@ const engine90 = deriveModernABI(engine76, {
   ],
   cameraMessages: engine90CameraMessages,
   textToSpeech: true,
+  utf8MessageBox: true,
 });
 
 const engine92 = deriveModernABI(engine76, {
@@ -916,6 +1040,7 @@ const engine92 = deriveModernABI(engine76, {
   ],
   cameraMessages: engine92CameraMessages,
   textToSpeech: true,
+  utf8MessageBox: true,
 });
 
 function deriveEngine63FamilyABI({
@@ -1105,7 +1230,7 @@ function promoteMainSlots(
   main,
   ids,
   evidence,
-  { status = 'declared', canonicalAliases = null } = {},
+  { status = 'declared', canonicalAliases = null, preserveObservedArgumentWords = false } = {},
 ) {
   const promoted = new Set(ids);
   const filterGroups = (groups) =>
@@ -1128,7 +1253,11 @@ function promoteMainSlots(
     ...(nextAliases ? { canonicalAliases: nextAliases } : {}),
     ...(main.signatures ? { signatures: filterGroups(main.signatures) } : {}),
     ...(main.observedArgumentWords
-      ? { observedArgumentWords: filterGroups(main.observedArgumentWords) }
+      ? {
+          observedArgumentWords: preserveObservedArgumentWords
+            ? main.observedArgumentWords
+            : filterGroups(main.observedArgumentWords),
+        }
       : {}),
     ...(main.evidence
       ? {
@@ -2136,6 +2265,7 @@ function deriveEngine19ABI({
 const rawABISpecs = [
   [engine73.profile, engine73.engineVersion, () => engine73],
   [engine74.profile, engine74.engineVersion, () => engine74],
+  [engine74Amakano.profile, engine74Amakano.engineVersion, () => engine74Amakano],
   [engine76.profile, engine76.engineVersion, () => engine76],
   [engine80.profile, engine80.engineVersion, () => engine80],
   [engine90.profile, engine90.engineVersion, () => engine90],
@@ -2200,6 +2330,16 @@ export function runtimeNativeABIObservation(profile) {
 export function clearDynamicABIs() {
   dynamicABIs.clear();
   dynamicABIObservations.clear();
+}
+
+function engineVersionAtLeast(version, minimum) {
+  const actual = version.split('.').map(Number);
+  const target = minimum.split('.').map(Number);
+  for (let i = 0; i < Math.max(actual.length, target.length); i++) {
+    const diff = (actual[i] ?? 0) - (target[i] ?? 0);
+    if (diff !== 0) return diff > 0;
+  }
+  return true;
 }
 
 function dynamicProfileName(engineVersion, executableSha256) {
@@ -2333,6 +2473,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     candidate = deriveModernABI(engine76, {
       textToSpeech: anchors.textToSpeech === true,
       compositeWideBase: anchors.wrapperEvidence?.compositeWideBase === true,
+      utf8MessageBox: engineVersionAtLeast(engineVersion, '2.6.1.90'),
       engineVersion,
       profile,
       executableSha256,
@@ -2378,6 +2519,16 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     mainCount <= 1150
   ) {
     templateProfile = engine74.profile;
+    const nativeEmote = anchors.midEmote?.nativeEmote ?? null;
+    const hasNativeEmote =
+      nativeEmote !== null &&
+      (nativeEmote.linkage === 'dll' || nativeEmote.linkage === 'static') &&
+      Array.isArray(nativeEmote.mainSlots) &&
+      nativeEmote.mainSlots.length >= 28;
+    const jsSlots = [974, 975, 976, 1006].filter((id) => id < mainCount);
+    const reservedJs =
+      jsSlots.length > 0 &&
+      jsSlots.every((id) => anchors.midEmote?.reservedMainSlots?.includes(id));
     candidate = deriveModernABI(engine74, {
       windowDirectClose: engine74.messages.windowDirectClose,
       engineVersion,
@@ -2387,6 +2538,20 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       blockSizes,
       messageShift: drawEnable - 281,
       systemVoiceQueryWordIndex,
+      ...(hasNativeEmote
+        ? {
+            emoteDriver: 'native',
+            requiredRenderer: true,
+            emoteFes: nativeEmote.fesM2 === true,
+            emoteMainSlots: nativeEmote.mainSlots,
+          }
+        : {}),
+      ...(reservedJs
+        ? {
+            embeddedJavaScript: false,
+            reservedMainSlots: jsSlots,
+          }
+        : {}),
     });
   }
   // Family 3: Mid-era FreeType 60-byte (2.6.1.63..71)
@@ -2586,6 +2751,12 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       const includeRedirectHeads = Boolean(features.redirectHeads);
       const soundLastMessage = soundFirstMessage + (includeM2Plane ? 38 : 33);
       const vtableMinor = Number(engineVersion.split('.')[3]) || 0;
+      const nativeEmote = anchors.midEmote?.nativeEmote ?? null;
+      const hasNativeEmote =
+        nativeEmote !== null &&
+        (nativeEmote.linkage === 'dll' || nativeEmote.linkage === 'static') &&
+        Array.isArray(nativeEmote.mainSlots) &&
+        nativeEmote.mainSlots.length >= 28;
       candidate = deriveLegacy63ABI({
         engineVersion,
         profile,
@@ -2616,6 +2787,20 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
         includeM2Plane,
         includeRedirectHeads,
         activeFes: anchors.midEmote?.activeFes ?? false,
+        ...(hasNativeEmote
+          ? {
+              emoteDriver: 'native',
+              requiredRenderer: true,
+              emoteFes: nativeEmote.fesM2 === true,
+              emoteMainSlots: nativeEmote.mainSlots,
+              m2LevelArrayMessage:
+                typeof nativeEmote.levelArrayMessage === 'number' &&
+                nativeEmote.levelArrayMessage <= soundLastMessage
+                  ? nativeEmote.levelArrayMessage
+                  : null,
+              applicationServices: ['startup-sound', 'textures', 'title', 'm2', 'root-script'],
+            }
+          : {}),
       });
     }
   }
@@ -2902,6 +3087,8 @@ function validateBehavior(abi) {
     typeof abi.fes.frameDecodeResources !== 'boolean'
   )
     throw new Error(`Invalid ABI FES frame decode policy ${abi.id}`);
+  if (Object.hasOwn(abi.fes ?? {}, 'utf8MessageBox') && typeof abi.fes.utf8MessageBox !== 'boolean')
+    throw new Error(`Invalid ABI FES UTF-8 message box policy ${abi.id}`);
   if (
     Object.hasOwn(abi.database ?? {}, 'nullImportPolicy') &&
     abi.database.nullImportPolicy !== 'reject-unwritten'

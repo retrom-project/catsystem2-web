@@ -15,6 +15,7 @@ import {
   GLOBAL_FILE_REMOVE_CODE as removeFileCode,
   EARLY_TASK_FACTORY_CODE as earlyFactoryCode,
 } from './mid-emote-code.mjs';
+import { readPEHandlerInstructions } from '../pe-instructions.mjs';
 /** @typedef {import('../../../types/engine.d.ts').NativePEInspection} NativePEInspection */
 
 /**
@@ -1303,7 +1304,7 @@ function reservedNoopMainSlots(reader) {
   if (!reader.match(reader.inspection.slotOffset(0), noop)) return [];
   const slot0VA = reader.view.getUint32(reader.inspection.main.rawOffset, true);
   const result = [];
-  for (const slot of [965, 966, 974, 975, 976]) {
+  for (const slot of [965, 966, 974, 975, 976, 1006]) {
     if (slot >= reader.inspection.main.count) continue;
     const va = reader.view.getUint32(reader.inspection.main.rawOffset + slot * 4, true);
     if (va === slot0VA && reader.match(reader.inspection.slotOffset(slot), noop)) result.push(slot);
@@ -1562,6 +1563,371 @@ export function nativeEarlyTextTaskKind47Evidence(bytes, inspection) {
   }
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @param {string} text
+ */
+function hasAsciiCString(bytes, text) {
+  const len = text.length;
+  if (!len || bytes.length <= len) return false;
+  const first = text.charCodeAt(0),
+    limit = bytes.length - len - 1;
+  for (
+    let at = bytes.indexOf(first, 0);
+    at >= 0 && at <= limit;
+    at = bytes.indexOf(first, at + 1)
+  ) {
+    if (bytes[at + len] !== 0) continue;
+    let match = true;
+    for (let i = 1; i < len; i++) {
+      if (bytes[at + i] !== text.charCodeAt(i)) {
+        match = false;
+        break;
+      }
+    }
+    if (match) return true;
+  }
+  return false;
+}
+
+/**
+ * Decode bounded instructions across early returns inside one function by
+ * following forward local branch targets, stopping on int3 padding or once
+ * execution passes every observed local forward target.
+ * @param {Uint8Array} bytes
+ * @param {DataView} view
+ * @param {number} start
+ * @param {number} budget
+ */
+function readFunctionInstructions(bytes, view, start, budget) {
+  if (start < 0 || start >= bytes.length) return null;
+  /** @type {import('../pe-instructions.mjs').PEInstruction[]} */
+  const all = [];
+  const end = Math.min(bytes.length, start + budget);
+  let at = start,
+    maxTarget = start;
+  while (at < end) {
+    const chunk = readPEHandlerInstructions(bytes, at, end - at);
+    if (!chunk || !chunk.length) break;
+    let hitPadding = false;
+    for (const ins of chunk) {
+      if (ins.opcode === 0xcc) {
+        hitPadding = true;
+        break;
+      }
+      all.push(ins);
+      let rel = null;
+      if (
+        ((ins.opcode >= 0x70 && ins.opcode <= 0x7f) || ins.opcode === 0xeb) &&
+        ins.immediateSize === 1
+      )
+        rel = view.getInt8(ins.immediateOffset);
+      else if (
+        ((ins.opcode === 0x0f &&
+          ins.opcode2 !== undefined &&
+          ins.opcode2 >= 0x80 &&
+          ins.opcode2 <= 0x8f) ||
+          ins.opcode === 0xe9) &&
+        ins.immediateSize === 4
+      )
+        rel = view.getInt32(ins.immediateOffset, true);
+      if (rel !== null) {
+        const target = ins.offset + ins.length + rel;
+        if (target > ins.offset && target < end && target > maxTarget) maxTarget = target;
+      }
+    }
+    if (hitPadding) break;
+    const last = chunk[chunk.length - 1];
+    at = last.offset + last.length;
+    if (at > maxTarget || (at < end && bytes[at] === 0xcc)) break;
+  }
+  return all.length ? all : null;
+}
+
+/**
+ * @param {Uint8Array} bytes
+ * @param {DataView} view
+ * @param {number} offset
+ * @param {number} [budget]
+ * @returns {number[]}
+ */
+function pushImm32Values(bytes, view, offset, budget = 256) {
+  const instructions = readFunctionInstructions(bytes, view, offset, budget);
+  if (!instructions) return [];
+  /** @type {number[]} */
+  const values = [];
+  for (const ins of instructions) {
+    if (ins.opcode === 0x68 && ins.immediateSize === 4)
+      values.push(view.getUint32(ins.immediateOffset, true));
+  }
+  return values;
+}
+
+/**
+ * Verify native E-mote dispatch directly from PE structure without depending on
+ * a single build's exact bytecode layout: proves linkage (`emotedriver.dll` IAT
+ * or statically-linked PSB/E-mote runtime), non-stub slot 925 (`return 1`),
+ * live `kcTaskM2Plane::Message` switch covering all M2 slot message IDs, global
+ * manager bridges (`922/923/932/933`), FES `M2PLANE` kind-54 load dispatch, and
+ * `kcTaskM2Plane::Tick` sound-level packet pairing.
+ * @param {ContractReader} reader
+ */
+function nativeEmoteDispatchEvidence(reader) {
+  const { bytes, inspection, view } = reader;
+  if (inspection.main.count < 934) return null;
+  const dllImport = emoteCreateImport(reader);
+  const staticLinked =
+    dllImport === null &&
+    hasAsciiCString(bytes, '.?AVPSBObject@@') &&
+    hasAsciiCString(bytes, 'm2view.cnf') &&
+    hasAsciiCString(bytes, 'm2setting.xml');
+  if (dllImport === null && !staticLinked) return null;
+  const linkage = dllImport !== null ? 'dll' : 'static';
+
+  if (!reader.match(inspection.slotOffset(925), code.main925)) return null;
+
+  /** @param {number} slot */
+  const slotPushes = (slot) => {
+    const off = inspection.slotOffset(slot);
+    return off >= 0 ? pushImm32Values(bytes, view, off, 256) : [];
+  };
+
+  const p906 = slotPushes(906),
+    p907 = slotPushes(907),
+    p908 = slotPushes(908),
+    p909 = slotPushes(909);
+  const loadMessage = p906.find(
+    (msg) =>
+      msg >= 0x1c0 &&
+      msg <= 0x280 &&
+      p907.includes(msg + 2) &&
+      p908.includes(msg + 3) &&
+      p909.includes(msg + 4),
+  );
+  if (loadMessage === undefined) return null;
+
+  const m2Vtable = reader.vtableRaw('.?AVkcTaskM2Plane@@');
+  if (m2Vtable < 0) return null;
+  const receiver = inspection.rawFromVA(view.getUint32(m2Vtable + 28, true));
+  const recvIns = readFunctionInstructions(bytes, view, receiver, 220);
+  if (!recvIns) return null;
+
+  let extRaw = -1;
+  for (let i = 0; i < recvIns.length; i++) {
+    const ins = recvIns[i];
+    const isLoadCmp =
+      ins.immediateSize === 4 &&
+      view.getUint32(ins.immediateOffset, true) === loadMessage &&
+      (ins.opcode === 0x3d ||
+        (ins.opcode === 0x81 && (bytes[ins.opcodeOffset + 1] & 0xf8) === 0xf8));
+    if (!isLoadCmp) continue;
+    for (let j = i + 1; j < Math.min(recvIns.length, i + 7); j++) {
+      const br = recvIns[j];
+      let rel = null;
+      if (br.opcode === 0x7f && br.immediateSize === 1) rel = view.getInt8(br.immediateOffset);
+      else if (br.opcode === 0x0f && br.opcode2 === 0x8f && br.immediateSize === 4)
+        rel = view.getInt32(br.immediateOffset, true);
+      if (rel !== null) {
+        const candidate = br.offset + br.length + rel;
+        if (
+          candidate >= 0 &&
+          candidate < bytes.length &&
+          inspection.isCodeVA(inspection.vaFromRaw(candidate))
+        ) {
+          extRaw = candidate;
+          break;
+        }
+      }
+    }
+    if (extRaw >= 0) break;
+  }
+  if (extRaw < 0) return null;
+
+  const extIns = readPEHandlerInstructions(bytes, extRaw, 96);
+  if (!extIns) return null;
+  const negBase = -(loadMessage + 1) >>> 0;
+  let subFound = false,
+    maxCase = -1,
+    tableVerified = false;
+  for (const ins of extIns) {
+    if (!subFound) {
+      if (
+        ins.opcode === 0x8d &&
+        ins.length >= 6 &&
+        (bytes[ins.opcodeOffset + 1] & 0xc0) === 0x80 &&
+        view.getUint32(ins.offset + ins.length - 4, true) === negBase
+      )
+        subFound = true;
+      else if (
+        ins.immediateSize === 4 &&
+        ((ins.opcode === 0x2d && view.getUint32(ins.immediateOffset, true) === loadMessage + 1) ||
+          (ins.opcode === 0x81 &&
+            ((bytes[ins.opcodeOffset + 1] >>> 3) & 7) === 5 &&
+            view.getUint32(ins.immediateOffset, true) === loadMessage + 1) ||
+          (ins.opcode === 0x05 && view.getUint32(ins.immediateOffset, true) === negBase) ||
+          (ins.opcode === 0x81 &&
+            ((bytes[ins.opcodeOffset + 1] >>> 3) & 7) === 0 &&
+            view.getUint32(ins.immediateOffset, true) === negBase))
+      )
+        subFound = true;
+      continue;
+    }
+    if (maxCase < 0) {
+      if (
+        ins.opcode === 0x83 &&
+        (bytes[ins.opcodeOffset + 1] & 0xf8) === 0xf8 &&
+        ins.immediateSize === 1
+      )
+        maxCase = bytes[ins.immediateOffset];
+      else if (ins.opcode === 0x3c && ins.immediateSize === 1) maxCase = bytes[ins.immediateOffset];
+      else if (
+        ins.opcode === 0x81 &&
+        (bytes[ins.opcodeOffset + 1] & 0xf8) === 0xf8 &&
+        ins.immediateSize === 4
+      )
+        maxCase = view.getUint32(ins.immediateOffset, true);
+      if (maxCase >= 0 && (maxCase < 19 || maxCase > 64)) return null;
+      continue;
+    }
+    if (
+      ins.opcode === 0xff &&
+      ins.length >= 7 &&
+      bytes[ins.opcodeOffset + 1] === 0x24 &&
+      (bytes[ins.opcodeOffset + 2] & 0xc7) === 0x85
+    ) {
+      const tableVA = view.getUint32(ins.opcodeOffset + 3, true);
+      const tableRaw = inspection.rawFromVA(tableVA);
+      if (tableRaw < 0 || tableRaw + (maxCase + 1) * 4 > bytes.length) return null;
+      for (let c = 0; c <= maxCase; c++)
+        if (!inspection.isCodeVA(view.getUint32(tableRaw + c * 4, true))) return null;
+      tableVerified = true;
+      break;
+    }
+  }
+  if (!tableVerified) return null;
+  const maxMessage = loadMessage + 1 + maxCase;
+
+  const globalBridge = '8b0d @d(_) 85c97405e8 @c(_) b802000000c21000';
+  if (
+    !reader.match(inspection.slotOffset(922), globalBridge) ||
+    !reader.match(inspection.slotOffset(923), globalBridge) ||
+    !reader.match(
+      inspection.slotOffset(932),
+      '8b0d @d(nativeM2Manager) 85c97405e8 @c(_) b802000000c21000',
+    ) ||
+    !reader.match(inspection.slotOffset(933), '8b0d @d(nativeM2Manager) 85c9')
+  )
+    return null;
+
+  const p920 = slotPushes(920);
+  const pauseMessage = p920.find((msg) => msg === loadMessage + 13 || msg === loadMessage + 14);
+  if (pauseMessage === undefined || pauseMessage + 7 > maxMessage) return null;
+
+  /** @type {Array<[number, number[]]>} */
+  const requiredSlotMessages = [
+    [910, [loadMessage + 5]],
+    [911, [loadMessage + 6]],
+    [912, [loadMessage + 6]],
+    [913, [loadMessage + 6]],
+    [914, [loadMessage + 8]],
+    [915, [loadMessage + 8]],
+    [916, [loadMessage + 8]],
+    [917, [loadMessage + 9]],
+    [926, [loadMessage + 10]],
+    [918, [loadMessage + 11]],
+    [919, [loadMessage + 12]],
+    [921, [pauseMessage, pauseMessage + 1]],
+    [924, [pauseMessage + 2]],
+    [927, [pauseMessage + 3]],
+    [928, [pauseMessage + 4]],
+    [929, [pauseMessage + 5]],
+    [930, [pauseMessage + 6]],
+    [931, [pauseMessage + 7]],
+  ];
+  for (const [slot, expected] of requiredSlotMessages) {
+    const pushes = slotPushes(slot);
+    if (!expected.every((msg) => pushes.includes(msg))) return null;
+  }
+
+  const mainSlots = Array.from({ length: 28 }, (_, i) => 906 + i);
+  if (inspection.main.count > 965 && pauseMessage + 9 <= maxMessage) {
+    if (slotPushes(965).includes(pauseMessage + 9)) mainSlots.push(965);
+  }
+  if (inspection.main.count > 966 && loadMessage + 7 <= maxMessage) {
+    if (slotPushes(966).includes(loadMessage + 7)) mainSlots.push(966);
+  }
+
+  const loadBytes = new Uint8Array(5);
+  loadBytes[0] = 0x68;
+  new DataView(loadBytes.buffer).setUint32(1, loadMessage, true);
+  let fesM2 = false;
+  for (let at = reader.find('6a366a01', 0); at >= 0; at = reader.find('6a366a01', at + 1)) {
+    const windowEnd = Math.min(bytes.length, at + 320);
+    for (let pos = at + 4; pos + 5 <= windowEnd; pos++) {
+      if (
+        bytes[pos] === loadBytes[0] &&
+        bytes[pos + 1] === loadBytes[1] &&
+        bytes[pos + 2] === loadBytes[2] &&
+        bytes[pos + 3] === loadBytes[3] &&
+        bytes[pos + 4] === loadBytes[4] &&
+        inspection.isCodeVA(inspection.vaFromRaw(pos))
+      ) {
+        fesM2 = true;
+        break;
+      }
+    }
+    if (fesM2) break;
+  }
+
+  let levelArrayMessage = null;
+  const tickRaw = inspection.rawFromVA(view.getUint32(m2Vtable + 8, true));
+  if (tickRaw >= 0 && reader.virtualMethod('.?AVkcTaskSound@@', 7) >= 0) {
+    const tickPushes = pushImm32Values(bytes, view, tickRaw, 512);
+    const soundStopPushes = slotPushes(156).filter((v) => v >= 150 && v <= 230);
+    const expectedIsPlaying = soundStopPushes.length ? soundStopPushes[0] + 4 : null;
+    for (const msg of tickPushes) {
+      if (msg < 160 || msg > 230) continue;
+      if (expectedIsPlaying !== null && msg !== expectedIsPlaying) continue;
+      if (tickPushes.includes(msg + 28)) {
+        levelArrayMessage = msg + 28;
+        break;
+      }
+    }
+  }
+
+  return {
+    linkage,
+    loadMessage,
+    maxMessage,
+    mainSlots,
+    fesM2,
+    levelArrayMessage,
+  };
+}
+
+/**
+ * @param {unknown} anchors
+ * @returns {boolean}
+ */
+export function hasProvedNativeEmote(anchors) {
+  if (!anchors || typeof anchors !== 'object') return false;
+  const midEmote = /** @type {Record<string, unknown> | null | undefined} */ (
+    /** @type {Record<string, unknown>} */ (anchors).midEmote
+  );
+  if (!midEmote || typeof midEmote !== 'object') return false;
+  if (midEmote.driver === true) return true;
+  const nativeEmote = /** @type {Record<string, unknown> | null | undefined} */ (
+    midEmote.nativeEmote
+  );
+  return (
+    !!nativeEmote &&
+    typeof nativeEmote === 'object' &&
+    (nativeEmote.linkage === 'dll' || nativeEmote.linkage === 'static') &&
+    Array.isArray(nativeEmote.mainSlots) &&
+    nativeEmote.mainSlots.length >= 28
+  );
+}
+
 /** @param {Uint8Array} bytes @param {NativePEInspection} inspection */
 export function nativeMidEmoteEvidence(bytes, inspection) {
   const make = () => new ContractReader(bytes, inspection),
@@ -1657,7 +2023,8 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
       screenExtraBase = screenEffectExtraBase(make()),
       hasPlaneEffect = planeEffect(make()),
       hasRemoveFile = globalFileRemoveFile(make()),
-      reservedSlots = reservedNoopMainSlots(make());
+      reservedSlots = reservedNoopMainSlots(make()),
+      nativeEmote = driver ? null : nativeEmoteDispatchEvidence(make());
     return {
       driver,
       soundLevels: hasSoundLevels,
@@ -1665,6 +2032,7 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
       voiceSelector: driver && voiceSelector(m2),
       pathIndex,
       soundQueries,
+      ...(nativeEmote ? { nativeEmote } : {}),
       ...(soundQuerySlots.length ? { soundQuerySlots } : {}),
       ...(effectiveVolumeSlots.length ? { soundEffectiveVolumeSlots: effectiveVolumeSlots } : {}),
       ...(soundFilenameIdentities(make()) ? { soundFilenameIdentities: true } : {}),
