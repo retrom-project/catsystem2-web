@@ -102,7 +102,10 @@ export class NativeTextParser {
     return this.mode === 'utf8' || this.mode === 'nv8';
   }
   get crBreaksLine() {
-    return this.utf8 && nativeABI(this.profile).text.resourceMessages.maxOperation >= 20;
+    const { text } = nativeABI(this.profile);
+    return (
+      this.utf8 && (Boolean(text.utf8CrBreaksLine) || text.resourceMessages.maxOperation >= 20)
+    );
   }
   font(record) {
     const wide = nativeABI(this.profile).text.settingsCharacterBytes === 2,

@@ -502,8 +502,9 @@ export class JSTextWriter {
     const units = nativeTextUnits(bytes, this.mode === 'utf8');
     if (category < 5) {
       if (this.mode === 'utf8') {
+        const { text } = nativeABI(this.runtime.profile);
         const step =
-          nativeABI(this.runtime.profile).text.resourceMessages.maxOperation >= 20 ? 1 : 3;
+          Boolean(text.utf8CrBreaksLine) || text.resourceMessages.maxOperation >= 20 ? 1 : 3;
         for (let i = 0; i < units.length; i += step) this.parser.profiles[category].add(units[i]);
       } else for (const code of units) this.parser.profiles[category].add(code);
     }
@@ -647,9 +648,10 @@ export class JSNVTextWriter extends JSTextWriter {
     this.crCount = this.nv8FullCRScan ? 1 : 0;
   }
   get nv8FullCRScan() {
+    const { text } = nativeABI(this.runtime.profile);
     return (
       this.mode === 'nv8' &&
-      nativeABI(this.runtime.profile).text.resourceMessages.maxOperation >= 20
+      (Boolean(text.utf8CrBreaksLine) || text.resourceMessages.maxOperation >= 20)
     );
   }
   sections(secondary = false) {
