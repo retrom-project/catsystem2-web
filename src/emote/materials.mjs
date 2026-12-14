@@ -6,7 +6,8 @@ export class EmoteMaterials {
     this.cache = new Map();
   }
   get(blend = 16, stencil = 0, maskWrite = false) {
-    const key = `${blend}/${stencil}/${Number(maskWrite)}`;
+    const maskMode = maskWrite === true ? 1 : maskWrite === 'invert' ? 2 : 0;
+    const key = `${blend}/${stencil}/${maskMode}`;
     if (this.cache.has(key)) return this.cache.get(key);
     if (blend & ~0x1f || (blend & 15) > 6)
       throw new Error(`Unsupported E-mote blend mode ${blend}`);
@@ -82,8 +83,8 @@ export class EmoteMaterials {
       state.states.set(52, 1);
       state.states.set(56, 3);
       state.states.set(58, 255);
-      state.states.set(57, maskWrite ? stencil - 1 : stencil);
-      if (maskWrite) {
+      state.states.set(57, maskMode ? stencil - 1 : stencil);
+      if (maskMode === 1) {
         state.states.set(7, 1);
         state.states.set(23, 1);
         state.states.set(24, 64);

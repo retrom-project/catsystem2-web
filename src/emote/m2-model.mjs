@@ -9,6 +9,12 @@ import { compareNativeBytes } from '../native/dictionary.mjs';
 
 const f = Math.fround;
 
+function resolveModelRoot(document, pose) {
+  if (pose?.character && pose?.motion && document.hasMotion?.(pose.character, pose.motion))
+    return { object: pose.character, motion: pose.motion };
+  return {};
+}
+
 // One script-visible M2 player. Parsed PSB documents/textures can be shared;
 // controller, DIF and geometry state never belong to that shared document.
 export class M2Model {
@@ -19,7 +25,12 @@ export class M2Model {
       random,
       resolveAnchor: (label) => this.geometry.anchor(label),
     });
-    this.geometry = new EmoteGeometry(document, this.animation);
+    const initialPose = profiles && program != null ? profiles.pose(program, []) : null;
+    this.geometry = new EmoteGeometry(
+      document,
+      this.animation,
+      resolveModelRoot(document, initialPose),
+    );
     this.variables = new M2Variables(this.animation);
     this.bodyVariables = new M2Variables(this.animation);
     this._position = [0, 0];
@@ -51,6 +62,9 @@ export class M2Model {
     const pose = this.profiles.pose(program, this.body ? this.body.split(',') : []);
     if (this.pose && pose.model !== this.pose.model)
       throw new Error('M2 model replacement requires a new document owner');
+    const root = resolveModelRoot(this.document, pose);
+    if (root.object && root.motion && this.geometry.root.name !== `${root.object}/${root.motion}`)
+      this.geometry = new EmoteGeometry(this.document, this.animation, root);
     if (this.pose?.face !== pose.face) this.variables.codes = {};
     if (this.pose?.body !== pose.body) this.bodyVariables.codes = {};
     this.program = program;
@@ -250,6 +264,9 @@ export class M2Model {
     ])
       this[key] = structuredClone(state[key]);
     this.pose = this.profiles.pose(this.program, this.body ? this.body.split(',') : []);
+    const root = resolveModelRoot(this.document, this.pose);
+    if (root.object && root.motion && this.geometry.root.name !== `${root.object}/${root.motion}`)
+      this.geometry = new EmoteGeometry(this.document, this.animation, root);
     this.animation.restore(state.animation);
     this.variables.restore(state.variables);
     this.bodyVariables.restore(state.bodyVariables);

@@ -122,8 +122,14 @@ export class EmoteGeometry {
     this.nodes = [];
     this.commands = [];
     this.patch = new EmotePatch();
-    const base = document.metadata.base ?? {};
-    this.root = this.compile(object ?? base.chara, motion ?? base.motion, null, new Set());
+    this.easings = document.root?.easing ?? null;
+    const fallback = document.defaultMotion?.() ?? document.metadata?.base ?? {};
+    this.root = this.compile(
+      object ?? fallback.object ?? fallback.chara,
+      motion ?? fallback.motion,
+      null,
+      new Set(),
+    );
     this.rootState = {
       x: 0,
       y: 0,
@@ -148,7 +154,7 @@ export class EmoteGeometry {
       group = { motion, owner, nodes: [], flat: [], name: key };
     const visit = (layer, parent) => {
       if (this.nodes.length >= 16384) throw new Error('E-mote layer count exceeds limit');
-      if (![0, 1, 2, 3, 12].includes(layer.type))
+      if (![0, 1, 2, 3, 4, 7, 12].includes(layer.type))
         throw new Error(`Unsupported E-mote layer type ${layer.type} (${layer.label})`);
       const node = nodeRecord(layer, group, parent);
       node.localIndex = group.flat.length;
@@ -159,7 +165,13 @@ export class EmoteGeometry {
       if (layer.type === 3)
         for (const frame of node.frames) {
           const c = frame.content;
-          if (frame.type && c.src && c.icon && !node.motions.has(`${c.src}/${c.icon}`))
+          if (
+            frame.type &&
+            c.src &&
+            c.icon &&
+            !node.motions.has(`${c.src}/${c.icon}`) &&
+            (!this.document.hasMotion || this.document.hasMotion(c.src, c.icon))
+          )
             node.motions.set(`${c.src}/${c.icon}`, this.compile(c.src, c.icon, node, path));
         }
       for (const child of layer.children ?? []) visit(child, node);
@@ -167,6 +179,21 @@ export class EmoteGeometry {
       return node;
     };
     for (const layer of motion.layer ?? []) visit(layer, null);
+    const maskLabels = new Set();
+    for (const node of group.flat) {
+      const stencilType = node.layer.stencilType ?? 0;
+      if (stencilType & 4) {
+        for (const label of node.layer.stencilCompositeMaskLayerList ?? []) maskLabels.add(label);
+      } else if ((stencilType & 3) === 1 || (stencilType & 3) === 2) {
+        node.isMaskSource = true;
+      }
+    }
+    if (maskLabels.size) {
+      for (const root of group.flat) {
+        if (!maskLabels.has(root.layer.label)) continue;
+        for (let at = root.order; at < root.subtreeEnd; at++) this.nodes[at].isMaskSource = true;
+      }
+    }
     return group;
   }
   evaluate(node, time) {
@@ -187,6 +214,7 @@ export class EmoteGeometry {
         a.content,
         b.content,
         f(f(time - a.time) / f(b.time - a.time)),
+        this.easings,
       );
     else copyContent(node.state, a.content);
     return true;
@@ -241,6 +269,7 @@ export class EmoteGeometry {
       node.visible = active;
       node.hasMesh = false;
       node.separator = false;
+      node.maskPackets = null;
       node.ancestor = ancestor;
       if (!active) {
         s.flipX = parent.flipX;
@@ -311,14 +340,16 @@ export class EmoteGeometry {
         }
         node.ancestor = ancestor;
         node.separator = Boolean(ancestor && !(mask & 33554432));
-        this.bindSource(node);
-        if (node.icon) this.build(node, ancestor);
         if (l.type === 3) {
+          node.icon = null;
           const child = node.motions.get(`${s.src}/${s.icon}`);
           if (child) {
             node.selectedMotion = child;
             this.updateGroup(child, s.timeOffset, s, node.matrix, ancestor);
           }
+        } else {
+          this.bindSource(node);
+          if (node.icon) this.build(node, ancestor);
         }
       }
       const next = node.hasMesh || node.separator ? node : node.ancestor;
@@ -356,7 +387,12 @@ export class EmoteGeometry {
       const [width, height, originX, originY] = s.icon.split(':').map(Number);
       if ([width, height, originX, originY].every(Number.isFinite))
         icon = { width, height, originX, originY, blank: true };
-    } else if (this.document.sources.has(s.src)) icon = this.document.icon(s.src, s.icon);
+    } else if (this.document.sources?.has(s.src)) {
+      icon =
+        !this.document.hasIcon || this.document.hasIcon(s.src, s.icon)
+          ? this.document.icon(s.src, s.icon)
+          : null;
+    }
     node.bindings.set(key, icon);
     node.icon = icon;
   }
@@ -416,7 +452,8 @@ export class EmoteGeometry {
       inv[4] = -f(orgX);
       inv[5] = -f(orgY);
     }
-    if (icon.blank || ![0, 12].includes(node.layer.type) || s.opacity <= 0) return;
+    if (icon.blank || ![0, 12].includes(node.layer.type) || (s.opacity <= 0 && !node.isMaskSource))
+      return;
     let division = 0;
     if (node.patch) division = node.layer.meshDivision ?? 16;
     else if (ancestor) {
@@ -542,30 +579,47 @@ export class EmoteGeometry {
         lower?.vertex(index, x, y, color, textureU, textureV);
       }
     }
-    for (const packet of node.packets) this.commands.push(packet);
+    if (node.isMaskSource) node.maskPackets = node.packets;
+    if (s.opacity > 0) for (const packet of node.packets) this.commands.push(packet);
   }
   applyMasks() {
-    for (const node of this.nodes) node.maskReference = 0;
+    for (const node of this.nodes) {
+      node.maskReference = 0;
+      node.maskInvert = false;
+      node.maskSelf = false;
+    }
     let reference = 0;
     for (const composite of this.nodes) {
-      if (
-        !composite.active ||
-        !composite.layer.stencilType ||
-        !composite.layer.stencilCompositeMaskLayerList?.length
-      )
+      const stencilType = composite.layer.stencilType ?? 0,
+        mode = stencilType & 3;
+      if (!composite.active || (mode !== 1 && mode !== 2)) continue;
+      const isCompositeList = Boolean(stencilType & 4);
+      if (isCompositeList) {
+        if (!composite.layer.stencilCompositeMaskLayerList?.length) continue;
+      } else if (!composite.maskPackets?.length || composite.subtreeEnd <= composite.order + 1)
         continue;
       if (reference >= 255) throw new Error('E-mote stencil reference count exceeds 255');
       composite.maskReference = ++reference;
+      composite.maskInvert = mode === 2;
+      composite.maskSelf = !isCompositeList;
     }
     if (!reference) return;
 
     // Compilation orders each parent ahead of every child, including motion
     // groups owned by a layer. Retain the nearest current composite per node.
+    // Self-stencils (stencilType 1/2) mask only their descendants, not themselves.
     const rootsByGroup = new Map();
     for (const node of this.nodes) {
-      const parent = node.parent ?? node.group.owner;
-      node.composite = node.maskReference ? node : (parent?.composite ?? null);
-      if (node.maskReference && !rootsByGroup.has(node.group)) {
+      const parent = node.parent ?? node.group.owner,
+        inherited = parent?.childComposite ?? null;
+      if (node.maskReference) {
+        node.composite = node.maskSelf ? inherited : node;
+        node.childComposite = node;
+      } else {
+        node.composite = inherited;
+        node.childComposite = inherited;
+      }
+      if (node.maskReference && !node.maskSelf && !rootsByGroup.has(node.group)) {
         const roots = new Map();
         for (const layer of node.group.flat) {
           const label = layer.layer.label;
@@ -584,21 +638,39 @@ export class EmoteGeometry {
       const composite = command.node.composite;
       if (composite) {
         command.stencil = composite.maskReference;
+        if (composite.maskInvert) command.maskWrite = 'invert';
         if (!emitted.has(command.node)) {
           emitted.add(command.node);
           let masks = masksByComposite.get(composite);
           if (!masks) {
             masks = [];
-            for (const label of composite.layer.stencilCompositeMaskLayerList) {
-              const roots = rootsByGroup.get(composite.group).get(label);
-              if (!roots) continue;
-              for (const mask of plain)
-                if (
-                  roots.some(
-                    (root) => mask.node.order >= root.order && mask.node.order < root.subtreeEnd,
-                  )
-                )
-                  masks.push(mask);
+            if (composite.maskSelf) {
+              masks.push(...composite.maskPackets);
+            } else {
+              for (const label of composite.layer.stencilCompositeMaskLayerList) {
+                const roots = rootsByGroup.get(composite.group).get(label);
+                if (!roots) continue;
+                const seen = new Set();
+                for (const mask of plain)
+                  if (
+                    roots.some(
+                      (root) => mask.node.order >= root.order && mask.node.order < root.subtreeEnd,
+                    )
+                  ) {
+                    masks.push(mask);
+                    seen.add(mask.node);
+                  }
+                // Opacity-0 mask layers (e.g. eye "musk" sprites) skip color
+                // output but still contribute geometry to the stencil buffer.
+                for (const root of roots)
+                  for (let at = root.order; at < root.subtreeEnd; at++) {
+                    const candidate = this.nodes[at];
+                    if (candidate.active && candidate.maskPackets && !seen.has(candidate)) {
+                      masks.push(...candidate.maskPackets);
+                      seen.add(candidate);
+                    }
+                  }
+              }
             }
             masksByComposite.set(composite, masks);
           }
