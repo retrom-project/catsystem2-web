@@ -61,7 +61,9 @@ import { concent, concent_captured } from './concent.mjs';
 import { createsquare } from './createsquare.mjs';
 import { a_spark } from './a-spark.mjs';
 import { spark2 } from './spark2.mjs';
+import { square } from './square.mjs';
 const definitions = {
+  square,
   spark2,
   a_spark,
   createsquare,
