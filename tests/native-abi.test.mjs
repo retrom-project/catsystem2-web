@@ -20,6 +20,7 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
       '2.6.1.80',
       '2.6.1.90',
       '2.6.1.92',
+      '2.6.1.92',
       '2.6.1.63',
       '2.6.1.67',
       '2.6.1.68',
@@ -45,7 +46,7 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
       assert.ok(definition.entries.every((entry, id) => entry.id === id));
     }
   }
-  assert.equal(slots, 16545);
+  assert.equal(slots, 17772);
   assert.equal(abiForEngineVersion('2.5.3.19').tables.main.count, 704);
   assert.equal(abiForEngineVersion('2.6.1.73').tables.main.count, 1003);
   assert.equal(abiForEngineVersion('2.6.1.80').tables.main.count, 1065);

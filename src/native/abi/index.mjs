@@ -175,6 +175,7 @@ function deriveLegacy63ABI({
   activeFes = false,
   emoteDriver = null,
   requiredRenderer = null,
+  emoteProgramHeaderTokens = null,
   emoteFes = null,
   emoteMainSlots = null,
   m2LevelArrayMessage = null,
@@ -236,6 +237,9 @@ function deriveLegacy63ABI({
       ...engine63.plugins,
       ...(emoteDriver !== null ? { emoteDriver } : {}),
       ...(requiredRenderer !== null ? { requiredRenderer } : {}),
+      ...(emoteProgramHeaderTokens === 2 || emoteProgramHeaderTokens === 3
+        ? { emoteProgramHeaderTokens }
+        : {}),
     },
     capabilities: {
       ...engine63.capabilities,
@@ -603,6 +607,7 @@ function deriveModernABI(
     utf8MessageBox = false,
     emoteDriver = null,
     requiredRenderer = null,
+    emoteProgramHeaderTokens = null,
     emoteFes = null,
     embeddedJavaScript = null,
     recordQueues = null,
@@ -714,12 +719,18 @@ function deriveModernABI(
     configuration,
     text,
     particle,
-    ...(emoteDriver !== null || requiredRenderer !== null
+    ...(emoteDriver !== null ||
+    requiredRenderer !== null ||
+    emoteProgramHeaderTokens === 2 ||
+    emoteProgramHeaderTokens === 3
       ? {
           plugins: {
             ...base.plugins,
             ...(emoteDriver !== null ? { emoteDriver } : {}),
             ...(requiredRenderer !== null ? { requiredRenderer } : {}),
+            ...(emoteProgramHeaderTokens === 2 || emoteProgramHeaderTokens === 3
+              ? { emoteProgramHeaderTokens }
+              : {}),
           },
         }
       : {}),
@@ -1041,6 +1052,30 @@ const engine92 = deriveModernABI(engine76, {
   cameraMessages: engine92CameraMessages,
   textToSpeech: true,
   utf8MessageBox: true,
+  emoteProgramHeaderTokens: 3,
+});
+
+const engine92Amakano2Plus = deriveModernABI(engine76, {
+  engineVersion: '2.6.1.92',
+  profile: 'amakano2-plus-engine-2.6.1.92',
+  executableSha256: '69a06b969d65ae2a52e9ca86da2044d441cb9b7e3d394fcf58ca60f21b76e1f1',
+  mainCount: 1087,
+  extraDeclared: [
+    ...modernEmodefExtraDeclared,
+    ...modernSoundCharacterRuleExtraDeclared,
+    ...modernUtf8ExtraDeclared,
+    ...modernSceneExtraTextDeclared,
+    ...modernCameraExtraDeclared,
+    ...modernLanguageSelectionExtraDeclared,
+    ...modernUseSceneSkipExtraDeclared,
+    ...modernDisplayLogExtraDeclared,
+    ...modernMovieControlExtraDeclared,
+    ...modernDatabaseReloadExtraDeclared,
+  ],
+  cameraMessages: engine92CameraMessages,
+  textToSpeech: true,
+  utf8MessageBox: true,
+  emoteProgramHeaderTokens: 2,
 });
 
 function deriveEngine63FamilyABI({
@@ -1288,6 +1323,7 @@ function deriveEngine67FamilyABI({
   missingIdPathFields = ['volume', 'play', 'sysplay', 'voicevol'],
   emoteDriver = null,
   requiredRenderer = null,
+  emoteProgramHeaderTokens = null,
   emoteFes = null,
   applicationServices = null,
   emoteMainSlots = null,
@@ -1398,6 +1434,9 @@ function deriveEngine67FamilyABI({
       ...engine67.plugins,
       ...(emoteDriver !== null ? { emoteDriver } : {}),
       ...(requiredRenderer !== null ? { requiredRenderer } : {}),
+      ...(emoteProgramHeaderTokens === 2 || emoteProgramHeaderTokens === 3
+        ? { emoteProgramHeaderTokens }
+        : {}),
     },
     capabilities: {
       ...engine67.capabilities,
@@ -2270,6 +2309,7 @@ const rawABISpecs = [
   [engine80.profile, engine80.engineVersion, () => engine80],
   [engine90.profile, engine90.engineVersion, () => engine90],
   [engine92.profile, engine92.engineVersion, () => engine92],
+  [engine92Amakano2Plus.profile, engine92Amakano2Plus.engineVersion, () => engine92Amakano2Plus],
   [engine63.profile, engine63.engineVersion, () => engine63],
   [engine67.profile, engine67.engineVersion, () => engine67],
   [engine68.profile, engine68.engineVersion, () => engine68],
@@ -2364,9 +2404,14 @@ export function refineVerifiedNativeABI(base, { executableSha256, anchors, struc
     observedCompositeWideBase = anchors?.wrapperEvidence?.compositeWideBase,
     needCompositeWideBase =
       typeof observedCompositeWideBase === 'boolean' &&
-      Boolean(base.graphics?.compositeWideBase) !== observedCompositeWideBase;
+      Boolean(base.graphics?.compositeWideBase) !== observedCompositeWideBase,
+    observedHeaderTokens = anchors?.midEmote?.emoteProgramHeaderTokens,
+    needHeaderTokens =
+      (observedHeaderTokens === 2 || observedHeaderTokens === 3) &&
+      base.plugins?.emoteDriver === 'native' &&
+      (base.plugins?.emoteProgramHeaderTokens ?? 2) !== observedHeaderTokens;
   if (
-    (!needGrowth && !needCompositeWideBase) ||
+    (!needGrowth && !needCompositeWideBase && !needHeaderTokens) ||
     !/^[a-f0-9]{64}$/.test(executableSha256) ||
     !structure ||
     structure.mainCount > base.tables.main.count ||
@@ -2385,6 +2430,9 @@ export function refineVerifiedNativeABI(base, { executableSha256, anchors, struc
       ...(needGrowth ? { globalFile: { ...base.globalFile, growthBytes: growth } } : {}),
       ...(needCompositeWideBase
         ? { graphics: { ...base.graphics, compositeWideBase: observedCompositeWideBase } }
+        : {}),
+      ...(needHeaderTokens
+        ? { plugins: { ...base.plugins, emoteProgramHeaderTokens: observedHeaderTokens } }
         : {}),
     }),
   );
@@ -2474,6 +2522,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       textToSpeech: anchors.textToSpeech === true,
       compositeWideBase: anchors.wrapperEvidence?.compositeWideBase === true,
       utf8MessageBox: engineVersionAtLeast(engineVersion, '2.6.1.90'),
+      emoteProgramHeaderTokens: anchors.midEmote?.emoteProgramHeaderTokens ?? null,
       engineVersion,
       profile,
       executableSha256,
@@ -2542,6 +2591,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
         ? {
             emoteDriver: 'native',
             requiredRenderer: true,
+            emoteProgramHeaderTokens: anchors.midEmote?.emoteProgramHeaderTokens ?? null,
             emoteFes: nativeEmote.fesM2 === true,
             emoteMainSlots: nativeEmote.mainSlots,
           }
@@ -2665,6 +2715,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
                 ? {
                     emoteDriver: 'native',
                     requiredRenderer: true,
+                    emoteProgramHeaderTokens: anchors.midEmote?.emoteProgramHeaderTokens ?? null,
                     emoteFes: true,
                     applicationServices: [
                       'startup-sound',
@@ -2791,6 +2842,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
           ? {
               emoteDriver: 'native',
               requiredRenderer: true,
+              emoteProgramHeaderTokens: anchors.midEmote?.emoteProgramHeaderTokens ?? null,
               emoteFes: nativeEmote.fesM2 === true,
               emoteMainSlots: nativeEmote.mainSlots,
               m2LevelArrayMessage:
@@ -3089,6 +3141,12 @@ function validateBehavior(abi) {
     throw new Error(`Invalid ABI FES frame decode policy ${abi.id}`);
   if (Object.hasOwn(abi.fes ?? {}, 'utf8MessageBox') && typeof abi.fes.utf8MessageBox !== 'boolean')
     throw new Error(`Invalid ABI FES UTF-8 message box policy ${abi.id}`);
+  if (
+    Object.hasOwn(abi.plugins ?? {}, 'emoteProgramHeaderTokens') &&
+    abi.plugins.emoteProgramHeaderTokens !== 2 &&
+    abi.plugins.emoteProgramHeaderTokens !== 3
+  )
+    throw new Error(`Invalid ABI E-mote program header token policy ${abi.id}`);
   if (
     Object.hasOwn(abi.database ?? {}, 'nullImportPolicy') &&
     abi.database.nullImportPolicy !== 'reject-unwritten'

@@ -1906,6 +1906,168 @@ function nativeEmoteDispatchEvidence(reader) {
 }
 
 /**
+ * Locate all VAs of a NUL-terminated ASCII C string in non-code PE data.
+ * @param {Uint8Array} bytes
+ * @param {NativePEInspection} inspection
+ * @param {string} text
+ * @returns {number[]}
+ */
+function findDataCStringVAs(bytes, inspection, text) {
+  const len = text.length;
+  if (!len || bytes.length <= len) return [];
+  const first = text.charCodeAt(0),
+    limit = bytes.length - len - 1;
+  /** @type {number[]} */
+  const vas = [];
+  for (
+    let at = bytes.indexOf(first, 0);
+    at >= 0 && at <= limit;
+    at = bytes.indexOf(first, at + 1)
+  ) {
+    if (bytes[at + len] !== 0) continue;
+    let match = true;
+    for (let i = 1; i < len; i++) {
+      if (bytes[at + i] !== text.charCodeAt(i)) {
+        match = false;
+        break;
+      }
+    }
+    if (!match) continue;
+    const va = inspection.vaFromRaw(at);
+    if (va >= 0 && !inspection.isCodeVA(va)) vas.push(va >>> 0);
+  }
+  return vas;
+}
+
+/**
+ * Prove structurally whether the PE's M2 program comma-splitter partitions
+ * tokens into a 2-token header (`[profile, chara]`, digits at index 2+) or a
+ * 3-token header (`[profile, chara, motion]`, digits at index 3+).
+ * @param {ContractReader} reader
+ * @returns {2 | 3 | null}
+ */
+function detectEmoteProgramHeaderTokens(reader) {
+  const { bytes, inspection, view } = reader;
+  const m2psbVAs = findDataCStringVAs(bytes, inspection, 'm2psb');
+  if (!m2psbVAs.length) return null;
+
+  /** @type {number[]} */
+  const anchors = [];
+  for (const va of m2psbVAs) {
+    const b0 = va & 0xff,
+      b1 = (va >>> 8) & 0xff,
+      b2 = (va >>> 16) & 0xff,
+      b3 = (va >>> 24) & 0xff;
+    for (
+      let at = bytes.indexOf(0x68, 0);
+      at >= 0 && at + 5 <= bytes.length;
+      at = bytes.indexOf(0x68, at + 1)
+    ) {
+      if (
+        bytes[at + 1] === b0 &&
+        bytes[at + 2] === b1 &&
+        bytes[at + 3] === b2 &&
+        bytes[at + 4] === b3 &&
+        inspection.isCodeVA(inspection.vaFromRaw(at))
+      ) {
+        anchors.push(at);
+      }
+    }
+  }
+  if (!anchors.length) return null;
+
+  /** @type {Set<number>} */
+  const visitedComma = new Set();
+  /** @type {Set<2 | 3>} */
+  const foundCounts = new Set();
+
+  for (const anchor of anchors) {
+    const start = Math.max(0, anchor - 0x2000),
+      end = Math.min(bytes.length - 5, anchor + 0x3000);
+    for (
+      let pos = bytes.indexOf(0x68, start);
+      pos >= 0 && pos <= end;
+      pos = bytes.indexOf(0x68, pos + 1)
+    ) {
+      if (visitedComma.has(pos)) continue;
+      if (!inspection.isCodeVA(inspection.vaFromRaw(pos))) continue;
+      const targetVA = view.getUint32(pos + 1, true);
+      if (inspection.isCodeVA(targetVA)) continue;
+      const targetRaw = inspection.rawFromVA(targetVA);
+      if (targetRaw < 0 || targetRaw + 2 > bytes.length) continue;
+      if (bytes[targetRaw] !== 0x2c || bytes[targetRaw + 1] !== 0x00) continue;
+      visitedComma.add(pos);
+
+      const insns = readPEHandlerInstructions(bytes, pos, 160);
+      if (!insns || insns.length < 8) continue;
+
+      let splitIdx = -1;
+      for (let i = 1; i < Math.min(insns.length, 9); i++) {
+        if (insns[i].opcode === 0xe8 && insns[i].immediateSize === 4) {
+          splitIdx = i;
+          break;
+        }
+      }
+      if (splitIdx < 0) continue;
+
+      /** @type {Set<number>} */
+      const zeroedRegs = new Set();
+      let tokenIdx = -1;
+      for (let i = splitIdx + 1; i < Math.min(insns.length, splitIdx + 10); i++) {
+        const ins = insns[i];
+        if ((ins.opcode === 0x31 || ins.opcode === 0x33) && ins.length === 2) {
+          const modrm = bytes[ins.opcodeOffset + 1];
+          if ((modrm & 0xc0) === 0xc0 && ((modrm >>> 3) & 7) === (modrm & 7))
+            zeroedRegs.add(modrm & 7);
+        }
+        if (ins.opcode === 0xe8 && ins.immediateSize === 4) {
+          tokenIdx = i;
+          break;
+        }
+      }
+      if (tokenIdx < 0 || !zeroedRegs.size) continue;
+
+      let jzIdx = -1;
+      for (let i = tokenIdx + 1; i < Math.min(insns.length, tokenIdx + 8); i++) {
+        const ins = insns[i];
+        if (ins.opcode === 0x74 || (ins.opcode === 0x0f && ins.opcode2 === 0x84)) {
+          jzIdx = i;
+          break;
+        }
+      }
+      if (jzIdx < 0) continue;
+
+      for (let i = jzIdx + 1; i < Math.min(insns.length, jzIdx + 14); i++) {
+        const ins = insns[i];
+        if (
+          ins.opcode === 0x83 &&
+          ins.immediateSize === 1 &&
+          (bytes[ins.opcodeOffset + 1] & 0xf8) === 0xf8
+        ) {
+          const reg = bytes[ins.opcodeOffset + 1] & 7,
+            imm = bytes[ins.immediateOffset];
+          if (!zeroedRegs.has(reg) || (imm !== 2 && imm !== 3)) continue;
+          let hasJge = false;
+          for (let j = i + 1; j < Math.min(insns.length, i + 9); j++) {
+            const br = insns[j];
+            if (br.opcode === 0x7d || (br.opcode === 0x0f && br.opcode2 === 0x8d)) {
+              hasJge = true;
+              break;
+            }
+          }
+          if (hasJge) {
+            foundCounts.add(imm);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  return foundCounts.size === 1 ? [...foundCounts][0] : null;
+}
+
+/**
  * @param {unknown} anchors
  * @returns {boolean}
  */
@@ -2024,7 +2186,8 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
       hasPlaneEffect = planeEffect(make()),
       hasRemoveFile = globalFileRemoveFile(make()),
       reservedSlots = reservedNoopMainSlots(make()),
-      nativeEmote = driver ? null : nativeEmoteDispatchEvidence(make());
+      nativeEmote = driver ? null : nativeEmoteDispatchEvidence(make()),
+      emoteProgramHeaderTokens = detectEmoteProgramHeaderTokens(make());
     return {
       driver,
       soundLevels: hasSoundLevels,
@@ -2033,6 +2196,7 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
       pathIndex,
       soundQueries,
       ...(nativeEmote ? { nativeEmote } : {}),
+      ...(emoteProgramHeaderTokens !== null ? { emoteProgramHeaderTokens } : {}),
       ...(soundQuerySlots.length ? { soundQuerySlots } : {}),
       ...(effectiveVolumeSlots.length ? { soundEffectiveVolumeSlots: effectiveVolumeSlots } : {}),
       ...(soundFilenameIdentities(make()) ? { soundFilenameIdentities: true } : {}),

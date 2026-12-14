@@ -47,7 +47,10 @@ function emptyExpressions() {
 const loadedProfilesCache = new WeakMap();
 
 export class EmoteProfiles {
-  constructor(texts) {
+  constructor(texts, { programHeaderTokens = 2 } = {}) {
+    if (programHeaderTokens !== 2 && programHeaderTokens !== 3)
+      throw new RangeError(`Invalid E-mote program header token count: ${programHeaderTokens}`);
+    this.programHeaderTokens = programHeaderTokens;
     this.texts = texts;
     this.profiles = new Map();
     this.expressionsCache = new Map();
@@ -83,34 +86,42 @@ export class EmoteProfiles {
       }
     }
   }
-  static async load(game) {
+  static async load(game, { programHeaderTokens = 2 } = {}) {
+    if (programHeaderTokens !== 2 && programHeaderTokens !== 3)
+      throw new RangeError(`Invalid E-mote program header token count: ${programHeaderTokens}`);
     const index = game?.index;
     if (index instanceof Map) {
-      const cached = loadedProfilesCache.get(index);
+      let byTokens = loadedProfilesCache.get(index);
+      if (!byTokens) {
+        byTokens = new Map();
+        loadedProfilesCache.set(index, byTokens);
+      }
+      const cached = byTokens.get(programHeaderTokens);
       if (cached && cached.size === index.size) return cached.promise;
-      const promise = EmoteProfiles.#loadFresh(game).catch((error) => {
-        if (loadedProfilesCache.get(index)?.promise === promise) loadedProfilesCache.delete(index);
+      const promise = EmoteProfiles.#loadFresh(game, { programHeaderTokens }).catch((error) => {
+        if (byTokens.get(programHeaderTokens)?.promise === promise)
+          byTokens.delete(programHeaderTokens);
         throw error;
       });
-      loadedProfilesCache.set(index, { size: index.size, promise });
+      byTokens.set(programHeaderTokens, { size: index.size, promise });
       return promise;
     }
-    return EmoteProfiles.#loadFresh(game);
+    return EmoteProfiles.#loadFresh(game, { programHeaderTokens });
   }
-  static async #loadFresh(game) {
+  static async #loadFresh(game, { programHeaderTokens = 2 } = {}) {
     const names = [...game.index.keys()].filter((n) => /\.(cnf|pfl|dif|inc|def|inf)$/.test(n));
-    if (!names.length) return new EmoteProfiles(new Map());
+    if (!names.length) return new EmoteProfiles(new Map(), { programHeaderTokens });
     const texts = new Map();
     if (typeof game.readMany === 'function') {
       const chunks = await game.readMany(names);
       for (const [name, bytes] of chunks) texts.set(name, decodeText(bytes));
-      return new EmoteProfiles(texts);
+      return new EmoteProfiles(texts, { programHeaderTokens });
     }
     const entries = await Promise.all(
       names.map(async (n) => [n, decodeText(await game.require(n))]),
     );
     for (const [name, text] of entries) texts.set(name, text);
-    return new EmoteProfiles(texts);
+    return new EmoteProfiles(texts, { programHeaderTokens });
   }
   text(name = '') {
     return this.texts.get(name.toLowerCase()) || '';
@@ -302,10 +313,13 @@ export class EmoteProfiles {
       else if (touchTable) touchTable.push({ action: head, voice: rest[0] });
     }
   }
-  pose(spec, body = []) {
+  pose(spec, body = [], { headerTokens = this.programHeaderTokens } = {}) {
+    if (headerTokens !== 2 && headerTokens !== 3)
+      throw new RangeError(`Invalid E-mote program header token count: ${headerTokens}`);
     const colonParts = spec.split(':'),
       baseSpec = colonParts[0],
-      idleKey = colonParts.length > 1 ? colonParts[1].trim() || '0' : '0';
+      hasColon = colonParts.length > 1,
+      colonIdle = hasColon ? colonParts[1].trim() || '0' : null;
     const fields = baseSpec.split(',').map((s) => s.trim()),
       profile = this.profile(fields[0]),
       rawKey = fields[1] ?? '',
@@ -316,14 +330,17 @@ export class EmoteProfiles {
       ? profile.bodies[key]
       : Object.values(profile.bodies)[0];
     if (!model) throw new Error(`No model for E-mote profile ${fields[0]}`);
-    const digits = fields.slice(2);
+    const headerMotKey = headerTokens === 3 ? fields[2] || '0' : '0',
+      idleKey = hasColon ? colonIdle : headerMotKey,
+      motionDifKey = headerTokens === 3 ? headerMotKey : idleKey;
+    const digits = fields.slice(headerTokens);
     const idles = Object.hasOwn(profile.idles, key) ? profile.idles[key] : null,
       idle = idles && Object.hasOwn(idles, idleKey) ? idles[idleKey] : undefined;
     const motionExprs = Object.hasOwn(profile.motionExpressions, key)
         ? profile.motionExpressions[key]
         : null,
       motionEntry =
-        motionExprs && Object.hasOwn(motionExprs, idleKey) ? motionExprs[idleKey] : null;
+        motionExprs && Object.hasOwn(motionExprs, motionDifKey) ? motionExprs[motionDifKey] : null;
     const faceIndex = Object.hasOwn(profile.expressions, key)
         ? key
         : Object.keys(profile.expressions)[0],
