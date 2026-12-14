@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { EmoteDocument } from '../src/emote/document.mjs';
 import { EmoteProfiles } from '../src/emote/profiles.mjs';
 import { M2Model } from '../src/emote/m2-model.mjs';
+import { M2Render } from '../src/emote/m2-render.mjs';
 import { M2Variables } from '../src/emote/m2-variables.mjs';
 import { NATIVE_M2_IDS, emoteNative } from '../src/native/emote-commands.mjs';
 import { emoteM2Cases } from './fixtures/emote-m2-sequences.mjs';
@@ -179,4 +180,38 @@ test('main native 1080 forwards timeline label via emote message 555 and returns
   const reply = await emoteNative(owner, 1080, [77, 32], machine, { id: 9 });
   assert.deepEqual(reply, { control: 1, value: 0 });
   assert.deepEqual(sent, [{ target: 77, sender: 9, message: 555, w: 0, text: 'loop_01' }]);
+});
+
+test('M2Render applies non-neutral RGB tone modulation and preserves alpha on composite quad vertices', () => {
+  const draws = [];
+  const stage = {
+    createSurface: () => 'surf-1',
+    releaseSurface: () => {},
+    drawEmoteSurface: () => 'tex-1',
+    gpu: {
+      target: 'primary',
+      primaryTarget: 'primary',
+      frameOpaqueTarget: true,
+      drawGeometry(quad, texture, opts) {
+        draws.push({
+          texture,
+          opts,
+          colors: quad.flatMap((tri) => tri.vertices.map((v) => v.color)),
+        });
+      },
+    },
+  };
+  const render = new M2Render(stage, 320, 240);
+  render.draw([], { color: 0x80c86432, tone: [50, 100, 150] });
+  // R: floor(floor(50*255/100) * 0xc8 / 255) = floor(127 * 200 / 255) = 99 (0x63)
+  // G: floor(floor(100*255/100) * 0x64 / 255) = 100 (0x64)
+  // B: min(255, floor(floor(150*255/100) * 0x32 / 255)) = floor(382 * 50 / 255) = 74 (0x4a)
+  // A: preserved 0x80
+  assert.equal(draws.length, 1);
+  assert.deepEqual(draws[0].colors, Array(6).fill(0x8063644a));
+
+  // Verify upper clamp at 255 when tone > 100 on a bright channel.
+  render.draw([], { color: 0xffffffff, tone: [200, 0, 100] });
+  assert.deepEqual(draws[1].colors, Array(6).fill(0xffff00ff));
+  render.close();
 });
