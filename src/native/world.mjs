@@ -80,6 +80,7 @@ import { installNativeConfigurationQueries } from './configuration-query.mjs';
 import {
   cp932LiteralDisplaySpans,
   detectFESTextEncoding,
+  nativeDataMapped,
   nativeDataString,
   sliceDisplayTextSpans,
 } from './data-text.mjs';
@@ -117,6 +118,25 @@ import { installNativeEmotionDefinitions } from './emotion-definition.mjs';
 import { EffekseerWorld, EFFEKSEER_FRAME_EXECUTOR } from '../effekseer/world.mjs';
 
 const MAX_SOUND_PROBE_BYTES = 256 * 1024;
+const LANGUAGE_PLACEHOLDER_TOKENS = Object.freeze([
+  new TextEncoder().encode('%LANG%'),
+  new TextEncoder().encode('%LANG_M%'),
+]);
+
+function replaceLanguagePlaceholderBytes(source, token, replacement) {
+  let matched = false;
+  const output = [];
+  for (let at = 0; at < source.length; ) {
+    let hit = at + token.length <= source.length;
+    for (let i = 0; hit && i < token.length; i++) hit = source[at + i] === token[i];
+    if (hit) {
+      matched = true;
+      for (let i = 0; i < replacement.length; i++) output.push(replacement[i]);
+      at += token.length;
+    } else output.push(source[at++]);
+  }
+  return matched ? Uint8Array.from(output) : null;
+}
 
 // The world owns the task graph. A KCS program is attached to a native script
 // task rather than being run until a convenient UI request and discarded.
@@ -606,7 +626,27 @@ export class NativeWorld {
         return nativeReply(2);
       });
     installNativeEmotionDefinitions(this);
-    this.runtime.register('main', 0x426, () => nativeReply(2));
+    this.runtime.register('main', 0x426, (args, machine) => {
+      const mode = (args[0] ?? 0) >>> 0;
+      if ((mode !== 0 && mode !== 1) || args.length < 2) return nativeReply(2);
+      const address = args[1] >>> 0;
+      if (!machine || !nativeDataMapped(machine, address) || !this.configuration?.language)
+        return nativeReply(2);
+      const prefix = this.globalStrings.languagePrefix(mode === 0 ? 'ui' : 'main');
+      if (typeof prefix !== 'string') return nativeReply(2);
+      const [region, start] = machine.region(address, 1),
+        end = region.indexOf(0, start);
+      if (end < 0) throw new Error('KCS unterminated string');
+      const source = region.subarray(start, end);
+      if (!source.length) return nativeReply(2);
+      const expanded = replaceLanguagePlaceholderBytes(
+        source,
+        LANGUAGE_PLACEHOLDER_TOKENS[mode],
+        encodeNativeCP932(prefix.split('\0', 1)[0]),
+      );
+      if (expanded) machine.writeStringBytes(expanded, address);
+      return nativeReply(2);
+    });
     this.runtime.register('main', 0x432, (_args, _machine, task) => {
       const record = this.objects.objects.get(task.id);
       if (record) record.scriptStringDirty = 1;
