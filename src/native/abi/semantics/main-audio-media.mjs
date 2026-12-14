@@ -2650,25 +2650,29 @@ export const MAIN_AUDIO_MEDIA_SEMANTICS = {
     },
   },
   1062: {
-    name: 'sound.setCharacterRule',
-    family: 'sound',
+    name: 'language.expandPlaceholder',
+    family: 'language',
     signature: {
       argumentWords: 2,
       controlCodes: [2],
       parameters: [
         {
-          description: 'u32 mode (0 or 1)',
+          description: 'i32 mode (0 = %LANG% UI prefix, 1 = %LANG_M% main prefix)',
           name: 'mode',
-          type: { bits: 32, kind: 'integer', signed: false },
+          type: { bits: 32, kind: 'integer', signed: true },
         },
         {
-          description: 'const char* name',
-          name: 'name',
+          description: 'char* inOutBuf (in-place NUL-terminated narrow string)',
+          name: 'inOutBuf',
           type: {
             addressSpace: 'vm',
-            direction: 'in',
+            direction: 'inout',
             kind: 'pointer',
-            target: { kind: 'unknown' },
+            target: {
+              bits: 8,
+              encoding: 'bytes',
+              kind: 'character',
+            },
           },
         },
       ],

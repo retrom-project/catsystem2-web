@@ -493,10 +493,7 @@ test('finite old ABI normal requirements reject missing data and do not invent u
       'graphics.texturedBoundsQuery',
     ])
       assert.throws(() => nativeABIBehavior(profile, path), /Unreviewed ABI behavior/);
-    assert.deepEqual(
-      nativeABIBehavior(profile, 'fes.controlResources').kinds,
-      abi.engineVersion === '2.6.1.63' ? [40, 41, 42] : [41],
-    );
+    assert.deepEqual(nativeABIBehavior(profile, 'fes.controlResources').kinds, [40, 41, 42]);
     for (const mutate of [
       (data) => {
         delete data.startup.applicationServices;

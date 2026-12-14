@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Normal FES frontends share the coordinator's existing scheduling FIFO.
-import { nativeDataString } from './data-text.mjs';
+import { decodeNarrowBytes, nativeDataString } from './data-text.mjs';
 import { fesNarrowText } from '../fes/tokens.mjs';
 import { fesRawTail } from '../fes/source.mjs';
 import { FESFontEnumeration } from './fes-fonts.mjs';
@@ -15,7 +15,35 @@ export const FES_PLATFORM_COMMANDS = Object.freeze([
 ]);
 const operations = new Set(['fes-clipboard', 'fes-configuration', 'fes-open-site']),
   narrow = new TextDecoder('shift_jis'),
+  utf8Encoder = new TextEncoder(),
   owned = (bytes) => new Uint8Array(nativeDataString(bytes));
+function isOpenSiteEncUnreserved(byte) {
+  return (
+    (byte >= 0x30 && byte <= 0x39) ||
+    (byte >= 0x61 && byte <= 0x7a) ||
+    (byte >= 0x41 && byte <= 0x5a) ||
+    byte === 0x2d ||
+    byte === 0x2e ||
+    byte === 0x3d ||
+    byte === 0x26 ||
+    byte === 0x5f ||
+    byte === 0x7e
+  );
+}
+function encodeOpenSiteQuery(bytes, encoding, textCharacterMap) {
+  if (!bytes.length || bytes.length > 4000) return new Uint8Array();
+  const utf8 = utf8Encoder.encode(decodeNarrowBytes(bytes, encoding, textCharacterMap));
+  const encoded = [];
+  for (const byte of utf8) {
+    if (isOpenSiteEncUnreserved(byte)) encoded.push(byte);
+    else {
+      encoded.push(0x25);
+      const hex = byte.toString(16).toUpperCase();
+      for (let i = 0; i < hex.length; i++) encoded.push(hex.charCodeAt(i));
+    }
+  }
+  return Uint8Array.from(encoded);
+}
 function boolean(value, name) {
   if (![true, false, 0, 1].includes(value))
     throw new TypeError('FES clipboard ' + name + ' must report success or failure');
@@ -63,6 +91,56 @@ export class FESPlatformFrontends {
     if (bytes.length >= 2048)
       throw new RangeError('FES platform payload exceeds its 2048-byte destination');
     return this.queue(name === 'clipboard' ? 'fes-clipboard' : 'fes-open-site', bytes);
+  }
+  openSiteEncoded(args) {
+    if (this.closed) throw new Error('FES platform owner is closed');
+    if (args[0] === undefined) return 0;
+    const first = this.expand(args[0]);
+    if (first.length >= 1024)
+      throw new RangeError('FES platform operand exceeds its 1024-byte temporary');
+    const second = args[1] !== undefined ? this.expand(args[1]) : new Uint8Array();
+    if (second.length >= 1024)
+      throw new RangeError('FES platform operand exceeds its 1024-byte temporary');
+    const queryChunks = [];
+    let queryLength = 0;
+    for (let i = 2; i < args.length; i++) {
+      const part = this.expand(args[i]);
+      if (part.length >= 1024)
+        throw new RangeError('FES platform operand exceeds its 1024-byte temporary');
+      if (i > 2) {
+        queryChunks.push(Uint8Array.of(47, 47));
+        queryLength += 2;
+      }
+      queryChunks.push(part);
+      queryLength += part.length;
+    }
+    let encodedQuery = new Uint8Array();
+    if (queryLength) {
+      const joined = new Uint8Array(queryLength);
+      let offset = 0;
+      for (const chunk of queryChunks) {
+        joined.set(chunk, offset);
+        offset += chunk.length;
+      }
+      const encoding = this.coordinator.scriptEncoding?.() ?? this.world.narrowEncoding ?? 'cp932';
+      encodedQuery = encodeOpenSiteQuery(joined, encoding, this.world.textCharacterMap);
+    }
+    let bytes = first;
+    if (encodedQuery.length) {
+      bytes = new Uint8Array(first.length + 3 + second.length + encodedQuery.length);
+      bytes.set(first, 0);
+      bytes.set([58, 47, 47], first.length);
+      bytes.set(second, first.length + 3);
+      bytes.set(encodedQuery, first.length + 3 + second.length);
+    } else if (second.length) {
+      bytes = new Uint8Array(first.length + 3 + second.length);
+      bytes.set(first, 0);
+      bytes.set([58, 47, 47], first.length);
+      bytes.set(second, first.length + 3);
+    }
+    if (bytes.length >= 2048)
+      throw new RangeError('FES platform payload exceeds its 2048-byte destination');
+    return this.queue('fes-open-site', bytes);
   }
   fontCommand(args, source) {
     if (args[0] === undefined) return;

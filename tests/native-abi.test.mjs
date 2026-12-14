@@ -15,9 +15,11 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
     [
       '2.6.1.73',
       '2.6.1.74',
+      '2.6.1.74',
       '2.6.1.76',
       '2.6.1.80',
       '2.6.1.90',
+      '2.6.1.92',
       '2.6.1.92',
       '2.6.1.63',
       '2.6.1.67',
@@ -30,8 +32,13 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
     ],
   );
   let slots = 0;
+  const firstProfileByVersion = new Map();
   for (const abi of Object.values(NATIVE_ABIS)) {
-    assert.equal(abiForEngineVersion(abi.engineVersion), nativeABI(abi.profile));
+    if (!firstProfileByVersion.has(abi.engineVersion)) {
+      firstProfileByVersion.set(abi.engineVersion, abi.profile);
+      assert.equal(abiForEngineVersion(abi.engineVersion), nativeABI(abi.profile));
+    }
+    assert.equal(nativeABI(abi.profile), abi);
     assert.ok(Object.isFrozen(abi.tables.main.entries));
     for (const [table, definition] of Object.entries(abi.tables)) {
       slots += definition.count;
@@ -39,7 +46,7 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
       assert.ok(definition.entries.every((entry, id) => entry.id === id));
     }
   }
-  assert.equal(slots, 15381);
+  assert.equal(slots, 17772);
   assert.equal(abiForEngineVersion('2.5.3.19').tables.main.count, 704);
   assert.equal(abiForEngineVersion('2.6.1.73').tables.main.count, 1003);
   assert.equal(abiForEngineVersion('2.6.1.80').tables.main.count, 1065);

@@ -501,9 +501,12 @@ export class JSTextWriter {
   async profileEncoded(category, bytes) {
     const units = nativeTextUnits(bytes, this.mode === 'utf8');
     if (category < 5) {
-      if (this.mode === 'utf8')
-        for (let i = 0; i < units.length; i += 3) this.parser.profiles[category].add(units[i]);
-      else for (const code of units) this.parser.profiles[category].add(code);
+      if (this.mode === 'utf8') {
+        const { text } = nativeABI(this.runtime.profile);
+        const step =
+          Boolean(text.utf8CrBreaksLine) || text.resourceMessages.maxOperation >= 20 ? 1 : 3;
+        for (let i = 0; i < units.length; i += step) this.parser.profiles[category].add(units[i]);
+      } else for (const code of units) this.parser.profiles[category].add(code);
     }
   }
   async category(category, bytes) {
@@ -642,7 +645,14 @@ export class JSNVTextWriter extends JSTextWriter {
     this.sub = [];
     this.nextReset = false;
     this.pendingCR = false;
-    this.crCount = 0;
+    this.crCount = this.nv8FullCRScan ? 1 : 0;
+  }
+  get nv8FullCRScan() {
+    const { text } = nativeABI(this.runtime.profile);
+    return (
+      this.mode === 'nv8' &&
+      (Boolean(text.utf8CrBreaksLine) || text.resourceMessages.maxOperation >= 20)
+    );
   }
   sections(secondary = false) {
     return (secondary ? this.sub : this.main).map((s) => ({ ...s, parser: s.parser }));
@@ -693,6 +703,10 @@ export class JSNVTextWriter extends JSTextWriter {
       h = v.getUint32(4, true);
     this.pixels = { width: w, height: h, rgba: new Uint8ClampedArray(w * h * 4) };
     this.resetClock();
+    if (this.nv8FullCRScan) {
+      this.pendingCR = false;
+      this.crCount = 1;
+    }
     for (const s of [...this.main, ...(this.subEnabled ? this.sub : [])]) s.parser.reflow();
     this.damage = [0, 0, w, h];
     return this.config.slice();
@@ -720,6 +734,8 @@ export class JSNVTextWriter extends JSTextWriter {
     this.parser = this.main.at(-1).parser;
     this.resetClock();
     this.nextReset = true;
+    this.pendingCR = false;
+    this.crCount = this.nv8FullCRScan ? 1 : 0;
   }
   async append(text) {
     if (this.innerMode === 'utf8')
@@ -730,6 +746,19 @@ export class JSNVTextWriter extends JSTextWriter {
   async appendEncoded(bytes, displaySpans = []) {
     const p = this.current();
     if (!p) return '';
+    if (this.nv8FullCRScan) {
+      let length = 0;
+      while (length < bytes.length && bytes[length] !== 0) length++;
+      for (let i = 0; i + 2 <= length; ) {
+        if (bytes[i] === 92 && (bytes[i + 1] === 114 || bytes[i + 1] === 82)) {
+          this.crCount++;
+          this.pendingCR = true;
+          i += 2;
+        } else i++;
+      }
+      if (length > 0) p.append(bytes, displaySpans);
+      return '';
+    }
     let count = 0;
     while (bytes[count * 2] === 92 && (bytes[count * 2 + 1] === 114 || bytes[count * 2 + 1] === 82))
       count++;
@@ -761,7 +790,7 @@ export class JSNVTextWriter extends JSTextWriter {
         p.append(Uint8Array.of(92, 110));
       }
       this.pendingCR = false;
-      this.crCount = 0;
+      this.crCount = this.nv8FullCRScan ? 1 : 0;
     }
     p.append(bytes, displaySpans);
   }
@@ -771,7 +800,7 @@ export class JSNVTextWriter extends JSTextWriter {
     this.resetClock();
     this.nextReset = false;
     this.pendingCR = false;
-    this.crCount = 0;
+    this.crCount = this.nv8FullCRScan ? 1 : 0;
     if (this.pixels) this.pixels.rgba.fill(0);
   }
   async parse() {

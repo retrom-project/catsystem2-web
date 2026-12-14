@@ -56,7 +56,9 @@ export class M2Owner {
         : await game.read('m2view.cnf');
     this.initialized = true;
     if (!bytes) return;
-    this.profiles = await EmoteProfiles.load(game);
+    this.profiles = await EmoteProfiles.load(game, {
+      programHeaderTokens: nativeABI(this.world.profile).plugins.emoteProgramHeaderTokens ?? 2,
+    });
     const config = sections(decodeText(bytes));
     this.definition = config;
     this.configuration.models = new NativeM2Configuration({

@@ -17,6 +17,7 @@ import {
   nativeMidActiveFESEvidence,
   nativeMidSoundLevelsEvidence,
   nativeEarlyTextTaskKind47Evidence,
+  hasProvedNativeEmote,
 } from './abi/mid-emote-evidence.mjs';
 /** @typedef {import('../../types/abi.d.ts').NativeABI} NativeABI */
 /** @typedef {import('../../types/abi.d.ts').RuntimeNativeAnchors} RuntimeNativeAnchors */
@@ -180,9 +181,10 @@ const reviewedBuilds = Object.freeze({
     localized: true,
   }),
   '0e1dde51e86e9152d8e1d27b82efb15916cb9f82d23dd30990212fafd96c8b9f': 'sdk-4.01-engine-2.6.1.74',
-  '8d19d81e0516b85be17af6f11482d96da3da3cae297e9fe90d3614aac4d27fd4': 'sdk-4.01-engine-2.6.1.74',
+  '8d19d81e0516b85be17af6f11482d96da3da3cae297e9fe90d3614aac4d27fd4':
+    'amakano-ss-plus-engine-2.6.1.74',
   '66825cea7b9a4e237681958ea98b934cbf823eae42d37b58f7504768933b94bd': Object.freeze({
-    profile: 'sdk-4.01-engine-2.6.1.74',
+    profile: 'amakano-ss-plus-engine-2.6.1.74',
     narrowEncoding: 'gbk',
     localized: true,
   }),
@@ -198,7 +200,8 @@ const reviewedBuilds = Object.freeze({
   '63de0e14cd8ce11ad2d68e7ed6076641ff5e5b73d822603cc52764009d812976': 'amakano2-engine-2.6.1.90',
   '5869b7d03a636c200f5042f0c3fc37878a362615bf724f58d47aec5eb8b2d44c': 'amakano2-engine-2.6.1.90',
   '25e982fc8148c4d9d064b9a3948caad806fba8d4ecab9987211a2426b102efb1': 'witchgarden-engine-2.6.1.92',
-  '69a06b969d65ae2a52e9ca86da2044d441cb9b7e3d394fcf58ca60f21b76e1f1': 'witchgarden-engine-2.6.1.92',
+  '69a06b969d65ae2a52e9ca86da2044d441cb9b7e3d394fcf58ca60f21b76e1f1':
+    'amakano2-plus-engine-2.6.1.92',
   '9f3a5ad0ed22074420685f1e2a3bc92436d68289c7bac854d5f7d7331dc3ef67': 'grisaia-jp-engine-2.6.1.23',
   a9f8b08713aac278671853b2293a13b2623a122ede9341cb921901b09601cb52: 'utatemeguri-engine-2.5.3.19',
   ac226c8455eff72114d6b1b9929fae01ac49ba90b8ba579f049f179c4c6dd8d5: 'grisaia2-jp-engine-2.6.1.37',
@@ -804,9 +807,20 @@ async function selectNativeProfileInner(game, explicit) {
     }
     const versionABI = version ? nativeABIByVersion(version) : null;
     const verified = versionABI ? verifyNativeExecutableStructure(bytes, versionABI) : null;
-    if (versionABI && verified && verified.mainCount <= versionABI.tables.main.count) {
+    const structuralAnchors =
+      versionABI && verified && verified.mainCount <= versionABI.tables.main.count
+        ? extractRuntimeNativeAnchors(bytes)
+        : null;
+    const placeholderDowngrade =
+      versionABI?.plugins.emoteDriver === 'placeholder' && hasProvedNativeEmote(structuralAnchors);
+    if (
+      versionABI &&
+      verified &&
+      verified.mainCount <= versionABI.tables.main.count &&
+      !placeholderDowngrade
+    ) {
       observed.push({ name, version, sha256, reason: 'verified version structure fallback' });
-      const anchors = extractRuntimeNativeAnchors(bytes),
+      const anchors = structuralAnchors,
         refined = refineVerifiedNativeABI(versionABI, {
           executableSha256: sha256,
           anchors,

@@ -26,6 +26,45 @@ import {
   fesNarrowText,
 } from './tokens.mjs';
 const nativeArgumentDecoder = new TextDecoder('shift_jis');
+const utf8StrictDecoder = new TextDecoder('utf-8', { fatal: true });
+const utf8Encoder = new TextEncoder();
+
+function decodeDialogUTF8(bytes, narrowEncoding, textCharacterMap) {
+  try {
+    return utf8StrictDecoder.decode(bytes);
+  } catch {
+    return decodeNarrowBytes(bytes, narrowEncoding, textCharacterMap);
+  }
+}
+
+function formatRawStrvar(sourceKey, values) {
+  if (!values.length) return sourceKey;
+  let i = 0;
+  return sourceKey.replace(/%%|%([+-0 ]*)(\d*)([diuxX])/g, (match, flags, widthText, spec) => {
+    if (match === '%%') return '%';
+    const rawValue = i < values.length ? values[i++] : 0;
+    const width = Number(widthText) || 0;
+    const leftAlign = flags.includes('-');
+    const zeroPad = !leftAlign && flags.includes('0');
+    let sign = '';
+    let digits;
+    if (spec === 'u') {
+      digits = String(rawValue >>> 0);
+    } else if (spec === 'x' || spec === 'X') {
+      digits = (rawValue >>> 0).toString(16);
+      if (spec === 'X') digits = digits.toUpperCase();
+    } else {
+      const signed = rawValue | 0;
+      if (signed < 0) sign = '-';
+      else if (flags.includes('+')) sign = '+';
+      else if (flags.includes(' ')) sign = ' ';
+      digits = String(Math.abs(signed));
+    }
+    if (leftAlign) return (sign + digits).padEnd(width, ' ');
+    if (zeroPad) return sign + digits.padStart(Math.max(0, width - sign.length), '0');
+    return (sign + digits).padStart(width, ' ');
+  });
+}
 
 // External text parameters use the existing narrow CP932 boundary. Runtime
 // block keys already are reversible byte views and never pass through here.
@@ -406,12 +445,16 @@ export class FESInstance {
       for (let i = 0; i < Math.min(columns.length, values.length); i++)
         o.nativeDefinition[columns[i]] = values[i];
     }
+    const scalar = (sourceValue) => {
+      const first = sourceValue.split(',', 1)[0];
+      return first.trim() ? this.value(first) : 0;
+    };
     for (let i = 0; i < Math.min(columns.length, values.length); i++) {
       const column = columns[i],
         value = values[i],
         pair =
           /^(POS|SIZE|POS2|SIZE2|BASE|VRAM|KEYBLOCK)$/.test(column) && !value.includes(':')
-            ? value.split(',').map((v) => this.value(v))
+            ? value.split(',').map((v) => (v.trim() ? this.value(v) : 0))
             : [],
         ref = /^(POS2|SIZE2)$/.test(column) ? this.frameReference(value) : null;
       switch (column) {
@@ -473,29 +516,29 @@ export class FESInstance {
           }
           break;
         case 'PRI':
-          o.pri = this.value(value);
+          o.pri = scalar(value);
           break;
         case 'DISP':
-          o.disp = this.value(value) !== 0;
+          o.disp = scalar(value) !== 0;
           break;
         case 'ENABLE':
-          o.enable = this.value(value) !== 0;
+          o.enable = scalar(value) !== 0;
           break;
         case 'BLEND':
-          if (['SOUND', 'SNDTABLE'].includes(o.type)) o.soundBypassVolume = this.value(value);
-          else o.alpha = this.value(value);
+          if (['SOUND', 'SNDTABLE'].includes(o.type)) o.soundBypassVolume = scalar(value);
+          else o.alpha = scalar(value);
           break;
         case 'TYPE':
-          o.hitTransparent = this.value(value) !== 0;
+          o.hitTransparent = scalar(value) !== 0;
           break;
         case 'CHANNEL':
-          o.channel = this.value(value);
+          o.channel = scalar(value);
           break;
         case 'DIV':
-          o.div = this.value(value);
+          o.div = scalar(value);
           break;
         case 'STYPE':
-          o.soundType = this.value(value);
+          o.soundType = scalar(value);
           break;
         case 'PL':
           o.plane = value;
@@ -507,16 +550,16 @@ export class FESInstance {
           o.group = value;
           break;
         case 'COUNT':
-          o.count = Number(value);
+          o.count = scalar(value);
           break;
         case 'COLOR':
-          o.color = this.value(value) >>> 0;
+          o.color = scalar(value) >>> 0;
           break;
         case 'IDN':
-          o.idIndex = this.value(value);
+          o.idIndex = scalar(value);
           break;
         default:
-          if (/^ID\.\d+$/.test(column)) o.ids[+column.slice(3)] = Number(value);
+          if (/^ID\.\d+$/.test(column)) o.ids[+column.slice(3)] = scalar(value);
           else if (
             !(
               this.player.nativeControls?.supports(o) ||
@@ -1040,7 +1083,13 @@ export class FESInstance {
     if (this.runtime && head === '\\\\')
       return this.executeNativeHead(words, args, bytes, execution, pc, mode);
     if (/^(?:\+\+|--)?[$\\]/.test(head)) {
-      assign(fesNarrowText(bytes), this);
+      const context =
+        head.startsWith('\\\\') && !this.player.nativeNamedVariable
+          ? Object.assign(Object.create(this), {
+              player: { ...this.player, nativeNamedVariable: () => undefined },
+            })
+          : this;
+      assign(fesNarrowText(bytes), context);
       return {};
     }
     const profile = this.runtime?.world?.profile;
@@ -1221,46 +1270,34 @@ export class FESInstance {
         break;
       }
       case 'strvar': {
+        if (args[0] === undefined) break;
         // SDK 4.01 select.fes uses indexed string copying, rather than printf.
-        if (fesNarrowText(args[0]) === 'get') {
-          if (host.copyStringBankBytes?.(p(1), p(2))) break;
-          const raw = host.stringBankBytes?.(p(2));
-          if (raw instanceof Uint8Array && host.setStringBankBytes?.(p(1), raw)) break;
-          this.player.strings[p(1)] = this.player.strings[p(2)] ?? '';
+        if (fesNarrowText(this.argumentBytes(args[0])) === 'get') {
+          if (args[1] === undefined || args[2] === undefined) break;
+          const target = p(1),
+            source = p(2);
+          if (host.copyStringBankBytes?.(target, source)) break;
+          const raw = host.stringBankBytes?.(source);
+          if (raw instanceof Uint8Array && host.setStringBankBytes?.(target, raw)) break;
+          this.player.strings[target] = this.player.strings[source] ?? '';
+          break;
+        }
+        const target = p(0);
+        if (args[1] === undefined) {
+          if (!host.setStringBankBytes?.(target, new Uint8Array()))
+            this.player.strings[target] = '';
           break;
         }
         const narrowEncoding = host.narrowEncoding || 'cp932',
-          sourceText = host.textCharacterMap
-            ? nativeDataKey(this.argumentBytes(args[1]))
-            : narrowEncoding !== 'cp932'
-              ? decodeNarrowBytes(nativeDataString(this.argumentBytes(args[1])), narrowEncoding)
-              : this.text(args[1]);
-        let i = 2;
-        const formatted = sourceText.replace(/%%|%(0?\d*)d/g, (match, width) => {
-          if (match === '%%') return '%';
-          const value = p(i++),
-            digits = String(Math.abs(value)),
-            negative = value < 0;
-          if (width.startsWith('0'))
-            return `${negative ? '-' : ''}${digits.padStart(Math.max(0, Number(width) - Number(negative)), '0')}`;
-          return String(value).padStart(Number(width) || 0, ' ');
-        });
-        if (host.textCharacterMap) {
-          const raw = nativeDataBytes(formatted);
-          if (!host.setStringBankBytes?.(p(0), raw))
-            this.player.strings[p(0)] = decodeNarrowBytes(
-              raw,
-              narrowEncoding,
-              host.textCharacterMap,
-            );
-          break;
-        }
-        if (
-          narrowEncoding !== 'cp932' &&
-          host.setStringBankBytes?.(p(0), encodeNarrowBytes(formatted, narrowEncoding))
-        )
-          break;
-        this.player.strings[p(0)] = formatted;
+          sourceKey = nativeDataKey(this.argumentBytes(args[1])),
+          values = [];
+        for (let i = 2; i < args.length && values.length < 4; i++) values.push(p(i));
+        const raw = nativeDataBytes(formatRawStrvar(sourceKey, values));
+        if (host.setStringBankBytes?.(target, raw)) break;
+        this.player.strings[target] =
+          host.utf8InputText || host.utf8MessageBox
+            ? decodeDialogUTF8(raw, narrowEncoding, host.textCharacterMap)
+            : decodeNarrowBytes(raw, narrowEncoding, host.textCharacterMap);
         break;
       }
       case 'clearstrvar': {
@@ -1329,14 +1366,28 @@ export class FESInstance {
       case 'getstbl':
         this.player.strings[p(1)] = this.player.stringTable[p(0)] ?? '';
         break;
-      case 'strcmp':
-        store(
-          0,
-          args.length > 2
-            ? Number(this.text(args[1]) !== this.text(args[2]))
-            : Number(!!this.text(args[1])),
-        );
+      case 'strcmp': {
+        if (args[0] === undefined) break;
+        const left =
+            args[1] === undefined
+              ? new Uint8Array()
+              : nativeDataString(this.argumentBytes(args[1])),
+          right =
+            args[2] === undefined
+              ? new Uint8Array()
+              : nativeDataString(this.argumentBytes(args[2]));
+        let cmp = 0;
+        const len = Math.min(left.length, right.length);
+        for (let i = 0; i < len; i++) {
+          if (left[i] !== right[i]) {
+            cmp = left[i] < right[i] ? -1 : 1;
+            break;
+          }
+        }
+        if (cmp === 0 && left.length !== right.length) cmp = left.length < right.length ? -1 : 1;
+        store(0, cmp);
         break;
+      }
       case 'setexvar':
       case 'getexvar': {
         if (this.runtime) {
@@ -1527,25 +1578,35 @@ export class FESInstance {
         store(0, date.getUTCDay());
         break;
       }
-      case 'messagebox': {
+      case 'messagebox':
+      case 'messagebox8': {
+        if (
+          head === 'messagebox8' &&
+          this.runtime &&
+          (this.runtime.collection.lookup(encodeCP932(head), 0) || !host.utf8MessageBox)
+        )
+          return this.executeNativeHead(words, args, bytes, execution, pc, mode);
         if (typeof host.messageBox !== 'function')
-          throw new Error('FES messagebox requires its browser dialog service');
+          throw new Error(`FES ${head} requires its browser dialog service`);
         const tokens = host.soundConfigTokens ? host.soundConfigTokens(bytes).slice(1) : args;
         if (tokens.length < 4)
-          throw new Error('FES messagebox requires a variable, type, title and text');
+          throw new Error(`FES ${head} requires a variable, type, title and text`);
         const index = this.value(this.soundArgument(tokens[0])),
           type = this.value(this.soundArgument(tokens[1])),
           narrowEncoding = host.narrowEncoding || 'cp932',
+          useUTF8 = head === 'messagebox8' || Boolean(host.utf8MessageBox),
           text = (token) => {
-            const raw = this.argumentBytes(token);
-            const decoded =
-              narrowEncoding !== 'cp932' || host.textCharacterMap
+            const raw = nativeDataString(this.argumentBytes(token));
+            const decoded = useUTF8
+              ? decodeDialogUTF8(raw, narrowEncoding, host.textCharacterMap)
+              : narrowEncoding !== 'cp932' || host.textCharacterMap
                 ? decodeNarrowBytes(raw, narrowEncoding, host.textCharacterMap)
                 : nativeArgumentDecoder.decode(raw);
             return decoded.split('\0', 1)[0].replace(/\\_/g, ' ').replace(/\\n/g, '\n');
           };
-        // FES sends the ANSI packet in both profiles. Only IDOK and IDYES
-        // map to one; -1 suppresses the variable-bank write altogether.
+        // <= 2.6.1.80 messagebox sends the ANSI packet (MessageBoxA);
+        // 2.6.1.90+ messagebox and messagebox8 send the UTF-8 packet (MessageBoxW).
+        // Only IDOK and IDYES map to one; -1 suppresses the variable-bank write altogether.
         this.player.enqueue(
           Promise.resolve(
             host.messageBox({
@@ -1676,17 +1737,18 @@ export class FESInstance {
           maxLength = args[3] !== undefined ? p(3) : 128,
           allowCancel = args[4] !== undefined ? p(4) !== 0 : true,
           narrowEncoding = host.narrowEncoding || 'cp932',
+          useUTF8 = Boolean(host.utf8InputText),
           readBankText = (idx) => {
             const raw = host.stringBankBytes?.(idx);
-            if (raw instanceof Uint8Array)
+            if (raw instanceof Uint8Array) {
+              const clean = nativeDataString(raw);
               return {
                 raw,
-                text: decodeNarrowBytes(
-                  nativeDataString(raw),
-                  narrowEncoding,
-                  host.textCharacterMap,
-                ),
+                text: useUTF8
+                  ? decodeDialogUTF8(clean, narrowEncoding, host.textCharacterMap)
+                  : decodeNarrowBytes(clean, narrowEncoding, host.textCharacterMap),
               };
+            }
             return { raw: null, text: String(this.player.strings[idx] ?? '') };
           },
           caption = readBankText(titleIndex).text,
@@ -1705,7 +1767,9 @@ export class FESInstance {
               const nextBytes =
                 nextText === defaultEntry.text && defaultEntry.raw
                   ? defaultEntry.raw
-                  : encodeNarrowBytes(nextText, narrowEncoding, host.textCharacterMap);
+                  : useUTF8
+                    ? utf8Encoder.encode(nextText)
+                    : encodeNarrowBytes(nextText, narrowEncoding, host.textCharacterMap);
               if (!host.setStringBankBytes?.(textIndex, nextBytes))
                 this.player.strings[textIndex] = nextText;
               if (resultIndex !== -1) this.setGlobal(resultIndex >>> 0, 1);
@@ -1782,6 +1846,7 @@ export class FESInstance {
       case 'dbgstr':
       case 'dbgstru8':
       case 'debug':
+        if (!args.length) break;
         this.player.debugLog({
           kind: head,
           value:

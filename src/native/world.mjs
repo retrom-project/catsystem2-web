@@ -25,6 +25,7 @@ import { createNativeFESTask } from './fes-task.mjs';
 import { createNativeScriptTask, installNativeScripts } from './script-task.mjs';
 import { installNativeSDKJavaScriptTasks } from './sdk-javascript-task.mjs';
 import { installNativeGraphics } from './graphics.mjs';
+import { NativeGraphicsPacket } from './graphics-task.mjs';
 import { nativeBitmapState } from './image.mjs';
 import { NativeInput, nativeInput, NATIVE_INPUT_IDS } from './input.mjs';
 import { NativeInputBindings } from './input-bindings.mjs';
@@ -77,7 +78,13 @@ import { installNativeScreenCapture } from './screen-capture.mjs';
 import { installNativeBitmapMemory } from './bitmap-memory.mjs';
 import { installNativeImageCommands } from './image-commands.mjs';
 import { installNativeConfigurationQueries } from './configuration-query.mjs';
-import { nativeDataString } from './data-text.mjs';
+import {
+  cp932LiteralDisplaySpans,
+  detectFESTextEncoding,
+  nativeDataMapped,
+  nativeDataString,
+  sliceDisplayTextSpans,
+} from './data-text.mjs';
 import { installNativeScalarMath } from './scalar-math.mjs';
 import { installNativeInputCommands } from './input-commands.mjs';
 import {
@@ -112,6 +119,25 @@ import { installNativeEmotionDefinitions } from './emotion-definition.mjs';
 import { EffekseerWorld, EFFEKSEER_FRAME_EXECUTOR } from '../effekseer/world.mjs';
 
 const MAX_SOUND_PROBE_BYTES = 256 * 1024;
+const LANGUAGE_PLACEHOLDER_TOKENS = Object.freeze([
+  new TextEncoder().encode('%LANG%'),
+  new TextEncoder().encode('%LANG_M%'),
+]);
+
+function replaceLanguagePlaceholderBytes(source, token, replacement) {
+  let matched = false;
+  const output = [];
+  for (let at = 0; at < source.length; ) {
+    let hit = at + token.length <= source.length;
+    for (let i = 0; hit && i < token.length; i++) hit = source[at + i] === token[i];
+    if (hit) {
+      matched = true;
+      for (let i = 0; i < replacement.length; i++) output.push(replacement[i]);
+      at += token.length;
+    } else output.push(source[at++]);
+  }
+  return matched ? Uint8Array.from(output) : null;
+}
 
 // The world owns the task graph. A KCS program is attached to a native script
 // task rather than being run until a convenient UI request and discarded.
@@ -500,6 +526,30 @@ export class NativeWorld {
     const mesListKind = nativeABI(this.profile).text.cp932TaskKind === 47 ? 46 : 47;
     this.objects.register(mesListKind, (record) => this.mesListTask(record));
     installNativeGraphics(this);
+    if (nativeABI(this.profile).graphics.drawCompactPacket) {
+      for (const canonicalID of [0x101, 0x103]) {
+        const key = `main:${canonicalID}`;
+        const compactHandler = this.runtime.handlers.get(key);
+        if (!compactHandler) continue;
+        this.runtime.handlers.set(key, async (args, machine, task, scheduler) => {
+          if (args.length < 12) return compactHandler(args, machine, task, scheduler);
+          const fields = new Array(15).fill(0);
+          fields[0] = args[2];
+          fields.splice(4, 10, ...args.slice(3, 10), Math.min(255, args[10] >>> 0), args[11], 1);
+          await this.sendNativeEngine(
+            args[0],
+            task.id,
+            canonicalID === 0x101 ? 280 : 282,
+            args[1],
+            0,
+            {
+              payload: new NativeGraphicsPacket(fields),
+            },
+          );
+          return nativeReply(2);
+        });
+      }
+    }
     if (nativeABI(this.profile).capabilities.effekseerTask)
       this.objects.register(61, (record, _objects, options) =>
         createEffekseerTask(this, record, options),
@@ -601,7 +651,27 @@ export class NativeWorld {
         return nativeReply(2);
       });
     installNativeEmotionDefinitions(this);
-    this.runtime.register('main', 0x426, () => nativeReply(2));
+    this.runtime.register('main', 0x426, (args, machine) => {
+      const mode = (args[0] ?? 0) >>> 0;
+      if ((mode !== 0 && mode !== 1) || args.length < 2) return nativeReply(2);
+      const address = args[1] >>> 0;
+      if (!machine || !nativeDataMapped(machine, address) || !this.configuration?.language)
+        return nativeReply(2);
+      const prefix = this.globalStrings.languagePrefix(mode === 0 ? 'ui' : 'main');
+      if (typeof prefix !== 'string') return nativeReply(2);
+      const [region, start] = machine.region(address, 1),
+        end = region.indexOf(0, start);
+      if (end < 0) throw new Error('KCS unterminated string');
+      const source = region.subarray(start, end);
+      if (!source.length) return nativeReply(2);
+      const expanded = replaceLanguagePlaceholderBytes(
+        source,
+        LANGUAGE_PLACEHOLDER_TOKENS[mode],
+        encodeNativeCP932(prefix.split('\0', 1)[0]),
+      );
+      if (expanded) machine.writeStringBytes(expanded, address);
+      return nativeReply(2);
+    });
     this.runtime.register('main', 0x432, (_args, _machine, task) => {
       const record = this.objects.objects.get(task.id);
       if (record) record.scriptStringDirty = 1;
@@ -955,6 +1025,42 @@ export class NativeWorld {
   fesHost(record) {
     const world = this;
     const hasChild = (owner) => owner.childTaskID != null || owner.kcsTaskID != null;
+    let pendingRowDisplay = null;
+    let pendingRowClearScheduled = false;
+    const schedulePendingRowClear = () => {
+      if (pendingRowClearScheduled) return;
+      pendingRowClearScheduled = true;
+      queueMicrotask(() => {
+        pendingRowClearScheduled = false;
+        pendingRowDisplay = null;
+      });
+    };
+    const lastSubarrayIndex = (haystack, needle) => {
+      if (!needle.length || needle.length > haystack.length) return -1;
+      for (let i = haystack.length - needle.length; i >= 0; i--) {
+        let match = true;
+        for (let j = 0; j < needle.length; j++) {
+          if (haystack[i + j] !== needle[j]) {
+            match = false;
+            break;
+          }
+        }
+        if (match) return i;
+      }
+      return -1;
+    };
+    const fesLiteralSourceSpans = (bytes, instance) => {
+      if (world.narrowEncoding === 'cp932' || !instance) return [];
+      const runtime = instance.runtime;
+      const scriptEncoding =
+        typeof runtime?.scriptEncoding === 'function'
+          ? runtime.scriptEncoding()
+          : runtime?.scriptNarrowEncoding;
+      if (scriptEncoding !== 'cp932') return [];
+      if (runtime?.targetsUTF8TextObject?.(bytes)) return [];
+      if (detectFESTextEncoding(bytes, world.narrowEncoding) !== 'cp932') return [];
+      return cp932LiteralDisplaySpans(bytes);
+    };
     return Object.assign(Object.create(this.host), {
       steam: world.steam,
       async initializeSteam() {
@@ -974,11 +1080,21 @@ export class NativeWorld {
           bank ? bank.expandBytes(source) : source,
         );
       },
-      nativeFESDisplayStringBytes(bytes) {
+      nativeFESDisplayStringBytes(bytes, instance) {
         const bank = record.context?.stringBank
-          ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
-          : null;
-        return bank ? bank.expandDisplayBytes(bytes) : { bytes: bytes.slice(), spans: [] };
+            ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
+            : null,
+          sourceSpans = fesLiteralSourceSpans(bytes, instance),
+          expanded = bank
+            ? bank.expandDisplayBytes(bytes, sourceSpans)
+            : { bytes: bytes.slice(), spans: sourceSpans };
+        if (world.narrowEncoding !== 'cp932' && expanded.spans.length) {
+          pendingRowDisplay = { bytes: expanded.bytes, spans: expanded.spans };
+          schedulePendingRowClear();
+        } else {
+          pendingRowDisplay = null;
+        }
+        return expanded;
       },
       nativeFESDisplayArgumentBytes(token, sourceSpans = []) {
         const bank = record.context?.stringBank
@@ -998,6 +1114,8 @@ export class NativeWorld {
       },
       narrowEncoding: world.narrowEncoding,
       textCharacterMap: world.textCharacterMap,
+      utf8InputText: Boolean(nativeABI(world.profile).capabilities.utf8Text),
+      utf8MessageBox: Boolean(nativeABI(world.profile).fes?.utf8MessageBox),
       stringBankBytes(index) {
         const bank = record.context?.stringBank
           ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
@@ -1009,7 +1127,18 @@ export class NativeWorld {
           ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
           : null;
         if (!bank) return false;
-        bank.setBytes(index, bytes);
+        const value = bytes instanceof Uint8Array ? nativeDataString(bytes) : new Uint8Array();
+        let displaySpans = [];
+        if (world.narrowEncoding !== 'cp932' && pendingRowDisplay && value.length) {
+          const { bytes: rowBytes, spans: rowSpans } = pendingRowDisplay;
+          const matchAt = lastSubarrayIndex(rowBytes, value);
+          if (matchAt >= 0) {
+            displaySpans = sliceDisplayTextSpans(rowSpans, matchAt, matchAt + value.length);
+          } else if (detectFESTextEncoding(value, world.narrowEncoding) === 'cp932') {
+            displaySpans = cp932LiteralDisplaySpans(value);
+          }
+        }
+        bank.setBytes(index, bytes, displaySpans);
         return true;
       },
       copyStringBankBytes(target, source) {
@@ -1030,6 +1159,7 @@ export class NativeWorld {
         return world.window.action('fes-message-box', message);
       },
       inputText(defaultText, options = {}) {
+        pendingRowDisplay = null;
         if (typeof world.host.nativeWindowAction === 'function')
           return world.window.action('fes-input-text', {
             caption: options.caption ?? '',

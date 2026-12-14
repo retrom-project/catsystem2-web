@@ -5,6 +5,8 @@ import { EmoteModel } from './model.mjs';
 import { drawList, pointToRoot } from './draw-list.mjs';
 import { tweenValue } from '../stage.mjs';
 
+const f = Math.fround;
+
 export class EmoteRuntime {
   constructor(game, profiles, gpu) {
     this.game = game;
@@ -298,13 +300,16 @@ export class EmoteRuntime {
       angle = ((c.rotation || 0) * Math.PI) / 180,
       cs = Math.cos(angle),
       sn = Math.sin(angle);
+    const screenMag = f(this.profiles?.screenMag ?? 1),
+      baseX = f(Math.trunc(f(f(Math.trunc(pose.positionX)) * screenMag)) | 0),
+      baseY = f(Math.trunc(f(f(Math.trunc(pose.positionY)) * screenMag)) | 0);
     const transform = [
       cs * sx,
       sn * sx,
       -sn * sy,
       cs * sy,
-      c.x + pose.positionX + stage.width / 2 + pose.scaleOffsetX * (1 - c.scaleX / 100),
-      c.y + pose.positionY + stage.height / 2 + pose.scaleOffsetY * (1 - c.scaleY / 100),
+      c.x + baseX + stage.width / 2 + pose.scaleOffsetX * (1 - c.scaleX / 100),
+      c.y + baseY + stage.height / 2 + pose.scaleOffsetY * (1 - c.scaleY / 100),
     ];
     // Character poses advance through metadata timelines; their parameterized root stays at frame zero.
     return {
@@ -321,7 +326,15 @@ export class EmoteRuntime {
     if (!drawing) return null;
     const { list, pose } = drawing,
       item = list.items.find((i) => i.label.includes('輪郭'));
-    const offset = pose.face.attributes[number] || { x: 0, y: -50, extra: 3 };
+    const screenMag = f(this.profiles?.screenMag ?? 1),
+      raw = pose.face.attributes[number],
+      offset = raw
+        ? {
+            x: Math.trunc(f(f(Math.trunc(raw.x)) * screenMag)) | 0,
+            y: Math.trunc(f(f(Math.trunc(raw.y)) * screenMag)) | 0,
+            extra: raw.extra,
+          }
+        : { x: 0, y: -50, extra: 3 };
     const point = item
       ? pointToRoot(list.nodes, item.node, offset.x, offset.y)
       : pointToRoot(list.nodes, 0, offset.x, -445 + offset.y);

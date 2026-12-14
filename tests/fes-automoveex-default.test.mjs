@@ -255,11 +255,13 @@ for (const profile of profiles) {
       assert.equal(h.instance.global(10), 0);
 
       // A numeric operand is not the coordinate helper's trailing-% unit form.
-      // This asserts the current expression boundary, not native error wording.
-      await assert.rejects(notify(h, 'UNITS'), /expression/);
+      // Native kcInterpriter evaluates `3%` as trailing `%` with NULL left child -> 0 (not 3).
+      await notify(h, 'UNITS');
       assert.equal(h.instance.global(35), 1);
-      assert.equal(h.instance.global(36), 0);
-      assert.deepEqual(h.runtime.pendingRecords, []);
+      assert.equal(h.instance.global(36), 1);
+      assert.deepEqual(h.runtime.pendingRecords, [
+        { operation: 'auto-move-ex', packed: 0x00020001, frames: 0 },
+      ]);
       assert.deepEqual(actions, []);
     } finally {
       await h.world.close();

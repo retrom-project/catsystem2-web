@@ -561,10 +561,9 @@ test('2.6.1.67 SCROLL2 FES emits the native packet and owns the raw Input and Dr
   assert.deepEqual(task.snapshot(), before);
   for (const kind of [40, 42]) {
     assert.throws(() => mapABIMessage(profile, 'control', 'canonical', 357, kind), /Unreviewed/);
-    await assert.rejects(
-      world.objects.create({ kind, parent: id }),
-      /Unreviewed.*controlResources/,
-    );
+    const ctrl = await world.objects.create({ kind, parent: id });
+    assert.equal(world.objects.objects.get(ctrl).kind, kind);
+    await world.objects.release(ctrl);
   }
 });
 

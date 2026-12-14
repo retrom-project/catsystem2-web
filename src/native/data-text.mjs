@@ -2,6 +2,7 @@
 // @ts-check
 import { encodeCP932 } from '../kcs/strings.mjs';
 /** @typedef {import('../../types/engine.d.ts').NarrowEncoding} NarrowEncoding */
+/** @typedef {import('../../types/engine.d.ts').SceneTextEncoding} SceneTextEncoding */
 /** @typedef {import('../../types/engine.d.ts').NarrowPairPolicy} NarrowPairPolicy */
 /** @typedef {import('../../types/engine.d.ts').NarrowPunctuation} NarrowPunctuation */
 /** @typedef {import('../../types/engine.d.ts').NativeVMMachine} NativeVMMachine */
@@ -129,6 +130,10 @@ const NARROW_PUNCTUATION = Object.freeze({
 const narrowDecoders = new Map();
 /** @type {Map<NarrowEncoding, Map<string, [number, number]>>} */
 const narrowEncoders = new Map();
+/** @type {TextDecoder | null} */
+let utf8StrictDecoder = null;
+/** @type {TextDecoder | null} */
+let cp932StrictDecoder = null;
 
 /**
  * @param {string | null | undefined} [encoding]
@@ -198,6 +203,30 @@ export function sliceDisplayTextSpans(spans, start, end) {
       ? [{ offset: left - start, length: right - left, encoding: span.encoding }]
       : [];
   });
+}
+
+/**
+ * Collect contiguous non-ASCII CP932 byte spans (including double-byte pairs whose trail byte
+ * is in 0x40..0x7E) up to the first NUL byte, leaving pure-ASCII stretches untagged.
+ * @param {Uint8Array} bytes
+ * @returns {DisplayTextSpan[]}
+ */
+export function cp932LiteralDisplaySpans(bytes) {
+  /** @type {DisplayTextSpan[]} */
+  const spans = [];
+  for (let i = 0; i < bytes.length && bytes[i]; ) {
+    if (bytes[i] < 0x80) {
+      i++;
+      continue;
+    }
+    const start = i;
+    while (i < bytes.length && bytes[i] >= 0x80) {
+      if (nativeDataPair(bytes, i, 'standard')) i += 2;
+      else i++;
+    }
+    spans.push({ offset: start, length: i - start, encoding: 'cp932' });
+  }
+  return spans;
 }
 
 /** @param {Uint16Array} map */
@@ -450,6 +479,295 @@ export function detectShortNarrowEncoding(bytes) {
     }
   }
   return sjisKana === 0 && sjisSuspect >= 2 ? 'gbk' : 'cp932';
+}
+
+/** @param {Uint8Array} bytes @returns {number} */
+function countNonAsciiBytes(bytes) {
+  let count = 0;
+  for (let i = 0; i < bytes.length && bytes[i]; i++) if (bytes[i] >= 0x80) count++;
+  return count;
+}
+
+/**
+ * Count bytes belonging to non-ASCII characters, including ASCII-range trail bytes
+ * of CP932 double-byte pairs (0x40..0x7E) so CP932 is not under-weighted vs UTF-8.
+ * @param {Uint8Array} bytes
+ * @param {SceneTextEncoding} encoding
+ * @returns {number}
+ */
+function countEncodedNonAsciiBytes(bytes, encoding) {
+  if (encoding === 'cp932') {
+    let count = 0;
+    for (let i = 0; i < bytes.length && bytes[i]; ) {
+      if (bytes[i] < 0x80) {
+        i++;
+      } else if (nativeDataPair(bytes, i, 'standard')) {
+        count += 2;
+        i += 2;
+      } else {
+        count++;
+        i++;
+      }
+    }
+    return count;
+  }
+  return countNonAsciiBytes(bytes);
+}
+
+/** @param {Uint8Array} bytes @returns {string} */
+function asciiHeadToken(bytes) {
+  let at = 0;
+  while (at < bytes.length && (bytes[at] === 0x20 || bytes[at] === 0x09)) at++;
+  let end = at;
+  while (end < bytes.length && bytes[end] > 0x20 && bytes[end] < 0x80 && bytes[end] !== 0x5b) end++;
+  let text = '';
+  for (let i = at; i < end; i++) text += String.fromCharCode(bytes[i]);
+  return text;
+}
+
+/** @param {readonly Uint8Array[] | undefined} definitions @returns {Set<string>} */
+function utf8DefinedObjectNames(definitions) {
+  /** @type {Set<string>} */
+  const names = new Set();
+  if (!definitions) return names;
+  for (const row of definitions) {
+    if (!(row instanceof Uint8Array)) continue;
+    let at = 0;
+    while (at < row.length && (row[at] === 0x20 || row[at] === 0x09)) at++;
+    const type = asciiHeadToken(row.subarray(at)).toUpperCase();
+    if (type !== 'STRING8' && type !== 'NVSTRING8' && type !== 'LOGSTRING8') continue;
+    at += type.length;
+    while (at < row.length && (row[at] === 0x20 || row[at] === 0x09)) at++;
+    const name = asciiHeadToken(row.subarray(at));
+    if (name) names.add(name);
+  }
+  return names;
+}
+
+/** @param {Uint8Array} bytes @returns {boolean} */
+function isFESDebugStringLine(bytes) {
+  const head = asciiHeadToken(bytes).toLowerCase();
+  return head === 'dbgstr' || head === 'dbgstru8';
+}
+
+/**
+ * Classify a FES byte line or buffer containing non-ASCII text into its encoding
+ * (`'cp932'`, `'gbk'`, `'big5'`, `'utf8'`), or `null` when pure ASCII.
+ * @param {Uint8Array} bytes
+ * @param {string | null | undefined} [fallbackNarrow]
+ * @returns {SceneTextEncoding | null}
+ */
+export function detectFESTextEncoding(bytes, fallbackNarrow = 'cp932') {
+  if (!(bytes instanceof Uint8Array) || !bytes.length) return null;
+  const view = nativeDataString(bytes);
+  if (!countNonAsciiBytes(view)) return null;
+  const fallback = normalizeNarrowEncoding(fallbackNarrow);
+
+  let validUtf8 = false;
+  let utf8Multibyte3Plus = 0;
+  try {
+    utf8StrictDecoder ??= new TextDecoder('utf-8', { fatal: true });
+    utf8StrictDecoder.decode(view);
+    validUtf8 = true;
+    for (let i = 0; i < view.length; ) {
+      const b = view[i];
+      if (b < 0x80) i++;
+      else if (b >= 0xc2 && b <= 0xdf) i += 2;
+      else if (b >= 0xe0 && b <= 0xef) {
+        utf8Multibyte3Plus++;
+        i += 3;
+      } else if (b >= 0xf0 && b <= 0xf4) {
+        utf8Multibyte3Plus++;
+        i += 4;
+      } else i++;
+    }
+  } catch {
+    validUtf8 = false;
+  }
+
+  let sjisPairs = 0,
+    sjisKana = 0,
+    sjisPunctOrFullwidth = 0,
+    sjisL1Kanji = 0,
+    sjisL2Kanji = 0,
+    sjisHalfwidth = 0,
+    sjisBad = 0;
+  for (let i = 0; i < view.length; ) {
+    const a = view[i];
+    if (a < 0x80) {
+      i++;
+      continue;
+    }
+    if (a >= 0xa1 && a <= 0xdf) {
+      sjisHalfwidth++;
+      i++;
+      continue;
+    }
+    if (nativeDataPair(view, i, 'standard')) {
+      const code = (a << 8) | view[i + 1];
+      sjisPairs++;
+      if ((code >= 0x829f && code <= 0x82f1) || (code >= 0x8340 && code <= 0x8396)) sjisKana++;
+      else if (code >= 0x8140 && code <= 0x829a) sjisPunctOrFullwidth++;
+      else if (code >= 0x889f && code <= 0x9872) sjisL1Kanji++;
+      else if ((code >= 0x989f && code <= 0x9ffc) || (code >= 0xe040 && code <= 0xeaa4))
+        sjisL2Kanji++;
+      i += 2;
+    } else {
+      sjisBad++;
+      i++;
+    }
+  }
+
+  let gbkPairs = 0,
+    gbkGb2312Hanzi = 0,
+    gbkGb2312Punct = 0,
+    gbkBad = 0;
+  let big5Common = 0,
+    big5Bad = 0;
+  for (let i = 0; i < view.length; ) {
+    const a = view[i];
+    if (a < 0x80) {
+      i++;
+      continue;
+    }
+    const b = view[i + 1];
+    if (a >= 0x81 && a <= 0xfe && b >= 0x40 && b <= 0xfe && b !== 0x7f) {
+      gbkPairs++;
+      if (a >= 0xb0 && a <= 0xf7 && b >= 0xa1 && b <= 0xfe) gbkGb2312Hanzi++;
+      else if (a >= 0xa1 && a <= 0xa9 && b >= 0xa1 && b <= 0xfe) gbkGb2312Punct++;
+      if (a >= 0xa1 && a <= 0xf9 && ((b >= 0x40 && b <= 0x7e) || (b >= 0xa1 && b <= 0xfe))) {
+        if (a >= 0xa1 && a <= 0xc6) big5Common++;
+      } else big5Bad++;
+      i += 2;
+    } else {
+      gbkBad++;
+      big5Bad++;
+      i++;
+    }
+  }
+
+  const gbkSignal = gbkGb2312Hanzi + gbkGb2312Punct;
+  if (validUtf8) {
+    if (utf8Multibyte3Plus > 0) {
+      if (!(fallback === 'gbk' && gbkBad === 0 && gbkPairs > 0 && gbkSignal === gbkPairs))
+        return 'utf8';
+    } else if (sjisBad > 0) {
+      if (!(fallback === 'gbk' && gbkBad === 0 && gbkSignal > 0)) return 'utf8';
+    }
+  }
+
+  if (
+    fallback === 'big5' &&
+    big5Bad === 0 &&
+    big5Common > 0 &&
+    (sjisBad > 0 || sjisHalfwidth > 0) &&
+    sjisKana === 0
+  )
+    return 'big5';
+
+  const sjisStrong = sjisKana + sjisPunctOrFullwidth + sjisL1Kanji;
+  if (gbkBad === 0 && gbkSignal > 0) {
+    if ((sjisBad > 0 || sjisHalfwidth > 0) && gbkSignal > sjisKana * 2) return 'gbk';
+    if (sjisStrong === 0 && gbkGb2312Hanzi > 0 && sjisL2Kanji === gbkGb2312Hanzi) return 'gbk';
+  }
+
+  if (
+    sjisBad === 0 &&
+    sjisPairs > 0 &&
+    (sjisHalfwidth === 0 || (sjisKana > 0 && sjisPairs > sjisHalfwidth))
+  ) {
+    try {
+      cp932StrictDecoder ??= new TextDecoder('shift_jis', { fatal: true });
+      cp932StrictDecoder.decode(view);
+      return 'cp932';
+    } catch {
+      // Unassigned CP932 lead/trail pair: fall through to fallback classification.
+    }
+  }
+
+  if (validUtf8) return 'utf8';
+  return fallback;
+}
+
+/**
+ * Classify a parsed FES program's literal text encoding across its executable lines,
+ * preferring non-`dbgstr` narrow lines so untranslated debug logs or UTF-8 `STRING8`
+ * lines do not mask localized narrow UI text.
+ * @param {{
+ *   definitions?: readonly Uint8Array[];
+ *   blocks?: Record<string, readonly Uint8Array[]>;
+ *   tables?: readonly { rows?: readonly { source: Uint8Array }[] }[];
+ *   macros?: readonly (readonly (Uint8Array | undefined)[])[];
+ *   sources?: readonly { bytes: Uint8Array }[];
+ * } | null | undefined} program
+ * @param {string | null | undefined} [fallbackNarrow]
+ * @returns {SceneTextEncoding | null}
+ */
+export function detectFESProgramEncoding(program, fallbackNarrow = 'cp932') {
+  if (!program) return null;
+  const fallback = normalizeNarrowEncoding(fallbackNarrow);
+  const utf8Objects = utf8DefinedObjectNames(program.definitions);
+  /** @type {Uint8Array[]} */
+  const narrowNonDbg = [];
+  /** @type {Uint8Array[]} */
+  const nonDbg = [];
+  /** @type {Uint8Array[]} */
+  const all = [];
+  if (program.blocks) {
+    for (const lines of Object.values(program.blocks)) {
+      for (const line of lines) {
+        if (!(line instanceof Uint8Array) || !countNonAsciiBytes(line)) continue;
+        all.push(line);
+        if (!isFESDebugStringLine(line)) {
+          nonDbg.push(line);
+          if (!utf8Objects.size || !utf8Objects.has(asciiHeadToken(line))) narrowNonDbg.push(line);
+        }
+      }
+    }
+  }
+  if (program.tables) {
+    for (const table of program.tables) {
+      for (const row of table.rows ?? []) {
+        const line = row.source;
+        if (!(line instanceof Uint8Array) || !countNonAsciiBytes(line)) continue;
+        all.push(line);
+        nonDbg.push(line);
+        if (!utf8Objects.size || !utf8Objects.has(asciiHeadToken(line))) narrowNonDbg.push(line);
+      }
+    }
+  }
+  if (program.macros) {
+    for (const pair of program.macros) {
+      const value = pair[1];
+      if (!(value instanceof Uint8Array) || !countNonAsciiBytes(value)) continue;
+      all.push(value);
+      nonDbg.push(value);
+      narrowNonDbg.push(value);
+    }
+  }
+  if (!all.length && program.sources) {
+    for (const entry of program.sources) {
+      if (!(entry?.bytes instanceof Uint8Array) || !countNonAsciiBytes(entry.bytes)) continue;
+      all.push(entry.bytes);
+    }
+  }
+  const sample = narrowNonDbg.length ? narrowNonDbg : nonDbg.length ? nonDbg : all;
+  if (!sample.length) return null;
+
+  /** @type {Record<SceneTextEncoding, number>} */
+  const weights = { cp932: 0, gbk: 0, big5: 0, utf8: 0 };
+  for (const line of sample) {
+    const detected = detectFESTextEncoding(line, fallback);
+    if (detected) weights[detected] += countEncodedNonAsciiBytes(line, detected);
+  }
+  const targetWeight = fallback === 'cp932' ? 0 : weights[fallback];
+  if (weights.utf8 > 0 && weights.utf8 >= (weights.cp932 + targetWeight) * 4) return 'utf8';
+  if (targetWeight > 0 && targetWeight >= weights.cp932) return fallback;
+  if (weights.cp932 > 0) return 'cp932';
+  if (weights.utf8 > 0) return 'utf8';
+  if (weights.gbk > 0) return 'gbk';
+  if (weights.big5 > 0) return 'big5';
+  return fallback;
 }
 /**
  * @param {NativeVMMachine} machine

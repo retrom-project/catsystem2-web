@@ -16,6 +16,56 @@ export function sections(text) {
   }
   return result;
 }
+function parseWaitingRange(token) {
+  const match = /^([+-]?\d+(?:\.\d+)?)(?:-([+-]?\d+(?:\.\d+)?))?/.exec(String(token ?? '').trim());
+  if (!match) return [0, 0];
+  const min = Math.fround(Number(match[1]));
+  const max = match[2] !== undefined ? Math.fround(Number(match[2])) : min;
+  return [min, max];
+}
+export function readM2Waiting(text) {
+  const motions = {};
+  if (!text) return motions;
+  const clean = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\r\n]*/g, '');
+  let motion = null;
+  let section = null;
+  const pushSet = (tokens) => {
+    if (!motion || tokens.length < 4) return;
+    const startDir = tokens[4] !== undefined && (Number.parseInt(tokens[4], 10) || 0) !== 0 ? 1 : 0;
+    const rawRatio = tokens[5] !== undefined ? Number.parseFloat(tokens[5]) : 50;
+    motion.entries.push({
+      variable: tokens[0],
+      algorithm: Number.parseInt(tokens[1], 10) || 0,
+      minusRange: parseWaitingRange(tokens[2]),
+      plusRange: parseWaitingRange(tokens[3]),
+      startDir,
+      startRatio: Math.fround((Number.isFinite(rawRatio) ? rawRatio : 50) / 100),
+      durationRange: tokens[6] !== undefined ? parseWaitingRange(tokens[6]) : null,
+    });
+  };
+  for (const line of clean
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean)) {
+    const [head, ...rest] = line.split(/\s+/);
+    if (head.startsWith('#')) {
+      const name = head.slice(1);
+      if (name) {
+        motion = motions[name] = { name, time: [0, 0], entries: [] };
+        section = null;
+      }
+    } else if (head.startsWith('%')) {
+      section = head.slice(1).toLowerCase();
+      if (section === 'time' && rest.length && motion) motion.time = parseWaitingRange(rest[0]);
+      else if (section === 'set' && rest.length >= 4) pushSet(rest);
+    } else if (section === 'time' && motion) {
+      motion.time = parseWaitingRange(head);
+    } else if (section === 'set' && motion) {
+      pushSet([head, ...rest]);
+    }
+  }
+  return motions;
+}
 function emptyExpressions() {
   return {
     scaleX: 1,
@@ -26,10 +76,15 @@ function emptyExpressions() {
     scaleOffsetY: 0,
     defaults: {},
     patterns: {},
+    patternShifts: {},
     blinks: [],
     lips: [],
+    legacyLips: [],
     clipper: [0, 1, 0.4, 0.2, 0.8, 0.6, 0, 1],
     chains: {},
+    same: {},
+    start: {},
+    smooth: [],
     materials: {},
     materialMin: {},
     materialMax: {},
@@ -38,6 +93,10 @@ function emptyExpressions() {
     inertiaLR: [],
     inertiaUD: [],
     inertiaFromChange: [],
+    groups: {},
+    groupInertia: [],
+    waitingFiles: [],
+    waitingMotions: {},
     attributes: {},
     hitVariables: [],
     touchMappings: {},
@@ -47,25 +106,30 @@ function emptyExpressions() {
 const loadedProfilesCache = new WeakMap();
 
 export class EmoteProfiles {
-  constructor(texts) {
+  constructor(texts, { programHeaderTokens = 2 } = {}) {
+    if (programHeaderTokens !== 2 && programHeaderTokens !== 3)
+      throw new RangeError(`Invalid E-mote program header token count: ${programHeaderTokens}`);
+    this.programHeaderTokens = programHeaderTokens;
     this.texts = texts;
     this.profiles = new Map();
     this.expressionsCache = new Map();
-    this.fadeFrames = Math.max(0, Number(sections(this.text('m2view.cnf')).fade?.[0]?.[0] ?? 20));
+    const m2view = sections(this.text('m2view.cnf'));
+    this.fadeFrames = Math.max(0, Number(m2view.fade?.[0]?.[0] ?? 20));
+    const rawScreenMag = m2view.screenmag?.at(-1)?.[0];
+    const parsedScreenMag = rawScreenMag !== undefined ? Math.fround(Number(rawScreenMag)) : 1;
+    this.screenMag = Number.isFinite(parsedScreenMag) ? parsedScreenMag : 1;
+    const rawLinkedWithWindow = m2view.linked_with_window?.at(-1)?.[0];
+    this.linkedWithWindow =
+      rawLinkedWithWindow !== undefined && (Number.parseInt(rawLinkedWithWindow, 10) || 0) !== 0;
     this.profileFiles = Object.fromEntries(
-      (sections(this.text('m2view.cnf')).profile || []).map(([name, rest]) => [
-        name.toLowerCase(),
-        rest[0],
-      ]),
+      (m2view.profile || []).map(([name, rest]) => [name.toLowerCase(), rest[0]]),
     );
     this.actions = {};
     this.splines = Object.assign(
       {},
-      ...(sections(this.text('m2view.cnf')).spline ?? []).map(([file]) =>
-        readM2Splines(this.text(file)),
-      ),
+      ...(m2view.spline ?? []).map(([file]) => readM2Splines(this.text(file))),
     );
-    for (const [file] of sections(this.text('m2view.cnf')).action || []) {
+    for (const [file] of m2view.action || []) {
       let action, step;
       for (const [head, rest] of sections(this.text(file)).action || []) {
         if (head.startsWith('$')) {
@@ -83,34 +147,42 @@ export class EmoteProfiles {
       }
     }
   }
-  static async load(game) {
+  static async load(game, { programHeaderTokens = 2 } = {}) {
+    if (programHeaderTokens !== 2 && programHeaderTokens !== 3)
+      throw new RangeError(`Invalid E-mote program header token count: ${programHeaderTokens}`);
     const index = game?.index;
     if (index instanceof Map) {
-      const cached = loadedProfilesCache.get(index);
+      let byTokens = loadedProfilesCache.get(index);
+      if (!byTokens) {
+        byTokens = new Map();
+        loadedProfilesCache.set(index, byTokens);
+      }
+      const cached = byTokens.get(programHeaderTokens);
       if (cached && cached.size === index.size) return cached.promise;
-      const promise = EmoteProfiles.#loadFresh(game).catch((error) => {
-        if (loadedProfilesCache.get(index)?.promise === promise) loadedProfilesCache.delete(index);
+      const promise = EmoteProfiles.#loadFresh(game, { programHeaderTokens }).catch((error) => {
+        if (byTokens.get(programHeaderTokens)?.promise === promise)
+          byTokens.delete(programHeaderTokens);
         throw error;
       });
-      loadedProfilesCache.set(index, { size: index.size, promise });
+      byTokens.set(programHeaderTokens, { size: index.size, promise });
       return promise;
     }
-    return EmoteProfiles.#loadFresh(game);
+    return EmoteProfiles.#loadFresh(game, { programHeaderTokens });
   }
-  static async #loadFresh(game) {
-    const names = [...game.index.keys()].filter((n) => /\.(cnf|pfl|dif|inc|def|inf)$/.test(n));
-    if (!names.length) return new EmoteProfiles(new Map());
+  static async #loadFresh(game, { programHeaderTokens = 2 } = {}) {
+    const names = [...game.index.keys()].filter((n) => /\.(cnf|pfl|dif|inc|def|inf|wt)$/i.test(n));
+    if (!names.length) return new EmoteProfiles(new Map(), { programHeaderTokens });
     const texts = new Map();
     if (typeof game.readMany === 'function') {
       const chunks = await game.readMany(names);
       for (const [name, bytes] of chunks) texts.set(name, decodeText(bytes));
-      return new EmoteProfiles(texts);
+      return new EmoteProfiles(texts, { programHeaderTokens });
     }
     const entries = await Promise.all(
       names.map(async (n) => [n, decodeText(await game.require(n))]),
     );
     for (const [name, text] of entries) texts.set(name, text);
-    return new EmoteProfiles(texts);
+    return new EmoteProfiles(texts, { programHeaderTokens });
   }
   text(name = '') {
     return this.texts.get(name.toLowerCase()) || '';
@@ -118,28 +190,50 @@ export class EmoteProfiles {
   profile(name) {
     name = name.toLowerCase();
     if (this.profiles.has(name)) return this.profiles.get(name);
-    if (!this.profileFiles[name]) throw new Error(`Missing E-mote profile: ${name}`);
+    if (!Object.hasOwn(this.profileFiles, name)) throw new Error(`Missing E-mote profile: ${name}`);
     const s = sections(this.text(this.profileFiles[name])),
       p = {
         bodies: {},
         characters: {},
         expressions: {},
         expressionDescriptors: {},
+        bodyFiles: {},
+        motionExpressions: {},
         bodyFile: null,
         idles: {},
       };
-    for (const [n, rest] of s.charaname || []) {
-      p.bodies[Number(n)] = rest.at(-1);
-      p.characters[Number(n)] = rest.length >= 2 ? rest[0] : '';
+    for (const [key, rest] of s.charaname || []) {
+      if (Object.hasOwn(p.bodies, key)) continue;
+      if (rest.length) p.bodies[key] = rest.length >= 2 ? rest[1] : rest[0];
+      p.characters[key] = rest.length >= 2 ? rest[0] : '';
     }
-    for (const [n, rest] of s.motname || []) {
-      if (rest.length >= 2 && /^-?\d+$/.test(rest[0]))
-        (p.idles[Number(n)] ||= {})[Number(rest[0])] = rest[1];
+    for (const [key, rest] of s.motname || []) {
+      if (rest.length >= 2 && (rest.length >= 3 || !/\.dif$/i.test(rest[1]))) {
+        const idles = Object.hasOwn(p.idles, key) ? p.idles[key] : (p.idles[key] = {});
+        if (!Object.hasOwn(idles, rest[0])) idles[rest[0]] = rest[1];
+      }
       const difs = rest.filter((v) => /\.dif$/i.test(v));
-      if (!p.expressions[n] && difs.length) {
-        p.expressions[n] = difs[0];
-        p.expressionDescriptors[n] = rest.length >= 3;
-        if (difs[1]) p.bodyFile = difs[1];
+      if (difs.length) {
+        if (rest.length >= 3) {
+          const motionExprs = Object.hasOwn(p.motionExpressions, key)
+            ? p.motionExpressions[key]
+            : (p.motionExpressions[key] = {});
+          if (!Object.hasOwn(motionExprs, rest[0])) {
+            motionExprs[rest[0]] = {
+              face: difs[0],
+              body: difs[1] ?? null,
+              hasDescriptor: true,
+            };
+          }
+        }
+        if (!Object.hasOwn(p.expressions, key)) {
+          p.expressions[key] = difs[0];
+          p.expressionDescriptors[key] = rest.length >= 3;
+          if (difs[1]) {
+            p.bodyFiles[key] = difs[1];
+            p.bodyFile ??= difs[1];
+          }
+        }
       }
     }
     this.profiles.set(name, p);
@@ -169,7 +263,7 @@ export class EmoteProfiles {
         e[keys[1]] = rest.length ? Number(rest[0]) : section === 'scale' ? Number(first) : 0;
       }
     }
-    for (const [name, rest] of s.defval || []) e.defaults[name] = Number(rest[0]);
+    for (const [name, rest] of s.defval || []) if (rest.length) e.defaults[name] = Number(rest[0]);
     for (const [digit] of s.dif || [])
       if (Number.isInteger(Number(digit)) && Number(digit) > 0) e.patterns[Number(digit)] ??= {};
     let pattern;
@@ -178,6 +272,23 @@ export class EmoteProfiles {
         pattern = { assignments: {}, isDefault: rest.includes('default') };
         (e.patterns[Number(head.slice(1))] ||= {})[rest[0].toLowerCase()] = pattern;
       } else if (pattern) pattern.assignments[head] = Number(rest[0]);
+    }
+    let shiftList = null;
+    for (const [head, rest] of s.pattern_shift || []) {
+      if (head.startsWith('%')) {
+        const digit = Number(head.slice(1));
+        const code = rest[0]?.toLowerCase();
+        shiftList =
+          Number.isInteger(digit) && digit > 0 && code
+            ? ((e.patternShifts[digit] ||= {})[code] ||= [])
+            : null;
+      } else if (shiftList && rest.length >= 1) {
+        const value = Math.fround(Number(rest[0]));
+        if (!Number.isFinite(value)) continue;
+        const curve = rest[1] ? rest[1].toLowerCase() : 'fix';
+        const frames = rest[2] !== undefined ? Number.parseInt(rest[2], 10) || 0 : 0;
+        shiftList.push({ variable: head, value, curve, frames });
+      }
     }
     for (const [digit, rest] of s.blink || [])
       if (rest.length >= 6)
@@ -189,6 +300,23 @@ export class EmoteProfiles {
           frames: +rest[3],
           minWait: +rest[4],
           maxWait: +rest[5],
+        });
+    // Legacy `#lip` section is retained as non-runtime metadata; native engines
+    // drive lip-sync exclusively from `#lip_table`, `#lip_flow`, and `#lip_variable`.
+    for (const [digit, rest] of s.lip || [])
+      if (rest.length >= 10)
+        e.legacyLips.push({
+          digit: +digit,
+          code: rest[0].toLowerCase(),
+          from: +rest[1],
+          to: +rest[2],
+          speedMin: +rest[3],
+          speedMax: +rest[4],
+          levelMin: +rest[5],
+          levelMax: +rest[6],
+          minArea: +rest[7],
+          maxArea: +rest[8],
+          curve: rest[9].toLowerCase(),
         });
     const lipVariables = Object.fromEntries(
       (s.lip_variable || []).map(([digit, rest]) => [`${digit}:${rest[0].toLowerCase()}`, rest[1]]),
@@ -238,6 +366,21 @@ export class EmoteProfiles {
     }
     for (const [digit, name] of Object.entries(links))
       if (tables[name]) e.chains[digit] = tables[name];
+    for (const [name, rest] of s.same || []) {
+      if (!rest.length) continue;
+      const list = (e.same[name] ||= []);
+      for (const token of rest) {
+        const value = Math.fround(Number(token));
+        if (Number.isFinite(value)) list.push(value);
+      }
+    }
+    for (const [name, rest] of s.start || []) {
+      if (rest.length < 2) continue;
+      const from = Math.fround(Number(rest[0]));
+      const to = Math.fround(Number(rest[1]));
+      if (Number.isFinite(from) && Number.isFinite(to)) (e.start[name] ||= []).push({ from, to });
+    }
+    for (const [name] of s.smooth || []) if (!e.smooth.includes(name)) e.smooth.push(name);
     for (const [section, key] of [
       ['material', 'materials'],
       ['material_min', 'materialMin'],
@@ -272,6 +415,18 @@ export class EmoteProfiles {
     for (const [source, rest] of s.inertia_dif || [])
       if (rest.length >= 3)
         e.inertiaFromChange.push({ source, target: rest[0], power: +rest[1], limit: +rest[2] });
+    let nextGroupId = Object.values(e.groups).reduce((max, id) => Math.max(max, id), -1) + 1;
+    for (const [head, rest] of s.group || []) {
+      const groupId = nextGroupId++;
+      for (const token of [head, ...rest]) e.groups[token.toLowerCase()] = groupId;
+    }
+    for (const [name] of s.group_inertia || [])
+      if (!e.groupInertia.includes(name)) e.groupInertia.push(name);
+    for (const [waitingFile] of s.waiting || []) {
+      if (!e.waitingFiles.includes(waitingFile)) e.waitingFiles.push(waitingFile);
+      const wtText = this.text(waitingFile);
+      if (wtText) Object.assign(e.waitingMotions, readM2Waiting(wtText));
+    }
     e.hitVariables.push(...(s.hittest || []).map(([name]) => name));
     let touchTable;
     for (const [head, rest] of s.touch || []) {
@@ -280,22 +435,49 @@ export class EmoteProfiles {
       else if (touchTable) touchTable.push({ action: head, voice: rest[0] });
     }
   }
-  pose(spec, body = []) {
-    const fields = spec.split(',').map((s) => s.trim()),
+  pose(spec, body = [], { headerTokens = this.programHeaderTokens } = {}) {
+    if (headerTokens !== 2 && headerTokens !== 3)
+      throw new RangeError(`Invalid E-mote program header token count: ${headerTokens}`);
+    const colonParts = spec.split(':'),
+      baseSpec = colonParts[0],
+      hasColon = colonParts.length > 1,
+      colonIdle = hasColon ? colonParts[1].trim() || '0' : null;
+    const fields = baseSpec.split(',').map((s) => s.trim()),
       profile = this.profile(fields[0]),
-      n = Number(fields[1] || 1);
-    const model = profile.bodies[n] || Object.values(profile.bodies)[0];
+      rawKey = fields[1] ?? '',
+      key =
+        rawKey ||
+        (Object.hasOwn(profile.bodies, '1') ? '1' : (Object.keys(profile.bodies)[0] ?? ''));
+    const model = Object.hasOwn(profile.bodies, key)
+      ? profile.bodies[key]
+      : Object.values(profile.bodies)[0];
     if (!model) throw new Error(`No model for E-mote profile ${fields[0]}`);
-    const faceIndex = profile.expressions[n] ? n : Object.keys(profile.expressions)[0],
-      face = this.expressions(profile.expressions[faceIndex]),
-      bodyProfile = this.expressions(profile.bodyFile);
-    const digits = fields.slice(2);
-    let idle = 0;
-    if (digits.at(-1)?.includes(':')) {
-      const parts = digits.at(-1).split(':');
-      digits[digits.length - 1] = parts[0];
-      idle = Number(parts[1]);
-    }
+    const headerMotKey = headerTokens === 3 ? fields[2] || '0' : '0',
+      idleKey = hasColon ? colonIdle : headerMotKey,
+      motionDifKey = headerTokens === 3 ? headerMotKey : idleKey;
+    const digits = fields.slice(headerTokens);
+    const idles = Object.hasOwn(profile.idles, key) ? profile.idles[key] : null,
+      idle = idles && Object.hasOwn(idles, idleKey) ? idles[idleKey] : undefined;
+    const motionExprs = Object.hasOwn(profile.motionExpressions, key)
+        ? profile.motionExpressions[key]
+        : null,
+      motionEntry =
+        motionExprs && Object.hasOwn(motionExprs, motionDifKey) ? motionExprs[motionDifKey] : null;
+    const faceIndex = Object.hasOwn(profile.expressions, key)
+        ? key
+        : Object.keys(profile.expressions)[0],
+      faceFile =
+        motionEntry?.face ?? (faceIndex !== undefined ? profile.expressions[faceIndex] : undefined),
+      hasFaceDescriptor = motionEntry
+        ? motionEntry.hasDescriptor
+        : faceIndex !== undefined && profile.expressionDescriptors[faceIndex] === true,
+      bodyFile = motionEntry
+        ? motionEntry.body
+        : Object.hasOwn(profile.bodyFiles, key)
+          ? profile.bodyFiles[key]
+          : profile.bodyFile,
+      face = this.expressions(faceFile),
+      bodyProfile = this.expressions(bodyFile);
     const variables = { ...face.defaults, ...bodyProfile.defaults },
       codes = {},
       bodyCodes = {};
@@ -318,19 +500,37 @@ export class EmoteProfiles {
     apply(face, digits, codes);
     if ('face_talk' in variables) variables.face_talk = 0;
     apply(bodyProfile, body, bodyCodes);
+    const defaults = { ...face.defaults, ...bodyProfile.defaults };
+    const activeShifts = new Map();
+    for (const [profileDef, activeCodes] of [
+      [face, codes],
+      [bodyProfile, bodyCodes],
+    ]) {
+      const shifts = profileDef.patternShifts || {};
+      for (const [digit, code] of Object.entries(activeCodes)) {
+        for (const entry of shifts[digit]?.[code] || []) {
+          activeShifts.set(entry.variable, entry.value);
+        }
+      }
+    }
+    for (const [name, shiftValue] of activeShifts) {
+      if (Object.hasOwn(defaults, name)) continue;
+      if (shiftValue === 0 && !Object.hasOwn(variables, name)) continue;
+      variables[name] = Math.fround((variables[name] ?? 0) + shiftValue);
+    }
     return {
       model,
-      character: profile.characters[n] ?? '',
-      motion: profile.idles[n]?.[idle] ?? '',
+      character: Object.hasOwn(profile.characters, key) ? profile.characters[key] : '',
+      motion: idle ?? '',
       variables,
       codes,
       bodyCodes,
       requestedCodes: Object.fromEntries(digits.map((code, i) => [i + 1, code])),
       requestedBodyCodes: Object.fromEntries(body.map((code, i) => [i + 1, code])),
       face,
-      hasFaceDescriptor: profile.expressionDescriptors[faceIndex] === true,
+      hasFaceDescriptor,
       body: bodyProfile,
-      idle: profile.idles[n]?.[idle],
+      idle,
       scaleX: face.scaleX,
       scaleY: face.scaleY,
       positionX: face.positionX,

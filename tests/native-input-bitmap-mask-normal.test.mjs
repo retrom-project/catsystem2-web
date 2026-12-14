@@ -7,8 +7,8 @@ import { kcsProgram } from './helpers.mjs';
 const expectedMasks = {
   'grisaia-jp-engine-2.6.1.23': [0, 0, 16, 1, 40, 12, 0, 0],
   'rebellions-jp-engine-2.6.1.63': [0, 0, 16, 1, 40, 12, 0, 0],
-  'sdk-4.01-engine-2.6.1.74': [0, 0, 40, 12, 16, 1, 0, 0],
-  'nekopara-vol3-engine-2.6.1.76': [0, 0, 40, 12, 16, 1, 0, 0],
+  'sdk-4.01-engine-2.6.1.74': [0, 0, 16, 1, 40, 12, 0, 0],
+  'nekopara-vol3-engine-2.6.1.76': [0, 0, 16, 1, 40, 12, 0, 0],
 };
 const sentinel = 0x1234abcd;
 const program = (id, words) =>
@@ -140,7 +140,7 @@ for (const [profile, expectedBytes] of Object.entries(expectedMasks))
       assert.equal(alias.dataHandle, dataHandle);
       assert.strictEqual(alias.state, source.state);
       const masked = await caller(world, 'mask.kcs', [target, aliasHandle]);
-      // The older owner samples its native bitmap rows in storage order.
+      // Native CImage::GetColor samples bottom-up DIB bitmap rows in storage order.
       assert.deepEqual([...region.alpha.bytes], expectedBytes);
       assert.deepEqual([region.alpha.width, region.alpha.height], [13, 4]);
       assert.notStrictEqual(region.alpha.bytes.buffer, pixels.buffer);

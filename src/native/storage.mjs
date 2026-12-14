@@ -303,6 +303,58 @@ export class NativeFileStorage {
     return true;
   }
   /**
+   * @param {string} key
+   * @param {FileHit | null | undefined} rawHit
+   * @returns {FileHit | null}
+   */
+  #resolveMountedHit(key, rawHit) {
+    const saveFile = gameSaveFileKind(key) !== null;
+    if (rawHit) {
+      if (rawHit.archive) {
+        if (!saveFile) return rawHit;
+      } else if (key.includes('/') || typeof rawHit.path !== 'string') {
+        return rawHit;
+      } else if (path(rawHit.path).replace(/^patch\//, '') === key) {
+        return rawHit;
+      }
+    }
+    if (key.includes('/')) return null;
+    // Bare virtual-root paths must not resolve through GameFiles' flat basename
+    // index into loose files stored in unrelated subdirectories (e.g. bonus
+    // save folders). Check exact root entries and, for non-saves, archives.
+    for (const overlay of this.game.overlayGames ?? []) {
+      const exact = overlay.qualifiedIndex?.get(key);
+      if (exact && !exact.archive) return exact;
+    }
+    if (!saveFile) {
+      for (const overlay of this.game.overlayGames ?? []) {
+        const candidate = overlay.nativeCandidates?.(key, 2).find((entry) => entry.hit);
+        if (candidate?.hit) return candidate.hit;
+      }
+    }
+    const exact = this.game.qualifiedIndex?.get(key);
+    if (
+      exact &&
+      !exact.archive &&
+      typeof exact.path === 'string' &&
+      /^patch[\\/]/i.test(exact.path)
+    )
+      return exact;
+    if (!saveFile) {
+      const archived = this.game.archiveIndex?.get(key);
+      if (archived) return archived;
+    }
+    return exact && !exact.archive ? exact : null;
+  }
+  /**
+   * @param {string} key
+   * @returns {FileHit | null}
+   */
+  #mountedHit(key) {
+    if (typeof this.game.lookup !== 'function') return null;
+    return this.#resolveMountedHit(key, this.game.lookup(key));
+  }
+  /**
    * @param {string} name
    * @returns {boolean}
    */
@@ -310,7 +362,7 @@ export class NativeFileStorage {
     // Same saved-file / mounted-input namespace as read(), without reading
     // file contents or mistaking a missing timestamp for file absence.
     const key = path(name);
-    return !!this.#files(key).get(key) || !!this.game.lookup(key);
+    return !!this.#files(key).get(key) || !!this.#mountedHit(key);
   }
   /**
    * @param {string} name
@@ -321,7 +373,7 @@ export class NativeFileStorage {
     // about existence; null alone represents an absent file.
     const key = path(name),
       saved = this.#files(key).get(key),
-      hit = saved ? null : this.game.lookup(key);
+      hit = saved ? null : this.#mountedHit(key);
     if (!saved && !hit) return null;
     const size = saved ? saved.data.bytes.length : /** @type {FileHit} */ (hit).size;
     if (!Number.isSafeInteger(size) || size < 0)
@@ -337,6 +389,14 @@ export class NativeFileStorage {
     const key = path(name),
       saved = this.#files(key).get(key);
     if (saved) return saved.data.bytes.slice();
+    if (typeof this.game.lookup === 'function') {
+      const rawHit = this.game.lookup(key),
+        hit = this.#resolveMountedHit(key, rawHit);
+      if (hit !== (rawHit ?? null)) {
+        if (!hit) return null;
+        return readHit ? readHit(hit) : hit.file.read(hit.offset, hit.size);
+      }
+    }
     return readHit ? this.game.read(key, readHit) : this.game.read(key);
   }
   /**
@@ -346,7 +406,7 @@ export class NativeFileStorage {
   mountedHit(name) {
     const key = path(name);
     // A saved file wins the same path and is never a preparation source.
-    return this.#files(key).get(key) ? undefined : (this.game.lookup(key) ?? null);
+    return this.#files(key).get(key) ? undefined : this.#mountedHit(key);
   }
   /**
    * @param {string} name
@@ -582,7 +642,7 @@ export class NativeFileStorage {
         modifiedMs: /** @type {number} */ (saved.modifiedMs),
         attributes: saved.attributes,
       };
-    const hit = this.game.lookup(key);
+    const hit = this.#mountedHit(key);
     return hit?.file.modifiedMs === undefined ? null : { modifiedMs: hit.file.modifiedMs };
   }
   /**

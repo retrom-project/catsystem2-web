@@ -2,17 +2,25 @@
 import { PSB, readPSB } from '../formats/psb.mjs';
 import { boundedCount } from '../binary.mjs';
 
-function dimensions(width, height) {
+function pixelCount(width, height) {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1)
     throw new Error('E-mote texture dimensions must be positive integers');
-  return boundedCount(width * height, 67108864, 'E-mote texture pixels') * 4;
+  return boundedCount(width * height, 67108864, 'E-mote texture pixels');
 }
 
-// PSB RGBA8 payloads use the DLL's BGRA byte order. Return canonical RGBA
-// exactly once per source; StageRenderer owns the resulting texture upload.
+function textureBytesPerPixel(type) {
+  if (type === 'RGBA8') return 4;
+  if (type === 'A8L8') return 2;
+  if (type === 'A8' || type === 'L8') return 1;
+  throw new Error(`Unsupported E-mote texture type ${type}`);
+}
+
+// PSB RGBA8 payloads use the DLL's BGRA byte order; A8/L8/A8L8 expand to
+// equivalent canonical RGBA once per source (A8 -> white RGB + alpha matches
+// D3D9's diffuse-only color stage). StageRenderer owns the resulting upload.
 function decodeTexture(psb, data) {
-  if (data.type !== 'RGBA8') throw new Error(`Unsupported E-mote texture type ${data.type}`);
-  const count = dimensions(data.width, data.height),
+  const bpp = textureBytesPerPixel(data.type),
+    count = pixelCount(data.width, data.height) * bpp,
     stored = psb.resource(data.pixel?.resource);
   let pixels = stored;
   if (data.compress && data.compress !== 'RL')
@@ -25,15 +33,15 @@ function decodeTexture(psb, data) {
       if (input >= stored.length) throw new Error('Truncated E-mote RL texture');
       const marker = stored[input++],
         repeat = Boolean(marker & 128),
-        length = (repeat ? (marker & 127) + 3 : marker + 1) * 4;
-      if (output + length > count || input + (repeat ? 4 : length) > stored.length)
+        length = (repeat ? (marker & 127) + 3 : marker + 1) * bpp;
+      if (output + length > count || input + (repeat ? bpp : length) > stored.length)
         throw new Error('E-mote RL texture bounds');
-      for (let i = 0; i < length; i += 4)
+      for (let i = 0; i < length; i += bpp)
         pixels.set(
-          stored.subarray(input + (repeat ? 0 : i), input + (repeat ? 4 : i + 4)),
+          stored.subarray(input + (repeat ? 0 : i), input + (repeat ? bpp : i + bpp)),
           output + i,
         );
-      input += repeat ? 4 : length;
+      input += repeat ? bpp : length;
       output += length;
     }
     if (input !== stored.length) throw new Error('Trailing E-mote RL texture bytes');
@@ -42,27 +50,52 @@ function decodeTexture(psb, data) {
   }
   const width = data.truncated_width ?? data.width,
     height = data.truncated_height ?? data.height;
-  dimensions(width, height);
+  pixelCount(width, height);
   if (width > data.width || height > data.height)
     throw new Error('E-mote truncated texture exceeds resource dimensions');
   const rgba = new Uint8Array(width * height * 4),
     sourceView = new DataView(pixels.buffer, pixels.byteOffset, pixels.byteLength),
     targetView = new DataView(rgba.buffer),
-    sourceStride = data.width * 4,
+    sourceStride = data.width * bpp,
     targetStride = width * 4;
   for (let y = 0; y < height; y++)
     for (let x = 0, source = y * sourceStride, target = y * targetStride; x < width; x++) {
-      const bgra = sourceView.getUint32(source, true);
-      // Swap the blue and red bytes while retaining green and alpha.
-      targetView.setUint32(
-        target,
-        (bgra & 0xff00ff00) | ((bgra & 0xff) << 16) | ((bgra >>> 16) & 0xff),
-        true,
-      );
-      source += 4;
+      let packed;
+      if (data.type === 'RGBA8') {
+        const bgra = sourceView.getUint32(source, true);
+        // Swap the blue and red bytes while retaining green and alpha.
+        packed = (bgra & 0xff00ff00) | ((bgra & 0xff) << 16) | ((bgra >>> 16) & 0xff);
+      } else if (data.type === 'A8') {
+        packed = ((pixels[source] << 24) | 0x00ffffff) >>> 0;
+      } else if (data.type === 'L8') {
+        const l = pixels[source];
+        packed = (0xff000000 | (l << 16) | (l << 8) | l) >>> 0;
+      } else {
+        const l = pixels[source],
+          a = pixels[source + 1];
+        packed = ((a << 24) | (l << 16) | (l << 8) | l) >>> 0;
+      }
+      targetView.setUint32(target, packed, true);
+      source += bpp;
       target += 4;
     }
   return { width, height, rgba };
+}
+
+function collectMotionVariables(objects) {
+  const entries = [];
+  const seen = new Set();
+  for (const object of objects.values())
+    for (const motion of Object.values(object?.motion ?? {}))
+      for (const param of motion?.parameter ?? [])
+        if (typeof param?.id === 'string' && param.id && !seen.has(param.id)) {
+          seen.add(param.id);
+          entries.push([
+            param.id,
+            { label: param.id, rangeBegin: param.rangeBegin, rangeEnd: param.rangeEnd },
+          ]);
+        }
+  return entries;
 }
 
 const readyAtlases = new WeakMap();
@@ -189,7 +222,9 @@ export class EmoteDocument {
           if (icon?.pixel) this.expectedTextures.add(`${sourceName}/${iconName}`);
     }
     this.variables = new Map(
-      (metadata.variableList ?? []).map((variable) => [variable.label, variable]),
+      metadata.variableList != null
+        ? metadata.variableList.map((variable) => [variable.label, variable])
+        : collectMotionVariables(this.objects),
     );
     this.timelines = new Map(
       (metadata.timelineControl ?? []).map((timeline) => [timeline.label, timeline]),
@@ -198,6 +233,50 @@ export class EmoteDocument {
   }
   discardPreparedAtlas() {
     dropPreparedAtlas(this);
+  }
+  hasMotion(object, name) {
+    return Boolean(this.objects.get(object)?.motion?.[name]);
+  }
+  hasIcon(sourceName, iconName) {
+    return Boolean(this.sources.get(sourceName)?.icon?.[iconName]);
+  }
+  defaultMotion() {
+    const base = this.metadata.base;
+    if (base?.chara != null && base?.motion != null)
+      return { object: base.chara, motion: base.motion };
+    const referenced = new Set();
+    const walk = (layers) => {
+      for (const layer of layers ?? []) {
+        if (layer.type === 3)
+          for (const frame of layer.frameList ?? [])
+            if (frame.type && frame.content?.src && frame.content?.icon)
+              referenced.add(`${frame.content.src}/${frame.content.icon}`);
+        walk(layer.children);
+      }
+    };
+    for (const object of this.objects.values())
+      for (const motion of Object.values(object?.motion ?? {})) walk(motion?.layer);
+    const hasChildMotion = (layers) => {
+      for (const layer of layers ?? [])
+        if (layer.type === 3 || hasChildMotion(layer.children)) return true;
+      return false;
+    };
+    let firstAny = null,
+      firstNonEmpty = null,
+      firstUnreferenced = null;
+    for (const [objectName, object] of this.objects)
+      for (const [motionName, motion] of Object.entries(object?.motion ?? {})) {
+        const candidate = { object: objectName, motion: motionName };
+        firstAny ??= candidate;
+        if (!motion?.layer?.length) continue;
+        firstNonEmpty ??= candidate;
+        if (referenced.has(`${objectName}/${motionName}`)) continue;
+        firstUnreferenced ??= candidate;
+        if (hasChildMotion(motion.layer)) return candidate;
+      }
+    return (
+      firstUnreferenced ?? firstNonEmpty ?? firstAny ?? { object: undefined, motion: undefined }
+    );
   }
   motion(object, name) {
     const motion = this.objects.get(object)?.motion?.[name];

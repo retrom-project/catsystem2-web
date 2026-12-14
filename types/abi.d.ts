@@ -335,10 +335,12 @@ export interface NativeABIMessages {
 export type RegisteredABIProfile =
   | 'amakano-engine-2.6.1.73'
   | 'sdk-4.01-engine-2.6.1.74'
+  | 'amakano-ss-plus-engine-2.6.1.74'
   | 'nekopara-vol3-engine-2.6.1.76'
   | 'island-engine-2.6.1.80'
   | 'amakano2-engine-2.6.1.90'
   | 'witchgarden-engine-2.6.1.92'
+  | 'amakano2-plus-engine-2.6.1.92'
   | 'rebellions-jp-engine-2.6.1.63'
   | 'bokutomo-engine-2.6.1.67'
   | 'harukaze-engine-2.6.1.68'
@@ -411,6 +413,7 @@ export interface NativeABIText {
   readonly debugPrintByteLimit: number;
   readonly freeTypeVersion?: '2.4.8' | '2.7.1';
   readonly freeTypeCharacterEncoding?: string;
+  readonly utf8CrBreaksLine?: boolean;
   readonly configurationLayout: NativeABIConfigurationLayout;
   readonly fesLayouts: Readonly<Record<string, Readonly<Record<string, number>>>>;
   readonly layoutModes: readonly string[];
@@ -606,6 +609,7 @@ export interface NativeABISharedFields {
   readonly plugins: {
     readonly emoteDriver: 'native' | 'placeholder' | null;
     readonly requiredRenderer: boolean | null;
+    readonly emoteProgramHeaderTokens?: 2 | 3;
   };
   readonly capabilities: NativeABICapabilities;
   readonly startup: NativeABIStartup;
@@ -648,10 +652,12 @@ export interface NativeABI extends NativeABISharedFields {
 export interface NativeABIRegistry {
   readonly 'amakano-engine-2.6.1.73': NativeABI;
   readonly 'sdk-4.01-engine-2.6.1.74': NativeABI;
+  readonly 'amakano-ss-plus-engine-2.6.1.74': NativeABI;
   readonly 'nekopara-vol3-engine-2.6.1.76': NativeABI;
   readonly 'island-engine-2.6.1.80': NativeABI;
   readonly 'amakano2-engine-2.6.1.90': NativeABI;
   readonly 'witchgarden-engine-2.6.1.92': NativeABI;
+  readonly 'amakano2-plus-engine-2.6.1.92': NativeABI;
   readonly 'rebellions-jp-engine-2.6.1.63': NativeABI;
   readonly 'bokutomo-engine-2.6.1.67': NativeABI;
   readonly 'harukaze-engine-2.6.1.68': NativeABI;
@@ -692,6 +698,8 @@ export interface RuntimeNativeAnchors {
   readonly textToSpeech?: boolean;
   readonly midEmote?: {
     readonly driver: boolean;
+    readonly emoteProgramHeaderTokens?: 2 | 3;
+    readonly extraCommonHeads?: readonly string[];
     readonly soundLevels?: boolean;
     readonly mainSlots: readonly number[];
     readonly voiceSelector: boolean;

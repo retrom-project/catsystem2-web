@@ -15,6 +15,7 @@ import {
   GLOBAL_FILE_REMOVE_CODE as removeFileCode,
   EARLY_TASK_FACTORY_CODE as earlyFactoryCode,
 } from './mid-emote-code.mjs';
+import { readPEHandlerInstructions } from '../pe-instructions.mjs';
 /** @typedef {import('../../../types/engine.d.ts').NativePEInspection} NativePEInspection */
 
 /**
@@ -1303,7 +1304,7 @@ function reservedNoopMainSlots(reader) {
   if (!reader.match(reader.inspection.slotOffset(0), noop)) return [];
   const slot0VA = reader.view.getUint32(reader.inspection.main.rawOffset, true);
   const result = [];
-  for (const slot of [965, 966, 974, 975, 976]) {
+  for (const slot of [965, 966, 974, 975, 976, 1006]) {
     if (slot >= reader.inspection.main.count) continue;
     const va = reader.view.getUint32(reader.inspection.main.rawOffset + slot * 4, true);
     if (va === slot0VA && reader.match(reader.inspection.slotOffset(slot), noop)) result.push(slot);
@@ -1473,30 +1474,57 @@ function activeFes(reader) {
     }
   }
 
-  // Path 2: Legacy engine63 family (2.6.1.48..62) FPO handlers + tick switch (11=resetactive, 22=lockactive).
-  reader.roles = new Map(initialRoles);
-  const legacyLockActive =
+  // Path 2: Legacy engine63 family (2.6.1.37..62) FPO handlers + tick switch (11=resetactive, 22=lockactive).
+  const legacyLockActiveBase =
     '81ec18040000a1 @d(_) 33c489842414040000538b9c242c040000568bb42424040000578d44240c6a145033ffe8 @c(_) 83c4088d4c2420518b0e6a0153e8 @c(_) 85c0740f8b4e248d54242052e8 @c(_) 8bf88b8ebc0500008d44240c50c744241016000000897c2414c744241800000000c744241c00000000c744242000000000e8 @c(appendActiveRecordLegacy) 8b8c24200400005f5e5b33ccb8fdffffffe8 @c(_) 81c418040000c21400';
-  const legacyResetActive =
+  const legacyResetActiveBase =
     '83ec148b4c24188b89bc05000033c08944240489442408894424108d042450c74424040b000000c744241024000000e8 @c(appendActiveRecordLegacy) 33c083c414c21400';
   const legacyAppend =
     '568bf18b461c4039461477076a01e8 @c(_) 8b4614578b7e18037e1c3bc777022bf88b4e10833cb90075106a14e8 @c(_) 8b561083c4048904ba8b46108b04b85f85c074208b4c24088b1189108b51048950048b51088950088b510c89500c8b4910894810ff461c5ec20400';
-  const legacyDispatch = '8b8424dc08000083f8280f87 @c(_) ff2485 @d(activeCases)';
-  if (
-    findHeadHandler('lockactive', legacyLockActive) &&
-    findHeadHandler('resetactive', legacyResetActive) &&
-    reader.callee('appendActiveRecordLegacy', legacyAppend) &&
-    reader.find(legacyDispatch, tick, tick + 5120) >= 0
-  ) {
+  const legacyVariants = [
+    {
+      queue: 'bc05',
+      rec: 'dc08',
+      maxCase: '28',
+      lock: 'e008',
+      resetHead:
+        '8b9c24ec0800008bcee8 @c(_) 80bee0010000008dbee0010000743b8b96a00100008b068d4c2420518b4e046a016a006a006a57528b5010518bceffd2',
+    },
+    {
+      queue: 'bc05',
+      rec: 'e408',
+      maxCase: '2a',
+      lock: 'e808',
+      resetHead:
+        '8b9c24f40800008bcee8 @c(_) 80bee0010000008dbee0010000743b8b96a00100008b068d4c241c518b4e046a016a006a006a59528b5010518bceffd2',
+    },
+    {
+      queue: '9c05',
+      rec: 'bc08',
+      maxCase: '26',
+      lock: 'c008',
+      resetHead:
+        '8b9c24cc0800008bcee8 @c(_) 80bee0010000008dbee001000074398b96a00100008b068d4c2424518b4e046a0155556a57528b5010518bceffd2',
+    },
+  ];
+  for (const { queue, rec, maxCase, lock, resetHead } of legacyVariants) {
+    reader.roles = new Map(initialRoles);
+    const legacyLockActive = legacyLockActiveBase.replace('bc05', queue);
+    const legacyResetActive = legacyResetActiveBase.replace('bc05', queue);
+    const legacyDispatch = `8b8424${rec}000083f8${maxCase}0f87 @c(_) ff2485 @d(activeCases)`;
+    if (
+      !findHeadHandler('lockactive', legacyLockActive) ||
+      !findHeadHandler('resetactive', legacyResetActive) ||
+      !reader.callee('appendActiveRecordLegacy', legacyAppend) ||
+      reader.find(legacyDispatch, tick, tick + 5120) < 0
+    )
+      continue;
     const cases = reader.inspection.rawFromVA(reader.roles.get('activeCases') ?? 0);
-    if (cases >= 0 && cases + 23 * 4 <= reader.bytes.length) {
-      const resetAt = reader.inspection.rawFromVA(reader.view.getUint32(cases + 11 * 4, true)),
-        lockAt = reader.inspection.rawFromVA(reader.view.getUint32(cases + 22 * 4, true)),
-        legacyResetHead =
-          '8b9c24ec0800008bcee8 @c(_) 80bee0010000008dbee0010000743b8b96a00100008b068d4c2420518b4e046a016a006a006a57528b5010518bceffd2',
-        legacyLock = '8b8c24e0080000898e9c030000e9 @c(_)';
-      if (reader.match(resetAt, legacyResetHead) && reader.match(lockAt, legacyLock)) return true;
-    }
+    if (cases < 0 || cases + 23 * 4 > reader.bytes.length) continue;
+    const resetAt = reader.inspection.rawFromVA(reader.view.getUint32(cases + 11 * 4, true)),
+      lockAt = reader.inspection.rawFromVA(reader.view.getUint32(cases + 22 * 4, true)),
+      legacyLock = `8b8c24${lock}0000898e9c030000e9 @c(_)`;
+    if (reader.match(resetAt, resetHead) && reader.match(lockAt, legacyLock)) return true;
   }
   return false;
 }
@@ -1560,6 +1588,600 @@ export function nativeEarlyTextTaskKind47Evidence(bytes, inspection) {
   } catch {
     return false;
   }
+}
+
+/**
+ * @param {Uint8Array} bytes
+ * @param {string} text
+ */
+function hasAsciiCString(bytes, text) {
+  const len = text.length;
+  if (!len || bytes.length <= len) return false;
+  const first = text.charCodeAt(0),
+    limit = bytes.length - len - 1;
+  for (
+    let at = bytes.indexOf(first, 0);
+    at >= 0 && at <= limit;
+    at = bytes.indexOf(first, at + 1)
+  ) {
+    if (bytes[at + len] !== 0) continue;
+    let match = true;
+    for (let i = 1; i < len; i++) {
+      if (bytes[at + i] !== text.charCodeAt(i)) {
+        match = false;
+        break;
+      }
+    }
+    if (match) return true;
+  }
+  return false;
+}
+
+/**
+ * Decode bounded instructions across early returns inside one function by
+ * following forward local branch targets, stopping on int3 padding or once
+ * execution passes every observed local forward target.
+ * @param {Uint8Array} bytes
+ * @param {DataView} view
+ * @param {number} start
+ * @param {number} budget
+ */
+function readFunctionInstructions(bytes, view, start, budget) {
+  if (start < 0 || start >= bytes.length) return null;
+  /** @type {import('../pe-instructions.mjs').PEInstruction[]} */
+  const all = [];
+  const end = Math.min(bytes.length, start + budget);
+  let at = start,
+    maxTarget = start;
+  while (at < end) {
+    const chunk = readPEHandlerInstructions(bytes, at, end - at);
+    if (!chunk || !chunk.length) break;
+    let hitPadding = false;
+    for (const ins of chunk) {
+      if (ins.opcode === 0xcc) {
+        hitPadding = true;
+        break;
+      }
+      all.push(ins);
+      let rel = null;
+      if (
+        ((ins.opcode >= 0x70 && ins.opcode <= 0x7f) || ins.opcode === 0xeb) &&
+        ins.immediateSize === 1
+      )
+        rel = view.getInt8(ins.immediateOffset);
+      else if (
+        ((ins.opcode === 0x0f &&
+          ins.opcode2 !== undefined &&
+          ins.opcode2 >= 0x80 &&
+          ins.opcode2 <= 0x8f) ||
+          ins.opcode === 0xe9) &&
+        ins.immediateSize === 4
+      )
+        rel = view.getInt32(ins.immediateOffset, true);
+      if (rel !== null) {
+        const target = ins.offset + ins.length + rel;
+        if (target > ins.offset && target < end && target > maxTarget) maxTarget = target;
+      }
+    }
+    if (hitPadding) break;
+    const last = chunk[chunk.length - 1];
+    at = last.offset + last.length;
+    if (at > maxTarget || (at < end && bytes[at] === 0xcc)) break;
+  }
+  return all.length ? all : null;
+}
+
+/**
+ * @param {Uint8Array} bytes
+ * @param {DataView} view
+ * @param {number} offset
+ * @param {number} [budget]
+ * @returns {number[]}
+ */
+function pushImm32Values(bytes, view, offset, budget = 256) {
+  const instructions = readFunctionInstructions(bytes, view, offset, budget);
+  if (!instructions) return [];
+  /** @type {number[]} */
+  const values = [];
+  for (const ins of instructions) {
+    if (ins.opcode === 0x68 && ins.immediateSize === 4)
+      values.push(view.getUint32(ins.immediateOffset, true));
+  }
+  return values;
+}
+
+/**
+ * Verify native E-mote dispatch directly from PE structure without depending on
+ * a single build's exact bytecode layout: proves linkage (`emotedriver.dll` IAT
+ * or statically-linked PSB/E-mote runtime), non-stub slot 925 (`return 1`),
+ * live `kcTaskM2Plane::Message` switch covering all M2 slot message IDs, global
+ * manager bridges (`922/923/932/933`), FES `M2PLANE` kind-54 load dispatch, and
+ * `kcTaskM2Plane::Tick` sound-level packet pairing.
+ * @param {ContractReader} reader
+ */
+function nativeEmoteDispatchEvidence(reader) {
+  const { bytes, inspection, view } = reader;
+  if (inspection.main.count < 934) return null;
+  const dllImport = emoteCreateImport(reader);
+  const staticLinked =
+    dllImport === null &&
+    hasAsciiCString(bytes, '.?AVPSBObject@@') &&
+    hasAsciiCString(bytes, 'm2view.cnf') &&
+    hasAsciiCString(bytes, 'm2setting.xml');
+  if (dllImport === null && !staticLinked) return null;
+  const linkage = dllImport !== null ? 'dll' : 'static';
+
+  if (!reader.match(inspection.slotOffset(925), code.main925)) return null;
+
+  /** @param {number} slot */
+  const slotPushes = (slot) => {
+    const off = inspection.slotOffset(slot);
+    return off >= 0 ? pushImm32Values(bytes, view, off, 256) : [];
+  };
+
+  const p906 = slotPushes(906),
+    p907 = slotPushes(907),
+    p908 = slotPushes(908),
+    p909 = slotPushes(909);
+  const loadMessage = p906.find(
+    (msg) =>
+      msg >= 0x1c0 &&
+      msg <= 0x280 &&
+      p907.includes(msg + 2) &&
+      p908.includes(msg + 3) &&
+      p909.includes(msg + 4),
+  );
+  if (loadMessage === undefined) return null;
+
+  const m2Vtable = reader.vtableRaw('.?AVkcTaskM2Plane@@');
+  if (m2Vtable < 0) return null;
+  const receiver = inspection.rawFromVA(view.getUint32(m2Vtable + 28, true));
+  const recvIns = readFunctionInstructions(bytes, view, receiver, 220);
+  if (!recvIns) return null;
+
+  let extRaw = -1;
+  for (let i = 0; i < recvIns.length; i++) {
+    const ins = recvIns[i];
+    const isLoadCmp =
+      ins.immediateSize === 4 &&
+      view.getUint32(ins.immediateOffset, true) === loadMessage &&
+      (ins.opcode === 0x3d ||
+        (ins.opcode === 0x81 && (bytes[ins.opcodeOffset + 1] & 0xf8) === 0xf8));
+    if (!isLoadCmp) continue;
+    for (let j = i + 1; j < Math.min(recvIns.length, i + 7); j++) {
+      const br = recvIns[j];
+      let rel = null;
+      if (br.opcode === 0x7f && br.immediateSize === 1) rel = view.getInt8(br.immediateOffset);
+      else if (br.opcode === 0x0f && br.opcode2 === 0x8f && br.immediateSize === 4)
+        rel = view.getInt32(br.immediateOffset, true);
+      if (rel !== null) {
+        const candidate = br.offset + br.length + rel;
+        if (
+          candidate >= 0 &&
+          candidate < bytes.length &&
+          inspection.isCodeVA(inspection.vaFromRaw(candidate))
+        ) {
+          extRaw = candidate;
+          break;
+        }
+      }
+    }
+    if (extRaw >= 0) break;
+  }
+  if (extRaw < 0) return null;
+
+  const extIns = readPEHandlerInstructions(bytes, extRaw, 96);
+  if (!extIns) return null;
+  const negBase = -(loadMessage + 1) >>> 0;
+  let subFound = false,
+    maxCase = -1,
+    tableVerified = false;
+  for (const ins of extIns) {
+    if (!subFound) {
+      if (
+        ins.opcode === 0x8d &&
+        ins.length >= 6 &&
+        (bytes[ins.opcodeOffset + 1] & 0xc0) === 0x80 &&
+        view.getUint32(ins.offset + ins.length - 4, true) === negBase
+      )
+        subFound = true;
+      else if (
+        ins.immediateSize === 4 &&
+        ((ins.opcode === 0x2d && view.getUint32(ins.immediateOffset, true) === loadMessage + 1) ||
+          (ins.opcode === 0x81 &&
+            ((bytes[ins.opcodeOffset + 1] >>> 3) & 7) === 5 &&
+            view.getUint32(ins.immediateOffset, true) === loadMessage + 1) ||
+          (ins.opcode === 0x05 && view.getUint32(ins.immediateOffset, true) === negBase) ||
+          (ins.opcode === 0x81 &&
+            ((bytes[ins.opcodeOffset + 1] >>> 3) & 7) === 0 &&
+            view.getUint32(ins.immediateOffset, true) === negBase))
+      )
+        subFound = true;
+      continue;
+    }
+    if (maxCase < 0) {
+      if (
+        ins.opcode === 0x83 &&
+        (bytes[ins.opcodeOffset + 1] & 0xf8) === 0xf8 &&
+        ins.immediateSize === 1
+      )
+        maxCase = bytes[ins.immediateOffset];
+      else if (ins.opcode === 0x3c && ins.immediateSize === 1) maxCase = bytes[ins.immediateOffset];
+      else if (
+        ins.opcode === 0x81 &&
+        (bytes[ins.opcodeOffset + 1] & 0xf8) === 0xf8 &&
+        ins.immediateSize === 4
+      )
+        maxCase = view.getUint32(ins.immediateOffset, true);
+      if (maxCase >= 0 && (maxCase < 19 || maxCase > 64)) return null;
+      continue;
+    }
+    if (
+      ins.opcode === 0xff &&
+      ins.length >= 7 &&
+      bytes[ins.opcodeOffset + 1] === 0x24 &&
+      (bytes[ins.opcodeOffset + 2] & 0xc7) === 0x85
+    ) {
+      const tableVA = view.getUint32(ins.opcodeOffset + 3, true);
+      const tableRaw = inspection.rawFromVA(tableVA);
+      if (tableRaw < 0 || tableRaw + (maxCase + 1) * 4 > bytes.length) return null;
+      for (let c = 0; c <= maxCase; c++)
+        if (!inspection.isCodeVA(view.getUint32(tableRaw + c * 4, true))) return null;
+      tableVerified = true;
+      break;
+    }
+  }
+  if (!tableVerified) return null;
+  const maxMessage = loadMessage + 1 + maxCase;
+
+  const globalBridge = '8b0d @d(_) 85c97405e8 @c(_) b802000000c21000';
+  if (
+    !reader.match(inspection.slotOffset(922), globalBridge) ||
+    !reader.match(inspection.slotOffset(923), globalBridge) ||
+    !reader.match(
+      inspection.slotOffset(932),
+      '8b0d @d(nativeM2Manager) 85c97405e8 @c(_) b802000000c21000',
+    ) ||
+    !reader.match(inspection.slotOffset(933), '8b0d @d(nativeM2Manager) 85c9')
+  )
+    return null;
+
+  const p920 = slotPushes(920);
+  const pauseMessage = p920.find((msg) => msg === loadMessage + 13 || msg === loadMessage + 14);
+  if (pauseMessage === undefined || pauseMessage + 7 > maxMessage) return null;
+
+  /** @type {Array<[number, number[]]>} */
+  const requiredSlotMessages = [
+    [910, [loadMessage + 5]],
+    [911, [loadMessage + 6]],
+    [912, [loadMessage + 6]],
+    [913, [loadMessage + 6]],
+    [914, [loadMessage + 8]],
+    [915, [loadMessage + 8]],
+    [916, [loadMessage + 8]],
+    [917, [loadMessage + 9]],
+    [926, [loadMessage + 10]],
+    [918, [loadMessage + 11]],
+    [919, [loadMessage + 12]],
+    [921, [pauseMessage, pauseMessage + 1]],
+    [924, [pauseMessage + 2]],
+    [927, [pauseMessage + 3]],
+    [928, [pauseMessage + 4]],
+    [929, [pauseMessage + 5]],
+    [930, [pauseMessage + 6]],
+    [931, [pauseMessage + 7]],
+  ];
+  for (const [slot, expected] of requiredSlotMessages) {
+    const pushes = slotPushes(slot);
+    if (!expected.every((msg) => pushes.includes(msg))) return null;
+  }
+
+  const mainSlots = Array.from({ length: 28 }, (_, i) => 906 + i);
+  if (inspection.main.count > 965 && pauseMessage + 9 <= maxMessage) {
+    if (slotPushes(965).includes(pauseMessage + 9)) mainSlots.push(965);
+  }
+  if (inspection.main.count > 966 && loadMessage + 7 <= maxMessage) {
+    if (slotPushes(966).includes(loadMessage + 7)) mainSlots.push(966);
+  }
+
+  const loadBytes = new Uint8Array(5);
+  loadBytes[0] = 0x68;
+  new DataView(loadBytes.buffer).setUint32(1, loadMessage, true);
+  let fesM2 = false;
+  for (let at = reader.find('6a366a01', 0); at >= 0; at = reader.find('6a366a01', at + 1)) {
+    const windowEnd = Math.min(bytes.length, at + 320);
+    for (let pos = at + 4; pos + 5 <= windowEnd; pos++) {
+      if (
+        bytes[pos] === loadBytes[0] &&
+        bytes[pos + 1] === loadBytes[1] &&
+        bytes[pos + 2] === loadBytes[2] &&
+        bytes[pos + 3] === loadBytes[3] &&
+        bytes[pos + 4] === loadBytes[4] &&
+        inspection.isCodeVA(inspection.vaFromRaw(pos))
+      ) {
+        fesM2 = true;
+        break;
+      }
+    }
+    if (fesM2) break;
+  }
+
+  let levelArrayMessage = null;
+  const tickRaw = inspection.rawFromVA(view.getUint32(m2Vtable + 8, true));
+  if (tickRaw >= 0 && reader.virtualMethod('.?AVkcTaskSound@@', 7) >= 0) {
+    const tickPushes = pushImm32Values(bytes, view, tickRaw, 512);
+    const soundStopPushes = slotPushes(156).filter((v) => v >= 150 && v <= 230);
+    const expectedIsPlaying = soundStopPushes.length ? soundStopPushes[0] + 4 : null;
+    for (const msg of tickPushes) {
+      if (msg < 160 || msg > 230) continue;
+      if (expectedIsPlaying !== null && msg !== expectedIsPlaying) continue;
+      if (tickPushes.includes(msg + 28)) {
+        levelArrayMessage = msg + 28;
+        break;
+      }
+    }
+  }
+
+  return {
+    linkage,
+    loadMessage,
+    maxMessage,
+    mainSlots,
+    fesM2,
+    levelArrayMessage,
+  };
+}
+
+/**
+ * Locate all VAs of a NUL-terminated ASCII C string in non-code PE data.
+ * @param {Uint8Array} bytes
+ * @param {NativePEInspection} inspection
+ * @param {string} text
+ * @returns {number[]}
+ */
+function findDataCStringVAs(bytes, inspection, text) {
+  const len = text.length;
+  if (!len || bytes.length <= len) return [];
+  const first = text.charCodeAt(0),
+    limit = bytes.length - len - 1;
+  /** @type {number[]} */
+  const vas = [];
+  for (
+    let at = bytes.indexOf(first, 0);
+    at >= 0 && at <= limit;
+    at = bytes.indexOf(first, at + 1)
+  ) {
+    if (bytes[at + len] !== 0) continue;
+    let match = true;
+    for (let i = 1; i < len; i++) {
+      if (bytes[at + i] !== text.charCodeAt(i)) {
+        match = false;
+        break;
+      }
+    }
+    if (!match) continue;
+    const va = inspection.vaFromRaw(at);
+    if (va >= 0 && !inspection.isCodeVA(va)) vas.push(va >>> 0);
+  }
+  return vas;
+}
+
+/**
+ * Prove structurally whether the PE's M2 program comma-splitter partitions
+ * tokens into a 2-token header (`[profile, chara]`, digits at index 2+) or a
+ * 3-token header (`[profile, chara, motion]`, digits at index 3+).
+ * @param {ContractReader} reader
+ * @returns {2 | 3 | null}
+ */
+function detectEmoteProgramHeaderTokens(reader) {
+  const { bytes, inspection, view } = reader;
+  const m2psbVAs = findDataCStringVAs(bytes, inspection, 'm2psb');
+  if (!m2psbVAs.length) return null;
+
+  /** @type {number[]} */
+  const anchors = [];
+  for (const va of m2psbVAs) {
+    const b0 = va & 0xff,
+      b1 = (va >>> 8) & 0xff,
+      b2 = (va >>> 16) & 0xff,
+      b3 = (va >>> 24) & 0xff;
+    for (
+      let at = bytes.indexOf(0x68, 0);
+      at >= 0 && at + 5 <= bytes.length;
+      at = bytes.indexOf(0x68, at + 1)
+    ) {
+      if (
+        bytes[at + 1] === b0 &&
+        bytes[at + 2] === b1 &&
+        bytes[at + 3] === b2 &&
+        bytes[at + 4] === b3 &&
+        inspection.isCodeVA(inspection.vaFromRaw(at))
+      ) {
+        anchors.push(at);
+      }
+    }
+  }
+  if (!anchors.length) return null;
+
+  /** @type {Set<number>} */
+  const visitedComma = new Set();
+  /** @type {Set<2 | 3>} */
+  const foundCounts = new Set();
+
+  for (const anchor of anchors) {
+    const start = Math.max(0, anchor - 0x2000),
+      end = Math.min(bytes.length - 5, anchor + 0x3000);
+    for (
+      let pos = bytes.indexOf(0x68, start);
+      pos >= 0 && pos <= end;
+      pos = bytes.indexOf(0x68, pos + 1)
+    ) {
+      if (visitedComma.has(pos)) continue;
+      if (!inspection.isCodeVA(inspection.vaFromRaw(pos))) continue;
+      const targetVA = view.getUint32(pos + 1, true);
+      if (inspection.isCodeVA(targetVA)) continue;
+      const targetRaw = inspection.rawFromVA(targetVA);
+      if (targetRaw < 0 || targetRaw + 2 > bytes.length) continue;
+      if (bytes[targetRaw] !== 0x2c || bytes[targetRaw + 1] !== 0x00) continue;
+      visitedComma.add(pos);
+
+      const insns = readPEHandlerInstructions(bytes, pos, 160);
+      if (!insns || insns.length < 8) continue;
+
+      let splitIdx = -1;
+      for (let i = 1; i < Math.min(insns.length, 9); i++) {
+        if (insns[i].opcode === 0xe8 && insns[i].immediateSize === 4) {
+          splitIdx = i;
+          break;
+        }
+      }
+      if (splitIdx < 0) continue;
+
+      /** @type {Set<number>} */
+      const zeroedRegs = new Set();
+      let tokenIdx = -1;
+      for (let i = splitIdx + 1; i < Math.min(insns.length, splitIdx + 10); i++) {
+        const ins = insns[i];
+        if ((ins.opcode === 0x31 || ins.opcode === 0x33) && ins.length === 2) {
+          const modrm = bytes[ins.opcodeOffset + 1];
+          if ((modrm & 0xc0) === 0xc0 && ((modrm >>> 3) & 7) === (modrm & 7))
+            zeroedRegs.add(modrm & 7);
+        }
+        if (ins.opcode === 0xe8 && ins.immediateSize === 4) {
+          tokenIdx = i;
+          break;
+        }
+      }
+      if (tokenIdx < 0 || !zeroedRegs.size) continue;
+
+      let jzIdx = -1;
+      for (let i = tokenIdx + 1; i < Math.min(insns.length, tokenIdx + 8); i++) {
+        const ins = insns[i];
+        if (ins.opcode === 0x74 || (ins.opcode === 0x0f && ins.opcode2 === 0x84)) {
+          jzIdx = i;
+          break;
+        }
+      }
+      if (jzIdx < 0) continue;
+
+      for (let i = jzIdx + 1; i < Math.min(insns.length, jzIdx + 14); i++) {
+        const ins = insns[i];
+        if (
+          ins.opcode === 0x83 &&
+          ins.immediateSize === 1 &&
+          (bytes[ins.opcodeOffset + 1] & 0xf8) === 0xf8
+        ) {
+          const reg = bytes[ins.opcodeOffset + 1] & 7,
+            imm = bytes[ins.immediateOffset];
+          if (!zeroedRegs.has(reg) || (imm !== 2 && imm !== 3)) continue;
+          let hasJge = false;
+          for (let j = i + 1; j < Math.min(insns.length, i + 9); j++) {
+            const br = insns[j];
+            if (br.opcode === 0x7d || (br.opcode === 0x0f && br.opcode2 === 0x8d)) {
+              hasJge = true;
+              break;
+            }
+          }
+          if (hasJge) {
+            foundCounts.add(imm);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  return foundCounts.size === 1 ? [...foundCounts][0] : null;
+}
+
+/**
+ * @param {unknown} anchors
+ * @returns {boolean}
+ */
+export function hasProvedNativeEmote(anchors) {
+  if (!anchors || typeof anchors !== 'object') return false;
+  const midEmote = /** @type {Record<string, unknown> | null | undefined} */ (
+    /** @type {Record<string, unknown>} */ (anchors).midEmote
+  );
+  if (!midEmote || typeof midEmote !== 'object') return false;
+  if (midEmote.driver === true) return true;
+  const nativeEmote = /** @type {Record<string, unknown> | null | undefined} */ (
+    midEmote.nativeEmote
+  );
+  return (
+    !!nativeEmote &&
+    typeof nativeEmote === 'object' &&
+    (nativeEmote.linkage === 'dll' || nativeEmote.linkage === 'static') &&
+    Array.isArray(nativeEmote.mainSlots) &&
+    nativeEmote.mainSlots.length >= 28
+  );
+}
+
+const MID_ERA_EXTRA_COMMON_HEADS = new Set([
+  'cursormove',
+  'getsndconfex',
+  'inputdevice',
+  'm2_getconf',
+  'm2_resetview',
+  'm2_setconf',
+  'm2_waiteff',
+  'opensiteenc',
+  'psversion',
+  'replacespace',
+  'saveget_date',
+  'setsndconfex',
+  'sysvoiceex',
+]);
+
+/**
+ * Extract verified extra FES common-head keywords directly from the PE's
+ * contiguous 36-byte inline dispatch table (`char keyword[32]` NUL-padded +
+ * live code pointer). Requires >= 40 valid entries alongside core anchors
+ * (`automove`, `baseimg`, `if`, `wait`) so stray strings can never qualify.
+ * @param {ContractReader} reader
+ * @returns {string[]}
+ */
+function extractInlineCommonHeadExtras(reader) {
+  const { bytes, view, inspection } = reader;
+  /** @param {number} off */
+  const readEntry = (off) => {
+    if (off < 0 || off + 36 > bytes.length) return null;
+    if (!inspection.isCodeVA(view.getUint32(off + 32, true))) return null;
+    let name = '',
+      terminated = false;
+    for (let i = 0; i < 32; i++) {
+      const b = bytes[off + i];
+      if (!terminated) {
+        if (b === 0) terminated = true;
+        else if (
+          (b >= 0x30 && b <= 0x39) ||
+          (b >= 0x41 && b <= 0x5a) ||
+          (b >= 0x61 && b <= 0x7a) ||
+          b === 0x5f
+        )
+          name += String.fromCharCode(b);
+        else return null;
+      } else if (b !== 0) return null;
+    }
+    return terminated && name.length ? name : null;
+  };
+  for (let at = bytes.indexOf(0x61); at >= 0; at = bytes.indexOf(0x61, at + 1)) {
+    if (at + 36 > bytes.length || !reader.string('automove', at)) continue;
+    if (readEntry(at) !== 'automove') continue;
+    let start = at;
+    while (readEntry(start - 36) !== null) start -= 36;
+    /** @type {Set<string>} */
+    const names = new Set();
+    for (let cur = start; ; cur += 36) {
+      const name = readEntry(cur);
+      if (name === null) break;
+      names.add(name);
+    }
+    if (names.size < 40 || !names.has('baseimg') || !names.has('if') || !names.has('wait'))
+      continue;
+    return [...names].filter((name) => MID_ERA_EXTRA_COMMON_HEADS.has(name)).sort();
+  }
+  return [];
 }
 
 /** @param {Uint8Array} bytes @param {NativePEInspection} inspection */
@@ -1657,7 +2279,10 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
       screenExtraBase = screenEffectExtraBase(make()),
       hasPlaneEffect = planeEffect(make()),
       hasRemoveFile = globalFileRemoveFile(make()),
-      reservedSlots = reservedNoopMainSlots(make());
+      reservedSlots = reservedNoopMainSlots(make()),
+      nativeEmote = driver ? null : nativeEmoteDispatchEvidence(make()),
+      emoteProgramHeaderTokens = detectEmoteProgramHeaderTokens(make()),
+      extraCommonHeads = extractInlineCommonHeadExtras(make());
     return {
       driver,
       soundLevels: hasSoundLevels,
@@ -1665,6 +2290,9 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
       voiceSelector: driver && voiceSelector(m2),
       pathIndex,
       soundQueries,
+      ...(nativeEmote ? { nativeEmote } : {}),
+      ...(emoteProgramHeaderTokens !== null ? { emoteProgramHeaderTokens } : {}),
+      ...(extraCommonHeads.length ? { extraCommonHeads } : {}),
       ...(soundQuerySlots.length ? { soundQuerySlots } : {}),
       ...(effectiveVolumeSlots.length ? { soundEffectiveVolumeSlots: effectiveVolumeSlots } : {}),
       ...(soundFilenameIdentities(make()) ? { soundFilenameIdentities: true } : {}),

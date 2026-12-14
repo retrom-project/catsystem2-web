@@ -321,12 +321,18 @@ test('reviewed mid-era active records reuse the existing signed lock and null re
   ]);
   assert.equal(
     lookupFESCommonHead(
-      nativeABI('grisaia3-jp-engine-2.6.1.58').fes.commonHeads,
+      nativeABI('utatemeguri-engine-2.5.3.19').fes.commonHeads,
       bytes('lockactive'),
-    ).entry.dispatchBinding,
-    null,
+    ).kind,
+    'absent',
   );
-  for (const profile of ['rebellions-jp-engine-2.6.1.63', 'bokutomo-engine-2.6.1.67']) {
+  for (const profile of [
+    'grisaia2-jp-engine-2.6.1.37',
+    'futsuuno-engine-2.6.1.39',
+    'grisaia3-jp-engine-2.6.1.58',
+    'rebellions-jp-engine-2.6.1.63',
+    'bokutomo-engine-2.6.1.67',
+  ]) {
     assert.equal(
       lookupFESCommonHead(nativeABI(profile).fes.commonHeads, bytes('lockactive')).entry
         .dispatchBinding,

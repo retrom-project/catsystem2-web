@@ -254,15 +254,11 @@ for (const [version, profile, soundTypeMessage, otherType] of versions) {
         assert.equal(nativeABI(profile).tables.main.entries[385].signature.argumentWords, 4);
         assert.equal(nativeABI(profile).tables.main.entries[856].signature.argumentWords, 7);
         const beforeControl = world.objects.objects.size;
-        if (version === '2.6.1.63') {
-          const control = await world.objects.create({ kind: 41, parent: main.id });
-          assert.equal(world.objects.objects.get(control).kind, 41);
+        for (const kind of [40, 41, 42]) {
+          const control = await world.objects.create({ kind, parent: main.id });
+          assert.equal(world.objects.objects.get(control).kind, kind);
           await world.objects.release(control);
-        } else
-          await assert.rejects(
-            world.objects.create({ kind: 40, parent: main.id }),
-            /Unreviewed.*controlResources/,
-          );
+        }
         assert.equal(world.objects.objects.size, beforeControl);
         const checkpoint = await source.snapshot();
         fresh = core(await ownedGame(version), profile, attempted);

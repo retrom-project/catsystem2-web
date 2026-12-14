@@ -31,11 +31,52 @@ export function colorBilinear(colors, u, v) {
   return colorLerp(colorLerp(colors[0], colors[3], v), colorLerp(colors[1], colors[2], v), u);
 }
 
-// No non-null per-key interpolation curves occur in the reviewed prepared
-// PSBs. Keep that unverified boundary explicit instead of guessing a curve
-// representation from its array length.
-export function curveValue(curve, value) {
+// Piecewise natural cubic spline evaluator for PSB root.easing tables.
+// Each easing entry is an array of segments with knot arrays { x, y, p },
+// where p holds the second derivatives at each knot.
+function evaluateEasingSpline(segments, value) {
+  if (!Array.isArray(segments) || !segments.length) return null;
+  const u = f(value);
+  let segment = segments[0];
+  for (let s = 0; s < segments.length; s++) {
+    const candidate = segments[s];
+    const xs = candidate?.x,
+      ys = candidate?.y,
+      ps = candidate?.p;
+    if (
+      !Array.isArray(xs) ||
+      !Array.isArray(ys) ||
+      !Array.isArray(ps) ||
+      xs.length < 2 ||
+      ys.length !== xs.length ||
+      ps.length !== xs.length
+    )
+      return null;
+    segment = candidate;
+    if (u <= xs[xs.length - 1]) break;
+  }
+  const { x, y, p } = segment,
+    last = x.length - 1;
+  if (u <= x[0]) return f(y[0]);
+  if (u >= x[last]) return f(y[last]);
+  let i = 0;
+  while (i < last - 1 && u > x[i + 1]) i++;
+  const h = f(x[i + 1] - x[i]);
+  if (h === 0) return f(y[i]);
+  const t = f(f(u - x[i]) / h),
+    s = f(1 - t),
+    a = f(f(f(s * s) * s) - s),
+    b = f(f(f(t * t) * t) - t),
+    cubic = ((a * p[i] + b * p[i + 1]) * (h * h)) / 6;
+  return f(cubic + s * y[i] + t * y[i + 1]);
+}
+
+export function curveValue(curve, value, easings = null) {
   if (curve == null) return value;
+  if (Number.isInteger(curve) && Array.isArray(easings) && curve >= 0 && curve < easings.length) {
+    const evaluated = evaluateEasingSpline(easings[curve], value);
+    if (evaluated !== null) return evaluated;
+  }
   throw new Error('Unsupported E-mote per-key interpolation curve');
 }
 
@@ -105,11 +146,11 @@ export function copyContent(out, source) {
   if (source.patch) out.patch.set(source.patch);
 }
 
-export function interpolateContent(out, a, b, ratio) {
+export function interpolateContent(out, a, b, ratio, easings = null) {
   copyContent(out, a);
   if (ratio === 0) return;
   const lerp = (name, curve) => {
-    const t = f(curveValue(curve, ratio));
+    const t = f(curveValue(curve, ratio, easings));
     out[name] = f(f(b[name] * t) + f(a[name] * f(1 - t)));
   };
   for (const name of ['x', 'y', 'z']) lerp(name, a.curves.ccc);
@@ -119,13 +160,13 @@ export function interpolateContent(out, a, b, ratio) {
   let angle = b.angle;
   if (a.angle - angle > 180) angle += 360;
   else if (angle - a.angle > 180) angle -= 360;
-  out.angle =
-    angle * curveValue(a.curves.acc, ratio) + a.angle * (1 - curveValue(a.curves.acc, ratio));
+  const angleT = curveValue(a.curves.acc, ratio, easings);
+  out.angle = angle * angleT + a.angle * (1 - angleT);
   if (out.angle < 0) out.angle += 360;
   else if (out.angle >= 360) out.angle -= 360;
   if (a.patch || b.patch) {
     out.hasPatch = true;
-    const t = f(curveValue(a.curves.mesh?.cc, ratio)),
+    const t = f(curveValue(a.curves.mesh?.cc, ratio, easings)),
       inverse = f(1 - t),
       left = a.patch ?? identityPatch,
       right = b.patch ?? identityPatch;

@@ -10,7 +10,13 @@ import { UnsupportedNativeImageFormat, rasterImageHeader } from '../formats/rast
 import { PSD } from '../formats/psd.mjs';
 import { SceneImagePreparation } from './scene-image-preparation.mjs';
 import { parseNativeInteger } from './standard.mjs';
-import { blendPackedRow, packedBitmapWords, copyBitmapRow } from './raster-kernel.mjs';
+import {
+  blendPackedRow,
+  packedBitmapWords,
+  copyBitmapRow,
+  blendTypePixel,
+  blendTypeRGBPixel,
+} from './raster-kernel.mjs';
 const f = Math.fround;
 const retainedBackings = new WeakMap();
 const ownedBitmaps = new WeakSet(),
@@ -540,6 +546,7 @@ export class NativeBitmap {
       copy = false,
       alpha = 255,
       flipY = false,
+      blendType = 0,
       textPublication = null,
       revisionSteps = 1,
     } = {},
@@ -548,6 +555,16 @@ export class NativeBitmap {
     // the smaller extent. A negative destination does not advance the source.
     settleBitmapObservation(this);
     settleBitmapObservation(source);
+    const blend = blendType ?? 0;
+    let destBpp = 4;
+    if (blend !== 0) {
+      if (!Number.isInteger(blend) || blend < 1 || blend > 5)
+        throw new Error(`Unsupported bitmap blend type ${blend}`);
+      const sourceBpp =
+        (source instanceof NativeBitmap ? nativeBitmapState(source).bpp : source.state?.bpp) ?? 4;
+      destBpp = nativeBitmapState(this).bpp ?? 4;
+      if (sourceBpp !== 4 || (destBpp !== 3 && destBpp !== 4)) return false;
+    }
     const sr = intersect([sx, sy, sx + width, sy + height], [0, 0, source.width, source.height]);
     const dr = intersect([dx, dy, dx + width, dy + height], [0, 0, this.width, this.height]);
     const count = Math.min(sr[2] - sr[0], dr[2] - dr[0]),
@@ -560,8 +577,9 @@ export class NativeBitmap {
         ? nativeBitmapPixels(source, { textPublication })
         : nativeBitmapPixels(source));
     const data = source === this ? new Uint8ClampedArray(input) : input;
+    const copyPixels = Boolean(copy) && !blend;
     const bulkCopy =
-      copy &&
+      copyPixels &&
       (data.buffer !== dest.buffer ||
         data.byteOffset + data.byteLength <= dest.byteOffset ||
         dest.byteOffset + dest.byteLength <= data.byteOffset);
@@ -573,11 +591,12 @@ export class NativeBitmap {
         copyBitmapRow(dest, output, data, start, count * 4);
         continue;
       }
-      if (!copy && dr[0] > 0 && dest.subarray(output - 4, output).every((v) => !v))
+      if (!copyPixels && !blend && dr[0] > 0 && dest.subarray(output - 4, output).every((v) => !v))
         dest.set([data[start], data[start + 1], data[start + 2], 0], output - 4);
       // Check after the live geometry/edge reads. Unknown pixel methods and
       // aliased or unusual storage keep their existing per-pixel call order.
-      const outputWords = !copy && typeof alpha === 'number' ? bitmapBlendWords(dest) : null,
+      const outputWords =
+          !copyPixels && !blend && typeof alpha === 'number' ? bitmapBlendWords(dest) : null,
         inputWords = outputWords ? bitmapBlendWords(data) : null,
         packed = inputWords && outputWords.buffer !== inputWords.buffer && Number.isInteger(count);
       if (
@@ -596,11 +615,15 @@ export class NativeBitmap {
         for (let x = 0; x < count; x++) {
           const src = start + x * 4,
             at = output + x * 4;
-          if (copy) dest.set(data.subarray(src, src + 4), at);
-          else blendBitmapPixel(dest, at, data, src, alpha);
+          if (copyPixels) dest.set(data.subarray(src, src + 4), at);
+          else if (blend) {
+            if (destBpp === 3) blendTypeRGBBitmapPixel(dest, at, data, src, alpha, blend);
+            else blendTypePixel(dest, at, data, src, alpha, blend, false);
+          } else blendBitmapPixel(dest, at, data, src, alpha);
         }
       if (
-        !copy &&
+        !copyPixels &&
+        !blend &&
         dr[0] + count < this.width &&
         dest.subarray(output + count * 4, output + count * 4 + 4).every((v) => !v)
       ) {
@@ -771,6 +794,22 @@ export function blendBitmapPixel(destination, at, source, src, opacity = 255) {
       total & 255,
     );
   }
+}
+
+const blendTypeRGBScratch = new Uint8Array(4);
+
+function blendTypeRGBBitmapPixel(destination, at, source, src, opacity, mode) {
+  if (opacity === 255) {
+    blendTypeRGBPixel(destination, at, source, src, mode);
+    return;
+  }
+  const effectiveAlpha = (((source[src + 3] + 1) * (opacity & 65535)) >>> 8) & 255;
+  if (!effectiveAlpha) return;
+  blendTypeRGBScratch[0] = source[src];
+  blendTypeRGBScratch[1] = source[src + 1];
+  blendTypeRGBScratch[2] = source[src + 2];
+  blendTypeRGBScratch[3] = effectiveAlpha;
+  blendTypeRGBPixel(destination, at, blendTypeRGBScratch, 0, mode);
 }
 
 export function resampleBitmap(
@@ -1115,8 +1154,10 @@ export class NativeImages {
       else if (next) {
         const destination = this.get(handle),
           source = this.get(next),
-          x = nativeBitmapState(source).offsetX - nativeBitmapState(destination).offsetX,
-          y = nativeBitmapState(source).offsetY - nativeBitmapState(destination).offsetY;
+          sourceState = nativeBitmapState(source),
+          blendType = sourceState.blendType ?? 0,
+          x = sourceState.offsetX - nativeBitmapState(destination).offsetX,
+          y = sourceState.offsetY - nativeBitmapState(destination).offsetY;
         try {
           if (physical) {
             const dx = Math.max(0, x),
@@ -1133,8 +1174,9 @@ export class NativeImages {
                 dy: destination.height - bottom - height,
                 sy: source.height - height,
                 height,
+                blendType,
               });
-          } else await destination.blit(source, { dx: x, dy: y });
+          } else await destination.blit(source, { dx: x, dy: y, blendType });
         } finally {
           await this.release(next);
         }

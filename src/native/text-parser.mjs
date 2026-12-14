@@ -5,6 +5,7 @@ import {
   gbkTextProfiles,
   big5TextProfiles,
   utf8TextProfiles,
+  utf8FullTextProfiles,
 } from './text-profile-data.mjs';
 import { scanNativeText, nativeTextUnits } from './text-scanner.mjs';
 import { layoutText, textControl, textVisible } from './text-layout.mjs';
@@ -24,9 +25,11 @@ const join = (a, b) => {
   out.set(b, a.length);
   return out;
 };
-const defaultProfiles = (utf8, narrowEncoding) =>
+const defaultProfiles = (utf8, narrowEncoding, fullUtf8 = false) =>
   utf8
-    ? utf8TextProfiles
+    ? fullUtf8
+      ? utf8FullTextProfiles
+      : utf8TextProfiles
     : narrowEncoding === 'gbk'
       ? gbkTextProfiles
       : narrowEncoding === 'big5'
@@ -82,7 +85,7 @@ export class NativeTextParser {
     this.highest = 0;
     this.dirty = true;
     this.scanner = null;
-    this.profiles = defaultProfiles(this.utf8, this.narrowEncoding).map(
+    this.profiles = defaultProfiles(this.utf8, this.narrowEncoding, this.crBreaksLine).map(
       (values) => new Set(values),
     );
     if (config) this.configure(config);
@@ -97,6 +100,12 @@ export class NativeTextParser {
   }
   get utf8() {
     return this.mode === 'utf8' || this.mode === 'nv8';
+  }
+  get crBreaksLine() {
+    const { text } = nativeABI(this.profile);
+    return (
+      this.utf8 && (Boolean(text.utf8CrBreaksLine) || text.resourceMessages.maxOperation >= 20)
+    );
   }
   font(record) {
     const wide = nativeABI(this.profile).text.settingsCharacterBytes === 2,
@@ -235,7 +244,7 @@ export class NativeTextParser {
       : decodeNarrowUnit(r[1], this.narrowEncoding, this.textCharacterMap);
   }
   width(r) {
-    if (!textVisible(r) && !(this.utf8 && this.hasASCII && r[21])) return 0;
+    if (!textVisible(r) && !(this.utf8 && this.hasASCII && r[21] && !this.crBreaksLine)) return 0;
     const font = this.font(r),
       double = (this.displaySourceCodes.get(r) ?? r[1]) > 255,
       fixed = double ? !this.c(34) || font.fixed : font.fixed;
@@ -254,11 +263,15 @@ export class NativeTextParser {
   layout() {
     this.hasASCII = this.rows.some((r) => textVisible(r) && r[1] < 256);
     for (const r of this.rows) r[6] = this.width(r);
+    const profmode = this.utf8 && this.config.length >= 284 ? this.c(73) : 0;
     const result = layoutText(this.rows, (i) => this.c(i), {
       shift: this.shift,
       profiles: this.profiles,
       cachedEnd: this.cachedEnd,
       narrowEncoding: this.narrowEncoding,
+      utf8: this.utf8,
+      profmode,
+      crBreaksLine: this.crBreaksLine,
     });
     this.cachedEnd = result.cachedEnd;
     this.highest = result.highest;
@@ -298,7 +311,7 @@ export class NativeTextParser {
     let count = 1,
       last = false;
     for (const r of this.rows)
-      if (r[1] === 0) {
+      if (r[1] === 0 || (this.crBreaksLine && r[1] === 8)) {
         count++;
         last = true;
       } else if (textVisible(r)) last = false;

@@ -242,10 +242,16 @@ export class M2Task extends NativeGraphicTask {
         return Number(this.busy);
       case 529: {
         const attribute = this.model?.pose.face.attributes[w];
-        if (attribute && l)
-          [attribute.x, attribute.y, attribute.extra].forEach((v, i) =>
-            memory().store(l + i * 4, v),
+        if (attribute && l) {
+          const screenMag = f(
+            this.owner.profiles?.screenMag ?? this.model.profiles?.screenMag ?? 1,
           );
+          [
+            Math.trunc(f(f(Math.trunc(attribute.x)) * screenMag)) | 0,
+            Math.trunc(f(f(Math.trunc(attribute.y)) * screenMag)) | 0,
+            attribute.extra | 0,
+          ].forEach((v, i) => memory().store(l + i * 4, v));
+        }
         return undefined;
       }
       case 530:
