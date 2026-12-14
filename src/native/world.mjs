@@ -1049,6 +1049,8 @@ export class NativeWorld {
       },
       narrowEncoding: world.narrowEncoding,
       textCharacterMap: world.textCharacterMap,
+      utf8InputText: Boolean(nativeABI(world.profile).capabilities.utf8Text),
+      utf8MessageBox: Boolean(nativeABI(world.profile).fes?.utf8MessageBox),
       stringBankBytes(index) {
         const bank = record.context?.stringBank
           ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
