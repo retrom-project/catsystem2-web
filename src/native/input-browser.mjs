@@ -103,7 +103,10 @@ export function createNativeInputBrowserServices(world, record, input, options =
     alphaMask: async (bitmap, context = {}) => {
       if (context.nativePointer)
         throw new Error('Physical input bitmap pointers require the explicit oracle Input service');
-      return nativeInputBitmapMask(world.graphics.images.get(bitmap));
+      return nativeInputBitmapMask(
+        world.graphics.images.get(bitmap),
+        nativeABI(world.profile).input?.bitmapMaskNativeRows,
+      );
     },
     cursorEnabled: () => world.graphics.cursor.state.visibleWord,
     cursorImage: async (name, x, y) => {

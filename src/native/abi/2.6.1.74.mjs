@@ -544,7 +544,7 @@ export default {
     rounding: 'nearest',
     evidence: 'ordinary Direct3D9 initialization; docs/subsystems/ppi-compatibility.md',
   },
-  input: { planeSourceViaInput: true },
+  input: { bitmapMaskNativeRows: true, planeSourceViaInput: true },
   fileIO: { rawModeAndBoundedBuffer: true, defaultReadOnly: true },
   nameTable: { fixedPairs: true },
   messages: {

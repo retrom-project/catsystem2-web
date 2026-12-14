@@ -585,6 +585,7 @@ export default {
     rounding: 'nearest',
     evidence: 'ordinary Direct3D9 initialization; docs/subsystems/ppi-compatibility.md',
   },
+  input: { bitmapMaskNativeRows: true },
   messages: {
     screenEvent: 18,
     windowDirectClose: 0x433,
