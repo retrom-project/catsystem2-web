@@ -712,14 +712,18 @@ export default {
       control: {
         unmapped: 'reject',
         raw: [
+          { min: 353, max: 358, offset: -11, kinds: [40] },
           { min: 368, max: 376, offset: -11, kinds: [41] },
-          ...[6, 9, 10].map((id) => ({ min: id, max: id, offset: 0, kinds: [41] })),
-          { min: 64, max: 65, offset: -3, kinds: [41] },
+          { min: 359, max: 367, offset: -11, kinds: [42] },
+          ...[6, 9, 10].map((id) => ({ min: id, max: id, offset: 0, kinds: [40, 41, 42] })),
+          { min: 64, max: 65, offset: -3, kinds: [40, 41, 42] },
         ],
         canonical: [
+          { min: 342, max: 347, offset: 11, kinds: [40] },
           { min: 357, max: 365, offset: 11, kinds: [41] },
-          ...[6, 9, 10].map((id) => ({ min: id, max: id, offset: 0, kinds: [41] })),
-          { min: 61, max: 62, offset: 3, kinds: [41] },
+          { min: 348, max: 356, offset: 11, kinds: [42] },
+          ...[6, 9, 10].map((id) => ({ min: id, max: id, offset: 0, kinds: [40, 41, 42] })),
+          { min: 61, max: 62, offset: 3, kinds: [40, 41, 42] },
         ],
       },
       planeMovie: {
@@ -1343,7 +1347,11 @@ export default {
       keyEncoding: null,
     },
     macroLiterals: { string: 'unescape-quote', character: 'wrap-raw' },
-    controlResources: { kinds: [41], scroll2Skin: 'state-direct', scroll2Protocol: 'legacy' },
+    controlResources: {
+      kinds: [40, 41, 42],
+      scroll2Skin: 'state-direct',
+      scroll2Protocol: 'legacy',
+    },
   },
   scene: {
     translations: false,

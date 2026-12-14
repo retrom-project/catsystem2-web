@@ -288,7 +288,7 @@ test('Bug #4: harukaze-engine-2.6.1.68 declares controlResources.kinds [40, 41, 
   const profile = 'harukaze-engine-2.6.1.68';
   assert.deepEqual(nativeABI(profile).fes.controlResources.kinds, [40, 41, 42]);
   assert.deepEqual(nativeABIBehavior(profile, 'fes.controlResources').kinds, [40, 41, 42]);
-  assert.deepEqual(nativeABI('bokutomo-engine-2.6.1.67').fes.controlResources.kinds, [41]);
+  assert.deepEqual(nativeABI('bokutomo-engine-2.6.1.67').fes.controlResources.kinds, [40, 41, 42]);
 
   assert.equal(
     lookupFESCommonHead(nativeABI(profile).fes.commonHeads, bytesOf('getsndconfex')).kind,

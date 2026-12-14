@@ -5,6 +5,7 @@ import engine67 from './2.6.1.67.mjs';
 import engine74 from './2.6.1.74.mjs';
 import engine76 from './2.6.1.76.mjs';
 import { validateNativeSignature, nativeSignatureDifferences } from './signature.mjs';
+import { NATIVE_SEMANTICS } from './semantics.mjs';
 import { resolveNativeTables } from './tables.mjs';
 import { validateFESCommonHeads, lookupFESCommonHead } from './fes-common-heads.mjs';
 
@@ -1345,6 +1346,7 @@ function deriveEngine67FamilyABI({
   reservedMainSlots = null,
   activeFes = false,
   includeSoundConfigEx = false,
+  extraCommonHeads = null,
   sceneHistory = false,
   headerCGLists = false,
   modernHistoryRecords = false,
@@ -1481,16 +1483,50 @@ function deriveEngine67FamilyABI({
       ...engine67.fes,
       commonHeads: {
         ...engine67.fes.commonHeads,
-        ...(includeSoundConfigEx
-          ? (() => {
-              const shared = [
+        ...(() => {
+          const extra = new Set(Array.isArray(extraCommonHeads) ? extraCommonHeads : []);
+          if (includeSoundConfigEx) {
+            extra.add('getsndconfex');
+            extra.add('setsndconfex');
+          }
+          const hasSoundEx = extra.has('getsndconfex') && extra.has('setsndconfex');
+          const hasHarukaze = hasSoundEx && extra.has('psversion') && extra.has('sysvoiceex');
+          const hasLate =
+            hasHarukaze &&
+            extra.has('cursormove') &&
+            extra.has('inputdevice') &&
+            extra.has('opensiteenc') &&
+            extra.has('saveget_date');
+          const shared = hasLate
+            ? [
                 ...engine67.fes.commonHeads.shared,
+                'cursormove',
                 'getsndconfex',
+                'inputdevice',
+                'opensiteenc',
+                'psversion',
+                'saveget_date',
                 'setsndconfex',
-              ].sort();
-              return { shared, count: shared.length };
-            })()
-          : {}),
+                'sysvoiceex',
+              ].sort()
+            : hasHarukaze
+              ? [
+                  ...engine67.fes.commonHeads.shared,
+                  'getsndconfex',
+                  'psversion',
+                  'setsndconfex',
+                  'sysvoiceex',
+                ].sort()
+              : hasSoundEx
+                ? [...engine67.fes.commonHeads.shared, 'getsndconfex', 'setsndconfex'].sort()
+                : engine67.fes.commonHeads.shared;
+          const m2Extras = ['m2_getconf', 'm2_resetview', 'm2_setconf', 'm2_waiteff'];
+          const additions =
+            hasHarukaze && m2Extras.every((head) => extra.has(head))
+              ? m2Extras
+              : engine67.fes.commonHeads.additions;
+          return { shared, additions, count: shared.length + additions.length };
+        })(),
         reviewedBindings: activeFes
           ? [
               'engine67-common-wait-owned-parameters',
@@ -1653,6 +1689,16 @@ function deriveEngine67FamilyABI({
 const engine68 = deriveEngine67FamilyABI({
   controlKinds: [40, 41, 42],
   includeSoundConfigEx: true,
+  extraCommonHeads: [
+    'getsndconfex',
+    'm2_getconf',
+    'm2_resetview',
+    'm2_setconf',
+    'm2_waiteff',
+    'psversion',
+    'setsndconfex',
+    'sysvoiceex',
+  ],
   m2LevelArrayMessage: 209,
   activeFes: true,
   emoteDriver: 'native',
@@ -2001,12 +2047,54 @@ function deriveEngine19ABI({
     'NVSTRING',
     'WBREAK',
   ]);
-  const sliced = resizeMainTable(engine23.tables.main, mainCount);
+  const legacy19NetworkSlots = Array.from({ length: 23 }, (_, i) => 169 + i);
+  const legacy193DViewSlots = [
+    543, 544, 545, 546, 547, 548, 550, 551, 552, 553, 554, 555, 556, 559, 560, 561, 562, 563, 573,
+    574, 578, 579, 580, 581, 642, 643, 644, 652, 656, 660, 661, 670, 671, 672, 673, 686, 687,
+  ];
+  const legacy19UnknownRealSlots = [...legacy19NetworkSlots, ...legacy193DViewSlots].filter(
+    (id) => id < mainCount,
+  );
+  const legacy19AffineDrawSlots = [626, 627].filter((id) => id < mainCount);
+  let mainTable = resizeMainTable(engine23.tables.main, mainCount);
+  if (legacy19UnknownRealSlots.length) {
+    mainTable = promoteMainSlots(mainTable, legacy19UnknownRealSlots, null, {
+      status: 'unknown',
+      preserveObservedArgumentWords: true,
+    });
+  }
+  if (legacy19AffineDrawSlots.length) {
+    const affineAliases = Object.fromEntries(
+      legacy19AffineDrawSlots.map((id) => [id, id === 626 ? 257 : 259]),
+    );
+    mainTable = promoteMainSlots(
+      mainTable,
+      legacy19AffineDrawSlots,
+      `Own ${engineVersion} Main626/627 pack 12-word affine bitmap transform packets (40 bytes: handle, pos, base, rotation, scale, alpha, visible) and dispatch raw Draw 273/274 (mode=1 affine upsert).`,
+      {
+        status: 'recovered',
+        canonicalAliases: affineAliases,
+        preserveObservedArgumentWords: true,
+      },
+    );
+  }
   const remappedTail = new Set([696, 697, 698, 699, 700, 701, 702, 703]);
   const filteredSignatures = [];
-  for (const group of sliced.signatures ?? []) {
+  for (const group of mainTable.signatures ?? []) {
     const ids = group.ids.filter((id) => !remappedTail.has(id));
     if (ids.length) filteredSignatures.push({ ...group, ids });
+  }
+  if (legacy19AffineDrawSlots.length) {
+    filteredSignatures.push({
+      ids: legacy19AffineDrawSlots,
+      fields: {
+        argumentWords: 12,
+        parameters: structuredClone(NATIVE_SEMANTICS.main[257].signature.parameters.slice(0, 12)),
+        result: { kind: 'void', description: 'void' },
+        controlCodes: [2],
+        resultWritten: false,
+      },
+    });
   }
   const tailOverrideSlots = [696, 697, 698, 699, 700, 701, 702, 703].filter((id) => id < mainCount);
   const wordParam = (name, description) => ({
@@ -2295,12 +2383,12 @@ function deriveEngine19ABI({
     tables: {
       ...engine23.tables,
       main: {
-        ...sliced,
+        ...mainTable,
         signatures: filteredSignatures,
         ...(cp932RemainingIsComplete
           ? {
               evidence: [
-                ...(sliced.evidence ?? []).flatMap((group) => {
+                ...(mainTable.evidence ?? []).flatMap((group) => {
                   const ids = group.ids.filter((id) => id !== 616);
                   return ids.length ? [{ ...group, ids }] : [];
                 }),
@@ -2750,6 +2838,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
               ...(reservedMainSlots.length ? { reservedMainSlots } : {}),
               activeFes: anchors.midEmote?.activeFes ?? false,
               includeSoundConfigEx: Boolean(features.soundConfigEx),
+              extraCommonHeads: anchors.midEmote?.extraCommonHeads ?? null,
               sceneHistory: Boolean(
                 anchors.midEmote?.history || anchors.midEmote?.canonicalHistory,
               ),

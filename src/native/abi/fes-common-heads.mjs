@@ -389,6 +389,21 @@ const engine19ExcludedHeads = new Set([
   'wbreak',
   'xchgcursor',
 ]);
+const engine67Reviews = freeze([
+  engine67WaitReview,
+  engine67ResetReview,
+  engine67LockReview,
+  midResetReview,
+  midLockReview,
+]);
+const engine67M2Additions = freeze(['m2_getconf', 'm2_resetview', 'm2_setconf', 'm2_waiteff']);
+const engine67SoundExShared = freeze(
+  [...engine67.fes.commonHeads.shared, 'getsndconfex', 'setsndconfex'].sort(),
+);
+const engine68HarukazeShared = freeze([...engine67SoundExShared, 'psversion', 'sysvoiceex'].sort());
+const engine68LateShared = freeze(
+  [...engine68HarukazeShared, 'cursormove', 'inputdevice', 'opensiteenc', 'saveget_date'].sort(),
+);
 const reviewRegistrations = freeze([
   {
     shared: engine23CommonHeads.shared.filter((head) => !engine19ExcludedHeads.has(head)),
@@ -413,24 +428,32 @@ const reviewRegistrations = freeze([
   {
     shared: engine67.fes.commonHeads.shared,
     additions: engine67.fes.commonHeads.additions,
-    reviews: [
-      engine67WaitReview,
-      engine67ResetReview,
-      engine67LockReview,
-      midResetReview,
-      midLockReview,
-    ],
+    reviews: engine67Reviews,
   },
   {
-    shared: freeze([...engine67.fes.commonHeads.shared, 'getsndconfex', 'setsndconfex'].sort()),
+    shared: engine67SoundExShared,
     additions: engine67.fes.commonHeads.additions,
-    reviews: [
-      engine67WaitReview,
-      engine67ResetReview,
-      engine67LockReview,
-      midResetReview,
-      midLockReview,
-    ],
+    reviews: engine67Reviews,
+  },
+  {
+    shared: engine68HarukazeShared,
+    additions: engine67.fes.commonHeads.additions,
+    reviews: engine67Reviews,
+  },
+  {
+    shared: engine68HarukazeShared,
+    additions: engine67M2Additions,
+    reviews: engine67Reviews,
+  },
+  {
+    shared: engine68LateShared,
+    additions: engine67.fes.commonHeads.additions,
+    reviews: engine67Reviews,
+  },
+  {
+    shared: engine68LateShared,
+    additions: engine67M2Additions,
+    reviews: engine67Reviews,
   },
   {
     shared: sharedNames,

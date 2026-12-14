@@ -25,6 +25,7 @@ import { createNativeFESTask } from './fes-task.mjs';
 import { createNativeScriptTask, installNativeScripts } from './script-task.mjs';
 import { installNativeSDKJavaScriptTasks } from './sdk-javascript-task.mjs';
 import { installNativeGraphics } from './graphics.mjs';
+import { NativeGraphicsPacket } from './graphics-task.mjs';
 import { nativeBitmapState } from './image.mjs';
 import { NativeInput, nativeInput, NATIVE_INPUT_IDS } from './input.mjs';
 import { NativeInputBindings } from './input-bindings.mjs';
@@ -525,6 +526,30 @@ export class NativeWorld {
     const mesListKind = nativeABI(this.profile).text.cp932TaskKind === 47 ? 46 : 47;
     this.objects.register(mesListKind, (record) => this.mesListTask(record));
     installNativeGraphics(this);
+    if (nativeABI(this.profile).graphics.drawCompactPacket) {
+      for (const canonicalID of [0x101, 0x103]) {
+        const key = `main:${canonicalID}`;
+        const compactHandler = this.runtime.handlers.get(key);
+        if (!compactHandler) continue;
+        this.runtime.handlers.set(key, async (args, machine, task, scheduler) => {
+          if (args.length < 12) return compactHandler(args, machine, task, scheduler);
+          const fields = new Array(15).fill(0);
+          fields[0] = args[2];
+          fields.splice(4, 10, ...args.slice(3, 10), Math.min(255, args[10] >>> 0), args[11], 1);
+          await this.sendNativeEngine(
+            args[0],
+            task.id,
+            canonicalID === 0x101 ? 280 : 282,
+            args[1],
+            0,
+            {
+              payload: new NativeGraphicsPacket(fields),
+            },
+          );
+          return nativeReply(2);
+        });
+      }
+    }
     if (nativeABI(this.profile).capabilities.effekseerTask)
       this.objects.register(61, (record, _objects, options) =>
         createEffekseerTask(this, record, options),

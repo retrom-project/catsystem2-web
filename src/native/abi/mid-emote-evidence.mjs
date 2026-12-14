@@ -1491,6 +1491,14 @@ function activeFes(reader) {
         '8b9c24ec0800008bcee8 @c(_) 80bee0010000008dbee0010000743b8b96a00100008b068d4c2420518b4e046a016a006a006a57528b5010518bceffd2',
     },
     {
+      queue: 'bc05',
+      rec: 'e408',
+      maxCase: '2a',
+      lock: 'e808',
+      resetHead:
+        '8b9c24f40800008bcee8 @c(_) 80bee0010000008dbee0010000743b8b96a00100008b068d4c241c518b4e046a016a006a006a59528b5010518bceffd2',
+    },
+    {
       queue: '9c05',
       rec: 'bc08',
       maxCase: '26',
@@ -2109,6 +2117,73 @@ export function hasProvedNativeEmote(anchors) {
   );
 }
 
+const MID_ERA_EXTRA_COMMON_HEADS = new Set([
+  'cursormove',
+  'getsndconfex',
+  'inputdevice',
+  'm2_getconf',
+  'm2_resetview',
+  'm2_setconf',
+  'm2_waiteff',
+  'opensiteenc',
+  'psversion',
+  'replacespace',
+  'saveget_date',
+  'setsndconfex',
+  'sysvoiceex',
+]);
+
+/**
+ * Extract verified extra FES common-head keywords directly from the PE's
+ * contiguous 36-byte inline dispatch table (`char keyword[32]` NUL-padded +
+ * live code pointer). Requires >= 40 valid entries alongside core anchors
+ * (`automove`, `baseimg`, `if`, `wait`) so stray strings can never qualify.
+ * @param {ContractReader} reader
+ * @returns {string[]}
+ */
+function extractInlineCommonHeadExtras(reader) {
+  const { bytes, view, inspection } = reader;
+  /** @param {number} off */
+  const readEntry = (off) => {
+    if (off < 0 || off + 36 > bytes.length) return null;
+    if (!inspection.isCodeVA(view.getUint32(off + 32, true))) return null;
+    let name = '',
+      terminated = false;
+    for (let i = 0; i < 32; i++) {
+      const b = bytes[off + i];
+      if (!terminated) {
+        if (b === 0) terminated = true;
+        else if (
+          (b >= 0x30 && b <= 0x39) ||
+          (b >= 0x41 && b <= 0x5a) ||
+          (b >= 0x61 && b <= 0x7a) ||
+          b === 0x5f
+        )
+          name += String.fromCharCode(b);
+        else return null;
+      } else if (b !== 0) return null;
+    }
+    return terminated && name.length ? name : null;
+  };
+  for (let at = bytes.indexOf(0x61); at >= 0; at = bytes.indexOf(0x61, at + 1)) {
+    if (at + 36 > bytes.length || !reader.string('automove', at)) continue;
+    if (readEntry(at) !== 'automove') continue;
+    let start = at;
+    while (readEntry(start - 36) !== null) start -= 36;
+    /** @type {Set<string>} */
+    const names = new Set();
+    for (let cur = start; ; cur += 36) {
+      const name = readEntry(cur);
+      if (name === null) break;
+      names.add(name);
+    }
+    if (names.size < 40 || !names.has('baseimg') || !names.has('if') || !names.has('wait'))
+      continue;
+    return [...names].filter((name) => MID_ERA_EXTRA_COMMON_HEADS.has(name)).sort();
+  }
+  return [];
+}
+
 /** @param {Uint8Array} bytes @param {NativePEInspection} inspection */
 export function nativeMidEmoteEvidence(bytes, inspection) {
   const make = () => new ContractReader(bytes, inspection),
@@ -2206,7 +2281,8 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
       hasRemoveFile = globalFileRemoveFile(make()),
       reservedSlots = reservedNoopMainSlots(make()),
       nativeEmote = driver ? null : nativeEmoteDispatchEvidence(make()),
-      emoteProgramHeaderTokens = detectEmoteProgramHeaderTokens(make());
+      emoteProgramHeaderTokens = detectEmoteProgramHeaderTokens(make()),
+      extraCommonHeads = extractInlineCommonHeadExtras(make());
     return {
       driver,
       soundLevels: hasSoundLevels,
@@ -2216,6 +2292,7 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
       soundQueries,
       ...(nativeEmote ? { nativeEmote } : {}),
       ...(emoteProgramHeaderTokens !== null ? { emoteProgramHeaderTokens } : {}),
+      ...(extraCommonHeads.length ? { extraCommonHeads } : {}),
       ...(soundQuerySlots.length ? { soundQuerySlots } : {}),
       ...(effectiveVolumeSlots.length ? { soundEffectiveVolumeSlots: effectiveVolumeSlots } : {}),
       ...(soundFilenameIdentities(make()) ? { soundFilenameIdentities: true } : {}),

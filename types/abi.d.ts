@@ -699,6 +699,7 @@ export interface RuntimeNativeAnchors {
   readonly midEmote?: {
     readonly driver: boolean;
     readonly emoteProgramHeaderTokens?: 2 | 3;
+    readonly extraCommonHeads?: readonly string[];
     readonly soundLevels?: boolean;
     readonly mainSlots: readonly number[];
     readonly voiceSelector: boolean;

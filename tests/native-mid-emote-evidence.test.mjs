@@ -515,6 +515,16 @@ test(
       voiceSelector: true,
       pathIndex: true,
       soundQueries: true,
+      extraCommonHeads: [
+        'getsndconfex',
+        'm2_getconf',
+        'm2_resetview',
+        'm2_setconf',
+        'm2_waiteff',
+        'psversion',
+        'setsndconfex',
+        'sysvoiceex',
+      ],
       soundKeyQueries: [955, 958, 960],
       history: true,
       activeFes: true,
@@ -587,7 +597,10 @@ test(
       false,
       'the record receiver must agree with the producer',
     );
-    for (const source of [await original(67), receiverConflict]) {
+    const fpoReceiverConflict = change(await original(67), '898e9c030000', '898ea0030000');
+    assert.equal(proof(await original(67)).activeFes, true);
+    assert.equal(proof(fpoReceiverConflict).activeFes, false);
+    for (const source of [fpoReceiverConflict, receiverConflict]) {
       const registration = nativeFESCommonHeadsForExecutable(profiles[68], {
         name: 'same-version-unregistered.exe',
         bytes: source,
