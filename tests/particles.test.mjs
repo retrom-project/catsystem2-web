@@ -197,3 +197,52 @@ test('particle task load/start/stop/end are separate from main VM native IDs', a
     particles.close();
   }
 });
+
+test('CST particle3 degrades unimplemented and missing PPI plugins to empty banks with diagnostics', async () => {
+  const dll = nativeParticleFixture(),
+    stage = {
+      frame: 0,
+      width: 1280,
+      height: 720,
+      emitters: {},
+      evaluate: (value) => Number(value),
+    },
+    game = {
+      has: (name) => ['ptclpi/probe.ppi', 'ptclpi/unknown_fx.ppi', 'image/quad.hg3'].includes(name),
+      require: async (name) => {
+        if (name === 'ptclpi/probe.ppi' || name === 'ptclpi/unknown_fx.ppi') return dll;
+        throw new Error(`Missing ${name}`);
+      },
+    },
+    particles = new Particles(stage, {
+      game,
+      images: { frame: async () => ({ width: 8, height: 8, rgba: new Uint8Array(256) }) },
+      registry: new PPIRegistry({ implementations: { probe: authoredPPI }, verified: [] }),
+    });
+  try {
+    await particles.command('particle3', ['0', 'unknown_fx', 'quad', '20', '10000', '-1']);
+    assert.equal(particles.get(0), null);
+    assert.equal(particles.banks.size, 0);
+    assert.equal(particles.unsupported.size, 1);
+    assert.match([...particles.unsupported][0], /^ppi:ptclpi\/unknown_fx\.ppi PPI=2\.2 sha256=/);
+    assert.equal(particles.events.at(-1).type, 'unsupported-plugin');
+
+    // Subsequent bank commands on the empty degraded bank are safe no-ops.
+    await particles.command('particle3', ['0', 'set', '1', '2']);
+    await particles.command('particle3', ['0', 'alpha', '128']);
+    await particles.command('particle3', ['0', 'fade', '10', '255', '0']);
+    await particles.command('particle3', ['0', 'stop']);
+
+    // Missing .ppi resource also degrades without throwing fatally.
+    await particles.command('particle3', ['1', 'summon', 'quad', '10', '10000', '-1']);
+    assert.equal(particles.get(1), null);
+    assert.ok(particles.unsupported.has('ppi-missing:summon'));
+    assert.equal(particles.events.at(-1).type, 'missing-plugin');
+
+    // Implemented control plugin still loads and runs normally.
+    await particles.command('particle3', ['2', 'probe', 'quad', '2', '10000', '-1']);
+    assert.ok(particles.get(2));
+  } finally {
+    particles.close();
+  }
+});

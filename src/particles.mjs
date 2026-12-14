@@ -2,6 +2,7 @@
 import { readKCS } from './kcs.mjs';
 import { ParticleScriptInstance } from './ppi/script.mjs';
 import { JSPluginRuntime } from './ppi/js-runtime.mjs';
+import { describePPI } from './ppi/plugin-identity.mjs';
 import { ParticleRandom } from './ppi/random.mjs';
 import { linearInterpolate, roundInteger } from './ppi/numeric.mjs';
 import { scriptParticles, ppiParticles, particleGeometry } from './ppi/geometry.mjs';
@@ -28,6 +29,13 @@ export class ParticleScriptResourceMissing extends Error {
   constructor(name) {
     super(`Missing ptcl resource: ${name}`);
     this.name = 'ParticleScriptResourceMissing';
+  }
+}
+export class ParticlePluginResourceMissing extends Error {
+  constructor(name, message = `Missing ptclpi resource: ${name}`) {
+    super(message);
+    this.name = 'ParticlePluginResourceMissing';
+    this.resource = name;
   }
 }
 export class Particles {
@@ -100,6 +108,7 @@ export class Particles {
   resource(category, name, extension) {
     const missing = () => {
       if (category === 'ptcl') throw new ParticleScriptResourceMissing(name);
+      if (category === 'ptclpi') throw new ParticlePluginResourceMissing(name);
       throw new Error(`Missing ${category} resource: ${name}`);
     };
     if (typeof this.game.resolveCategory === 'function') {
@@ -123,8 +132,40 @@ export class Particles {
     if (!this.hasLooseLibraries) return this.game.require(name);
     const path = name.replace(/^c:[\\/]catsystem2-web[\\/]/i, ''),
       bytes = await this.game.readLoose(path);
-    if (bytes === null) throw new Error(`Missing loose particle library: ${name}`);
+    if (bytes === null)
+      throw new ParticlePluginResourceMissing(name, `Missing loose particle library: ${name}`);
     return bytes;
+  }
+  recordPluginFallback(key, spec, error) {
+    if (error?.code === 'CATSYSTEM2_PPI_UNSUPPORTED') {
+      const label = `ppi:${describePPI(error.plugin)}`,
+        first = !this.unsupported.has(label);
+      this.unsupported.add(label);
+      this.events.push({
+        type: 'unsupported-plugin',
+        bank: key,
+        program: spec.program,
+        plugin: error.plugin,
+        message: error.message,
+      });
+      return {
+        kind: 'unsupported-plugin',
+        label,
+        first,
+        plugin: error.plugin,
+        message: error.message,
+      };
+    }
+    const label = `ppi-missing:${spec.program}`,
+      first = !this.unsupported.has(label);
+    this.unsupported.add(label);
+    this.events.push({
+      type: 'missing-plugin',
+      bank: key,
+      program: spec.program,
+      message: error.message,
+    });
+    return { kind: 'missing-plugin', label, first, message: error.message };
   }
   async scriptBytes(name) {
     const bytes = this.readScript ? await this.readScript(name) : await this.game.require(name);
@@ -535,18 +576,29 @@ export class Particles {
       priority = this.number(words.shift()),
       attachPlane = attached ? this.number(words.shift()) : -1;
     if (this.banks.has(bankNumber)) this.end(bankNumber);
-    await this.load(bankNumber, {
-      family: verb === 'particle3' ? 'plugin' : 'script',
-      program: sub,
-      texture,
-      count,
-      priority,
-      attachPlane,
-      attachmentNamespace: 'cst',
-      registers: words.slice(0, 32).map((value) => this.number(value)),
-      autoStart: true,
-      autoRelease: true,
-    });
+    try {
+      await this.load(bankNumber, {
+        family: verb === 'particle3' ? 'plugin' : 'script',
+        program: sub,
+        texture,
+        count,
+        priority,
+        attachPlane,
+        attachmentNamespace: 'cst',
+        registers: words.slice(0, 32).map((value) => this.number(value)),
+        autoStart: true,
+        autoRelease: true,
+      });
+    } catch (error) {
+      if (
+        error?.code === 'CATSYSTEM2_PPI_UNSUPPORTED' ||
+        error instanceof ParticlePluginResourceMissing
+      ) {
+        this.recordPluginFallback(bankNumber, { program: sub }, error);
+        return;
+      }
+      throw error;
+    }
   }
   update(frame = this.stage.frame) {
     if (!Number.isSafeInteger(frame) || frame < 0) throw new Error('Invalid particle update clock');

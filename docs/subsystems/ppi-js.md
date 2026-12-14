@@ -70,8 +70,14 @@ proved definition from the saved identity, reads shared data through the saved
 module key and runs neither construct nor Init. Variant keys are implementation
 metadata, not extra supported file basenames or a new checkpoint format.
 This never maps an executable, resolves imports, runs initialization or validates
-a complete component/format contract. Missing implementations fail explicitly,
-including their name, observed version and digest. Unregistered engine/native
+a complete component/format contract. At the registry and `JSPluginRuntime` layer,
+missing implementations fail explicitly with `CATSYSTEM2_PPI_UNSUPPORTED`,
+including their name, observed version and digest. At the scene/native particle
+task layer (`Particles.command` and `NativeParticleTask`), unimplemented plugins
+and missing KCS `.ppi` files degrade to an empty inactive bank and record
+structured diagnostics (`particles.unsupported`, `particles.events`,
+`nativeDiagnostic`, and `CatSystem2.status().unsupported`) so story scripts do
+not terminate fatally on long-tail effects. Unregistered engine/native
 IDs keep their existing explicit errors. [Open JTalk text streams](openjtalk.md)
 are implemented through the sound consumer with original dictionaries/models;
 passing their names to this PPI host remains unsupported. This particle host
