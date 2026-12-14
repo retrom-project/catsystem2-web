@@ -18,8 +18,10 @@ function modelDeclarations(reader, block) {
     if (reader.type(block, line) !== 0x30) continue;
     const bytes = reader.text(block, line);
     if (!bytes) continue;
-    const match = /^\s*mpl\s+\d+\s+([a-z0-9_]+)\s*,\s*(\d+)(?=,|\s|$)/i.exec(decoder.decode(bytes));
-    if (match) declarations.push([match[1], Number(match[2])]);
+    const match = /^\s*mpl\s+\d+\s+([a-z0-9_]+)\s*,\s*([a-z0-9_-]+)(?=,|:|\s|$)/i.exec(
+      decoder.decode(bytes),
+    );
+    if (match) declarations.push([match[1], match[2]]);
   }
   return declarations;
 }
@@ -28,7 +30,8 @@ function selectModel(declarations, profiles, documents) {
   let selected;
   for (const [profile, body] of declarations) {
     if (!Object.hasOwn(profiles.profileFiles, profile.toLowerCase())) continue;
-    const model = profiles.profile(profile).bodies[body];
+    const bodies = profiles.profile(profile).bodies;
+    const model = Object.hasOwn(bodies, body) ? bodies[body] : undefined;
     if (!model || documents.has(model)) continue;
     if (selected && selected !== model) return null;
     selected = model;

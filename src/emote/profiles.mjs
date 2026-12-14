@@ -118,28 +118,50 @@ export class EmoteProfiles {
   profile(name) {
     name = name.toLowerCase();
     if (this.profiles.has(name)) return this.profiles.get(name);
-    if (!this.profileFiles[name]) throw new Error(`Missing E-mote profile: ${name}`);
+    if (!Object.hasOwn(this.profileFiles, name)) throw new Error(`Missing E-mote profile: ${name}`);
     const s = sections(this.text(this.profileFiles[name])),
       p = {
         bodies: {},
         characters: {},
         expressions: {},
         expressionDescriptors: {},
+        bodyFiles: {},
+        motionExpressions: {},
         bodyFile: null,
         idles: {},
       };
-    for (const [n, rest] of s.charaname || []) {
-      p.bodies[Number(n)] = rest.at(-1);
-      p.characters[Number(n)] = rest.length >= 2 ? rest[0] : '';
+    for (const [key, rest] of s.charaname || []) {
+      if (Object.hasOwn(p.bodies, key)) continue;
+      if (rest.length) p.bodies[key] = rest.length >= 2 ? rest[1] : rest[0];
+      p.characters[key] = rest.length >= 2 ? rest[0] : '';
     }
-    for (const [n, rest] of s.motname || []) {
-      if (rest.length >= 2 && /^-?\d+$/.test(rest[0]))
-        (p.idles[Number(n)] ||= {})[Number(rest[0])] = rest[1];
+    for (const [key, rest] of s.motname || []) {
+      if (rest.length >= 2 && (rest.length >= 3 || !/\.dif$/i.test(rest[1]))) {
+        const idles = Object.hasOwn(p.idles, key) ? p.idles[key] : (p.idles[key] = {});
+        if (!Object.hasOwn(idles, rest[0])) idles[rest[0]] = rest[1];
+      }
       const difs = rest.filter((v) => /\.dif$/i.test(v));
-      if (!p.expressions[n] && difs.length) {
-        p.expressions[n] = difs[0];
-        p.expressionDescriptors[n] = rest.length >= 3;
-        if (difs[1]) p.bodyFile = difs[1];
+      if (difs.length) {
+        if (rest.length >= 3) {
+          const motionExprs = Object.hasOwn(p.motionExpressions, key)
+            ? p.motionExpressions[key]
+            : (p.motionExpressions[key] = {});
+          if (!Object.hasOwn(motionExprs, rest[0])) {
+            motionExprs[rest[0]] = {
+              face: difs[0],
+              body: difs[1] ?? null,
+              hasDescriptor: true,
+            };
+          }
+        }
+        if (!Object.hasOwn(p.expressions, key)) {
+          p.expressions[key] = difs[0];
+          p.expressionDescriptors[key] = rest.length >= 3;
+          if (difs[1]) {
+            p.bodyFiles[key] = difs[1];
+            p.bodyFile ??= difs[1];
+          }
+        }
       }
     }
     this.profiles.set(name, p);
@@ -281,21 +303,42 @@ export class EmoteProfiles {
     }
   }
   pose(spec, body = []) {
-    const fields = spec.split(',').map((s) => s.trim()),
+    const colonParts = spec.split(':'),
+      baseSpec = colonParts[0],
+      idleKey = colonParts.length > 1 ? colonParts[1].trim() || '0' : '0';
+    const fields = baseSpec.split(',').map((s) => s.trim()),
       profile = this.profile(fields[0]),
-      n = Number(fields[1] || 1);
-    const model = profile.bodies[n] || Object.values(profile.bodies)[0];
+      rawKey = fields[1] ?? '',
+      key =
+        rawKey ||
+        (Object.hasOwn(profile.bodies, '1') ? '1' : (Object.keys(profile.bodies)[0] ?? ''));
+    const model = Object.hasOwn(profile.bodies, key)
+      ? profile.bodies[key]
+      : Object.values(profile.bodies)[0];
     if (!model) throw new Error(`No model for E-mote profile ${fields[0]}`);
-    const faceIndex = profile.expressions[n] ? n : Object.keys(profile.expressions)[0],
-      face = this.expressions(profile.expressions[faceIndex]),
-      bodyProfile = this.expressions(profile.bodyFile);
     const digits = fields.slice(2);
-    let idle = 0;
-    if (digits.at(-1)?.includes(':')) {
-      const parts = digits.at(-1).split(':');
-      digits[digits.length - 1] = parts[0];
-      idle = Number(parts[1]);
-    }
+    const idles = Object.hasOwn(profile.idles, key) ? profile.idles[key] : null,
+      idle = idles && Object.hasOwn(idles, idleKey) ? idles[idleKey] : undefined;
+    const motionExprs = Object.hasOwn(profile.motionExpressions, key)
+        ? profile.motionExpressions[key]
+        : null,
+      motionEntry =
+        motionExprs && Object.hasOwn(motionExprs, idleKey) ? motionExprs[idleKey] : null;
+    const faceIndex = Object.hasOwn(profile.expressions, key)
+        ? key
+        : Object.keys(profile.expressions)[0],
+      faceFile =
+        motionEntry?.face ?? (faceIndex !== undefined ? profile.expressions[faceIndex] : undefined),
+      hasFaceDescriptor = motionEntry
+        ? motionEntry.hasDescriptor
+        : faceIndex !== undefined && profile.expressionDescriptors[faceIndex] === true,
+      bodyFile = motionEntry
+        ? motionEntry.body
+        : Object.hasOwn(profile.bodyFiles, key)
+          ? profile.bodyFiles[key]
+          : profile.bodyFile,
+      face = this.expressions(faceFile),
+      bodyProfile = this.expressions(bodyFile);
     const variables = { ...face.defaults, ...bodyProfile.defaults },
       codes = {},
       bodyCodes = {};
@@ -320,17 +363,17 @@ export class EmoteProfiles {
     apply(bodyProfile, body, bodyCodes);
     return {
       model,
-      character: profile.characters[n] ?? '',
-      motion: profile.idles[n]?.[idle] ?? '',
+      character: Object.hasOwn(profile.characters, key) ? profile.characters[key] : '',
+      motion: idle ?? '',
       variables,
       codes,
       bodyCodes,
       requestedCodes: Object.fromEntries(digits.map((code, i) => [i + 1, code])),
       requestedBodyCodes: Object.fromEntries(body.map((code, i) => [i + 1, code])),
       face,
-      hasFaceDescriptor: profile.expressionDescriptors[faceIndex] === true,
+      hasFaceDescriptor,
       body: bodyProfile,
-      idle: profile.idles[n]?.[idle],
+      idle,
       scaleX: face.scaleX,
       scaleY: face.scaleY,
       positionX: face.positionX,
