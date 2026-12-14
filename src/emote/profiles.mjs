@@ -54,21 +54,20 @@ export class EmoteProfiles {
     this.texts = texts;
     this.profiles = new Map();
     this.expressionsCache = new Map();
-    this.fadeFrames = Math.max(0, Number(sections(this.text('m2view.cnf')).fade?.[0]?.[0] ?? 20));
+    const m2view = sections(this.text('m2view.cnf'));
+    this.fadeFrames = Math.max(0, Number(m2view.fade?.[0]?.[0] ?? 20));
+    const rawScreenMag = m2view.screenmag?.at(-1)?.[0];
+    const parsedScreenMag = rawScreenMag !== undefined ? Math.fround(Number(rawScreenMag)) : 1;
+    this.screenMag = Number.isFinite(parsedScreenMag) ? parsedScreenMag : 1;
     this.profileFiles = Object.fromEntries(
-      (sections(this.text('m2view.cnf')).profile || []).map(([name, rest]) => [
-        name.toLowerCase(),
-        rest[0],
-      ]),
+      (m2view.profile || []).map(([name, rest]) => [name.toLowerCase(), rest[0]]),
     );
     this.actions = {};
     this.splines = Object.assign(
       {},
-      ...(sections(this.text('m2view.cnf')).spline ?? []).map(([file]) =>
-        readM2Splines(this.text(file)),
-      ),
+      ...(m2view.spline ?? []).map(([file]) => readM2Splines(this.text(file))),
     );
-    for (const [file] of sections(this.text('m2view.cnf')).action || []) {
+    for (const [file] of m2view.action || []) {
       let action, step;
       for (const [head, rest] of sections(this.text(file)).action || []) {
         if (head.startsWith('$')) {

@@ -119,9 +119,12 @@ export class M2Model {
     this.variables.beforeUpdate();
     this.bodyVariables.beforeUpdate();
     this.external.beforeUpdate(frame, context);
+    const screenMag = f(this.profiles?.screenMag ?? 1),
+      baseX = f(Math.trunc(f(f(Math.trunc(pose.positionX)) * screenMag)) | 0),
+      baseY = f(Math.trunc(f(f(Math.trunc(pose.positionY)) * screenMag)) | 0);
     this.animation.setRoot('position', [
-      f(f(this.position[0] + f(Math.trunc(pose.positionX))) + f(f(pose.scaleOffsetX) * offset)),
-      f(f(this.position[1] + f(Math.trunc(pose.positionY))) + f(f(pose.scaleOffsetY) * offset)),
+      f(f(this.position[0] + baseX) + f(f(pose.scaleOffsetX) * offset)),
+      f(f(this.position[1] + baseY) + f(f(pose.scaleOffsetY) * offset)),
     ]);
     // The original PSB path uses the X factor for both axes. Y is retained
     // for queries and image fallback; it is not a second DLL scale argument.
