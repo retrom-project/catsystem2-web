@@ -4,6 +4,26 @@
 // against the raw image and existing NativePluginModule getter by the tests.
 export const VERIFIED_PPI_VERSIONS = Object.freeze([
   {
+    name: 'volt',
+    version: 0x20002,
+    sha256: '1b3185f2ef94e37ce071712db1309ed943759e834b56931b1dde65886a80e5bf',
+  },
+  {
+    name: 'volt2',
+    version: 0x20002,
+    sha256: '1f9538bebe4ca154a6da1f56402147cf3ea3163d8b27f9be1c0ef3bdf95ce60f',
+  },
+  {
+    name: 'volt3',
+    version: 0x20002,
+    sha256: '56ed7435d6191d979a0b388117fdb3bf8b9822b990b7ba5ab71e893f8e1ab4ec',
+  },
+  {
+    name: 'volt4',
+    version: 0x20002,
+    sha256: '14b14f685d9af57656d7de71c6b70603eead9ad87186dd7bbc8fb63e0449a644',
+  },
+  {
     name: 'fireball',
     version: 0x20002,
     sha256: 'bec4de69845f47e471adf3e7dbc9aca983cd52db72e83271a9404c22dded7a66',
