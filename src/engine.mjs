@@ -1424,9 +1424,12 @@ export class CatSystem2 {
         })),
         nativeCalls: Object.fromEntries(this.world.runtime.calls),
         unsupported: [
-          ...this.unsupported,
-          ...[...(this.nativeFES?.values() ?? [])].flatMap((player) => [
-            ...player.unsupportedCommands,
+          ...new Set([
+            ...this.unsupported,
+            ...[...(this.nativeFES?.values() ?? [])].flatMap((player) => [
+              ...player.unsupportedCommands,
+            ]),
+            ...(this.world.particles?.host?.unsupported ?? []),
           ]),
         ],
         audio: this.audio.context.state,

@@ -69,15 +69,30 @@ export class PPIRegistry {
     this.warned = new Set();
   }
   reviewed(identity) {
-    return this.verified.find(
+    const direct = this.verified.find(
       (entry) =>
         entry.name === identity.name &&
         entry.version === identity.version &&
         entry.sha256 === identity.sha256,
     );
+    if (direct) return direct;
+    // Allow byte-identical verified binaries shipped under another filename
+    // (for example mirror.ppi == wc_mirror.ppi or wc_*.ppi aliases) only when
+    // the basename has no direct implementation and (version, sha256) match an
+    // implemented verified entry exactly.
+    if (!this.implementations.has(identity.name) && identity.version != null && identity.sha256) {
+      return this.verified.find((entry) => {
+        if (entry.version !== identity.version || entry.sha256 !== identity.sha256) return false;
+        const definition = this.implementations.get(entry.name);
+        return Boolean(entry.variant ? definition?.variants?.[entry.variant] : definition);
+      });
+    }
+    return undefined;
   }
   implementation(identity, reviewed = this.reviewed(identity)) {
-    const definition = this.implementations.get(identity.name),
+    const targetName =
+        !this.implementations.has(identity.name) && reviewed ? reviewed.name : identity.name,
+      definition = this.implementations.get(targetName),
       implementation = reviewed?.variant ? definition?.variants?.[reviewed.variant] : definition;
     if (!implementation) {
       const error = new Error(

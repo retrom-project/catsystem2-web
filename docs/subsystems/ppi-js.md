@@ -44,9 +44,15 @@ or development snapshot migrations.
 The basename selects the default implementation. The small verified list records
 name, PPI version and SHA-256, with an optional stable `variant` key for a proved
 behavioral difference. That complete identity selects the definition's matching
-`variants` entry; a version number alone cannot select a variant. Algorithms do
-not inspect file hashes. Other versions or hashes produce one console warning
-and use the default implementation. A bounded,
+`variants` entry; a version number alone cannot select a variant. When a shipped
+filename has no direct implementation by basename, an exact verified `(version,
+SHA-256)` match against an implemented entry resolves to that canonical
+implementation (and its declared variant if any), allowing byte-identical
+binaries shipped under alternate filenames (such as `mirror.ppi` matching
+`wc_mirror.ppi` or `wc_*.ppi` aliases) to run without mis-aliasing unverified
+same-name binaries. Algorithms do not inspect file hashes. Other versions or
+hashes under an implemented basename produce one console warning and use the
+default implementation. A bounded,
 best-effort file read recognizes the export3 constant for diagnostics; unfamiliar
 or truncated data without a known original identity reports `unknown` and still
 continues a supported name.
@@ -64,8 +70,14 @@ proved definition from the saved identity, reads shared data through the saved
 module key and runs neither construct nor Init. Variant keys are implementation
 metadata, not extra supported file basenames or a new checkpoint format.
 This never maps an executable, resolves imports, runs initialization or validates
-a complete component/format contract. Missing implementations fail explicitly,
-including their name, observed version and digest. Unregistered engine/native
+a complete component/format contract. At the registry and `JSPluginRuntime` layer,
+missing implementations fail explicitly with `CATSYSTEM2_PPI_UNSUPPORTED`,
+including their name, observed version and digest. At the scene/native particle
+task layer (`Particles.command` and `NativeParticleTask`), unimplemented plugins
+and missing KCS `.ppi` files degrade to an empty inactive bank and record
+structured diagnostics (`particles.unsupported`, `particles.events`,
+`nativeDiagnostic`, and `CatSystem2.status().unsupported`) so story scripts do
+not terminate fatally on long-tail effects. Unregistered engine/native
 IDs keep their existing explicit errors. [Open JTalk text streams](openjtalk.md)
 are implemented through the sound consumer with original dictionaries/models;
 passing their names to this PPI host remains unsupported. This particle host
@@ -101,33 +113,34 @@ proved algorithm primitives. Selection follows the default/verified-variant
 identity policy above, with no game allowlist. Unknown versions continue under
 the warning policy.
 
-| Implementation              | State owned by JS                                                                                 |
-| --------------------------- | ------------------------------------------------------------------------------------------------- |
-| blur                        | Slice vertices, transform, jitter, colors and counters                                            |
-| cmnptcl                     | Plist configuration, emission, private position/velocity, lifetime and compacting active array    |
-| dash                        | Head/tail records, travel, fading and module-wide activation count                                |
-| em_angry                    | Scale/rotation stages and growing trails                                                          |
-| em_double                   | Timed four-direction displacement                                                                 |
-| em_note                     | Random Hermite paths and activation                                                               |
-| em_question / em_question_a | Distinct state machines, including the A build's permanent state3                                 |
-| em_sweat                    | Hermite motion and fading trails                                                                  |
-| happy                       | Random activation, directed velocity, angular drift and absolute-frame fade phases                |
-| modify / hanabi             | Leader/tail or radial emission, cached velocity and opacity phases                                |
-| rising3 / spiral            | Hermite trails, leader grouping, module counter and finite record reuse                           |
-| paper                       | Coloured falling paths, grouped fading trails and a separate module CRT random stream             |
-| sakura                      | Random-length atlas petal paths, rotating leaders and shrinking depth-ordered trails              |
-| star                        | Seven fan paths, reusable atlas tails, randomized opacity and finite private retirement           |
-| rubble                      | Randomized fragment splines from a three-dimensional launch line, spin and retained final records |
-| dust                        | Finite rise/fall paths, biased atlas selection and retained completed records                     |
-| matrix_rain / matrix_snow   | Layered scalar mesh transforms, warm emission, spin and depth recycling                           |
-| ice / ice2                  | Grouped random paths, independent CRT stream, flash stages and distinct opacity policies          |
-| bang2 / photon / a_photon   | Radial velocity phases or ellipsoid-to-centre paths and cached activation                         |
-| exprode / prism             | Animated cloud stages or line groups with recycled followers                                      |
-| numeric story effects       | Reviewed atlas meshes, fan/envelope trails, radial/wandering emission and lit moving boxes        |
-| fall_spark                  | Additive falling paths, per-vertex tints and short shrinking trails                               |
-| filmnoise                   | Flicker, scratch and noise record groups                                                          |
-| rain                        | Atlas selection, warm start, emission, velocity and lifetime                                      |
-| steam                       | Random emission line/path, warm start and alpha phases                                            |
+| Implementation              | State owned by JS                                                                                  |
+| --------------------------- | -------------------------------------------------------------------------------------------------- |
+| blur                        | Slice vertices, transform, jitter, colors and counters                                             |
+| cmnptcl                     | Plist configuration, emission, private position/velocity, lifetime and compacting active array     |
+| dash                        | Head/tail records, travel, fading and module-wide activation count                                 |
+| em_angry                    | Scale/rotation stages and growing trails                                                           |
+| em_double                   | Timed four-direction displacement                                                                  |
+| em_note                     | Random Hermite paths and activation                                                                |
+| em_question / em_question_a | Distinct state machines, including the A build's permanent state3                                  |
+| em_sweat                    | Hermite motion and fading trails                                                                   |
+| happy                       | Random activation, directed velocity, angular drift and absolute-frame fade phases                 |
+| modify / hanabi             | Leader/tail or radial emission, cached velocity and opacity phases                                 |
+| rising3 / spiral            | Hermite trails, leader grouping, module counter and finite record reuse                            |
+| paper                       | Coloured falling paths, grouped fading trails and a separate module CRT random stream              |
+| sakura                      | Random-length atlas petal paths, rotating leaders and shrinking depth-ordered trails               |
+| star                        | Seven fan paths, reusable atlas tails, randomized opacity and finite private retirement            |
+| rubble                      | Randomized fragment splines from a three-dimensional launch line, spin and retained final records  |
+| dust                        | Finite rise/fall paths, biased atlas selection and retained completed records                      |
+| matrix_rain / matrix_snow   | Layered scalar mesh transforms, warm emission, spin and depth recycling                            |
+| ice / ice2                  | Grouped random paths, independent CRT stream, flash stages and distinct opacity policies           |
+| bang2 / photon / a_photon   | Radial velocity phases or ellipsoid-to-centre paths and cached activation                          |
+| exprode / prism             | Animated cloud stages or line groups with recycled followers                                       |
+| numeric story effects       | Reviewed atlas meshes, fan/envelope trails, radial/wandering emission and lit moving boxes         |
+| fall_spark                  | Additive falling paths, per-vertex tints and short shrinking trails                                |
+| filmnoise                   | Flicker, scratch and noise record groups                                                           |
+| rain                        | Atlas selection, warm start, emission, velocity and lifetime                                       |
+| square                      | Warm-started tilted falling coloured quads, three-phase opacity and parameter-triggered shift/zoom |
+| steam                       | Random emission line/path, warm start and alpha phases                                             |
 
 The kernels retain observed quirks: centered quads' third Y uses texture width,
 cmnptcl color deltas wrap as bytes, dead records compact from the end, rain/dash

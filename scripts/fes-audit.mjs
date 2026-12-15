@@ -190,7 +190,20 @@ async function probeCST(directory) {
         const [head, bank, verb] = source.split(/\s+/);
         commands[head] = (commands[head] || 0) + 1;
         if (
-          ['bg', 'cg', 'eg', 'fg', 'fw', 'pl', 'bgm', 'se', 'pcm'].includes(head) &&
+          [
+            'bg',
+            'cg',
+            'eg',
+            'fg',
+            'fw',
+            'pl',
+            'bgm',
+            'se',
+            'pcm',
+            'particle',
+            'particle2',
+            'particle3',
+          ].includes(head) &&
           /^\d+$/.test(bank || '') &&
           verb
         ) {

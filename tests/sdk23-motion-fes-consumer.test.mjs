@@ -108,10 +108,16 @@ for (const [name, profile, body, position] of [
     [0, 0],
   ],
   [
-    'another build retains its before-decode phase',
+    '2.6.1.74 applies its declared MOT after decode in the same frame',
     'sdk-4.01-engine-2.6.1.74',
     'holder custom 7 9\nnext IDLE',
-    [0, 0],
+    [7, 9],
+  ],
+  [
+    '2.6.1.76 applies its declared MOT after decode in the same frame',
+    'nekopara-vol3-engine-2.6.1.76',
+    'holder custom 7 9\nnext IDLE',
+    [7, 9],
   ],
 ]) {
   test(name, async () => {

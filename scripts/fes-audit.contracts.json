@@ -54,7 +54,14 @@
       "implementation": "src/scene.mjs; src/particles.mjs",
       "evidence": ["tests/particles.test.mjs", "tests/scene-contracts.test.mjs"],
       "note": "Sets particle bank alpha via alpha and blend subcommands across particle/particle2/particle3.",
-      "signatures": ["particle (no) alpha (alpha)", "particle (no) blend (alpha)"]
+      "signatures": [
+        "particle (no) alpha (alpha)",
+        "particle (no) blend (alpha)",
+        "particle2 (no) alpha (alpha)",
+        "particle2 (no) blend (alpha)",
+        "particle3 (no) alpha (alpha)",
+        "particle3 (no) blend (alpha)"
+      ]
     },
     {
       "id": "scene.reference.effect.particle_fade",
@@ -65,7 +72,11 @@
       "implementation": "src/scene.mjs; src/particles.mjs",
       "evidence": ["tests/particles.test.mjs", "tests/scene-contracts.test.mjs"],
       "note": "Animates particle bank alpha across frames and retains fade endpoints across checkpoints.",
-      "signatures": ["particle (no) fade [frame] (alpha1) (alpha2)"]
+      "signatures": [
+        "particle (no) fade [frame] (alpha1) (alpha2)",
+        "particle2 (no) fade [frame] (alpha1) (alpha2)",
+        "particle3 (no) fade [frame] (alpha1) (alpha2)"
+      ]
     },
     {
       "id": "scene.reference.effect.particle_set",
@@ -76,7 +87,11 @@
       "implementation": "src/scene.mjs; src/particles.mjs",
       "evidence": ["tests/particles.test.mjs", "tests/scene-contracts.test.mjs"],
       "note": "Updates runtime particle bank parameters across particle/particle2/particle3.",
-      "signatures": ["particle (no) set (param0) ..."]
+      "signatures": [
+        "particle (no) set (param0) ...",
+        "particle2 (no) set (param0) ...",
+        "particle3 (no) set (param0) ..."
+      ]
     },
     {
       "id": "scene.reference.effect.raster",
@@ -4177,7 +4192,7 @@
         "tests/browser/emote-native.spec.mjs",
         "docs/subsystems/emote-compatibility.md"
       ],
-      "note": "Both original FES constructors/commands/drivers execute. The game uses the actual shared-process E-mote task and mounted DLL; the SDK runs its actual SimplePlane placeholder. Fresh GPU and model paths are checked. Sustained large-model performance, arbitrary variants and full UI acceptance remain open.",
+      "note": "Both original FES constructors/commands/drivers execute through the pure-JS WebGL2 E-mote runtime (M2Task/M2Render with mpl.tone modulation, plus oracle-verified FES M2PLANE no-op stubs and SDK SimplePlane placeholder). Fresh GPU and model paths are checked. Sustained large-model performance, arbitrary variants and full UI acceptance remain open.",
       "signatures": []
     },
     {

@@ -400,9 +400,9 @@ export class NativeScreenEffectTask {
       state.maskSource = source;
       this.releaseSurface(previousMask);
       if (previousSource) await images.release(previousSource);
-      // The borrowed bitmap is used only to build the mask. The original
-      // initializer applies the soft wipe at time zero to reset work alpha.
-      if (borrowed && mask) this.updateWipeAlpha(0, false, duration);
+      // Both borrowed-mask and retained-mask builds apply the soft wipe at time
+      // zero during initialization so work alpha starts opaque before frame 1.
+      if (mask && duration) this.updateWipeAlpha(0, false, duration);
     } finally {
       if (imported) await images.release(imported);
     }
@@ -582,8 +582,11 @@ export class NativeScreenEffectTask {
     }
     return this.record.kind === 51 ? row.alpha : row.slot;
   }
-  drawSurface(id, alpha = 255, geometry = null) {
-    this.rendering.drawSurface(id, geometry, { color: (((alpha & 255) << 24) | 0xffffff) >>> 0 });
+  drawSurface(id, alpha = 255, geometry = null, drawType = 0) {
+    this.rendering.drawSurface(id, geometry, {
+      color: (((alpha & 255) << 24) | 0xffffff) >>> 0,
+      drawType,
+    });
   }
   paddedCaptureSurface(id) {
     if (!id) return id;
@@ -713,14 +716,19 @@ export class NativeScreenEffectTask {
           255 -
           Math.min(255, Math.floor((Math.imul(255, elapsed) >>> 0) / Math.max(state.duration, 1)));
       }
-      this.drawSurface(r.captures[0], state.alpha ?? 255);
+      this.drawSurface(r.captures[0], state.alpha ?? 255, null, 1);
     } else if (kind === 39) {
       if (state.active && state.mask)
         this.updateWipeAlpha((this.clock() - state.start) >>> 0, Boolean(state.params[4]));
       this.drawSurface(state.work[0]);
     } else if (kind === 50 || kind === 51) {
       const selection = state.active ? this.updateMosaic() : kind === 50 ? 0 : 255;
-      this.drawSurface(state.work[kind === 50 ? selection : 0], kind === 51 ? selection : 255);
+      this.drawSurface(
+        state.work[kind === 50 ? selection : 0],
+        kind === 51 ? selection : 255,
+        null,
+        1,
+      );
     } else if (kind === 52) {
       const padded = this.paddedBreakCapture,
         [projectionWidth, projectionHeight] = state.geometry?.projectionSize ?? [width, height],
@@ -734,7 +742,7 @@ export class NativeScreenEffectTask {
           this.breakUsesFullScreen,
         );
       r.drawSurface(capture, state.current, { drawType: 1 });
-    } else if (kind === 57) this.drawSurface(r.captures[0], 255, state.current);
+    } else if (kind === 57) this.drawSurface(r.captures[0], 255, state.current, 1);
     else if (kind === 58 && state.current) {
       r.clear(0, true);
       const background = screenQuad(width, height, width, height, state.params[8]);
@@ -749,9 +757,9 @@ export class NativeScreenEffectTask {
         drawType: 1,
       });
       r.clear(0, true);
-      this.drawSurface(r.captures[0], 255, state.current.old);
+      this.drawSurface(r.captures[0], 255, state.current.old, 1);
       r.clear(0, true);
-      this.drawSurface(r.captures[1], 255, state.current.next);
+      this.drawSurface(r.captures[1], 255, state.current.next, 1);
     }
     r.clear(0, true);
     await r.drawRange(state.maximum, 1000000);

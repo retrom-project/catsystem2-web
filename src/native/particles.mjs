@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // PTCL and PPI banks share the JS engine-side task and render contract.
-import { Particles, ParticleScriptResourceMissing } from '../particles.mjs';
+import {
+  Particles,
+  ParticlePluginResourceMissing,
+  ParticleScriptResourceMissing,
+} from '../particles.mjs';
 import { quietFloat32Bits } from '../ppi/numeric.mjs';
 import { nativeABI } from './abi/index.mjs';
 import { readNativeResource } from './resource-file.mjs';
@@ -101,6 +105,7 @@ export class NativeParticleTask {
     this.key = `task:${record.id}`;
     this.base = this.world.base(record);
     this.state = { active: false, alpha: 256, attachment: -1, blendMode: 0, cameraHandle: 0 };
+    this.degradedPlugin = false;
     this.persistTaskFields = nativeABI(this.world.profile).particle?.taskFieldsPersistWithoutBank;
     if (this.persistTaskFields)
       Object.assign(this.state, { registers: null, family: null, atlas: null });
@@ -118,8 +123,9 @@ export class NativeParticleTask {
     if (this.owner.scriptUsesTaskFrameRate && bank.family === 'script')
       bank.instance.fps = this.record.frameRate;
   }
-  async load(spec) {
+  async load(spec, { allowMissingPlugin = false } = {}) {
     const active = this.active;
+    this.degradedPlugin = false;
     this.state.blendMode = this.blendMode();
     if (this.persistTaskFields) {
       if (this.bank) this.state.atlas = this.atlasState();
@@ -145,6 +151,26 @@ export class NativeParticleTask {
         error instanceof ParticleScriptResourceMissing
       ) {
         this.state.active = active;
+        return null;
+      }
+      if (
+        error?.code === 'CATSYSTEM2_PPI_UNSUPPORTED' ||
+        (allowMissingPlugin && error instanceof ParticlePluginResourceMissing)
+      ) {
+        const diag = this.owner.host.recordPluginFallback(this.key, spec, error);
+        this.state.active = false;
+        this.degradedPlugin = true;
+        this.world.host.nativeDiagnostic?.(
+          diag.kind === 'missing-plugin'
+            ? 'particle-missing-plugin'
+            : 'particle-unsupported-plugin',
+          {
+            task: this.record.id,
+            program: spec.program,
+            ...(diag.plugin ? { plugin: diag.plugin } : {}),
+            message: diag.message,
+          },
+        );
         return null;
       }
       throw error;
@@ -238,33 +264,35 @@ export class NativeParticleTask {
           texture = string(132),
           program = string(4),
           authoredCategory = new TextDecoder().decode(bytes.subarray(4, 9)) === '@cat/';
-        await this.load({
-          family: view.getUint32(0, true) ? 'plugin' : 'script',
-          program,
-          nativeProgramName:
-            rawTransport && !authoredCategory && view.getUint32(0, true) === 0
-              ? program
-              : undefined,
-          texture,
-          nativeTextureName: texture ? bytes.slice(132, 260) : undefined,
-          count: view.getUint32(260, true),
-          priority: view.getFloat32(264, true),
-          registers: registers(bytes.subarray(268, 396)),
-          externalDraw: view.getUint32(396, true) !== 0,
-          ...(nativeABI(this.world.profile).particle?.externalScriptLoad &&
-          view.getUint32(396, true)
-            ? { extraName: string(400, 256) }
-            : {}),
-        });
+        await this.load(
+          {
+            family: view.getUint32(0, true) ? 'plugin' : 'script',
+            program,
+            nativeProgramName:
+              rawTransport && !authoredCategory && view.getUint32(0, true) === 0
+                ? program
+                : undefined,
+            texture,
+            nativeTextureName: texture ? bytes.slice(132, 260) : undefined,
+            count: view.getUint32(260, true),
+            priority: view.getFloat32(264, true),
+            registers: registers(bytes.subarray(268, 396)),
+            externalDraw: view.getUint32(396, true) !== 0,
+            ...(nativeABI(this.world.profile).particle?.externalScriptLoad &&
+            view.getUint32(396, true)
+              ? { extraName: string(400, 256) }
+              : {}),
+          },
+          { allowMissingPlugin: true },
+        );
         return unwritten;
       }
       case 0x13b:
         if (this.persistTaskFields && this.state.family === null)
           throw new Error('Native particle start requires its initialized family');
         this.state.active = !(
-          this.persistTaskFields &&
-          this.state.family === 'plugin' &&
-          !this.bank
+          (this.persistTaskFields && this.state.family === 'plugin' && !this.bank) ||
+          (this.degradedPlugin && !this.bank)
         );
         if (this.bank) host.start(this.key);
         return unwritten;
@@ -274,6 +302,7 @@ export class NativeParticleTask {
         return unwritten;
       case 0x13d:
         this.state.active = false;
+        this.degradedPlugin = false;
         this.state.blendMode = this.blendMode();
         if (this.persistTaskFields && this.bank) {
           this.state.registers = this.bank.instance.registers.slice();
@@ -318,7 +347,11 @@ export class NativeParticleTask {
     this.state.active = this.owner.host.busy(this.key);
   }
   snapshot() {
-    const state = { ...this.state, blendMode: this.blendMode() };
+    const state = {
+      ...this.state,
+      blendMode: this.blendMode(),
+      ...(this.degradedPlugin ? { degradedPlugin: true } : {}),
+    };
     return this.persistTaskFields
       ? {
           ...state,
@@ -342,13 +375,15 @@ export class NativeParticleTask {
           (!(state.registers instanceof Float32Array) || state.registers.length !== 32)))
     )
       throw new Error('Native particle task requires its unloaded resource state');
+    const { degradedPlugin, ...rest } = state;
+    this.degradedPlugin = Boolean(degradedPlugin);
     this.state = this.persistTaskFields
       ? {
-          ...state,
-          registers: state.registers?.slice() ?? null,
-          atlas: state.atlas && { ...state.atlas },
+          ...rest,
+          registers: rest.registers?.slice() ?? null,
+          atlas: rest.atlas && { ...rest.atlas },
         }
-      : { ...state };
+      : { ...rest };
   }
   close() {
     this.owner.host.end(this.key, { stop: false });

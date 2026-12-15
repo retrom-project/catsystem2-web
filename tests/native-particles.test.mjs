@@ -260,3 +260,93 @@ test('the complete NativeWorld saves live PPI tasks and restores their JS execut
     await second?.close();
   }
 });
+
+test('NativeParticleTask degrades unimplemented and missing KCS PPI loads to inactive empty banks with diagnostics', async () => {
+  const diagnostics = [];
+  const make = () => {
+    const profile = 'nekopara-vol3-engine-2.6.1.76',
+      game = memoryGame({
+        'main.kcs': script(),
+        'ptclpi/probe.ppi': nativeParticleFixture(),
+        'ptclpi/unimpl.ppi': nativeParticleFixture(),
+      }),
+      random = new ParticleRandom(),
+      configuration = new NativeConfiguration({ profile });
+    game.width = 8;
+    game.height = 8;
+    return new NativeWorld({
+      particleRegistry: new PPIRegistry({ implementations: { probe: authoredPPI }, verified: [] }),
+      game,
+      random,
+      configuration,
+      profile,
+      host: {
+        nativeDiagnostic(kind, detail) {
+          diagnostics.push({ kind, detail });
+        },
+      },
+      images: {
+        frame: async () => ({ width: 8, height: 8, rgba: new Uint8Array(256).fill(255) }),
+      },
+      storage: {
+        read: (name) => game.read(name),
+        write: async () => true,
+        remove: async () => true,
+        stat: async () => null,
+      },
+      motionLibrary: new MotionLibrary(game, { profile, random }),
+    });
+  };
+  const world = make();
+  let restored;
+  try {
+    await world.initialize('main.kcs');
+    world.graphics.createLogicalDevice();
+    const machine = world.main.machine,
+      call = (id, args) =>
+        world.runtime.native('main', id, args, machine, world.main, world.runtime.scheduler);
+    const taskUnimpl = await world.objects.create({ kind: 16, parent: world.root }),
+      taskMissing = await world.objects.create({ kind: 16, parent: world.root });
+
+    // Unimplemented plugin degrades instead of crashing sscript.
+    machine.writeString('unimpl', 32);
+    machine.writeString('', 64);
+    await call(0x2b5, [taskUnimpl, 32, 64, 2, floatBits(10000), 128]);
+    await call(0x110, [taskUnimpl]);
+    assert.equal(world.particles.get(taskUnimpl).bank, null);
+    assert.equal(world.particles.get(taskUnimpl).active, false);
+    assert.equal(await world.sendEngine(taskUnimpl, world.root, 0x13e, 0, 0), 0);
+
+    // Missing .ppi resource on KCS 0x13a also degrades cleanly.
+    machine.writeString('summon', 32);
+    await call(0x2b5, [taskMissing, 32, 64, 2, floatBits(10000), 128]);
+    await call(0x110, [taskMissing]);
+    assert.equal(world.particles.get(taskMissing).bank, null);
+    assert.equal(world.particles.get(taskMissing).active, false);
+
+    // Structured diagnostics are recorded on both host.unsupported/events and nativeDiagnostic.
+    assert.equal(world.particles.host.unsupported.size, 2);
+    assert.ok(
+      [...world.particles.host.unsupported].some((entry) =>
+        /^ppi:ptclpi\/unimpl\.ppi PPI=2\.2 sha256=/.test(entry),
+      ),
+    );
+    assert.ok(world.particles.host.unsupported.has('ppi-missing:summon'));
+    assert.deepEqual(
+      diagnostics.map((d) => d.kind),
+      ['particle-unsupported-plugin', 'particle-missing-plugin'],
+    );
+
+    // Checkpoint snapshot & restore preserve inactive degraded state.
+    const saved = structuredClone(world.snapshot());
+    restored = make();
+    restored.graphics.createLogicalDevice();
+    await restored.restore(saved);
+    assert.equal(restored.particles.get(taskUnimpl).bank, null);
+    await restored.sendEngine(taskUnimpl, restored.root, 0x13b, 0, 0);
+    assert.equal(restored.particles.get(taskUnimpl).active, false);
+  } finally {
+    await world.close();
+    await restored?.close();
+  }
+});

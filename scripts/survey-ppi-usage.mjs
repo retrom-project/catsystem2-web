@@ -323,10 +323,20 @@ export async function surveyPPIUsage(
       const sha256 = hash(loaded.bytes),
         key = ppiName(name),
         version = ppiVersion(loaded.bytes),
-        reviewed = verified.find(
+        directReviewed = verified.find(
           (row) => row.name === key && row.version === version && row.sha256 === sha256,
         ),
-        definition = implementations[key],
+        aliasReviewed =
+          !directReviewed && !implementations[key] && version != null
+            ? verified.find((row) => {
+                if (row.version !== version || row.sha256 !== sha256) return false;
+                const def = implementations[row.name];
+                return Boolean(row.variant ? def?.variants?.[row.variant] : def);
+              })
+            : undefined,
+        reviewed = directReviewed ?? aliasReviewed,
+        definition =
+          implementations[key] ?? (reviewed ? implementations[reviewed.name] : undefined),
         implementation = reviewed?.variant ? definition?.variants?.[reviewed.variant] : definition;
       result.plugins.push({
         name: key,
