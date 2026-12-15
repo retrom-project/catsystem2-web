@@ -163,8 +163,23 @@ test('CST particle commands share eight slots while the legacy stop-all clears o
     await particles.command('particle3', ['stop']);
     assert.deepEqual(slots(), []);
     assert.equal(particles.runtime.modules.size, 0);
-    await assert.rejects(() => load('8'), /bank/);
-    await assert.rejects(() => load('4294967296'), /bank/);
+    // Out-of-range banks (0..7) degrade non-fatally rather than throwing (#41).
+    await load('2');
+    for (const invalid of [
+      ['8', 'probe', 'quad', '1', '10000', '1'],
+      ['9', 'fade'],
+      ['9', 'stop'],
+      ['-1', 'fade'],
+      ['4294967296', 'probe', 'quad', '1', '10000', '1'],
+    ]) {
+      await particles.command('particle3', invalid);
+      assert.equal(particles.events.at(-1).type, 'invalid-bank');
+    }
+    assert.deepEqual(slots(), [2]);
+    assert.ok(particles.unsupported.has('cst-bank-range:particle3:9'));
+    assert.ok(particles.unsupported.has('cst-bank-range:particle3:8'));
+    assert.ok(particles.unsupported.has('cst-bank-range:particle3:-1'));
+    assert.ok(particles.unsupported.has('cst-bank-range:particle3:4294967296'));
   } finally {
     particles.close();
   }

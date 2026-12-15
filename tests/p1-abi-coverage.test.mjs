@@ -208,6 +208,31 @@ test('P1 Task 1: 2.6.1.70 (996 slots) dynamic ABI promotes all 15 sscript.kcs sl
     { min: 85, max: 86, offset: 2 },
   ]);
 
+  // 2.6.1.70 (soundFirst=179 -> raw 177) verified message ranges & channels.
+  assert.equal(abi.sound.firstMessage, 177);
+  assert.equal(abi.sound.lastMessage, 216);
+  assert.equal(abi.sound.delegateFrom, 217);
+  assert.deepEqual(abi.messages.movieInput, { query: 32, gate: 141 });
+  assert.equal(abi.messages.tilePlaneCommand, 44);
+  assert.deepEqual(abi.messages.channels.planeMesh.raw, [
+    { min: 83, max: 83, offset: -2, kinds: [2] },
+  ]);
+  assert.deepEqual(abi.messages.channels.planeMesh.canonical, [
+    { min: 81, max: 81, offset: 2, kinds: [2] },
+  ]);
+  assert.deepEqual(
+    abi.messages.channels.control.raw.find((r) => r.min === 64),
+    { min: 64, max: 65, offset: -2, kinds: [40, 41, 42] },
+  );
+  assert.deepEqual(
+    abi.messages.channels.sound.canonical.find((r) => r.min === 216),
+    { min: 216, max: 216, offset: 2 },
+  );
+  assert.deepEqual(
+    abi.messages.channels.sound.raw.find((r) => r.min === 218),
+    { min: 218, max: 218, offset: -2 },
+  );
+
   // Verify live NativeWorld handler wiring and execution.
   const files = new Map([['deleteme.dat', Uint8Array.of(1, 2, 3)]]);
   const soundXml =

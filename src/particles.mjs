@@ -533,11 +533,29 @@ export class Particles {
     if (!['particle', 'particle2', 'particle3'].includes(verb))
       throw new Error(`Unknown particle scene command ${verb}`);
     const words = [...args],
-      hasBank = /^\d+$/.test(words[0] || ''),
+      hasBank = /^-?\d+$/.test(words[0] || ''),
       bankNumber = hasBank ? Number(words.shift()) : null,
       sub = words.shift();
-    if (bankNumber !== null && bankNumber >= sceneBankCount)
-      throw new Error(`CST particle bank must be between 0 and ${sceneBankCount - 1}`);
+    if (bankNumber !== null && (bankNumber < 0 || bankNumber >= sceneBankCount)) {
+      const label = `cst-bank-range:${verb}:${bankNumber}`,
+        message = `CST particle bank ${bankNumber} is outside 0..${sceneBankCount - 1}`;
+      this.unsupported.add(label);
+      this.events.push({
+        type: 'invalid-bank',
+        verb,
+        bank: bankNumber,
+        sub: sub ?? '',
+        message,
+      });
+      this.onDebug?.({
+        type: 'particle-invalid-bank',
+        verb,
+        bank: bankNumber,
+        sub: sub ?? '',
+        message,
+      });
+      return;
+    }
     if (sub === 'stop') {
       if (bankNumber !== null) this.end(bankNumber);
       else {
