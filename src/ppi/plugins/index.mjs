@@ -34,7 +34,7 @@ import { em_notice, em_common, em_suprise, em_dis, em_exclamation } from './emot
 import { asease, em_oko, warukira, ohanaburst } from './emote-bursts.mjs';
 import { em_down, em_silent } from './emote-streaks.mjs';
 import { em_sigh, em_kyupin, kirakira } from './emote-trails.mjs';
-import { em_shy } from './emote-shy.mjs';
+import { em_shy, em_shy_no_offset } from './emote-shy.mjs';
 import { ring, wc_aoi } from './wc-rings.mjs';
 import { wc_dark } from './wc-fields.mjs';
 import { wc_thunder } from './wc-thunder.mjs';
@@ -150,7 +150,7 @@ const definitions = {
   em_sigh,
   em_kyupin,
   kirakira,
-  em_shy,
+  em_shy: { ...em_shy, variants: { 'em-shy-no-offset': em_shy_no_offset } },
   ring,
   wc_aoi,
   wc_dark,

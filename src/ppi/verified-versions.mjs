@@ -363,6 +363,11 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     sha256: 'afe0138dfde4b7c558b87e00e2518c34e55cb0866cb27ef0ba9623bdd73d1c05',
   },
   {
+    name: 'cmnptcl',
+    version: 131074,
+    sha256: '137c565ce19826c1d34b3d4e8e04f80fe17a89747b840e083a7c66fe852b5fbc',
+  },
+  {
     name: 'dash',
     version: 131073,
     sha256: '2c680ed461b97d615d162588a221a812734414b68c2773e597affef9d1b049ca',
@@ -446,6 +451,12 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     name: 'em_shy',
     version: 131074,
     sha256: '39bf02953903ad0b7e3e94e2af8eab6d41c4ef7869bfae98ac831551603cfbca',
+  },
+  {
+    name: 'em_shy',
+    version: 131074,
+    sha256: '7e09ed099d21312bb0c61e25e676a40f0221f2074aca6e31c4c4de814af795db',
+    variant: 'em-shy-no-offset',
   },
   {
     name: 'em_sigh',
