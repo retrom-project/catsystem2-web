@@ -70,7 +70,20 @@ import { tsubasa } from './tsubasa.mjs';
 import { fireball, fireball_21, fireball2, fireball2_21 } from './fireball.mjs';
 import { firebase, firebase2, fireptn } from './firebase.mjs';
 import { volt, volt2, volt3, volt4 } from './volt.mjs';
+import { windball, vortex, darkund, ground } from './wind-vortex.mjs';
+import { seed, seedrot, protect2 } from './seed.mjs';
+import { damage, light, pond } from './wiz-effects.mjs';
 const definitions = {
+  windball,
+  vortex,
+  darkund,
+  ground,
+  seed,
+  seedrot,
+  protect2,
+  damage,
+  light,
+  pond,
   volt,
   volt2,
   volt3,

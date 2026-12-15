@@ -87,8 +87,8 @@ function spawnVolt4Segment(instance, index, seg, total) {
   const dt = f(f((s.elapsed - s.prevElapsed) | 0) / f(total)),
     t0 = f(f(s.prevElapsed) + f(f(seg) * dt)),
     t1 = f(f(s.prevElapsed) + f(f((seg + 1) | 0) * dt)),
-    v0 = sampleSpline(s.path, t0),
-    v1 = sampleSpline(s.path, t1);
+    v0 = [...sampleSpline(s.path, t0)],
+    v1 = [...sampleSpline(s.path, t1)];
   setQuadVertices(p, v0, v1, s.mid);
 }
 

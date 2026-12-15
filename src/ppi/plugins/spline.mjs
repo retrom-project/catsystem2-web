@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { f } from './common.mjs';
+import { f, integer } from './common.mjs';
 export function normalize(out, x, y, z, guard = false) {
   const length = f(Math.sqrt(f(f(f(x * x) + f(y * y)) + f(z * z))));
   for (let k = 0; k < 3; k++) out[k] = guard && !length ? 0 : f([x, y, z][k] / length);
@@ -101,7 +101,7 @@ export function makeArcSpline(host, start, end, angleDeg, radius, duration) {
     cy = f(cy / clen);
     cz = f(cz / clen);
   }
-  const rad = host.Deg2Rad(angleDeg),
+  const rad = f(integer(f(host.Deg2Rad(angleDeg) * 1000)) / 1000),
     c = f(Math.cos(rad)),
     sn = f(Math.sin(rad)),
     rx = f(f(f(f(-sn * cy) + f(c * cx)) + f(0 * cz)) + 0),

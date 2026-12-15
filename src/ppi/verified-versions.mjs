@@ -4,6 +4,56 @@
 // against the raw image and existing NativePluginModule getter by the tests.
 export const VERIFIED_PPI_VERSIONS = Object.freeze([
   {
+    name: 'windball',
+    version: 0x20002,
+    sha256: '1551ff4d125a1d204a3e1a02eeefb6a950a8e42f99b5356dc4e6bdfdc868c225',
+  },
+  {
+    name: 'vortex',
+    version: 0x20002,
+    sha256: '518c4dfc3eb9d0b672b1eaa8957691f52973e87b937cbe61c4f2034932929a41',
+  },
+  {
+    name: 'darkund',
+    version: 0x20001,
+    sha256: '75b5eba8dfb90f4fb92f103776577de2a782d37c53a70a0196935ff93ecce851',
+  },
+  {
+    name: 'ground',
+    version: 0x20002,
+    sha256: '25be67c1b0639fa3f0c8ece326fc9abc6f070b4e8fa34d0f92c284c64b7702b1',
+  },
+  {
+    name: 'seed',
+    version: 0x20002,
+    sha256: 'bae261fba6166363aff578c76a2b8350423991d81535043711796bd8aed2a049',
+  },
+  {
+    name: 'seedrot',
+    version: 0x20002,
+    sha256: 'daacc29cb39f7c4844dad30362544dd952f595b19a57395cd696ef1bf163cc75',
+  },
+  {
+    name: 'protect2',
+    version: 0x20001,
+    sha256: 'de7f4171590d5171d2f24407bfa26c814a82af4e25eed4e88b638ba6dfc588d2',
+  },
+  {
+    name: 'damage',
+    version: 0x20002,
+    sha256: 'f9e3cab30f82306ba2ddc71c246fa8c49544e41cce5191cd5929e045f0d4361d',
+  },
+  {
+    name: 'light',
+    version: 0x20002,
+    sha256: 'f3ca38b7872106b135df16b9178b1663979eb68e6fb96a9d2d9ce75a37ca9470',
+  },
+  {
+    name: 'pond',
+    version: 0x20001,
+    sha256: '2b9334726ef25abb1a02533551546717e73f64af9d70bf55615b935ba7068b6b',
+  },
+  {
     name: 'volt',
     version: 0x20002,
     sha256: '1b3185f2ef94e37ce071712db1309ed943759e834b56931b1dde65886a80e5bf',
