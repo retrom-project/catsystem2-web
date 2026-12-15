@@ -4,6 +4,68 @@
 // against the raw image and existing NativePluginModule getter by the tests.
 export const VERIFIED_PPI_VERSIONS = Object.freeze([
   {
+    name: 'fireball',
+    version: 0x20002,
+    sha256: 'bec4de69845f47e471adf3e7dbc9aca983cd52db72e83271a9404c22dded7a66',
+  },
+  {
+    name: 'fireball',
+    version: 0x20001,
+    sha256: '2c8cf37be30d28021a747b2a8159ce3d4d1143940802bbf2fc9992ca04b33493',
+    variant: 'fireball-2.1',
+  },
+  {
+    name: 'fireball2',
+    version: 0x20002,
+    sha256: '7c382a711c5ca5066a42a9f654afdbe186a584f53ca0f169c3e69cf981b4fbd3',
+  },
+  {
+    name: 'fireball2',
+    version: 0x20001,
+    sha256: '98fb8dfb2fd4b5fb802f8f9c19159f5e9111d8048624895504f8ed7ff6890ec1',
+    variant: 'fireball2-2.1',
+  },
+  {
+    name: 'firebase',
+    version: 0x20002,
+    sha256: 'c7ba77f27d1539e20325808949f61a27e26110bb20b7a80aab6a319b13909a36',
+  },
+  {
+    name: 'firebase2',
+    version: 0x20001,
+    sha256: '5b59b5aeb0b27dabaead59ff7230b931d75f252e9ed298e18d82f996290ddc52',
+  },
+  {
+    name: 'fireptn',
+    version: 0x20001,
+    sha256: 'f783b6b4e276c8cb149270316e87ca6b08c80150cd8b5045b77f789fbb189770',
+  },
+  {
+    name: 'donyori',
+    version: 0x20001,
+    sha256: '5f0777bdc2bd78d64779d7360937aba088359f4ceb3e4b05cb2372b63a635258',
+  },
+  {
+    name: 'lightball',
+    version: 0x20001,
+    sha256: 'dc26dbd6a6e5c4b9db9ae132c81319095da86f91ba903768fff0b43dc9324f56',
+  },
+  {
+    name: 'twinkle',
+    version: 0x20001,
+    sha256: '1a472d45d4b79bdc253202af8b7037e2ea8bbc75bc888ee134537cc0756fd3c3',
+  },
+  {
+    name: 'torch',
+    version: 0x20001,
+    sha256: 'd1ec0bbd80346fe945b181ef8275812f44b17af1c38f212c13f6ea6a1297fbed',
+  },
+  {
+    name: 'tsubasa',
+    version: 0x20001,
+    sha256: 'bc26c7eae9cc982a2eede91583346bee6fcf798d6c6971e57aa4027261b337e0',
+  },
+  {
     name: 'square',
     version: 0x20001,
     sha256: '4e1fa451e5eb7b8cd96900e6ebc18f470bea08fcb3721d07e121c68f71143372',

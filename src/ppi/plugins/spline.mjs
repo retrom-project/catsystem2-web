@@ -59,6 +59,59 @@ export function prepareSpline(s, duration, magnitude) {
     for (let k = 0; k < 3; k++) t[n * 3 + k] = f(out[k] * magnitude);
   }
 }
+export function prepareSplineAuto(s, duration) {
+  if (!duration || s.count < 2) return;
+  let sum = 0;
+  for (let n = 1; n < s.count; n++) {
+    const dx = f(s.positions[n * 3] - s.positions[(n - 1) * 3]),
+      dy = f(s.positions[n * 3 + 1] - s.positions[(n - 1) * 3 + 1]),
+      dz = f(s.positions[n * 3 + 2] - s.positions[(n - 1) * 3 + 2]);
+    sum = f(f(Math.sqrt(f(f(f(dy * dy) + f(dx * dx)) + f(dz * dz)))) + sum);
+  }
+  prepareSpline(s, duration, f(sum / f(s.count - 1)));
+}
+export function makeArcSpline(host, start, end, angleDeg, radius, duration) {
+  const s = spline();
+  addPoint(s, start);
+  const mid = [
+      f(f(start[0] + end[0]) * 0.5),
+      f(f(end[1] + start[1]) * 0.5),
+      f(f(start[2] + end[2]) * 0.5),
+    ],
+    dx = f(start[0] - end[0]),
+    dy = f(start[1] - end[1]),
+    dz = f(start[2] - end[2]),
+    dx2 = f(dx * dx),
+    dy2 = f(dy * dy),
+    dz2 = f(dz * dz),
+    len1 = f(Math.sqrt(f(f(dy2 + dx2) + dz2))),
+    nx = len1 > 0 ? f(dx / len1) : dx,
+    ny = len1 > 0 ? f(dy / len1) : dy,
+    nz = len1 > 0 ? f(dz / len1) : dz,
+    len2 = f(Math.sqrt(f(f(dz2 + dy2) + dx2))),
+    sx = len2 > 0 ? f(dz / len2) : dz,
+    sy = len2 > 0 ? f(dy / len2) : dy,
+    sz = len2 > 0 ? f(dx / len2) : dx;
+  let cx = f(f(sy * nz) - f(sz * ny)),
+    cy = f(f(sz * nx) - f(nz * sx)),
+    cz = f(f(sx * ny) - f(sy * nx));
+  const clen = f(Math.sqrt(f(f(f(cy * cy) + f(cx * cx)) + f(cz * cz))));
+  if (clen > 0) {
+    cx = f(cx / clen);
+    cy = f(cy / clen);
+    cz = f(cz / clen);
+  }
+  const rad = host.Deg2Rad(angleDeg),
+    c = f(Math.cos(rad)),
+    sn = f(Math.sin(rad)),
+    rx = f(f(f(f(-sn * cy) + f(c * cx)) + f(0 * cz)) + 0),
+    ry = f(f(f(f(c * cy) + f(sn * cx)) + f(0 * cz)) + 0),
+    rz = f(f(f(f(0 * cy) + f(0 * cx)) + f(1 * cz)) + 0);
+  addPoint(s, [f(mid[0] + f(rx * radius)), f(mid[1] + f(ry * radius)), f(mid[2] + f(rz * radius))]);
+  addPoint(s, end);
+  prepareSplineAuto(s, duration);
+  return s;
+}
 export function sampleSpline(s, time, out = s.output) {
   const p = s.positions,
     t = s.tangents;

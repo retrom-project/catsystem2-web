@@ -62,7 +62,24 @@ import { createsquare } from './createsquare.mjs';
 import { a_spark } from './a-spark.mjs';
 import { spark2 } from './spark2.mjs';
 import { square } from './square.mjs';
+import { donyori } from './donyori.mjs';
+import { lightball } from './lightball.mjs';
+import { twinkle } from './twinkle.mjs';
+import { torch } from './torch.mjs';
+import { tsubasa } from './tsubasa.mjs';
+import { fireball, fireball_21, fireball2, fireball2_21 } from './fireball.mjs';
+import { firebase, firebase2, fireptn } from './firebase.mjs';
 const definitions = {
+  fireball: { ...fireball, variants: { 'fireball-2.1': fireball_21 } },
+  fireball2: { ...fireball2, variants: { 'fireball2-2.1': fireball2_21 } },
+  firebase,
+  firebase2,
+  fireptn,
+  donyori,
+  lightball,
+  twinkle,
+  torch,
+  tsubasa,
   square,
   spark2,
   a_spark,
