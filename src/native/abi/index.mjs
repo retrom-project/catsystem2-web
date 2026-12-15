@@ -621,6 +621,7 @@ function deriveModernABI(
     reservedMainSlots = null,
     drawEnablePendingPolicy = null,
     drawPendingCopiesWholeBitmap = null,
+    imageCoordModeUsesLocalPosition = null,
   },
 ) {
   const configuration = {
@@ -785,7 +786,17 @@ function deriveModernABI(
       ...(cameraMessages ? { cameraMessages } : {}),
     },
     ...(mainCount >= 1083 ? { displayLog: { blockRecordWords: 8 } } : {}),
-    ...(utf8MessageBox ? { fes: { ...base.fes, utf8MessageBox: true } } : {}),
+    ...(utf8MessageBox || imageCoordModeUsesLocalPosition !== null
+      ? {
+          fes: {
+            ...base.fes,
+            ...(utf8MessageBox ? { utf8MessageBox: true } : {}),
+            ...(imageCoordModeUsesLocalPosition !== null
+              ? { imageCoordModeUsesLocalPosition }
+              : {}),
+          },
+        }
+      : {}),
     layouts,
     messages,
     tables: {
@@ -997,6 +1008,7 @@ const engine73 = deriveModernABI(engine74, {
   requiredRenderer: true,
   emoteFes: true,
   embeddedJavaScript: false,
+  imageCoordModeUsesLocalPosition: false,
   emoteMainSlots: modernEmoteMainSlots,
   reservedMainSlots: [974, 975, 976],
 });
@@ -2730,6 +2742,9 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       ...(!engineVersionAtLeast(engineVersion, '2.6.1.71')
         ? { drawEnablePendingPolicy: 'rising-edge', drawPendingCopiesWholeBitmap: true }
         : {}),
+      ...(!engineVersionAtLeast(engineVersion, '2.6.1.74')
+        ? { imageCoordModeUsesLocalPosition: false }
+        : {}),
       ...(hasNativeEmote
         ? {
             emoteDriver: 'native',
@@ -3283,6 +3298,11 @@ function validateBehavior(abi) {
     typeof abi.fes.frameDecodeResources !== 'boolean'
   )
     throw new Error(`Invalid ABI FES frame decode policy ${abi.id}`);
+  if (
+    Object.hasOwn(abi.fes ?? {}, 'imageCoordModeUsesLocalPosition') &&
+    typeof abi.fes.imageCoordModeUsesLocalPosition !== 'boolean'
+  )
+    throw new Error(`Invalid ABI FES image coordinate-mode positioning policy ${abi.id}`);
   if (Object.hasOwn(abi.fes ?? {}, 'utf8MessageBox') && typeof abi.fes.utf8MessageBox !== 'boolean')
     throw new Error(`Invalid ABI FES UTF-8 message box policy ${abi.id}`);
   if (

@@ -535,6 +535,7 @@ export interface NativeABIFES {
   readonly discardLiteralAssignmentWrites?: boolean;
   readonly definitionMissIsDiagnostic?: boolean;
   readonly frameDecodeResources?: boolean;
+  readonly imageCoordModeUsesLocalPosition?: boolean;
   readonly configurationOperandOrder?: 'value-extras-key';
   readonly definitionTypes?: readonly string[];
   readonly [key: string]: unknown;
