@@ -61,6 +61,36 @@ function reset(instance, index) {
   v.mark = 0;
   v.mode = 0;
 }
+function execEmShy(instance, applyAnchorOffset) {
+  const s = instance.state,
+    h = instance.host,
+    step = delta(instance),
+    offset = applyAnchorOffset ? anchorOffset(instance) : null;
+  if (h.rand() % s.rate === 0) s.active += s.increment;
+  s.active = Math.min(s.active, instance.count);
+  for (let n = 0; n < s.active; n++) {
+    const p = instance.particle(n),
+      v = s.particles[n],
+      e = (v.tick - v.mark) | 0;
+    if (v.mode < 3) {
+      if (v.mode === 0) opacity(p, h.LinearInt(0, v.alpha, 0, f(s.durations[0]), f(v.tick)));
+      else if (v.mode === 1) opacity(p, v.alpha);
+      else opacity(p, h.LinearInt(v.alpha, 0, 0, f(s.durations[2]), f(e)));
+      const point = sampleSpline(v.path, f(v.tick));
+      p.pos.set(point);
+      p.pos.y = f(p.pos.y - f(f(v.tick) * f(0.1)));
+      if ((v.mode === 0 ? v.tick : e) >= s.durations[v.mode] + (v.mode === 2 ? 1 : 0)) {
+        v.mode++;
+        v.mark = v.tick;
+      }
+    }
+    if (offset) {
+      p.pos.x = f(p.pos.x + offset[0]);
+      p.pos.y = f(p.pos.y + offset[1]);
+    }
+    v.tick = (v.tick + step) | 0;
+  }
+}
 export const em_shy = {
   name: 'em-shy-js',
   apiVersion: 0x20002,
@@ -93,31 +123,13 @@ export const em_shy = {
     for (let n = 0; n < instance.count; n++) reset(instance, n);
   },
   exec(instance) {
-    const s = instance.state,
-      h = instance.host,
-      step = delta(instance),
-      offset = anchorOffset(instance);
-    if (h.rand() % s.rate === 0) s.active += s.increment;
-    s.active = Math.min(s.active, instance.count);
-    for (let n = 0; n < s.active; n++) {
-      const p = instance.particle(n),
-        v = s.particles[n],
-        e = (v.tick - v.mark) | 0;
-      if (v.mode < 3) {
-        if (v.mode === 0) opacity(p, h.LinearInt(0, v.alpha, 0, f(s.durations[0]), f(v.tick)));
-        else if (v.mode === 1) opacity(p, v.alpha);
-        else opacity(p, h.LinearInt(v.alpha, 0, 0, f(s.durations[2]), f(e)));
-        const point = sampleSpline(v.path, f(v.tick));
-        p.pos.set(point);
-        p.pos.y = f(p.pos.y - f(f(v.tick) * f(0.1)));
-        if ((v.mode === 0 ? v.tick : e) >= s.durations[v.mode] + (v.mode === 2 ? 1 : 0)) {
-          v.mode++;
-          v.mark = v.tick;
-        }
-      }
-      p.pos.x = f(p.pos.x + offset[0]);
-      p.pos.y = f(p.pos.y + offset[1]);
-      v.tick = (v.tick + step) | 0;
-    }
+    execEmShy(instance, true);
+  },
+};
+export const em_shy_no_offset = {
+  ...em_shy,
+  name: 'em-shy-no-offset-js',
+  exec(instance) {
+    execEmShy(instance, false);
   },
 };

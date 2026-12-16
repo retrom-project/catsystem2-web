@@ -22,6 +22,7 @@ import { floatBits } from '../kcs.mjs';
 import { truncateFloat32 } from '../ppi/numeric.mjs';
 import { nativeDataString } from './data-text.mjs';
 import { refreshFESImageFilename } from './fes-image-filename.mjs';
+import { nativeABI } from './abi/index.mjs';
 
 const f = Math.fround,
   filenameDecoder = new TextDecoder('shift_jis'),
@@ -619,10 +620,12 @@ export class FESImages {
       if (loaded.handle && loaded.normal)
         await this.normalize(instance, object, images.get(loaded.handle), false);
       if (loaded.handle) await this.replace(object, loaded.handle);
+      else if (name && loaded.normal) await this.replace(object, 0);
       return true;
     }
     let handle = 0,
-      anchor = false;
+      anchor = false,
+      cleared = false;
     for (const token of name.split(' ').filter(Boolean)) {
       const { stem, extension } = nativeImagePathParts(token),
         match = /^(.*):([+-]?\d+)$/.exec(stem),
@@ -637,6 +640,13 @@ export class FESImages {
           if (handle) await images.release(handle);
           handle = loaded.handle;
           anchor = loaded.normal;
+          cleared = false;
+        } else if (loaded.normal) {
+          if (handle) {
+            await images.release(handle);
+            handle = 0;
+          }
+          cleared = true;
         }
       } else if (loaded.handle) {
         try {
@@ -656,7 +666,7 @@ export class FESImages {
         }
       }
     }
-    if (!name) {
+    if (!name || (!handle && cleared)) {
       await this.replace(object, 0);
       return true;
     }
@@ -716,7 +726,12 @@ export class FESImages {
     if (object.nativeType === 1) {
       x = f(f(plane.x) + position[0]);
       y = f(f(plane.y) + position[1]);
-    } else if (object.nativeType !== 22 && object.coordinateMode && r.bitmap) {
+    } else if (
+      object.nativeType !== 22 &&
+      object.coordinateMode &&
+      r.bitmap &&
+      nativeABI(this.world.profile).fes.imageCoordModeUsesLocalPosition
+    ) {
       x = f(f(plane.x) + f(object.x));
       y = f(f(plane.y) + f(object.y));
     } else {

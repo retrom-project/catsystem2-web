@@ -654,7 +654,7 @@ export class NativeDrawTask {
       }
     if (!nativeRenderer && enabled && this.state.pending && !areas.length)
       await this.graphics.output(bitmap, offset);
-    this.state.pending = 0;
+    if (forceOutput || (enabled && (this.state.pending || areas.length))) this.state.pending = 0;
     renderer.dirty = false;
     renderer.externalPaint = false;
     if (!region) renderer.dirtyRects = [];
@@ -674,7 +674,7 @@ export class NativeDrawTask {
       !this.state.renderer ||
       (nativeABI(this.world.profile).graphics.drawNativeRasterGate
         ? !this.state.nativeRasterGate
-        : !this.state.enabled)
+        : !this.state.dirty)
     )
       return;
     await this.retained()?.update(this, frame);

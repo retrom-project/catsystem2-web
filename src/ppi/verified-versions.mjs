@@ -4,6 +4,138 @@
 // against the raw image and existing NativePluginModule getter by the tests.
 export const VERIFIED_PPI_VERSIONS = Object.freeze([
   {
+    name: 'windball',
+    version: 0x20002,
+    sha256: '1551ff4d125a1d204a3e1a02eeefb6a950a8e42f99b5356dc4e6bdfdc868c225',
+  },
+  {
+    name: 'vortex',
+    version: 0x20002,
+    sha256: '518c4dfc3eb9d0b672b1eaa8957691f52973e87b937cbe61c4f2034932929a41',
+  },
+  {
+    name: 'darkund',
+    version: 0x20001,
+    sha256: '75b5eba8dfb90f4fb92f103776577de2a782d37c53a70a0196935ff93ecce851',
+  },
+  {
+    name: 'ground',
+    version: 0x20002,
+    sha256: '25be67c1b0639fa3f0c8ece326fc9abc6f070b4e8fa34d0f92c284c64b7702b1',
+  },
+  {
+    name: 'seed',
+    version: 0x20002,
+    sha256: 'bae261fba6166363aff578c76a2b8350423991d81535043711796bd8aed2a049',
+  },
+  {
+    name: 'seedrot',
+    version: 0x20002,
+    sha256: 'daacc29cb39f7c4844dad30362544dd952f595b19a57395cd696ef1bf163cc75',
+  },
+  {
+    name: 'protect2',
+    version: 0x20001,
+    sha256: 'de7f4171590d5171d2f24407bfa26c814a82af4e25eed4e88b638ba6dfc588d2',
+  },
+  {
+    name: 'damage',
+    version: 0x20002,
+    sha256: 'f9e3cab30f82306ba2ddc71c246fa8c49544e41cce5191cd5929e045f0d4361d',
+  },
+  {
+    name: 'light',
+    version: 0x20002,
+    sha256: 'f3ca38b7872106b135df16b9178b1663979eb68e6fb96a9d2d9ce75a37ca9470',
+  },
+  {
+    name: 'pond',
+    version: 0x20001,
+    sha256: '2b9334726ef25abb1a02533551546717e73f64af9d70bf55615b935ba7068b6b',
+  },
+  {
+    name: 'volt',
+    version: 0x20002,
+    sha256: '1b3185f2ef94e37ce071712db1309ed943759e834b56931b1dde65886a80e5bf',
+  },
+  {
+    name: 'volt2',
+    version: 0x20002,
+    sha256: '1f9538bebe4ca154a6da1f56402147cf3ea3163d8b27f9be1c0ef3bdf95ce60f',
+  },
+  {
+    name: 'volt3',
+    version: 0x20002,
+    sha256: '56ed7435d6191d979a0b388117fdb3bf8b9822b990b7ba5ab71e893f8e1ab4ec',
+  },
+  {
+    name: 'volt4',
+    version: 0x20002,
+    sha256: '14b14f685d9af57656d7de71c6b70603eead9ad87186dd7bbc8fb63e0449a644',
+  },
+  {
+    name: 'fireball',
+    version: 0x20002,
+    sha256: 'bec4de69845f47e471adf3e7dbc9aca983cd52db72e83271a9404c22dded7a66',
+  },
+  {
+    name: 'fireball',
+    version: 0x20001,
+    sha256: '2c8cf37be30d28021a747b2a8159ce3d4d1143940802bbf2fc9992ca04b33493',
+    variant: 'fireball-2.1',
+  },
+  {
+    name: 'fireball2',
+    version: 0x20002,
+    sha256: '7c382a711c5ca5066a42a9f654afdbe186a584f53ca0f169c3e69cf981b4fbd3',
+  },
+  {
+    name: 'fireball2',
+    version: 0x20001,
+    sha256: '98fb8dfb2fd4b5fb802f8f9c19159f5e9111d8048624895504f8ed7ff6890ec1',
+    variant: 'fireball2-2.1',
+  },
+  {
+    name: 'firebase',
+    version: 0x20002,
+    sha256: 'c7ba77f27d1539e20325808949f61a27e26110bb20b7a80aab6a319b13909a36',
+  },
+  {
+    name: 'firebase2',
+    version: 0x20001,
+    sha256: '5b59b5aeb0b27dabaead59ff7230b931d75f252e9ed298e18d82f996290ddc52',
+  },
+  {
+    name: 'fireptn',
+    version: 0x20001,
+    sha256: 'f783b6b4e276c8cb149270316e87ca6b08c80150cd8b5045b77f789fbb189770',
+  },
+  {
+    name: 'donyori',
+    version: 0x20001,
+    sha256: '5f0777bdc2bd78d64779d7360937aba088359f4ceb3e4b05cb2372b63a635258',
+  },
+  {
+    name: 'lightball',
+    version: 0x20001,
+    sha256: 'dc26dbd6a6e5c4b9db9ae132c81319095da86f91ba903768fff0b43dc9324f56',
+  },
+  {
+    name: 'twinkle',
+    version: 0x20001,
+    sha256: '1a472d45d4b79bdc253202af8b7037e2ea8bbc75bc888ee134537cc0756fd3c3',
+  },
+  {
+    name: 'torch',
+    version: 0x20001,
+    sha256: 'd1ec0bbd80346fe945b181ef8275812f44b17af1c38f212c13f6ea6a1297fbed',
+  },
+  {
+    name: 'tsubasa',
+    version: 0x20001,
+    sha256: 'bc26c7eae9cc982a2eede91583346bee6fcf798d6c6971e57aa4027261b337e0',
+  },
+  {
     name: 'square',
     version: 0x20001,
     sha256: '4e1fa451e5eb7b8cd96900e6ebc18f470bea08fcb3721d07e121c68f71143372',
@@ -231,6 +363,11 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     sha256: 'afe0138dfde4b7c558b87e00e2518c34e55cb0866cb27ef0ba9623bdd73d1c05',
   },
   {
+    name: 'cmnptcl',
+    version: 131074,
+    sha256: '137c565ce19826c1d34b3d4e8e04f80fe17a89747b840e083a7c66fe852b5fbc',
+  },
+  {
     name: 'dash',
     version: 131073,
     sha256: '2c680ed461b97d615d162588a221a812734414b68c2773e597affef9d1b049ca',
@@ -314,6 +451,12 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     name: 'em_shy',
     version: 131074,
     sha256: '39bf02953903ad0b7e3e94e2af8eab6d41c4ef7869bfae98ac831551603cfbca',
+  },
+  {
+    name: 'em_shy',
+    version: 131074,
+    sha256: '7e09ed099d21312bb0c61e25e676a40f0221f2074aca6e31c4c4de814af795db',
+    variant: 'em-shy-no-offset',
   },
   {
     name: 'em_sigh',

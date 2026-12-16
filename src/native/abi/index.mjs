@@ -619,6 +619,9 @@ function deriveModernABI(
     effekseerTask = null,
     emoteMainSlots = null,
     reservedMainSlots = null,
+    drawEnablePendingPolicy = null,
+    drawPendingCopiesWholeBitmap = null,
+    imageCoordModeUsesLocalPosition = null,
   },
 ) {
   const configuration = {
@@ -778,10 +781,22 @@ function deriveModernABI(
     graphics: {
       ...base.graphics,
       compositeWideBase,
+      ...(drawEnablePendingPolicy !== null ? { drawEnablePendingPolicy } : {}),
+      ...(drawPendingCopiesWholeBitmap !== null ? { drawPendingCopiesWholeBitmap } : {}),
       ...(cameraMessages ? { cameraMessages } : {}),
     },
     ...(mainCount >= 1083 ? { displayLog: { blockRecordWords: 8 } } : {}),
-    ...(utf8MessageBox ? { fes: { ...base.fes, utf8MessageBox: true } } : {}),
+    ...(utf8MessageBox || imageCoordModeUsesLocalPosition !== null
+      ? {
+          fes: {
+            ...base.fes,
+            ...(utf8MessageBox ? { utf8MessageBox: true } : {}),
+            ...(imageCoordModeUsesLocalPosition !== null
+              ? { imageCoordModeUsesLocalPosition }
+              : {}),
+          },
+        }
+      : {}),
     layouts,
     messages,
     tables: {
@@ -993,6 +1008,7 @@ const engine73 = deriveModernABI(engine74, {
   requiredRenderer: true,
   emoteFes: true,
   embeddedJavaScript: false,
+  imageCoordModeUsesLocalPosition: false,
   emoteMainSlots: modernEmoteMainSlots,
   reservedMainSlots: [974, 975, 976],
 });
@@ -1193,7 +1209,7 @@ function deriveEngine63FamilyABI({
             { min: 368, max: 376, offset: controlOffset, kinds: [41] },
             { min: 359, max: 367, offset: controlOffset, kinds: [42] },
             ...[6, 9, 10].map((id) => ({ min: id, max: id, offset: 0, kinds: [40, 41, 42] })),
-            { min: 64, max: 65, offset: -3, kinds: [40, 41, 42] },
+            { min: 64, max: 65, offset: soundFirstMessage === 177 ? -2 : -3, kinds: [40, 41, 42] },
           ],
           canonical: [
             {
@@ -1215,7 +1231,12 @@ function deriveEngine63FamilyABI({
               kinds: [42],
             },
             ...[6, 9, 10].map((id) => ({ min: id, max: id, offset: 0, kinds: [40, 41, 42] })),
-            { min: 61, max: 62, offset: 3, kinds: [40, 41, 42] },
+            {
+              min: soundFirstMessage === 177 ? 62 : 61,
+              max: soundFirstMessage === 177 ? 63 : 62,
+              offset: soundFirstMessage === 177 ? 2 : 3,
+              kinds: [40, 41, 42],
+            },
           ],
         },
         screen: {
@@ -1374,6 +1395,7 @@ function deriveEngine67FamilyABI({
   if (emoteDriver !== null) delete unreviewed['plugins.emoteDriver'];
   if (requiredRenderer !== null) delete unreviewed['plugins.requiredRenderer'];
   if (emoteFes !== null) delete unreviewed['capabilities.emoteFes'];
+  if (soundFirstMessage === 177) delete unreviewed['messages.tilePlaneCommand'];
   let mainTable = resizeMainTable(engine67.tables.main, mainCount);
   if (Array.isArray(emoteMainSlots) && emoteMainSlots.length) {
     mainTable = promoteMainSlots(
@@ -1473,8 +1495,8 @@ function deriveEngine67FamilyABI({
       ...(soundFilenameIdentities ? { sameIdAllowsUnconfiguredSoundTree: true } : {}),
       ...(m2LevelArrayMessage !== null ? { m2LevelArrayMessage } : {}),
       firstMessage: soundFirstMessage,
-      lastMessage: soundFirstMessage + 38,
-      delegateFrom: soundFirstMessage + 39,
+      lastMessage: soundFirstMessage === 177 ? 216 : soundFirstMessage + 38,
+      delegateFrom: soundFirstMessage === 177 ? 217 : soundFirstMessage + 39,
       missingIdPathFields: Array.isArray(missingIdPathFields)
         ? [...missingIdPathFields]
         : engine67.sound.missingIdPathFields,
@@ -1546,10 +1568,25 @@ function deriveEngine67FamilyABI({
     },
     messages: {
       ...engine67.messages,
+      ...(soundFirstMessage === 177
+        ? {
+            movieInput: { query: 32, gate: 141 },
+            tilePlaneCommand: 44,
+          }
+        : {}),
       root: { ...engine67.messages.root, soundReset: soundFirstMessage + 15 },
       scriptNotifications,
       channels: {
         ...baseChannels,
+        ...(soundFirstMessage === 177
+          ? {
+              planeMesh: {
+                unmapped: 'reject',
+                raw: [{ min: 83, max: 83, offset: -2, kinds: [2] }],
+                canonical: [{ min: 81, max: 81, offset: 2, kinds: [2] }],
+              },
+            }
+          : {}),
         taskQueries: {
           unmapped: 'reject',
           raw: [{ min: 175 - soundShift, max: 175 - soundShift, offset: soundShift, kinds: [12] }],
@@ -1578,7 +1615,7 @@ function deriveEngine67FamilyABI({
             { min: 368, max: 376, offset: controlOffset, kinds: [41] },
             { min: 359, max: 367, offset: controlOffset, kinds: [42] },
             ...[6, 9, 10].map((id) => ({ min: id, max: id, offset: 0, kinds: [40, 41, 42] })),
-            { min: 64, max: 65, offset: -3, kinds: [40, 41, 42] },
+            { min: 64, max: 65, offset: soundFirstMessage === 177 ? -2 : -3, kinds: [40, 41, 42] },
           ],
           canonical: [
             {
@@ -1600,7 +1637,12 @@ function deriveEngine67FamilyABI({
               kinds: [42],
             },
             ...[6, 9, 10].map((id) => ({ min: id, max: id, offset: 0, kinds: [40, 41, 42] })),
-            { min: 61, max: 62, offset: 3, kinds: [40, 41, 42] },
+            {
+              min: soundFirstMessage === 177 ? 62 : 61,
+              max: soundFirstMessage === 177 ? 63 : 62,
+              offset: soundFirstMessage === 177 ? 2 : 3,
+              kinds: [40, 41, 42],
+            },
           ],
         },
         screen: {
@@ -1659,12 +1701,18 @@ function deriveEngine67FamilyABI({
         },
         sound: {
           unmapped: 'reject',
-          canonical: baseChannels.sound.canonical.map((rule) =>
-            rule.offset === 5 ? shiftRule(rule, { shiftBounds: true, delta: soundDelta }) : rule,
-          ),
-          raw: baseChannels.sound.raw.map((rule) =>
-            rule.offset === -5 ? { ...rule, offset: -soundShift } : rule,
-          ),
+          canonical: [
+            ...baseChannels.sound.canonical.map((rule) =>
+              rule.offset === 5 ? shiftRule(rule, { shiftBounds: true, delta: soundDelta }) : rule,
+            ),
+            ...(soundFirstMessage === 177 ? [{ min: 216, max: 216, offset: 2 }] : []),
+          ],
+          raw: [
+            ...baseChannels.sound.raw.map((rule) =>
+              rule.offset === -5 ? { ...rule, offset: -soundShift } : rule,
+            ),
+            ...(soundFirstMessage === 177 ? [{ min: 218, max: 218, offset: -2 }] : []),
+          ],
         },
         fesSound: {
           unmapped: 'reject',
@@ -2691,6 +2739,12 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       blockSizes,
       messageShift: drawEnable - 281,
       systemVoiceQueryWordIndex,
+      ...(!engineVersionAtLeast(engineVersion, '2.6.1.71')
+        ? { drawEnablePendingPolicy: 'rising-edge', drawPendingCopiesWholeBitmap: true }
+        : {}),
+      ...(!engineVersionAtLeast(engineVersion, '2.6.1.74')
+        ? { imageCoordModeUsesLocalPosition: false }
+        : {}),
       ...(hasNativeEmote
         ? {
             emoteDriver: 'native',
@@ -3244,6 +3298,11 @@ function validateBehavior(abi) {
     typeof abi.fes.frameDecodeResources !== 'boolean'
   )
     throw new Error(`Invalid ABI FES frame decode policy ${abi.id}`);
+  if (
+    Object.hasOwn(abi.fes ?? {}, 'imageCoordModeUsesLocalPosition') &&
+    typeof abi.fes.imageCoordModeUsesLocalPosition !== 'boolean'
+  )
+    throw new Error(`Invalid ABI FES image coordinate-mode positioning policy ${abi.id}`);
   if (Object.hasOwn(abi.fes ?? {}, 'utf8MessageBox') && typeof abi.fes.utf8MessageBox !== 'boolean')
     throw new Error(`Invalid ABI FES UTF-8 message box policy ${abi.id}`);
   if (

@@ -406,6 +406,7 @@ export default {
     controlResources: { scroll2Skin: 'state-direct' },
     fileList: { patternEncoding: 'cp932', keyEncoding: 'cp932' },
     frameDecodeResources: true,
+    imageCoordModeUsesLocalPosition: true,
     motionUpdateAfterDecode: true,
     discardLiteralAssignmentWrites: true,
     macroLiterals: { string: 'unescape-quote', character: 'wrap-raw' },

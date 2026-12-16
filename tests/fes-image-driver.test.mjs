@@ -251,8 +251,20 @@ for (const profile of profiles) {
       await syncImages(api);
       assert.equal(
         image.nativeImageHandle,
-        originalHandle,
-        'a failed decoder load preserves its existing wrapper pixels',
+        0,
+        'a failed decoder load clears its existing wrapper bitmap and unbinds from Draw',
+      );
+      assert.equal(draw.entry(key(world, id, 21)), undefined);
+      setFESImageID(image, 0);
+      await syncImages(api);
+      const reloadedHandle = image.nativeImageHandle;
+      assert.ok(reloadedHandle);
+      setFESImageFile(image, 'missing_a,missing_b');
+      await syncImages(api);
+      assert.equal(
+        image.nativeImageHandle,
+        reloadedHandle,
+        'a failed comma composition leaves existing wrapper pixels untouched',
       );
       assert.ok(!world.nativeEngine);
     } finally {
@@ -528,7 +540,7 @@ for (const profile of profiles) {
       assert.equal(api.images.selectTable(s, [9]), true);
       assert.equal(s.file, '');
       const snapshot = structuredClone(world.snapshot());
-      fresh = await imageWorld(profile, {}, false);
+      fresh = await imageWorld(profile, { 'picture.hg3': asset() }, false);
       await fresh.restore(snapshot);
       const restored = fresh.objects.objects.get(id).implementation;
       assert.equal(restored.images.tableMax(restored.instance.byKey.get('bg'), []), 1);
@@ -683,3 +695,35 @@ for (const profile of profiles) {
     }
   });
 }
+
+test('FES image coordmode positioning follows ABI (pre-2.6.1.74 includes base and origin; 2.6.1.74+ uses local x/y)', async () => {
+  for (const [profile, expectedPosition] of [
+    ['amakano-engine-2.6.1.73', [8, 12]],
+    ['sdk-4.01-engine-2.6.1.74', [3, 5]],
+    ['nekopara-vol3-engine-2.6.1.76', [3, 5]],
+  ]) {
+    const world = await imageWorld(profile, {
+      'flake.hg3': asset({ offsetX: 2, offsetY: 3, baseX: 5, baseY: 7 }),
+    });
+    try {
+      const { api, draw, id } = await setupImages(world),
+        flake = imageObject(api, 2, 'flake', {
+          renderID: 6,
+          disp: true,
+          coordinateMode: 1,
+          x: 3,
+          y: 5,
+        });
+      setFESImageFile(flake, 'flake');
+      await syncImages(api);
+      assert.deepEqual(
+        draw.entry(key(world, id, 6)).position,
+        expectedPosition,
+        `${profile} coordmode=1 Draw position`,
+      );
+      assert.equal(draw.entry(key(world, id, 6)).mode, 1);
+    } finally {
+      await world.close();
+    }
+  }
+});

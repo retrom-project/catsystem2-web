@@ -1912,3 +1912,46 @@ for (const profile of ['sdk-4.01-engine-2.6.1.74', 'nekopara-vol3-engine-2.6.1.7
     }
   });
 }
+
+test('drawTick keeps rasterizing live bitmap while output is disabled and preserves pending until re-enabled', async () => {
+  const world = fixture(),
+    id = await surface(world, 8, 6),
+    images = world.graphics.images,
+    task = world.graphics.drawTasks.get(id),
+    bitmap = images.get(task.state.renderer.bitmap),
+    sourceHandle = images.create(2, 2),
+    source = images.get(sourceHandle),
+    pixelAt = async (image, x, y) => {
+      const bytes = await image.pixels(),
+        at = (y * image.state.width + x) * 4;
+      return [...bytes.subarray(at, at + 4)];
+    };
+  await source.fill(0, 0, 2, 2, 0xff224466);
+  await draw(world, id, 1, sourceHandle, { position: [1, 1], alpha: 255 });
+  await task.drawTick(1);
+  const vram = images.get(world.graphics.vramHandle);
+  // Both live bitmap (bottom-up DIB: row 6-1-1=4) and VRAM (top-down: row 1) show initial pixel.
+  assert.deepEqual(await pixelAt(bitmap, 1, 4), [34, 68, 102, 255]);
+  assert.deepEqual(await pixelAt(vram, 1, 1), [34, 68, 102, 255]);
+  assert.equal(task.state.pending, 0);
+
+  // Simulate FE Draw / FE Wipe disabling direct VRAM output while a sprite updates on the same DrawTask.
+  await task.message([99, 286, 0, 0]);
+  assert.equal(task.state.enabled, 0);
+  await source.fill(0, 0, 2, 2, 0xff88aacc);
+  await draw(world, id, 1, sourceHandle, { position: [1, 1], alpha: 255 });
+  task.state.pending = 1;
+  const revBefore = bitmap.state.revision;
+  await task.drawTick(2);
+  // Live bitmap MUST update for AreaEffect crossfade, while VRAM stays frozen and pending stays armed.
+  assert.ok(bitmap.state.revision > revBefore);
+  assert.deepEqual(await pixelAt(bitmap, 1, 4), [136, 170, 204, 255]);
+  assert.deepEqual(await pixelAt(vram, 1, 1), [34, 68, 102, 255]);
+  assert.equal(task.state.pending, 1);
+
+  // Re-enabling output flushes the updated live bitmap to VRAM and clears pending.
+  await task.message([99, 286, 0, 1]);
+  await task.drawTick(3);
+  assert.deepEqual(await pixelAt(vram, 1, 1), [136, 170, 204, 255]);
+  assert.equal(task.state.pending, 0);
+});
