@@ -404,6 +404,7 @@ export class CatSystem2 {
     if (
       this.requestedTextEncoding === 'auto' &&
       this.narrowEncoding === 'cp932' &&
+      !this.game.textCharacterMap &&
       this.languages.length <= 1
     )
       this.narrowEncoding = await detectGameNarrowEncoding(this.game);
@@ -457,14 +458,23 @@ export class CatSystem2 {
         ]),
       ];
     const primary = this.game.overlayFontName && this.renderer?.defaultFont;
+    const mappedFallback = this.game.textCharacterMap
+      ? [...new Set([...CJK_TEXT_FALLBACKS.gbk, ...CJK_TEXT_FALLBACKS.big5])]
+      : null;
     if (primary)
       return [
         primary,
-        ...(CJK_TEXT_FALLBACKS[this.narrowEncoding ?? 'cp932'] ?? CJK_TEXT_FALLBACKS.gbk),
+        ...(this.narrowEncoding && this.narrowEncoding !== 'cp932'
+          ? (CJK_TEXT_FALLBACKS[this.narrowEncoding] ?? CJK_TEXT_FALLBACKS.gbk)
+          : (mappedFallback ?? CJK_TEXT_FALLBACKS.cp932)),
       ];
     if (this.narrowEncoding && this.narrowEncoding !== 'cp932') {
       const bundled = this.renderer?.defaultFont ? [this.renderer.defaultFont] : [];
       return [...bundled, ...(CJK_TEXT_FALLBACKS[this.narrowEncoding] ?? [])];
+    }
+    if (mappedFallback) {
+      const bundled = this.renderer?.defaultFont ? [this.renderer.defaultFont] : [];
+      return [...bundled, ...mappedFallback];
     }
     if (this.languages?.some((lang) => /^(?:cn|zh|sc|tc|tw|chs|cht)$/i.test(lang.code || '')))
       return [FIXED_TEXT_FAMILY, ...CJK_TEXT_FALLBACKS.gbk];

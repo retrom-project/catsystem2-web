@@ -222,3 +222,35 @@ test('an explicitly selected font must exist in that layer even when another lay
   );
   await assert.rejects(game.open(), /Selected overlay font is not mounted/);
 });
+
+test('textCharacterMap enables CJK glyph fallbacks for CP932 substitution patches without an overlay font', async () => {
+  const { CatSystem2 } = await import('../src/engine.mjs');
+  const { CJK_TEXT_FALLBACKS } = await import('../src/render/native-text.mjs');
+  const game = new GameFiles(
+    input({ [`${chs}/metadata/codepage.bin`]: textCodepageBytes() }),
+    { overlayRoots: [chs], textCodepagePath: `${chs}/metadata/codepage.bin` },
+  );
+  await game.open();
+  const canvas = { width: 0, height: 0, hidden: false, getContext: () => null };
+  const audioContext = {
+    createGain: () => ({ gain: { value: 1 }, connect() {} }),
+    destination: {},
+  };
+  const engine = new CatSystem2({ game, canvas, audioContext, textEncoding: 'cp932' });
+  engine.narrowEncoding = 'cp932';
+  const fallbacks = engine.textGlyphFallbackFamilies();
+  assert.ok(fallbacks.includes(CJK_TEXT_FALLBACKS.gbk[0]));
+  assert.ok(fallbacks.includes(CJK_TEXT_FALLBACKS.big5[0]));
+
+  // Without textCharacterMap, pure CP932 without overlay font keeps empty fallbacks.
+  const plainGame = new GameFiles(input());
+  await plainGame.open();
+  const plainEngine = new CatSystem2({
+    game: plainGame,
+    canvas,
+    audioContext,
+    textEncoding: 'cp932',
+  });
+  plainEngine.narrowEncoding = 'cp932';
+  assert.deepEqual(plainEngine.textGlyphFallbackFamilies(), []);
+});
