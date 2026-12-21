@@ -398,3 +398,129 @@ test('deriveRuntimeNativeABI remaps pre-2.6.1.23 selectionDatabase and displayLo
   assert.equal(abi.tables.main.entries[0x300].canonicalID, 0x313);
   assert.equal(abi.tables.main.entries[0x301].canonicalID, 0x314);
 });
+
+test('selectNativeProfile disambiguates translation launchers and same-version canonical cs2.exe while rejecting conflicts', async () => {
+  const base34 = structuredTestPE({
+    version: '2.6.1.34',
+    mainCount: 882,
+    blockSizes: [2856, 56, 28],
+    scriptNotify570: 410,
+    systemVoiceRows: 32,
+    slotImmediates: {
+      156: 170,
+      262: 264,
+      272: 288,
+      520: 353,
+      571: 413,
+      572: 412,
+      611: 418,
+      690: 453,
+    },
+  });
+  const sibling34 = base34.slice();
+  sibling34[0x400] ^= 0x90; // distinct sha256, identical version/structure
+  const base35 = structuredTestPE({
+    version: '2.6.1.35',
+    mainCount: 882,
+    blockSizes: [2856, 56, 28],
+    scriptNotify570: 410,
+    systemVoiceRows: 32,
+    slotImmediates: {
+      156: 170,
+      262: 264,
+      272: 288,
+      520: 353,
+      571: 413,
+      572: 412,
+      611: 418,
+      690: 453,
+    },
+  });
+
+  // Translation launchers (翻译 / 机翻) are uniquely preferred over base EXEs.
+  for (const [baseName, launcherName] of [
+    ['eiyuutanP.exe', 'GPT-4.0翻译启动.exe'],
+    ['cs2.exe', '机翻启动.exe'],
+  ]) {
+    const selected = await selectNativeProfile({
+      names: () => [baseName, launcherName],
+      require: async (name) => (name === launcherName ? sibling34 : base34),
+    });
+    assert.equal(selected.executable.name, launcherName);
+  }
+
+  // Same-version non-localized pair resolves to canonical cs2.exe.
+  const canonical = await selectNativeProfile({
+    names: () => ['cs2.exe', '真夏の小さな恋物語.exe'],
+    require: async (name) => (name === 'cs2.exe' ? base34 : sibling34),
+  });
+  assert.equal(canonical.executable.name, 'cs2.exe');
+
+  // Two non-canonical non-localized EXEs still fail closed.
+  await assert.rejects(
+    selectNativeProfile({
+      names: () => ['alpha.exe', 'beta.exe'],
+      require: async (name) => (name === 'alpha.exe' ? base34 : sibling34),
+    }),
+    /unique reviewed/,
+  );
+
+  // Conflicting engine versions still fail closed even when one is cs2.exe.
+  await assert.rejects(
+    selectNativeProfile({
+      names: () => ['cs2.exe', 'other.exe'],
+      require: async (name) => (name === 'cs2.exe' ? base34 : base35),
+    }),
+    /unique reviewed/,
+  );
+});
+
+test('extractRuntimeNativeAnchors recovers deep slot 690 screenMosaicFirst when cross-checked by slot 691', async () => {
+  const make26118 = (slot690Imm, slot691Imm) => {
+    const bytes = structuredTestPE({
+      version: '2.6.1.18',
+      mainCount: 845,
+      blockSizes: [2856, 56, 28],
+      scriptNotify570: 392,
+      systemVoiceRows: 32,
+      slotImmediates: {
+        156: 164,
+        262: 256,
+        272: 280,
+        520: 334,
+        571: 395,
+        572: 394,
+        611: 399,
+        691: slot691Imm,
+      },
+    });
+    // Place slot 690 handler at .text + 0x500 with 200 NOPs before `push slot690Imm; ret 0x10`
+    // so the 140-byte fast scan misses and the slot-691 cross-checked wide scan must succeed.
+    const view = new DataView(bytes.buffer);
+    const stubOffset = 0x500;
+    const raw = 0x400 + stubOffset;
+    bytes.fill(0x90, raw, raw + 200);
+    bytes[raw + 200] = 0x68;
+    view.setUint32(raw + 201, slot690Imm, true);
+    bytes.set([0xc2, 0x10, 0x00], raw + 205);
+    view.setUint32(0xc00 + 690 * 4, 0x101000 + stubOffset, true);
+    return bytes;
+  };
+
+  const valid = make26118(412, 413);
+  const anchors = extractRuntimeNativeAnchors(valid);
+  assert.equal(anchors?.screenMosaicFirst, 412);
+  const selected = await selectNativeProfile({
+    names: () => ['CS2.EXE'],
+    require: async () => valid,
+  });
+  assert.match(selected.profile, /^dynamic-engine-2\.6\.1\.18-/);
+
+  // Fail closed when slot 690 and slot 691 disagree.
+  const mismatch = make26118(410, 413);
+  assert.equal(extractRuntimeNativeAnchors(mismatch)?.screenMosaicFirst, null);
+  await assert.rejects(
+    selectNativeProfile({ names: () => ['CS2.EXE'], require: async () => mismatch }),
+    /unique reviewed/,
+  );
+});
