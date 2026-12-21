@@ -453,3 +453,44 @@ test('captured owner VAO restores its inherited ELEMENT buffer after actual type
     assert.deepEqual(vaoData(r, vao).attributes, attributes);
   });
 });
+
+test('fast2d program remains active after an uber-shader draw and solidTriangles culls zero-alpha and offscreen quads', async () => {
+  await withGPU(async (r) => {
+    const { gpu, gl } = r;
+    const frame = { width: 4, height: 4, rgba: new Uint8Array(64).fill(255), revision: 0 };
+    const quad = (x, y, size, color) => ({
+      vertices: [
+        { x, y, z: 0, w: 1, color, u: 0, v: 0 },
+        { x: x + size, y, z: 0, w: 1, color, u: 1, v: 0 },
+        { x, y: y + size, z: 0, w: 1, color, u: 0, v: 1 },
+        { x: x + size, y: y + size, z: 0, w: 1, color, u: 1, v: 1 },
+      ],
+    });
+    gpu.beginFrame();
+    // 1. Trigger uberProgram via fogEnabled (RS 28 = 1).
+    gpu.drawGeometry([quad(0, 0, 2, 0xffffffff)], frame, { renderStates: [[28, 1]] });
+    const uberProg = gl.getParameter(gl.CURRENT_PROGRAM);
+    assert.notEqual(uberProg, gpu.program);
+
+    // 2. Subsequent ordinary fast2d draw must switch back to gpu.program (never stay latched on uber).
+    // Include 1 visible quad, 1 zero-alpha quad (culled under alphaTest), and 1 offscreen quad (culled).
+    r.calls.length = 0;
+    gpu.drawGeometry(
+      [
+        quad(0, 0, 2, 0xffffffff),
+        quad(0, 0, 2, 0x00ffffff),
+        quad(500, 500, 10, 0xffffffff),
+      ],
+      frame,
+      {},
+    );
+    assert.equal(gl.getParameter(gl.CURRENT_PROGRAM), gpu.program);
+    const draws = r.calls.filter(([name]) => name === 'drawArrays');
+    assert.equal(draws.length, 1);
+    assert.equal(
+      draws[0][3],
+      6,
+      'only the single visible non-zero-alpha quad (6 vertices) is drawn',
+    );
+  });
+});

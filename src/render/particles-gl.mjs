@@ -692,7 +692,8 @@ out vec4 color;
 void main(){
   if(backgroundPass){color=texture(image,uv);return;}
   color=texture(image,uv)*vertexColor;
-  if(directModulation==5)color.rgb*=2.0;
+  if(directModulation==1)color.a=vertexColor.a;
+  else if(directModulation==5)color.rgb*=2.0;
   color=clamp(color,0.0,1.0);
   if(alphaTest){
     float a=floor(color.a*255.0+0.5);
@@ -859,7 +860,8 @@ void main(){
     vec4 tex=sampleImage();
     if(directModulation!=0){
       color=tex*vertexColor;
-      if(directModulation==5)color.rgb*=2.0;
+      if(directModulation==1)color.a=vertexColor.a;
+      else if(directModulation==5)color.rgb*=2.0;
       color=clamp(color,0.0,1.0);
       if(alphaTest){
         float a=floor(color.a*255.0+0.5);
@@ -1197,6 +1199,7 @@ function glShadowState(gpu) {
       shadowStateValid: false,
       textureSamplerMode: new WeakMap(),
       uberProgram: null,
+      effekseerActive: false,
     };
     nativeGLShadowStates.set(gpu, state);
   }
@@ -1356,6 +1359,7 @@ export class ParticlesGL {
       shadowStateValid: false,
       textureSamplerMode: new WeakMap(),
       uberProgram: null,
+      effekseerActive: false,
     });
     this.textureTransparency = new WeakMap();
     this.pendingTextureTransparency = new Map();
@@ -2774,23 +2778,27 @@ export class ParticlesGL {
       }
       const alphaFunction = s.get(25);
       // Wireframes can apply antialias coverage even without an explicit line viewport.
-      directModulation =
+      const directBase =
         !lineViewport &&
         s.get(8) === 3 &&
         !s.get(194) &&
         !s.get(28) &&
         (!s.get(15) || alphaFunction === 5 || alphaFunction === 7) &&
         following === 0 &&
-        (colorOperation === 4 || colorOperation === 5) &&
-        alphaOperation === 4 &&
-        usesTextureAndDiffuse(colorArgs) &&
-        usesTextureAndDiffuse(alphaArgs)
+        usesTextureAndDiffuse(colorArgs);
+      directModulation = !directBase
+        ? 0
+        : (colorOperation === 4 || colorOperation === 5) &&
+            alphaOperation === 4 &&
+            usesTextureAndDiffuse(alphaArgs)
           ? colorOperation
-          : 0;
+          : colorOperation === 4 && alphaOperation === 2 && (alphaArgs[0] === 0 || alphaArgs[0] === 1)
+            ? 1
+            : 0;
       // A GLSL ES discard precedes framebuffer writes, including depth and stencil.
       discardTransparentPages =
         texturePages &&
-        directModulation !== 0 &&
+        directModulation >= 4 &&
         s.get(15) &&
         (alphaFunction === 5 || (alphaFunction === 7 && (s.get(24) & 255) > 0)) &&
         addrU !== 4 &&
@@ -2804,10 +2812,15 @@ export class ParticlesGL {
       directModulation !== 0 &&
       !s.get(194) &&
       !s.get(28) &&
-      !s.get(176) &&
-      !glShadowState(this).uberProgram;
+      !s.get(176);
     let activeUniform = this.uniform;
+    const shadow = glShadowState(this);
     if (useFast2d) {
+      if (shadow.effekseerActive && shadow.uberProgram) {
+        gl.useProgram(shadow.uberProgram.program);
+        gl.uniform1i(shadow.uberProgram.uniform.effekseerPass, 0);
+        shadow.effekseerActive = false;
+      }
       gl.useProgram(this.program);
       this.bindVertexLayout();
       gl.uniform2f(this.uniform.resolution, this.target.width, this.target.height);
@@ -2819,6 +2832,7 @@ export class ParticlesGL {
       if (!texturePages) this.#bindGeometryTexture(frame, t, false, false, true);
     } else {
       const uber = this.#ensureUberProgram();
+      shadow.effekseerActive = Boolean(effekseer);
       activeUniform = uber.uniform;
       gl.useProgram(uber.program);
       this.bindVertexLayout();
@@ -3087,12 +3101,45 @@ export class ParticlesGL {
     // depth/stencil effects while avoiding a separate upload per triangle.
     // sRGB's explicit destination-copy path must remain per primitive.
     if (solidTriangles) {
+      const discardZeroAlpha =
+        directModulation !== 0 &&
+        Boolean(s.get(15)) &&
+        (s.get(25) === 5 || (s.get(25) === 7 && (s.get(24) & 255) > 0));
+      const cullOffscreen = !s.get(176),
+        targetW = this.target.width,
+        targetH = this.target.height;
       const drawTriangles = (triangles) => {
         const vertices = [];
         for (const particle of triangles) {
-          if (!valid(particle.vertices)) continue;
-          if (particle.vertices.length === 3) vertices.push(...particle.vertices);
-          else for (const index of [0, 1, 2, 1, 3, 2]) vertices.push(particle.vertices[index]);
+          const verts = particle.vertices;
+          if (!valid(verts)) continue;
+          if (
+            discardZeroAlpha &&
+            verts.every((v) => (v.diffuse ? v.diffuse[3] <= 0 : (v.color >>> 24) === 0))
+          )
+            continue;
+          if (cullOffscreen) {
+            let allPosW = true,
+              minX = Infinity,
+              maxX = -Infinity,
+              minY = Infinity,
+              maxY = -Infinity;
+            for (let i = 0; i < verts.length; i++) {
+              const v = verts[i];
+              if (v.w <= 0) {
+                allPosW = false;
+                break;
+              }
+              if (v.x < minX) minX = v.x;
+              if (v.x > maxX) maxX = v.x;
+              if (v.y < minY) minY = v.y;
+              if (v.y > maxY) maxY = v.y;
+            }
+            if (allPosW && (maxX < -1 || minX > targetW + 1 || maxY < -1 || minY > targetH + 1))
+              continue;
+          }
+          if (verts.length === 3) vertices.push(...verts);
+          else for (const index of [0, 1, 2, 1, 3, 2]) vertices.push(verts[index]);
         }
         if (vertices.length) submit(gl.TRIANGLES, vertices);
       };
