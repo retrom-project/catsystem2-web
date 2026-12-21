@@ -381,7 +381,8 @@ test('GameFiles skips non-KIF auxiliary .int files while still validating KIF ar
 });
 
 test('explicit base engine supplies V_CODE2 even when another engine sorts first', async () => {
-  const file = (bytes) => new BlobFile(new Blob([bytes]));
+  const file = (bytes) =>
+    new BlobFile(new Blob([bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes)]));
   for (const overlayRoots of [[], ['.retrom/patches/chs']]) {
     const game = new GameFiles(
       new Map([
@@ -735,4 +736,143 @@ test('GameFiles keeps archive list aliases distinct from configured loose startu
     'from-archive',
   );
   assert.equal(restored.looseQualifiedKeys.has('scene.int/mic01.cst'), false);
+});
+
+function kif40(entries) {
+  const count = entries.length,
+    dataStart = 8 + count * 40,
+    table = [],
+    payloads = [];
+  let offset = dataStart;
+  for (const [name, data] of entries) {
+    const rawName = new Uint8Array(32);
+    rawName.set(encodeCP932(name).subarray(0, 31));
+    const bytes = data instanceof Uint8Array ? data : Uint8Array.from(data);
+    table.push(...rawName, ...u32(offset), ...u32(bytes.length));
+    payloads.push(bytes);
+    offset += bytes.length;
+  }
+  const result = new Uint8Array(offset);
+  result.set([...ascii('KIF\0'), ...u32(count), ...table], 0);
+  let cursor = dataStart;
+  for (const chunk of payloads) {
+    result.set(chunk, cursor);
+    cursor += chunk.length;
+  }
+  return result;
+}
+
+function encryptedKif40(entries, { vcode2, seed = 0xeb3138ec } = {}) {
+  const count = entries.length + 1,
+    dataStart = 8 + count * 40,
+    v2Hash = kifHash(new TextEncoder().encode(vcode2)),
+    fileKey = new NativeMT19937(seed).nextUint32(),
+    keyBytes = new Uint8Array(4);
+  new DataView(keyBytes.buffer).setUint32(0, fileKey, true);
+  const cipher = new AuthoredBlowfishEncryptor(keyBytes),
+    table = [],
+    payloads = [];
+  const keyName = new Uint8Array(32);
+  keyName.set(ascii('__key__.dat'));
+  table.push(...keyName, ...u32(0), ...u32(seed));
+  let offset = dataStart;
+  for (let i = 1; i < count; i++) {
+    const [name, data] = entries[i - 1],
+      rawBytes = data instanceof Uint8Array ? data : Uint8Array.from(data),
+      nameBytes = typeof name === 'string' ? encodeCP932(name) : name,
+      encName = encryptKifFilename(nameBytes, v2Hash, i).subarray(0, 32);
+    const pair = new Uint8Array(8),
+      pairView = new DataView(pair.buffer);
+    pairView.setUint32(0, offset, true);
+    pairView.setUint32(4, rawBytes.length, true);
+    const encPair = cipher.encryptAligned(pair),
+      encView = new DataView(encPair.buffer);
+    table.push(
+      ...encName,
+      ...u32((encView.getUint32(0, true) - i) >>> 0),
+      ...u32(encView.getUint32(4, true)),
+    );
+    payloads.push(cipher.encryptAligned(rawBytes));
+    offset += rawBytes.length;
+  }
+  const result = new Uint8Array(offset);
+  result.set([...ascii('KIF\0'), ...u32(count), ...table], 0);
+  let cursor = dataStart;
+  for (const chunk of payloads) {
+    result.set(chunk, cursor);
+    cursor += chunk.length;
+  }
+  return result;
+}
+
+test('KIFArchive opens legacy 40-byte plain and encrypted archives including payload key-name collisions', async () => {
+  const plainBytes = kif40([
+    ['hse001.wav', ascii('RIFF0001')],
+    ['bgm01.ogg', ascii('OggS-test-stream')],
+  ]);
+  const plain = await KIFArchive.open(new BlobFile(new Blob([plainBytes])), 'hse.int');
+  assert.equal(plain.encrypted, false);
+  assert.deepEqual(
+    plain.entries.map((e) => e.name),
+    ['hse001.wav', 'bgm01.ogg'],
+  );
+  assert.equal(new TextDecoder().decode(await plain.read(plain.entries[1])), 'OggS-test-stream');
+
+  // Construct a 9-entry (count=9: key + 8 files) encrypted KIF-40 where offset 8 + 9*40
+  // aligns with a 72-byte boundary (9*40 = 5*72), then place "__key__.dat\0" inside an
+  // unused padding gap at that exact offset to verify stride 72 falls back cleanly to stride 40.
+  const entries = Array.from({ length: 8 }, (_, idx) => [
+    `track0${idx + 1}.ogg`,
+    Uint8Array.from({ length: 24 }, (_, j) => (idx * 17 + j) & 255),
+  ]);
+  const encBytes = encryptedKif40(entries, { vcode2: 'TSUNABAN-LM', seed: 0xeb3138ec });
+  const keyStamp = ascii('__key__.dat\0');
+  // Put "__key__.dat\0" at 8 + 6*72 = 440 inside a padded region after the 40-byte TOC
+  // (after shifting payload offsets by +64? Simpler: place it at 8 + 8*72 = 584 which is
+  // after all 8*24 = 192 bytes of payload: 8 + 360 + 192 = 560 < 584 < 8 + 9*72 = 656!).
+  const padded = new Uint8Array(8 + 9 * 72 + 16);
+  padded.set(encBytes);
+  padded.set(keyStamp, 8 + 8 * 72);
+  const enc = await KIFArchive.open(new BlobFile(new Blob([padded])), 'bgm.int', {
+    vcode2: 'TSUNABAN-LM',
+  });
+  assert.equal(enc.encrypted, true);
+  assert.equal(enc.entries.length, 8);
+  assert.equal(enc.entries[0].name, 'track01.ogg');
+  assert.deepEqual(await enc.read(enc.entries[0]), entries[0][1]);
+});
+
+test('GameFiles merges split-root setup/ base archives while preserving root patches and .retrom overlays', async () => {
+  const file = (bytes) =>
+    new BlobFile(new Blob([bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes)]));
+  const overlayFile = file(ascii('overlay-scene'));
+  const input = new Map([
+    ['cs21.exe', file(peWithVCode2('2.6.1.92', 'SPLIT-V2'))],
+    [
+      'config/startup.xml',
+      file(new TextEncoder().encode('<document><APP><title>RootTitle</title></APP></document>')),
+    ],
+    ['update03.int', file(kif([['01.cst', ascii('root-update-cn')]]))],
+    ['.retrom/patches/chs/scene/extra.cst', overlayFile],
+    ['setup/cs2.exe', file(Uint8Array.of(0x4d, 0x5a, 0x00, 0x00))],
+    [
+      'setup/config/startup.xml',
+      file(new TextEncoder().encode('<document><APP><title>SetupTitle</title></APP></document>')),
+    ],
+    [
+      'setup/kcs.int',
+      file(encryptedKif([['main.kcs', ascii('base-main-kcs')]], { vcode2: 'SPLIT-V2' })),
+    ],
+    [
+      'setup/scene.int',
+      file(encryptedKif([['01.cst', ascii('base-jp')]], { vcode2: 'SPLIT-V2' })),
+    ],
+  ]);
+  const game = new GameFiles(input, { overlayRoots: ['.retrom/patches/chs'] });
+  await game.open();
+  assert.equal(game.title, 'RootTitle');
+  assert.equal(new TextDecoder().decode(await game.require('kcs.int/main.kcs')), 'base-main-kcs');
+  assert.equal(new TextDecoder().decode(await game.readNative('01.cst')), 'root-update-cn');
+  assert.equal(new TextDecoder().decode(await game.require('extra.cst')), 'overlay-scene');
+  assert.ok(game.names('exe').includes('cs21.exe'));
 });

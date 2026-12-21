@@ -206,10 +206,11 @@ function kifVCode2Bytes(vcode2) {
 /**
  * @param {Binary} table
  * @param {number} offset
+ * @param {number} [nameBytes]
  * @returns {boolean}
  */
-function isKifKeyEntry(table, offset) {
-  const bytes = table.range(offset, 64),
+function isKifKeyEntry(table, offset, nameBytes = 64) {
+  const bytes = table.range(offset, nameBytes),
     end = bytes.indexOf(0),
     len = end < 0 ? bytes.length : end;
   if (len !== KIF_KEY_ENTRY.length) return false;
@@ -443,57 +444,92 @@ export class KIFArchive {
     const header = new Binary(await file.read(0, 8), name);
     if (!header.magic('KIF\0')) throw new Error(`${name}: expected KIF archive`);
     const count = boundedCount(header.u32(4), 100000, 'KIF entries');
-    const table = new Binary(await file.read(8, count * 72), name);
-    const minOffset = 8 + count * 72;
-    const archive = new KIFArchive(file, name);
-    let keyIndex = -1;
-    for (let i = 0; i < count; i++) {
-      if (!isKifKeyEntry(table, i * 72)) continue;
-      if (keyIndex >= 0) throw new Error(`${name}: duplicate ${KIF_KEY_ENTRY} entry`);
-      keyIndex = i;
-    }
-    if (keyIndex >= 0) {
-      const codeBytes = kifVCode2Bytes(vcode2 ?? (resolveVCode2 ? await resolveVCode2() : null));
-      if (!codeBytes?.length)
-        throw new Error(
-          `${name}: encrypted KIF; requires V_CODE2 key or a prepared/decrypted game directory`,
+    if (count === 0) return new KIFArchive(file, name);
+    const fits72 = 8 + count * 72 <= file.size;
+    const fits40 = 8 + count * 40 <= file.size;
+    const tableBytes = await file.read(8, fits72 ? count * 72 : fits40 ? count * 40 : count * 72);
+    const table = new Binary(tableBytes, name);
+    /** @type {Uint8Array | null | undefined} */
+    let resolvedCodeBytes = undefined;
+    const getCodeBytes = async () => {
+      if (resolvedCodeBytes === undefined)
+        resolvedCodeBytes = kifVCode2Bytes(
+          vcode2 ?? (resolveVCode2 ? await resolveVCode2() : null),
         );
-      const v2Hash = kifHash(codeBytes),
-        seed = table.u32(keyIndex * 72 + 68),
-        fileKey = new NativeMT19937(seed).nextUint32(),
-        keyBytes = new Uint8Array(4);
-      new DataView(keyBytes.buffer).setUint32(0, fileKey, true);
-      archive.cipher = new StartupBlowfish(keyBytes);
-      archive.encrypted = true;
-      const pair = new Uint8Array(8),
-        pairView = new DataView(pair.buffer);
+      return resolvedCodeBytes;
+    };
+    /** @param {72 | 40} stride */
+    const openWithStride = async (stride) => {
+      const nameBytes = stride - 8;
+      const minOffset = 8 + count * stride;
+      if (minOffset > file.size || count * stride > tableBytes.length)
+        throw new Error(`${name}: invalid entry 0`);
+      const archive = new KIFArchive(file, name);
+      let keyIndex = -1;
       for (let i = 0; i < count; i++) {
-        if (i === keyIndex) continue;
-        const at = i * 72;
-        pairView.setUint32(0, (table.u32(at + 64) + i) >>> 0, true);
-        pairView.setUint32(4, table.u32(at + 68), true);
-        archive.cipher.decryptInto(pair, pair);
-        const offset = pairView.getUint32(0, true),
-          size = pairView.getUint32(4, true);
-        if (offset < minOffset || size > file.size - offset)
+        if (!isKifKeyEntry(table, i * stride, nameBytes)) continue;
+        if (keyIndex >= 0) throw new Error(`${name}: duplicate ${KIF_KEY_ENTRY} entry`);
+        keyIndex = i;
+      }
+      if (keyIndex >= 0) {
+        const codeBytes = await getCodeBytes();
+        if (!codeBytes?.length)
+          throw new Error(
+            `${name}: encrypted KIF; requires V_CODE2 key or a prepared/decrypted game directory`,
+          );
+        const v2Hash = kifHash(codeBytes),
+          seed = table.u32(keyIndex * stride + nameBytes + 4),
+          fileKey = new NativeMT19937(seed).nextUint32(),
+          keyBytes = new Uint8Array(4);
+        new DataView(keyBytes.buffer).setUint32(0, fileKey, true);
+        archive.cipher = new StartupBlowfish(keyBytes);
+        archive.encrypted = true;
+        const pair = new Uint8Array(8),
+          pairView = new DataView(pair.buffer);
+        for (let i = 0; i < count; i++) {
+          if (i === keyIndex) continue;
+          const at = i * stride;
+          pairView.setUint32(0, (table.u32(at + nameBytes) + i) >>> 0, true);
+          pairView.setUint32(4, table.u32(at + nameBytes + 4), true);
+          archive.cipher.decryptInto(pair, pair);
+          const offset = pairView.getUint32(0, true),
+            size = pairView.getUint32(4, true);
+          if (offset < minOffset || size > file.size - offset)
+            throw new Error(`${name}: invalid entry ${i}`);
+          archive.entries.push({
+            name: decryptKifFilename(table.range(at, nameBytes), v2Hash, i),
+            offset,
+            size,
+            file: new EncryptedKIFFile(archive, offset, size, file.modifiedMs),
+          });
+        }
+        return archive;
+      }
+      for (let i = 0; i < count; i++) {
+        const at = i * stride,
+          entry = {
+            name: table.str(at, nameBytes),
+            offset: table.u32(at + nameBytes),
+            size: table.u32(at + nameBytes + 4),
+          };
+        if (entry.offset < minOffset || entry.size > file.size - entry.offset)
           throw new Error(`${name}: invalid entry ${i}`);
-        archive.entries.push({
-          name: decryptKifFilename(table.range(at, 64), v2Hash, i),
-          offset,
-          size,
-          file: new EncryptedKIFFile(archive, offset, size, file.modifiedMs),
-        });
+        archive.entries.push(entry);
       }
       return archive;
+    };
+    if (!fits72) return await openWithStride(40);
+    try {
+      return await openWithStride(72);
+    } catch (primaryError) {
+      if (primaryError instanceof Error && primaryError.message.includes('requires V_CODE2'))
+        throw primaryError;
+      try {
+        return await openWithStride(40);
+      } catch {
+        throw primaryError;
+      }
     }
-    for (let i = 0; i < count; i++) {
-      const at = i * 72,
-        entry = { name: table.str(at, 64), offset: table.u32(at + 64), size: table.u32(at + 68) };
-      if (entry.offset < minOffset || entry.size > file.size - entry.offset)
-        throw new Error(`${name}: invalid entry ${i}`);
-      archive.entries.push(entry);
-    }
-    return archive;
   }
   /**
    * @param {number} entryOffset
@@ -1570,20 +1606,25 @@ function logicalArchiveName(path) {
  */
 function resolveGameRootEntries(entries) {
   const visible = entries.filter(([path]) => !reservedResourcePath(path));
-  const hasRootMarkers = visible.some(([path]) => {
+  const hasRootCoreMarkers = visible.some(([path]) => {
     const normalized = resourcePath(path).replace(/^patch\//i, '');
     return (
-      normalized === 'startup.xml' ||
-      normalized === 'config/startup.xml' ||
       normalized === 'main.kcs' ||
+      normalized === 'kcs/main.kcs' ||
       /^(?:config|kcs|scene)\.int$/i.test(normalized)
     );
   });
-  if (hasRootMarkers) return entries;
+  if (hasRootCoreMarkers) return entries;
+  const hasRootStartup = visible.some(([path]) => {
+    const normalized = resourcePath(path).replace(/^patch\//i, '');
+    return normalized === 'startup.xml' || normalized === 'config/startup.xml';
+  });
   /** @type {Set<string>} */
   const startupDirs = new Set(),
     /** @type {Set<string>} */
-    archiveDirs = new Set();
+    archiveDirs = new Set(),
+    /** @type {Set<string>} */
+    coreArchiveDirs = new Set();
   for (const [path] of visible) {
     const normalized = resourcePath(path);
     if (/^(?:patch|backup)\//i.test(normalized)) continue;
@@ -1597,15 +1638,35 @@ function resolveGameRootEntries(entries) {
       /^(.+)\/main\.kcs$/i.exec(normalized);
     if (archiveMatch && !/(?:^|\/)(?:patch|backup)$/i.test(archiveMatch[1]))
       archiveDirs.add(archiveMatch[1]);
+    const coreMatch =
+      /^(.+)\/(?:config|kcs|scene)\.int$/i.exec(normalized) ??
+      /^(.+)\/kcs\/main\.kcs$/i.exec(normalized) ??
+      /^(.+)\/main\.kcs$/i.exec(normalized);
+    if (coreMatch && !/(?:^|\/)(?:patch|backup)$/i.test(coreMatch[1]))
+      coreArchiveDirs.add(coreMatch[1]);
   }
-  const candidates = [...startupDirs].filter((dir) => archiveDirs.has(dir));
+  const candidates = [...startupDirs].filter((dir) =>
+    hasRootStartup ? coreArchiveDirs.has(dir) : archiveDirs.has(dir),
+  );
   if (!candidates.length) return entries;
   const minDepth = Math.min(...candidates.map((dir) => dir.split('/').length)),
     shallowest = candidates.filter((dir) => dir.split('/').length === minDepth);
   if (shallowest.length !== 1) return entries;
   const prefix = `${shallowest[0]}/`,
     /** @type {[string, ReadableFile][]} */
-    rebased = [];
+    rebased = [],
+    /** @type {Set<string>} */
+    preserved = new Set();
+  if (hasRootStartup) {
+    // Split-root layout (e.g. root holds patch/config/exe while base archives live in setup/):
+    // retain root-level and .retrom overlay files, and rebase missing base entries from the subdir.
+    for (const [path, file] of entries) {
+      const normalized = resourcePath(path);
+      if (normalized.startsWith(prefix)) continue;
+      preserved.add(normalized);
+      rebased.push([path, file]);
+    }
+  }
   for (const [path, file] of entries) {
     const normalized = resourcePath(path);
     if (!normalized.startsWith(prefix)) continue;
@@ -1613,7 +1674,9 @@ function resolveGameRootEntries(entries) {
       .replaceAll('\\', '/')
       .split('/')
       .filter((part) => part && part !== '.');
-    rebased.push([parts.slice(minDepth).join('/'), file]);
+    const target = parts.slice(minDepth).join('/');
+    if (hasRootStartup && preserved.has(resourcePath(target))) continue;
+    rebased.push([target, file]);
   }
   return rebased.length ? rebased : entries;
 }
