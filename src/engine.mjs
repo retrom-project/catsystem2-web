@@ -1086,7 +1086,10 @@ export class CatSystem2 {
    */
   setTransition(frames, kind, mask) {
     const pixels = kind === 'rwipe' && mask ? this.images.frame(mask) : null;
-    this.transitionState = new Transition(this.canvas, frames, this.frame, kind, pixels);
+    this.transitionState = new Transition(this.canvas, frames, this.frame, kind, pixels, {
+      maskName: mask ?? null,
+      onDiagnostic: (detail) => this.host?.nativeDiagnostic?.(detail),
+    });
   }
   advance() {
     if (this.world) {

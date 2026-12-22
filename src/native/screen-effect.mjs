@@ -361,11 +361,32 @@ export class NativeScreenEffectTask {
       duration = params[2];
     let handle = params[3],
       imported = 0;
-    if (borrowed && !handle) return;
-    if (context.nativePointer) {
+    const degradeMissingMask = async (reason = 'missing-mask', extra = {}) => {
+      const previousMask = state.mask,
+        previousSource = state.maskSource;
+      state.mask = 0;
+      state.maskSource = 0;
+      state.degradedMask = true;
+      state.alpha = duration ? 255 : 0;
+      this.releaseSurface(previousMask);
+      if (previousSource) await this.world.graphics.images.release(previousSource);
+      this.world.host?.nativeDiagnostic?.({
+        type: 'screen-effect-missing-mask',
+        kind: this.record.kind,
+        task: this.record.id,
+        handle: params[3] >>> 0,
+        reason,
+        ...extra,
+      });
+    };
+    if (context.nativePointer && handle) {
       if (!this.owner.importMask)
         throw new Error('FES screen mask requires its registered producer projection');
       imported = handle = await this.owner.importMask(handle);
+    }
+    if (!handle) {
+      await degradeMissingMask('missing-mask');
+      return;
     }
     const images = this.world.graphics.images;
     try {
@@ -400,9 +421,24 @@ export class NativeScreenEffectTask {
       state.maskSource = source;
       this.releaseSurface(previousMask);
       if (previousSource) await images.release(previousSource);
-      // Both borrowed-mask and retained-mask builds apply the soft wipe at time
-      // zero during initialization so work alpha starts opaque before frame 1.
-      if (mask && duration) this.updateWipeAlpha(0, false, duration);
+      if (!mask) {
+        state.degradedMask = true;
+        state.alpha = duration ? 255 : 0;
+        this.world.host?.nativeDiagnostic?.({
+          type: 'screen-effect-missing-mask',
+          kind: this.record.kind,
+          task: this.record.id,
+          handle: params[3] >>> 0,
+          reason: 'invalid-bpp',
+          bpp: bitmap.state.bpp,
+        });
+      } else {
+        state.degradedMask = false;
+        delete state.alpha;
+        // Both borrowed-mask and retained-mask builds apply the soft wipe at time
+        // zero during initialization so work alpha starts opaque before frame 1.
+        if (duration) this.updateWipeAlpha(0, false, duration);
+      }
     } finally {
       if (imported) await images.release(imported);
     }
@@ -718,9 +754,24 @@ export class NativeScreenEffectTask {
       }
       this.drawSurface(r.captures[0], state.alpha ?? 255, null, 1);
     } else if (kind === 39) {
-      if (state.active && state.mask)
-        this.updateWipeAlpha((this.clock() - state.start) >>> 0, Boolean(state.params[4]));
-      this.drawSurface(state.work[0]);
+      if (state.mask) {
+        if (state.active)
+          this.updateWipeAlpha((this.clock() - state.start) >>> 0, Boolean(state.params[4]));
+        this.drawSurface(state.work[0]);
+      } else {
+        if (state.active) {
+          const delta = (this.clock() - state.start) >>> 0,
+            usesEndClamp = nativeABI(this.world.profile).graphics.screenEffectFadeUsesEndClamp,
+            elapsed = usesEndClamp ? Math.min(delta, state.end) : delta;
+          state.alpha =
+            255 -
+            Math.min(
+              255,
+              Math.floor((Math.imul(255, elapsed) >>> 0) / Math.max(state.duration, 1)),
+            );
+        }
+        this.drawSurface(state.work[0], state.alpha ?? (state.degradedMask ? 0 : 255), null, 1);
+      }
     } else if (kind === 50 || kind === 51) {
       const selection = state.active ? this.updateMosaic() : kind === 50 ? 0 : 255;
       this.drawSurface(

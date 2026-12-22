@@ -271,4 +271,42 @@ for (const profile of ['sdk-4.01-engine-2.6.1.74', 'nekopara-vol3-engine-2.6.1.7
     assert.equal(info.disp, true, 'disp 1 followed by fadein becomes display-enabled');
     assert.equal(info.alpha, 0, 'disp 1 followed by fadein must not flash alpha=255 for 1 frame');
   });
+
+  test(`${profile}: RWipe with missing mask degrades to crossfade with diagnostic instead of freezing`, async (t) => {
+    const diagnostics = [];
+    const world = await setupTransitionWorld(profile);
+    t.after(() => world.close({ flushFiles: false }));
+    world.host.nativeDiagnostic = (detail) => diagnostics.push(detail);
+    const { screenEffects, stageRenderer: stage } = world,
+      rendering = screenEffects.rendering,
+      gpu = stage.gpu;
+    assert.equal(rendering.prepare(1), true);
+    stage.writeSurface(rendering.captures[0], new Uint8Array(8 * 6 * 4).fill(255));
+    const wipeId = await world.objects.create({ kind: 39, parent: world.main.id }),
+      wipe = screenEffects.tasks.get(wipeId);
+    await world.sendEngine(wipeId, world.main.id, 387, 0, 0, {
+      payload: new NativeGraphicsPacket([floatBits(0), floatBits(100000), 10, 0, 0]),
+    });
+    assert.equal(wipe.state.mask, 0);
+    assert.equal(wipe.state.degradedMask, true);
+    assert.equal(wipe.state.alpha, 255);
+    assert.equal(diagnostics.length, 1);
+    assert.equal(diagnostics[0].type, 'screen-effect-missing-mask');
+    assert.equal(diagnostics[0].handle, 0);
+
+    wipe.record.effectiveFrame = 100;
+    await world.sendEngine(wipeId, world.main.id, 388, 0, 1);
+    gpu.draws.length = 0;
+    wipe.record.effectiveFrame = 105;
+    await rendering.render([], async () => {}, null);
+    assert.equal(gpu.draws.length, 1);
+    assert.ok(wipe.state.alpha > 0 && wipe.state.alpha < 255, 'mid-transition fades smoothly');
+    assert.equal(gpu.draws[0].geometry[0].vertices[0].color >>> 24, wipe.state.alpha);
+
+    wipe.record.effectiveFrame = 110;
+    await rendering.render([], async () => {}, null);
+    assert.equal(wipe.state.alpha, 0, 'completed degraded wipe reveals new frame fully');
+    assert.equal(wipe.state.active, 0);
+    await world.objects.release(wipeId);
+  });
 }

@@ -66,7 +66,14 @@ export class FESWorldEffects {
     if (!cache?.load) throw new Error('FES effects require the owning task image cache');
     const expanded = this.instance.player.expand ? this.instance.player.expand(name) : name,
       handle = await cache.load(expanded, 0);
-    if (!handle) return 0;
+    if (!handle) {
+      this.world.host?.nativeDiagnostic?.({
+        type: 'screen-effect-missing-mask',
+        scope: 'fes',
+        mask: expanded,
+      });
+      return 0;
+    }
     try {
       const bitmap = this.world.graphics.images.get(handle);
       if (bitmap.state.bpp === 3) {
