@@ -261,3 +261,69 @@ test('CST particle3 degrades unimplemented and missing PPI plugins to empty bank
     particles.close();
   }
 });
+
+test('particle3 attach out-of-range degrades without throwing or poisoning state and missing-texture emits diagnostic', async () => {
+  const dll = nativeParticleFixture(),
+    diagnostics = [],
+    stage = {
+      frame: 0,
+      width: 1280,
+      height: 720,
+      emitters: {},
+      evaluate: (value) => Number(value),
+    },
+    game = {
+      has: (name) => ['ptclpi/probe.ppi', 'image/quad.hg3'].includes(name),
+      require: async (name) => {
+        if (name === 'ptclpi/probe.ppi') return dll;
+        throw new Error(`Missing ${name}`);
+      },
+    },
+    particles = new Particles(stage, {
+      game,
+      images: { frame: async () => ({ width: 8, height: 8, rgba: new Uint8Array(256) }) },
+      registry: new PPIRegistry({ implementations: { probe: authoredPPI } }),
+      attachment: (plane, { namespace }) =>
+        plane === 1
+          ? { id: namespace === 'cst' ? 77 : 9, base: [0, 0, 0], pos: [0, 0, 0], disp: 1 }
+          : null,
+      onDiagnostic: (kind, detail) => diagnostics.push({ kind, detail }),
+    });
+  try {
+    // Load bank 0 attached to valid plane 1 with a missing texture -> emits structured diagnostic.
+    await particles.command('particle3', ['0', 'probe', 'missing_tex', '2', '10000', '1']);
+    const bank = particles.get(0);
+    assert.ok(bank);
+    assert.equal(bank.attachPlane, 1);
+    assert.equal(bank.instance.attachPlane, 77);
+    assert.ok(particles.unsupported.has('particle-missing-texture:missing_tex'));
+    assert.equal(diagnostics.at(-1).kind, 'particle-missing-texture');
+    assert.equal(diagnostics.at(-1).detail.texture, 'missing_tex');
+
+    // Out-of-range attach on existing bank does NOT throw and does NOT poison attachPlane.
+    assert.equal(particles.attach(0, 999, 'cst'), false);
+    assert.equal(bank.attachPlane, 1, 'attachPlane must remain unpoisoned');
+    assert.equal(bank.instance.attachPlane, 77, 'instance attachPlane must remain unpoisoned');
+    assert.equal(particles.events.at(-1).type, 'attachment-unavailable');
+    assert.equal(diagnostics.at(-1).kind, 'particle-attachment-unavailable');
+    assert.equal(diagnostics.at(-1).detail.plane, 999);
+
+    // Subsequent frames update cleanly without rethrowing.
+    particles.update(1);
+    particles.update(2);
+    assert.equal(bank.instance.frame, 1);
+
+    // Out-of-range attach at CST load time degrades cleanly to detached (-1) with diagnostic.
+    await particles.command('particle3', ['1', 'probe', 'quad', '2', '10000', '999']);
+    const bank1 = particles.get(1);
+    assert.ok(bank1);
+    assert.equal(bank1.attachPlane, -1);
+    assert.equal(bank1.instance.attachPlane, -1);
+    assert.equal(diagnostics.at(-1).kind, 'particle-attachment-unavailable');
+    particles.update(3);
+    particles.update(4);
+    assert.equal(bank1.instance.frame, 1);
+  } finally {
+    particles.close();
+  }
+});

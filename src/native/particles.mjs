@@ -46,6 +46,7 @@ export class NativeParticles {
       random: world.random,
       clock: world.clock,
       onDebug: (message) => world.host.nativeLog?.(message),
+      onDiagnostic: (kind, detail) => world.host.nativeDiagnostic?.(kind, detail),
       atlas: this.textures,
       scriptBounds: nativeParticleBounds,
       projectGeometry: (particles, geometry) => this.projection.geometry(particles, geometry),
@@ -333,10 +334,13 @@ export class NativeParticleTask {
         this.state.alpha = (l | 0) >= 255 ? 256 : l | 0;
         if (this.bank) host.alpha(this.key, this.state.alpha);
         return unwritten;
-      case 0x141:
-        this.state.attachment = l ? l | 0 : -1;
-        if (this.bank) host.attach(this.key, this.state.attachment);
+      case 0x141: {
+        const next = l ? l | 0 : -1;
+        if (this.bank) {
+          if (host.attach(this.key, next)) this.state.attachment = next;
+        } else this.state.attachment = next;
         return unwritten;
+      }
       default:
         return this.base.message([sender, message, w, l], context);
     }

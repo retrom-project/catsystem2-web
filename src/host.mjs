@@ -205,9 +205,13 @@ export class EngineHost {
     records.push(text);
     if (records.length > NATIVE_LOG_LIMIT) records.splice(0, records.length - NATIVE_LOG_LIMIT);
   }
-  nativeDiagnostic(detail) {
+  nativeDiagnostic(detail, extra) {
     this.engine.nativeDiagnostics ??= [];
-    this.engine.nativeDiagnostics.push(detail);
+    this.engine.nativeDiagnostics.push(
+      typeof detail === 'string' && extra && typeof extra === 'object'
+        ? { type: detail, ...extra }
+        : detail,
+    );
   }
   nativeCursorChanged(visible, world = this.engine.world) {
     if (world !== this.engine.world) return;
