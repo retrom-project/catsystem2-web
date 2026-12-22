@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 export class Transition {
+  /**
+   * @param {HTMLCanvasElement | OffscreenCanvas} canvas
+   * @param {number} frames
+   * @param {number} start
+   * @param {string} kind
+   * @param {Promise<any> | null} mask
+   * @param {{ maskName?: string | null; onDiagnostic?: ((detail: Record<string, unknown>) => void) | null }} [options]
+   */
   constructor(canvas, frames, start, kind, mask, { maskName = null, onDiagnostic = null } = {}) {
     this.frames = Math.max(1, frames);
     this.start = start;
