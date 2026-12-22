@@ -123,15 +123,18 @@ comparison of parser and raster algorithms without asserting Windows/Canvas
 font pixel equivalence. GDI uses gray64 coverage, the original integer bold
 and shadow rules, and independent source/destination clipping.
 
-Canvas glyphs retain their alphabetic bearings and record the integer em ascent
-from the difference between alphabetic and top-baseline measurements. STRING's
-requested font height describes that em box, rather than a Latin probe's larger
-font bounding box. Canvas measures this baseline against the primary font;
-when a fallback glyph's upper bearing exceeds it, the glyph retains the original
-ascent policy to avoid losing upper rows. GDI raster placement uses the accepted
-em ascent without changing font size, advance, text-cell dimensions or clipping.
-Providers without this Canvas metric retain their original ascent policy, and
-FreeType placement is unchanged.
+Canvas glyphs retain their alphabetic bearings and record a font-level integer
+em ascent derived from the alphabetic-to-top baseline difference, raised to at
+least the resolved font chain's tall Latin/CJK reference ascent (`Hg國鬱`).
+STRING's requested font height describes that em box, rather than a Latin
+probe's larger font bounding box. Keeping `emAscent` uniform across every
+character in the same resolved font prevents tall glyphs from falling back to
+the larger font bounding box and creating multi-pixel baseline jumps next to
+shorter characters on the same line. GDI raster placement uses this em ascent
+clamped to a non-negative top row (`y >= 0`) so taller fallback glyphs never
+lose upper rows, without changing font size, advance, text-cell dimensions or
+clipping. Providers without this Canvas metric retain their original ascent
+policy, and FreeType placement is unchanged.
 
 The original FreeType path reads the mounted `font` resource independently of
 GDI. [`font-backend.mjs`](../../src/native/font-backend.mjs) uses deterministic JS

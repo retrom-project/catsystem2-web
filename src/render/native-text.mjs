@@ -28,6 +28,7 @@ export const CJK_TEXT_FALLBACKS = Object.freeze({
   ]),
 });
 const GENERIC_FAMILIES = new Set(['sans-serif', 'serif', 'monospace', 'system-ui']);
+const BASELINE_PROBE_TEXT = 'Hg國鬱';
 let fixedFontLoading;
 export class CanvasTextGlyphs {
   /** @param {import('../../types/world.d.ts').CanvasTextGlyphsOptions} [options] */
@@ -41,6 +42,7 @@ export class CanvasTextGlyphs {
     this.canvas = null;
     this.ctx = null;
     this.cache = new Map();
+    this.baselineCache = new Map();
   }
   async ensureFont(face) {
     if (!this.ensureFamily) return;
@@ -122,6 +124,21 @@ export class CanvasTextGlyphs {
     } finally {
       this.ctx.textBaseline = 'alphabetic';
     }
+    let resolvedEmAscent;
+    if (Number.isFinite(emAscent) && emAscent > 0) {
+      const baselineKey = this.ctx.font;
+      let probeTop = this.baselineCache.get(baselineKey);
+      if (probeTop === undefined) {
+        const probe = this.ctx.measureText(BASELINE_PROBE_TEXT);
+        probeTop = Number.isFinite(probe?.actualBoundingBoxAscent)
+          ? Math.ceil(probe.actualBoundingBoxAscent)
+          : 0;
+        this.baselineCache.set(baselineKey, probeTop);
+        if (this.baselineCache.size > 256)
+          this.baselineCache.delete(this.baselineCache.keys().next().value);
+      }
+      resolvedEmAscent = Math.max(Math.trunc(emAscent), probeTop);
+    }
     const left = Math.floor(-metric.actualBoundingBoxLeft),
       right = Math.ceil(metric.actualBoundingBoxRight),
       top = Math.ceil(metric.actualBoundingBoxAscent),
@@ -145,11 +162,10 @@ export class CanvasTextGlyphs {
       originX: left,
       originY: top,
       // STRING requests an em height, rather than the full font bounding box.
-      // Canvas top-baseline metrics belong to the primary font, so ignore them
-      // if a fallback glyph would lose its upper rows at that baseline.
-      ...(Number.isFinite(emAscent) && emAscent > 0 && Math.trunc(emAscent) >= top
-        ? { emAscent: Math.trunc(emAscent) }
-        : {}),
+      // Keep the resolved font-level em ascent consistent across all glyphs on
+      // a line so tall characters do not fall back to the larger font ascent
+      // and misalign next to shorter neighbors.
+      ...(resolvedEmAscent !== undefined ? { emAscent: resolvedEmAscent } : {}),
       advanceX: Math.round(metric.width),
       advanceY: 0,
       alpha,

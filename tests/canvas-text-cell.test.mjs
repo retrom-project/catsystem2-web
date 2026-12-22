@@ -153,7 +153,7 @@ test('a primary font em box cannot move a taller fallback glyph above the raster
   const source = canvasGlyphs({}, 19.828125),
     font = { height: -26, weight: 400 },
     glyph = source.glyph(font, '猫');
-  assert.equal(glyph.emAscent, undefined);
+  assert.equal(glyph.emAscent, 19);
   const row = new Int32Array(22);
   row[1] = 0x9999;
   row[2] = -1;
@@ -163,6 +163,144 @@ test('a primary font em box cannot move a taller fallback glyph above the raster
     row,
   );
   assert.equal(faceCount(shape), glyph.alpha.length);
+});
+
+test('mixed tall and short CJK glyphs on the same line share one uniform baseline', () => {
+  // Reproduces real PingFang SC / Microsoft YaHei / bold Noto Sans JP metrics where
+  // tall kanji (但/稍/微/眨/睛) exceed Math.trunc(emAscent) while shorter neighbors
+  // (了/一/下) stay below it.
+  const line = '但我还是稍微眨了一下眼睛',
+    perChar = {
+      但: { ascent: 21, descent: 2 },
+      我: { ascent: 21, descent: 2 },
+      还: { ascent: 20, descent: 3 },
+      是: { ascent: 20, descent: 2 },
+      稍: { ascent: 21, descent: 2 },
+      微: { ascent: 21, descent: 2 },
+      眨: { ascent: 21, descent: 2 },
+      了: { ascent: 19, descent: 2 },
+      一: { ascent: 11, descent: -8 },
+      下: { ascent: 19, descent: 2 },
+      眼: { ascent: 20, descent: 2 },
+      睛: { ascent: 21, descent: 2 },
+      Hg國鬱: { ascent: 21, descent: 3 },
+    },
+    context = {
+      textBaseline: 'alphabetic',
+      measureText(text) {
+        const m = perChar[text] ?? { ascent: 18, descent: 4 },
+          offset = this.textBaseline === 'top' ? 20.64 : 0;
+        return {
+          width: 24,
+          actualBoundingBoxLeft: 0,
+          actualBoundingBoxRight: 24,
+          actualBoundingBoxAscent: m.ascent - offset,
+          actualBoundingBoxDescent: m.descent + offset,
+          fontBoundingBoxAscent: 27 - offset,
+          fontBoundingBoxDescent: 7 + offset,
+        };
+      },
+      clearRect() {},
+      fillText() {},
+      getImageData(_x, _y, width, height) {
+        return { data: new Uint8ClampedArray(width * height * 4).fill(255) };
+      },
+    },
+    source = new CanvasTextGlyphs({
+      canvas: () => ({ width: 1, height: 1, getContext: () => context }),
+    }),
+    font = { height: -24, weight: 700 },
+    baselines = new Set(),
+    bottomFaceRows = new Map();
+  for (const ch of line) {
+    const glyph = source.glyph(font, ch),
+      row = new Int32Array(22);
+    row[1] = ch.charCodeAt(0);
+    row[2] = -1;
+    row[6] = row[7] = 24;
+    const shape = rasterTextGlyph(
+      { glyphs: source, font: () => font, character: () => ch, narrowEncoding: 'gbk' },
+      row,
+    );
+    assert.equal(faceCount(shape), glyph.alpha.length, `${ch} lost face pixels`);
+    let firstFaceRow = -1,
+      lastFaceRow = -1;
+    for (let y = 0; y < shape.height; y++) {
+      for (let x = 0; x < shape.width; x++) {
+        if (shape.rgba[(y * shape.width + x) * 4] !== 0) {
+          if (firstFaceRow === -1) firstFaceRow = y;
+          lastFaceRow = y;
+        }
+      }
+    }
+    assert.ok(firstFaceRow >= 0, `${ch} rendered empty`);
+    // Every glyph's alphabetic baseline sits at firstFaceRow + glyph.originY.
+    baselines.add(firstFaceRow + glyph.originY);
+    bottomFaceRows.set(ch, lastFaceRow);
+  }
+  assert.equal(baselines.size, 1, `expected uniform baseline, got ${[...baselines]}`);
+  // Specifically verify 眨/眼/睛 and 了/下 align cleanly at the bottom (no 4px jump).
+  assert.equal(bottomFaceRows.get('了'), bottomFaceRows.get('眨'));
+  assert.equal(bottomFaceRows.get('下'), bottomFaceRows.get('眼'));
+  assert.equal(bottomFaceRows.get('了'), bottomFaceRows.get('睛'));
+});
+
+test('Latin primary font with shorter em ascent still aligns CJK fallback glyphs uniformly', () => {
+  const perChar = {
+      但: { ascent: 22, descent: 3 },
+      了: { ascent: 20, descent: 3 },
+      一: { ascent: 12, descent: -9 },
+      下: { ascent: 20, descent: 3 },
+      睛: { ascent: 22, descent: 3 },
+      Hg國鬱: { ascent: 22, descent: 6 },
+    },
+    context = {
+      textBaseline: 'alphabetic',
+      measureText(text) {
+        const m = perChar[text] ?? { ascent: 18, descent: 5 },
+          offset = this.textBaseline === 'top' ? 19.75 : 0;
+        return {
+          width: 26,
+          actualBoundingBoxLeft: 0,
+          actualBoundingBoxRight: 26,
+          actualBoundingBoxAscent: m.ascent - offset,
+          actualBoundingBoxDescent: m.descent + offset,
+          fontBoundingBoxAscent: 27 - offset,
+          fontBoundingBoxDescent: 7 + offset,
+        };
+      },
+      clearRect() {},
+      fillText() {},
+      getImageData(_x, _y, width, height) {
+        return { data: new Uint8ClampedArray(width * height * 4).fill(255) };
+      },
+    },
+    source = new CanvasTextGlyphs({
+      canvas: () => ({ width: 1, height: 1, getContext: () => context }),
+    }),
+    font = { height: -26, weight: 400 },
+    baselines = new Set();
+  for (const ch of '但了一下睛') {
+    const glyph = source.glyph(font, ch),
+      row = new Int32Array(22);
+    row[1] = ch.charCodeAt(0);
+    row[2] = -1;
+    row[6] = row[7] = 26;
+    const shape = rasterTextGlyph(
+      { glyphs: source, font: () => font, character: () => ch, narrowEncoding: 'gbk' },
+      row,
+    );
+    assert.equal(faceCount(shape), glyph.alpha.length, `${ch} lost face pixels`);
+    let firstFaceRow = -1;
+    for (let y = 0; y < shape.height && firstFaceRow === -1; y++)
+      for (let x = 0; x < shape.width; x++)
+        if (shape.rgba[(y * shape.width + x) * 4] !== 0) {
+          firstFaceRow = y;
+          break;
+        }
+    baselines.add(firstFaceRow + glyph.originY);
+  }
+  assert.equal(baselines.size, 1, `expected uniform baseline, got ${[...baselines]}`);
 });
 
 test('custom GDI metrics and FreeType glyph placement retain their existing raster policy', () => {
