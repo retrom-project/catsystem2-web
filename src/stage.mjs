@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Plane and actor semantics adapted from CatSystemKit ScenePlayer, PlaneStage and EmoteStage (OWCramer).
 import { MotionTarget, objectMotionState, applyObjectMotionState } from './motion/target.mjs';
+import { prepareMotionSpline } from './motion/spline.mjs';
 export function planeNumbers(text) {
   if (/^\d+$/.test(text)) return [Number(text)];
   if (!/^\[.*\]$/.test(text || '')) return [];
@@ -29,6 +30,57 @@ export function tweenValue(t, frame) {
     (t.to - t.from) *
       curve(t.frames ? Math.max(0, Math.min(1, (frame - t.start) / t.frames)) : 1, t.curve)
   );
+}
+function splineDuration(track) {
+  return (track?.steps || []).reduce((sum, step) => sum + Math.max(0, step[0] || 0), 0);
+}
+function evaluateCubicAxis(times, values, t) {
+  const count = times.length;
+  if (count === 0) return 0;
+  if (count === 1 || t <= times[0]) return values[0];
+  if (t >= times[count - 1]) return values[count - 1];
+  let segment = 0;
+  while (segment < count - 2 && t >= times[segment + 1]) segment++;
+  const h = times[segment + 1] - times[segment];
+  if (h <= 0) return values[segment + 1];
+  if (count < 3)
+    return values[segment] + ((values[segment + 1] - values[segment]) * (t - times[segment])) / h;
+  const bytes = new Uint8Array(count * 20),
+    view = new DataView(bytes.buffer);
+  for (let i = 0; i < count; i++) {
+    view.setFloat32(i * 20, times[i], true);
+    view.setFloat32(i * 20 + 4, values[i], true);
+  }
+  prepareMotionSpline(bytes, count);
+  const dx = t - times[segment],
+    y = view.getFloat32(segment * 20 + 4, true),
+    b = view.getFloat32(segment * 20 + 8, true),
+    c = view.getFloat32(segment * 20 + 12, true),
+    d = view.getFloat32(segment * 20 + 16, true);
+  return y + dx * (b + dx * (c + dx * d));
+}
+export function evaluateSplineTrack(track, frame, initialValues, valueIndices) {
+  const steps = track?.steps || [];
+  if (!steps.length) return initialValues;
+  const elapsed = frame - track.start;
+  if (elapsed <= 0) return initialValues;
+  const total = splineDuration(track);
+  if (total <= 0) return valueIndices.map((idx, i) => steps.at(-1)[idx] ?? initialValues[i]);
+  if (!track.loop && elapsed >= total)
+    return valueIndices.map((idx, i) => steps.at(-1)[idx] ?? initialValues[i]);
+  const t = track.loop ? elapsed % total : elapsed;
+  const times = [0];
+  const axes = valueIndices.map((_, i) => [initialValues[i]]);
+  let cursor = 0;
+  for (const step of steps) {
+    const dt = Math.max(0, step[0] || 0);
+    if (dt <= 0) continue;
+    cursor += dt;
+    times.push(cursor);
+    for (let i = 0; i < valueIndices.length; i++)
+      axes[i].push(step[valueIndices[i]] ?? axes[i].at(-1));
+  }
+  return axes.map((values) => evaluateCubicAxis(times, values, t));
 }
 export function current(o, key, frame) {
   return o.tweens?.[key] ? tweenValue(o.tweens[key], frame) : o[key];
@@ -288,7 +340,8 @@ export class Stage {
     const blocking = !sub.startsWith('m2'),
       moving = /move|scale|rot/.test(sub) && !['pos', 'scale', 'rot'].includes(sub);
     const frames = moving ? n(0) : 0,
-      first = moving ? 1 : 0;
+      first = moving ? 1 : 0,
+      startFrame = this.frame + Math.max(0, o.delay || 0);
     if (sub === 'stop') {
       for (const key of Object.keys(o.tweens || {})) delete o.tweens[key];
       delete o.quake;
@@ -419,24 +472,25 @@ export class Stage {
           origin =
             pictureKind === 'eg' && !raw.startsWith('@') ? (i ? this.height : this.width) / 2 : 0;
         const to = origin + n(first + i, key, (i ? this.height : this.width) / 2);
-        animate(o, key, to, frames, this.frame, sub, blocking);
+        animate(o, key, to, frames, frames > 0 ? startFrame : this.frame, sub, blocking);
       }
       return true;
     }
     if (/scale/.test(sub)) {
       const x = args[first] === undefined ? 100 : n(first, 'scaleX'),
         y = args[first + 1] === undefined ? x : n(first + 1, 'scaleY');
-      animate(o, 'scaleX', x, frames, this.frame, sub, blocking);
-      animate(o, 'scaleY', y, frames, this.frame, sub, blocking);
+      animate(o, 'scaleX', x, frames, frames > 0 ? startFrame : this.frame, sub, blocking);
+      animate(o, 'scaleY', y, frames, frames > 0 ? startFrame : this.frame, sub, blocking);
       return true;
     }
     if (sub === 'fade' || sub === 'm2fade') {
+      const fadeFrames = n(0);
       animate(
         o,
         'alpha',
         args.length > 2 ? n(2) : 255,
-        n(0),
-        this.frame,
+        fadeFrames,
+        fadeFrames > 0 ? startFrame : this.frame,
         'linear',
         blocking,
         args.length > 1 ? n(1) : 0,
@@ -465,12 +519,19 @@ export class Stage {
       return true;
     }
     if (sub === 'rot' || sub === 'mrot') {
-      animate(o, 'rotation', sub === 'mrot' ? n(3) : n(2), sub === 'mrot' ? n(0) : 0, this.frame);
+      const rotFrames = sub === 'mrot' ? n(0) : 0;
+      animate(
+        o,
+        'rotation',
+        sub === 'mrot' ? n(3) : n(2),
+        rotFrames,
+        rotFrames > 0 ? startFrame : this.frame,
+      );
       return true;
     }
     if (sub === 'arc' || sub === 'mcarc') {
       o.arc = {
-        start: this.frame,
+        start: startFrame,
         frames: Math.max(1, n(0)),
         from: n(1),
         to: n(2),
@@ -493,7 +554,7 @@ export class Stage {
             ? 'scalePath'
             : 'path';
       o[prop] = {
-        start: this.frame,
+        start: startFrame,
         steps,
         blocking: !/^m2/i.test(sub),
         loop: /^mc/i.test(sub),
@@ -502,7 +563,7 @@ export class Stage {
     }
     if (sub === 'shake' || sub === 'mcshake') {
       o.shake = {
-        start: this.frame,
+        start: startFrame,
         frames: Math.max(1, n(0)),
         amplitude: n(1),
         count: n(args.length - 1) || 1,
@@ -514,30 +575,40 @@ export class Stage {
   }
   place(o) {
     let x = this.value(o, 'x'),
-      y = this.value(o, 'y');
+      y = this.value(o, 'y'),
+      scaleX = this.value(o, 'scaleX'),
+      scaleY = this.value(o, 'scaleY'),
+      rotation = this.value(o, 'rotation') || 0;
     if (o.arc) {
       const a = o.arc,
-        t = a.loop
-          ? Math.max(0, (this.frame - a.start) / a.frames) % 1
-          : Math.max(0, Math.min(1, (this.frame - a.start) / a.frames));
-      const v =
-        Math.sin(((a.from + (a.to - a.from) * t) * Math.PI) / 180) -
-        Math.sin((a.from * Math.PI) / 180);
-      x += a.dx * v;
-      y += a.dy * v;
+        elapsed = this.frame - a.start;
+      if (elapsed > 0) {
+        const t = a.loop ? (elapsed / a.frames) % 1 : Math.min(1, elapsed / a.frames);
+        const v =
+          Math.sin(((a.from + (a.to - a.from) * t) * Math.PI) / 180) -
+          Math.sin((a.from * Math.PI) / 180);
+        x += a.dx * v;
+        y += a.dy * v;
+      }
     }
     if (o.shake) {
       const a = o.shake,
-        t = (this.frame - a.start) / a.frames;
-      if (a.loop || t < a.count)
-        y += Math.sin(t * Math.PI * 2) * a.amplitude * (a.loop ? 1 : Math.max(0, 1 - t / a.count));
+        elapsed = this.frame - a.start;
+      if (elapsed > 0) {
+        const t = elapsed / a.frames;
+        if (a.loop || t < a.count)
+          y +=
+            Math.sin(t * Math.PI * 2) * a.amplitude * (a.loop ? 1 : Math.max(0, 1 - t / a.count));
+      }
     }
-    for (const key of ['quake', 'path'])
-      if (o[key]) {
-        let t = this.frame - o[key].start,
-          fromX = 0,
+    if (o.quake) {
+      const total = splineDuration(o.quake);
+      let t = this.frame - o.quake.start;
+      if (t >= 0 && total > 0 && (o.quake.loop || t < total)) {
+        if (o.quake.loop) t %= total;
+        let fromX = 0,
           fromY = 0;
-        for (const [frames, toX, toY] of o[key].steps) {
+        for (const [frames, toX, toY] of o.quake.steps) {
           if (frames > 0 && t < frames) {
             x += fromX + ((toX - fromX) * t) / frames;
             y += fromY + ((toY - fromY) * t) / frames;
@@ -548,14 +619,39 @@ export class Stage {
           fromY = toY;
         }
       }
+    }
+    if (o.path) {
+      const [dx, dy] = evaluateSplineTrack(o.path, this.frame, [0, 0], [1, 2]);
+      x += dx;
+      y += dy;
+    }
+    if (o.rotationPath) {
+      const [dr] = evaluateSplineTrack(
+        o.rotationPath,
+        this.frame,
+        [0],
+        [o.rotationPath.steps[0]?.length > 3 ? 3 : 1],
+      );
+      rotation += dr;
+    }
+    if (o.scalePath) {
+      const [sx, sy] = evaluateSplineTrack(
+        o.scalePath,
+        this.frame,
+        [scaleX, scaleY],
+        [1, o.scalePath.steps[0]?.length > 2 ? 2 : 1],
+      );
+      scaleX = sx;
+      scaleY = sy;
+    }
     return {
       ...o,
       x,
       y,
       alpha: this.value(o, 'alpha'),
-      scaleX: this.value(o, 'scaleX'),
-      scaleY: this.value(o, 'scaleY'),
-      rotation: this.value(o, 'rotation') || 0,
+      scaleX,
+      scaleY,
+      rotation,
     };
   }
   busy(group = '') {
@@ -566,8 +662,12 @@ export class Stage {
     return objects.some(
       (o) =>
         Object.values(o.tweens || {}).some((t) => t.blocking && this.frame < t.start + t.frames) ||
-        (o.arc && this.frame < o.arc.start + o.arc.frames) ||
-        (o.quake && this.frame < o.quake.start + o.quake.steps.reduce((s, a) => s + a[0], 0)),
+        (o.arc && !o.arc.loop && this.frame < o.arc.start + o.arc.frames) ||
+        (o.quake && !o.quake.loop && this.frame < o.quake.start + splineDuration(o.quake)) ||
+        ['path', 'rotationPath', 'scalePath'].some(
+          (key) =>
+            o[key]?.blocking && !o[key].loop && this.frame < o[key].start + splineDuration(o[key]),
+        ),
     );
   }
   finish(group = '') {

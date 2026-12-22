@@ -48,6 +48,7 @@ export class StageRenderer {
     this.graphicsDevice?.close();
     this.gpu?.close();
     this.effects = new WeakMap();
+    this.afterimages = new WeakMap();
     if (this._plane) this._plane.width = this._plane.height = 0;
     if (this._mask) this._mask.width = this._mask.height = 0;
     stageSurfaceOwner(this).clear();
@@ -69,6 +70,7 @@ export class StageRenderer {
     this.d3dContext = createD3DContext();
     this.emoteMaterials = new EmoteMaterials();
     this.effects = new WeakMap();
+    this.afterimages = new WeakMap();
     if (renderer) this.attach(renderer, emote);
   }
   get plane() {
@@ -547,30 +549,73 @@ export class StageRenderer {
       }
       return;
     }
-    const off = this.plane.getContext('2d');
-    off.reset();
-    if (p.color !== undefined) {
-      off.fillStyle = `rgb(${(p.color >>> 16) & 255},${(p.color >>> 8) & 255},${p.color & 255})`;
-      off.fillRect(0, 0, stage.width, stage.height);
-    }
-    const pictures = p.pictures.toSorted(
-      (a, b) =>
-        ['bg', 'cg', 'fg', 'fw', 'eg'].indexOf(a.kind) -
-          ['bg', 'cg', 'fg', 'fw', 'eg'].indexOf(b.kind) || a.slot - b.slot,
-    );
-    for (const picture of pictures.filter((p) => !p.mask))
-      await this.picture(stage, p, picture, off);
-    const mask = pictures.find((p) => p.mask);
-    if (mask) {
-      const m = this.mask.getContext('2d');
-      m.reset();
-      await this.picture(stage, p, mask, m);
-      off.save();
-      off.globalCompositeOperation = 'destination-in';
-      off.drawImage(this.mask, 0, 0);
-      off.restore();
-    }
-    this.drawCanvas(this.plane, { alpha: p.alpha, blendMode: p.blendMode });
+    const renderPlanePose = async (pose, targetAlpha) => {
+      const off = this.plane.getContext('2d');
+      off.reset();
+      if (pose.color !== undefined) {
+        off.fillStyle = `rgb(${(pose.color >>> 16) & 255},${(pose.color >>> 8) & 255},${pose.color & 255})`;
+        off.fillRect(0, 0, stage.width, stage.height);
+      }
+      const pictures = pose.pictures.toSorted(
+        (a, b) =>
+          ['bg', 'cg', 'fg', 'fw', 'eg'].indexOf(a.kind) -
+            ['bg', 'cg', 'fg', 'fw', 'eg'].indexOf(b.kind) || a.slot - b.slot,
+      );
+      for (const picture of pictures.filter((pic) => !pic.mask))
+        await this.picture(stage, pose, picture, off);
+      const mask = pictures.find((pic) => pic.mask);
+      if (mask) {
+        const m = this.mask.getContext('2d');
+        m.reset();
+        await this.picture(stage, pose, mask, m);
+        off.save();
+        off.globalCompositeOperation = 'destination-in';
+        off.drawImage(this.mask, 0, 0);
+        off.restore();
+      }
+      this.drawCanvas(this.plane, { alpha: targetAlpha, blendMode: pose.blendMode });
+    };
+    if (p.afterimage?.count > 0) {
+      const cfg = p.afterimage,
+        interval = Math.max(1, cfg.interval || 1),
+        maxSamples = cfg.count * interval;
+      let history = this.afterimages.get(item.p);
+      if (!history) this.afterimages.set(item.p, (history = []));
+      if (!history.length || history.at(-1).frame !== stage.frame) {
+        history.push({
+          frame: stage.frame,
+          x: p.x,
+          y: p.y,
+          rotation: p.rotation,
+          scaleX: p.scaleX,
+          scaleY: p.scaleY,
+          alpha: p.alpha,
+        });
+        if (history.length > maxSamples + 1) history.splice(0, history.length - (maxSamples + 1));
+      }
+      for (let k = cfg.count; k >= 1; k--) {
+        const sample = history[history.length - 1 - k * interval] ?? history[0];
+        if (!sample) continue;
+        const scaleXFactor = Math.pow((cfg.sx ?? 100) / 100, k),
+          scaleYFactor = Math.pow((cfg.sy ?? 100) / 100, k),
+          ghostAlpha = Math.round(
+            sample.alpha * ((cfg.alpha ?? 128) / 255) * (1 - k / (cfg.count + 1)),
+          );
+        if (ghostAlpha < 1) continue;
+        await renderPlanePose(
+          {
+            ...p,
+            x: sample.x + (cfg.ox ?? 0) * k,
+            y: sample.y + (cfg.oy ?? 0) * k,
+            rotation: sample.rotation,
+            scaleX: sample.scaleX * scaleXFactor,
+            scaleY: sample.scaleY * scaleYFactor,
+          },
+          ghostAlpha,
+        );
+      }
+    } else this.afterimages.delete(item.p);
+    await renderPlanePose(p, p.alpha);
   }
   drawCanvas(canvas, { alpha = 255, blendMode = 0 } = {}) {
     const width = this.renderer.canvas.width,

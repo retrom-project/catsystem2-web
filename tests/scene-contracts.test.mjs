@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ScenePlayer, cleanText, parseMessage } from '../src/scene.mjs';
+import { FESObject, objectCommand } from '../src/fes/object.mjs';
 import { catScene, memoryGame } from './helpers.mjs';
 import { condition } from '../src/fes/expression.mjs';
 import { cstCommandBody } from '../src/cst-syntax.mjs';
@@ -565,4 +566,116 @@ test('CST boilerplate no-arg reset forms (tone/stop/attr_def/tonetbl/thumbnail/p
   assert.equal(p.place, 'School Roof');
   assert.equal(particleCalls.length, 7);
   assert.deepEqual(particleCalls[6], ['particle3', ['0', 'blend', '128']]);
+});
+
+test('legacy Stage spline evaluates cubic curve, holds final endpoint, wraps mcspline and updates busy()', async () => {
+  const p = await scene({
+    main: [
+      command('pl 1 pos 0 0'),
+      command('pl 1 spline 10,100,0 10,200,100'),
+      command('pl 2 pos 0 0'),
+      command('pl 2 m2spline 10,100,0 10,200,100'),
+      command('pl 3 pos 0 0'),
+      command('pl 3 mcspline 10,100,0 10,0,0'),
+      command('pl 4 pos 0 0'),
+      command('pl 4 spline_r 10,0,0,90 10,0,0,180'),
+      command('pl 4 spline_s 10,150,150,100 10,200,200,100'),
+    ],
+  });
+  await p.tick();
+  const pl1 = p.stage.planes[1],
+    pl2 = p.stage.planes[2],
+    pl3 = p.stage.planes[3],
+    pl4 = p.stage.planes[4];
+
+  // Active blocking spline makes Stage.busy('pl') true.
+  p.stage.frame = 5;
+  assert.equal(p.stage.busy('pl'), true);
+  const mid1 = p.stage.place(pl1);
+  // Cubic spline differs from piecewise linear midpoint (50, 0) because segment 2 turns to y=100.
+  assert.ok(Math.abs(mid1.y) > 0.5, `expected cubic spline curvature on y, got ${mid1.y}`);
+
+  // Non-loop spline holds its final endpoint after completion (no snap-back to 0).
+  p.stage.frame = 20;
+  assert.equal(p.stage.busy('pl'), false);
+  const end1 = p.stage.place(pl1);
+  assert.equal(end1.x, 200);
+  assert.equal(end1.y, 100);
+  p.stage.frame = 50;
+  assert.equal(p.stage.place(pl1).x, 200);
+  assert.equal(p.stage.place(pl1).y, 100);
+
+  // Rotation and scale splines evaluate and hold their endpoints.
+  assert.equal(p.stage.place(pl4).rotation, 180);
+  assert.equal(p.stage.place(pl4).scaleX, 200);
+  assert.equal(p.stage.place(pl4).scaleY, 200);
+
+  // Looping mcspline wraps modulo total duration (20) and never blocks busy().
+  p.stage.frame = 30;
+  assert.equal(p.stage.place(pl3).x, 100);
+  p.stage.frame = 5;
+  // Remove blocking splines on pl1/pl4 to verify m2spline + mcspline are non-blocking.
+  delete pl1.path;
+  delete pl4.rotationPath;
+  delete pl4.scalePath;
+  assert.equal(p.stage.busy('pl'), false);
+  assert.ok(p.stage.place(pl2).x > 0);
+});
+
+test('legacy Stage and FESObject honor distinct amove1..3 curves, exact arc and motion delay', async () => {
+  // Stage delay offsets motion start frame and keeps busy() true during delay + duration.
+  const p = await scene({
+    main: [command('pl 1 pos 0 0'), command('pl 1 delay 5'), command('pl 1 move 10 100 0')],
+  });
+  await p.tick();
+  const pl1 = p.stage.planes[1];
+  p.stage.frame = 3;
+  assert.equal(p.stage.place(pl1).x, 0, 'motion waits during delay');
+  assert.equal(p.stage.busy('pl'), true);
+  p.stage.frame = 10;
+  assert.equal(p.stage.place(pl1).x, 50);
+  p.stage.frame = 15;
+  assert.equal(p.stage.place(pl1).x, 100);
+  assert.equal(p.stage.busy('pl'), false);
+
+  // FESObject amove1/amove2/amove3 use distinct sine curves (not identical smoothstep).
+  const makeScope = () => ({
+    player: { frameCount: 0, unsupported() {} },
+    value: (arg) => Number(arg),
+    setGlobal() {},
+  });
+  const scope = makeScope();
+  const o1 = new FESObject('IMAGE', 'a', null, 1),
+    o2 = new FESObject('IMAGE', 'b', null, 2),
+    o3 = new FESObject('IMAGE', 'c', null, 3);
+  objectCommand(scope, o1, 'amove1', ['10', '100', '0']);
+  objectCommand(scope, o2, 'amove2', ['10', '100', '0']);
+  objectCommand(scope, o3, 'amove3', ['10', '100', '0']);
+  for (let f = 1; f <= 5; f++) {
+    o1.advance(f);
+    o2.advance(f);
+    o3.advance(f);
+  }
+  assert.ok(Math.abs(o1.x - 100 * Math.sin(Math.PI / 4)) < 1e-6, 'amove1 = easeOut sin');
+  assert.ok(Math.abs(o2.x - 100 * (1 - Math.cos(Math.PI / 4))) < 1e-6, 'amove2 = easeIn 1-cos');
+  assert.ok(Math.abs(o3.x - 50) < 1e-6, 'amove3 = easeInOut 0.5-cos/2');
+  assert.ok(o1.x > o3.x && o3.x > o2.x);
+
+  // FESObject arc evaluates exact sine formula per frame and honors motionDelay.
+  const arcObj = new FESObject('IMAGE', 'd', null, 4);
+  objectCommand(scope, arcObj, 'delay', ['2']);
+  objectCommand(scope, arcObj, 'arc', ['4', '0', '90', '100', '0']);
+  arcObj.advance(1);
+  assert.equal(arcObj.x, 0, 'arc waits during delay frame 1');
+  assert.equal(arcObj.motionBusy, true);
+  arcObj.advance(2);
+  assert.equal(arcObj.x, 0, 'arc waits during delay frame 2');
+  arcObj.advance(3);
+  assert.ok(Math.abs(arcObj.x - 100 * Math.sin((22.5 * Math.PI) / 180)) < 1e-6);
+  arcObj.advance(4);
+  assert.ok(Math.abs(arcObj.x - 100 * Math.sin((45 * Math.PI) / 180)) < 1e-6);
+  arcObj.advance(5);
+  arcObj.advance(6);
+  assert.ok(Math.abs(arcObj.x - 100) < 1e-6);
+  assert.equal(arcObj.motionBusy, false);
 });
