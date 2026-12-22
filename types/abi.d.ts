@@ -727,6 +727,7 @@ export interface RuntimeNativeAnchors {
   readonly wrapperEvidence?: {
     readonly globalFileGrowthBytes?: number;
     readonly compositeWideBase?: boolean;
+    readonly bitmapBlurPreservesBase?: boolean;
     readonly cp932RemainingIsComplete?: boolean;
     readonly drawRasterGate: {
       readonly rawMessage: number;

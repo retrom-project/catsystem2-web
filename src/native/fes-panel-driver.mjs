@@ -518,7 +518,9 @@ export class FESPanelImages extends FESDifImages {
     }
     await this.tone(output, object.toneRGB);
     if (object.blurX !== 1 || object.blurY !== 1)
-      await bitmapBlur(output, object.blurX, object.blurY);
+      await bitmapBlur(output, object.blurX, object.blurY, {
+        updateBase: !nativeABI(this.world.profile).graphics.bitmapBlurPreservesBase,
+      });
     await this.replace(object, r.bitmap);
     return true;
   }

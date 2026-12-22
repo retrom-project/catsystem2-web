@@ -151,7 +151,9 @@ export async function imageOwnerPixels(owners, id, a, machine, task) {
   else if (id === 0x2d7) await visit((b) => bitmapTransform(b, 'mirror', a(1) | 0));
   else if (id === 0x2da) await visit((b) => b.resize(a(1) >>> 0, a(2) >>> 0));
   else if (id === 0x2d6) {
-    const directKernel = nativeABI(world.profile).graphics.imageOwnerBlurDirectKernel;
+    const graphicsABI = nativeABI(world.profile).graphics,
+      directKernel = graphicsABI.imageOwnerBlurDirectKernel,
+      updateBase = !directKernel && !graphicsABI.bitmapBlurPreservesBase;
     // Preserve the output expansion before each layer's own blur. The output
     // and the one static layer can deliberately reference the same bitmap.
     for (const layer of record.layers) {
@@ -164,10 +166,10 @@ export async function imageOwnerPixels(owners, id, a, machine, task) {
           record.info[4] = expandedState.offsetX;
           record.info[5] = expandedState.offsetY;
         }
-        await bitmapBlur(images.get(layer.bitmap), a(1), a(2), { updateBase: !directKernel });
+        await bitmapBlur(images.get(layer.bitmap), a(1), a(2), { updateBase });
       } else
         for (const frame of layer.animation?.frames ?? [])
-          await bitmapBlur(images.get(frame.bitmap), a(1), a(2), { updateBase: !directKernel });
+          await bitmapBlur(images.get(frame.bitmap), a(1), a(2), { updateBase });
     }
   }
   record.info[9] = 1;

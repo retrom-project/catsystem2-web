@@ -167,7 +167,9 @@ export class NativeImageCommands {
       return value(1);
     }
     if (id === 0x21a) {
-      await bitmapBlur(bitmap, a(1), a(2));
+      await bitmapBlur(bitmap, a(1), a(2), {
+        updateBase: !nativeABI(this.world.profile).graphics.bitmapBlurPreservesBase,
+      });
       return done();
     }
     if (id === 0x78) {

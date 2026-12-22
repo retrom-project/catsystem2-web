@@ -513,7 +513,9 @@ export class FESImages {
     s.mask = object.mask >>> 0;
     await bitmap.changed();
     if (object.blurX !== 1 || object.blurY !== 1)
-      await bitmapBlur(bitmap, object.blurX, object.blurY);
+      await bitmapBlur(bitmap, object.blurX, object.blurY, {
+        updateBase: !nativeABI(this.world.profile).graphics.bitmapBlurPreservesBase,
+      });
   }
   clearRequests(object) {
     object.imageChanged = false;

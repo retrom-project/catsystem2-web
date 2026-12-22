@@ -1791,6 +1791,7 @@ export default {
     bitmapAlphaQueryRequiresOwner: true,
     imageOwnerAlphaQueryRequiresBitmap: true,
     imageOwnerBlurDirectKernel: true,
+    bitmapBlurPreservesBase: true,
     bitmapResizeUsesLegacyCells: true,
     bitmapToneSkipsNeutralOwner: true,
     bitmapCompositeUsesLegacyRows: true,

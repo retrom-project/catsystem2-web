@@ -1376,6 +1376,7 @@ export default {
     areaDefaultSpeed: 1,
     areaBlankWorkKinds: [26, 27],
     positionedAreaWipeKinds: [26, 29, 30],
+    bitmapBlurPreservesBase: true,
     bitmapResizeUsesLegacyCells: true,
     bitmapResizeRequiresCanvas: true,
     bitmapCompositeUsesLegacyRows: true,

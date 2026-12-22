@@ -331,6 +331,76 @@ export function nativeCompositeWideBase(bytes, inspection) {
 }
 
 /**
+ * Inspect slot 0x21a (direct bitmap blur) -> CBitmap::Blur dispatcher to
+ * determine whether CBitmap::Blur preserves baseX/baseY (2.6.1.18..2.6.1.67)
+ * or shifts baseX/baseY by the expansion offset delta (2.6.1.70+).
+ * @param {Uint8Array} bytes
+ * @param {NativePEInspection} inspection
+ * @returns {boolean | undefined}
+ */
+export function nativeBitmapBlurPreservesBase(bytes, inspection) {
+  const at21a = inspection.slotOffset(0x21a);
+  if (at21a < 0) return undefined;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  /** @param {import('../pe-instructions.mjs').PEInstruction} inst */
+  const directTarget = (inst) => {
+    if ((inst.opcode !== 0xe8 && inst.opcode !== 0xe9) || inst.immediateSize !== 4) return null;
+    const nextVA = inspection.vaFromRaw(inst.offset + inst.length);
+    if (nextVA < 0) return null;
+    const target = (nextVA + view.getInt32(inst.immediateOffset, true)) >>> 0;
+    return inspection.isCodeVA(target) ? target : null;
+  };
+  /** @param {number} raw @param {number} depth @returns {boolean | undefined} */
+  const inspectDispatcher = (raw, depth) => {
+    const insts = readPEHandlerInstructions(bytes, raw, 128);
+    if (!insts) return undefined;
+    let cmpBpp3 = false,
+      cmpBpp4 = false,
+      addsBaseX = false,
+      addsBaseY = false;
+    for (const inst of insts) {
+      // cmp dword ptr [reg+0x18], 3/4  (83 78..7f 18 03/04)
+      if (inst.opcode === 0x83 && inst.length === 4) {
+        const modrm = bytes[inst.opcodeOffset + 1],
+          disp = bytes[inst.opcodeOffset + 2],
+          imm = bytes[inst.opcodeOffset + 3];
+        if ((modrm & 0xf8) === 0x78 && disp === 0x18) {
+          if (imm === 3) cmpBpp3 = true;
+          else if (imm === 4) cmpBpp4 = true;
+        }
+      }
+      // cmp eax, 3/4 after loading [reg+0x18] (83 f8 03/04)
+      if (inst.opcode === 0x83 && inst.length === 3 && bytes[inst.opcodeOffset + 1] === 0xf8) {
+        const imm = bytes[inst.opcodeOffset + 2];
+        if (imm === 3) cmpBpp3 = true;
+        else if (imm === 4) cmpBpp4 = true;
+      }
+      // add dword ptr [reg+0x30/0x34], reg  (01 40..7f 30/34)
+      if (inst.opcode === 0x01 && inst.length === 3) {
+        const modrm = bytes[inst.opcodeOffset + 1],
+          disp = bytes[inst.opcodeOffset + 2];
+        if ((modrm & 0xc0) === 0x40 && (modrm & 7) !== 4) {
+          if (disp === 0x30) addsBaseX = true;
+          else if (disp === 0x34) addsBaseY = true;
+        }
+      }
+    }
+    if (cmpBpp3 && cmpBpp4) return !(addsBaseX && addsBaseY);
+    if (depth <= 0) return undefined;
+    for (const inst of insts) {
+      const targetVA = directTarget(inst);
+      if (targetVA === null) continue;
+      const targetRaw = inspection.rawFromVA(targetVA);
+      if (targetRaw < 0) continue;
+      const found = inspectDispatcher(targetRaw, depth - 1);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
+  return inspectDispatcher(at21a, 2);
+}
+
+/**
  * @param {Uint8Array} bytes
  * @param {NativePEInspection} inspection
  * @returns {NonNullable<import('../../../types/abi.d.ts').RuntimeNativeAnchors['wrapperEvidence']>}
@@ -342,10 +412,12 @@ function scanNativeWrapperEvidence(bytes, inspection) {
     detach = sendWrapper(bytes, inspection, 1067, 1),
     growthBytes = globalFileGrowth(bytes, inspection),
     compositeWideBase = nativeCompositeWideBase(bytes, inspection),
+    bitmapBlurPreservesBase = nativeBitmapBlurPreservesBase(bytes, inspection),
     cp932RemainingIsComplete = nativeCP932RemainingIsComplete(bytes, inspection);
   return {
     ...(growthBytes !== null ? { globalFileGrowthBytes: growthBytes } : {}),
     ...(compositeWideBase !== undefined ? { compositeWideBase } : {}),
+    ...(bitmapBlurPreservesBase !== undefined ? { bitmapBlurPreservesBase } : {}),
     ...(cp932RemainingIsComplete !== undefined ? { cp932RemainingIsComplete } : {}),
     drawRasterGate:
       drawMessage !== null && nativeDrawValueGate(bytes, inspection, drawMessage)

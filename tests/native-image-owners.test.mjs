@@ -697,3 +697,53 @@ for (const [profile, variable] of [
     },
   );
 }
+
+test('0x2d6 and 0x21a blur preserve baseX/baseY on pre-2.6.1.70 engines and shift baseX/baseY on 2.6.1.70+', async () => {
+  for (const [profile, expectedBase] of [
+    ['grisaia3-jp-engine-2.6.1.58', [106, 153]],
+    ['bokutomo-engine-2.6.1.67', [106, 153]],
+    ['sdk-4.01-engine-2.6.1.74', [126, 173]],
+  ]) {
+    const world = await dataWorld(profile, {});
+    try {
+      const { imageOwners: owners } = world,
+        { images } = world.graphics,
+        seedBitmap = () => {
+          const handle = images.create(4, 4),
+            image = images.get(handle);
+          Object.assign(image.state, {
+            canvasWidth: 200,
+            canvasHeight: 200,
+            offsetX: 60,
+            offsetY: 128,
+            baseX: 106,
+            baseY: 153,
+          });
+          return { handle, image };
+        };
+      // 1. 0x2d6 owner blur (single static layer sharing owner bitmap, like ea02,1,2,0,1,1,1)
+      const { handle: bh, image: img } = seedBitmap(),
+        owner = owners.add(bh, null, [4, 4, 200, 200, 60, 128, 106, 153, 4, 1, 1]);
+      owners.get(owner).layers = [{ bitmap: bh, animation: null }];
+      await owners.apply(0x2d6, [owner, 20, 20], world.main.machine, world.main);
+      assert.deepEqual([img.state.offsetX, img.state.offsetY], [20, 88], `${profile} 0x2d6 offset`);
+      assert.deepEqual([img.state.baseX, img.state.baseY], expectedBase, `${profile} 0x2d6 base`);
+
+      // 2. 0x21a direct bitmap blur
+      const { handle: dh, image: direct } = seedBitmap();
+      await world.imageCommands.apply(0x21a, [dh, 20, 20], world.main.machine, world.main);
+      assert.deepEqual(
+        [direct.state.offsetX, direct.state.offsetY],
+        [40, 108],
+        `${profile} 0x21a offset`,
+      );
+      assert.deepEqual(
+        [direct.state.baseX, direct.state.baseY],
+        expectedBase,
+        `${profile} 0x21a base`,
+      );
+    } finally {
+      await world.close({ flushFiles: false });
+    }
+  }
+});

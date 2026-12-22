@@ -11,6 +11,7 @@ import {
   nativeMidEmoteEvidence,
   nativeEarlyTextTaskKind47Evidence,
 } from '../src/native/abi/mid-emote-evidence.mjs';
+import { nativeBitmapBlurPreservesBase } from '../src/native/abi/wrapper-evidence.mjs';
 import {
   SCREEN_EFFECT_EXTRA_CODE,
   PLANE_EFFECT_CODE,
@@ -903,4 +904,44 @@ test('expandedSoundQueries accepts GBK-patched soundCP932Pair upper bounds (0xFE
   const broken = gbkBytes.slice();
   broken[pairRaw + 17] = 0xfd;
   assert.equal(nativeMidEmoteEvidence(broken, inspection).soundQuerySlots, undefined);
+});
+
+test('nativeBitmapBlurPreservesBase distinguishes pre-2.6.1.70 and 2.6.1.70+ CBitmap::Blur dispatchers', () => {
+  const { bytes, view, inspection, vaFromRaw, setSlot } = makeSyntheticPEImage(600);
+  const slotRaw = 0x1100;
+  const dispRaw = 0x1200;
+  // Slot 0x21a wrapper: call dispRaw; ret 0x10
+  bytes[slotRaw] = 0xe8;
+  view.setInt32(slotRaw + 1, vaFromRaw(dispRaw) - vaFromRaw(slotRaw + 5), true);
+  bytes.set([0xc2, 0x10, 0x00], slotRaw + 5);
+  setSlot(0x21a, slotRaw);
+
+  // Pre-2.6.1.70 dispatcher (like 2.6.1.58 0x53e020): cmp eax, 3 / cmp eax, 4 without baseX/baseY adds.
+  const pre70 = bytes.slice();
+  pre70.set(
+    [
+      0x8b, 0x41, 0x18, // mov eax, [ecx+0x18]
+      0x83, 0xf8, 0x03, // cmp eax, 3
+      0x74, 0x06, // je +6
+      0x83, 0xf8, 0x04, // cmp eax, 4
+      0x74, 0x01, // je +1
+      0xc2, 0x08, 0x00, // ret 8
+    ],
+    dispRaw,
+  );
+  assert.equal(nativeBitmapBlurPreservesBase(pre70, inspection), true);
+
+  // 2.6.1.70+ dispatcher (like 2.6.1.70 0x5422e0): cmp [esi+0x18], 3/4 + add [esi+0x30], ebp + add [esi+0x34], ecx.
+  const post70 = bytes.slice();
+  post70.set(
+    [
+      0x83, 0x7e, 0x18, 0x03, // cmp dword ptr [esi+0x18], 3
+      0x83, 0x7e, 0x18, 0x04, // cmp dword ptr [esi+0x18], 4
+      0x01, 0x6e, 0x30, // add [esi+0x30], ebp
+      0x01, 0x4e, 0x34, // add [esi+0x34], ecx
+      0xc2, 0x08, 0x00, // ret 8
+    ],
+    dispRaw,
+  );
+  assert.equal(nativeBitmapBlurPreservesBase(post70, inspection), false);
 });
