@@ -17,8 +17,15 @@ const finite = (values, size) =>
   Array.from(values).every((value) => typeof value === 'number' && Number.isFinite(f(value)));
 
 export async function createEffekseerTask(world, record, options = {}) {
-  if (!nativeABI(world.profile).capabilities.effekseerTask)
+  if (!nativeABI(world.profile).capabilities.effekseerTask) {
+    world.host?.nativeDiagnostic?.({
+      type: 'effekseer-unsupported-abi',
+      profile: world.profile,
+      kind: record?.kind ?? 61,
+      message: 'The registered ABI has no Effekseer task capability',
+    });
     throw new Error('The registered ABI has no Effekseer task capability');
+  }
   const task = new EffekseerTask(world, record);
   try {
     task.initialize(options);

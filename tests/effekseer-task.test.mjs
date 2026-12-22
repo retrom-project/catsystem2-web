@@ -82,7 +82,11 @@ test('default root factory creates real76 kind61;74/raw36/unregistered remain un
       sdk.objects.create({ kind: 61, parent: sdk.main.id }),
       /not been implemented/,
     );
+    const sdkDiagnostics = [];
+    sdk.host.nativeDiagnostic = (detail) => sdkDiagnostics.push(detail);
     await assert.rejects(createEffekseerTask(sdk, { id: 99 }), /no Effekseer task capability/);
+    assert.equal(sdkDiagnostics.at(-1)?.type, 'effekseer-unsupported-abi');
+    assert.equal(sdkDiagnostics.at(-1)?.profile, SDK);
     assert.throws(
       () => nativeABI('unregistered-2.6.1.77'),
       /ABI|profile|Unknown|Unsupported|registered/,

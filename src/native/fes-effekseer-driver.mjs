@@ -10,9 +10,16 @@ import { floatBits } from '../effekseer/math43.mjs';
 
 const decoder = new TextDecoder('shift_jis');
 const fold = (byte) => (byte >= 65 && byte <= 90 ? byte + 32 : byte);
-function capable(profile) {
-  if (!nativeABI(profile).capabilities.effekseerTask)
+function capable(profile, host = null) {
+  if (!nativeABI(profile).capabilities.effekseerTask) {
+    host?.nativeDiagnostic?.({
+      type: 'effekseer-unsupported-abi',
+      profile,
+      scope: 'fes',
+      message: 'The registered ABI has no FES EFKPLANE capability',
+    });
     throw new Error('The registered ABI has no FES EFKPLANE capability');
+  }
 }
 export function initializeFESEffekseer(object) {
   object.efkFileBytes = new Uint8Array();
@@ -56,7 +63,7 @@ export class FESEffekseerDriver {
     Object.assign(this, { world, metadata });
   }
   validateEntry(instance, object, entry) {
-    capable(this.world.profile);
+    capable(this.world.profile, this.world.host);
     if (entry.previousTaskID == null) return;
     const task = this.world.objects.objects.get(entry.previousTaskID);
     if (
@@ -68,7 +75,7 @@ export class FESEffekseerDriver {
       throw new Error('FES EFK checkpoint has no matching owned kind61 task');
   }
   async update(instance, object, { previousTaskID = null, executorEntry, bindTask } = {}) {
-    capable(this.world.profile);
+    capable(this.world.profile, this.world.host);
     if (object.nativeType !== 36) throw new TypeError('Expected FES EFKPLANE');
     if (typeof bindTask !== 'function')
       throw new TypeError('FES EFK requires its owning resource entry');

@@ -131,7 +131,16 @@ export class EffekseerResources {
   }
   async texture(name) {
     const source = await this.source(name, 'efktex', true);
-    if (source.bytes === null) return { ...source, missing: true, frame: null };
+    if (source.bytes === null) {
+      this.onWarning?.({
+        type: 'effekseer-missing-texture',
+        name,
+        sourceName: source.sourceName,
+        resolved: source.resolved,
+        message: `Missing Effekseer texture resource: ${name}`,
+      });
+      return { ...source, missing: true, frame: null };
+    }
     const key = `${source.resolved}\0${source.sha256}`;
     let texture = this.textures.get(key);
     if (!texture) {
@@ -192,7 +201,16 @@ export class EffekseerResources {
     validateName(name);
     if (name === '') return null;
     const source = await this.source(name, 'efk');
-    if (source.bytes === null) return null;
+    if (source.bytes === null) {
+      this.onWarning?.({
+        type: 'effekseer-missing-effect',
+        name,
+        sourceName: source.sourceName,
+        resolved: source.resolved,
+        message: `Missing Effekseer effect resource: ${name}`,
+      });
+      return null;
+    }
     const key = `${source.resolved}\0${source.sha256}`;
     let asset = this.assets.get(key);
     if (!asset) {
@@ -237,6 +255,14 @@ export class EffekseerResources {
         .catch((error) => {
           if (this.assets.get(key) === asset) this.assets.delete(key);
           if (this.byID.get(asset.id) === asset) this.byID.delete(asset.id);
+          this.onWarning?.({
+            type: 'effekseer-invalid-effect',
+            name,
+            sourceName: source.sourceName,
+            resolved: source.resolved,
+            identity: `${source.resolved}@sha256:${source.sha256}`,
+            error: error instanceof Error ? error.message : String(error),
+          });
           throw error;
         });
     }
