@@ -260,11 +260,14 @@ function expandedSoundQueries(reader) {
       ![
         'format',
         'lowerSoundKey',
-        'soundCP932Pair',
         'lowerSoundByte',
         'keyStringCompare',
         'keyBytesCompare',
-      ].every((role) => reader.callee(role, code[role]))
+      ].every((role) => reader.callee(role, code[role])) ||
+      !(
+        reader.callee('soundCP932Pair', code.soundCP932Pair) ||
+        reader.callee('soundCP932Pair', code.soundGBKPair)
+      )
     )
       continue;
     const loaded = reader.roles.get('expandedLoadedField');
@@ -2251,8 +2254,9 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
               'keyBytesCompare',
               'lowerSoundKey',
               'lowerSoundByte',
-              'soundCP932Pair',
-            ].every((name) => query.callee(name, code[name]))
+            ].every((name) => query.callee(name, code[name])) &&
+            (query.callee('soundCP932Pair', code.soundCP932Pair) ||
+              query.callee('soundCP932Pair', code.soundGBKPair))
             ? [slot]
             : [];
         })

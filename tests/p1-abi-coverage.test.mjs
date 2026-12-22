@@ -15,6 +15,7 @@ import {
   SCREEN_EFFECT_EXTRA_CODE,
   PLANE_EFFECT_CODE,
   EARLY_TASK_FACTORY_CODE,
+  EXPANDED_SOUND_CODE,
   MID_EMOTE_CODE,
 } from '../src/native/abi/mid-emote-code.mjs';
 import { dataWorld } from './fixtures/data-world.mjs';
@@ -775,4 +776,131 @@ test('P1 Task 2: nativeEarlyTextTaskKind47Evidence proves kind 46/47 RTTI factor
   const modernBound = bytes.slice();
   modernBound[0x2000 + 36] = 0x35;
   assert.equal(nativeEarlyTextTaskKind47Evidence(modernBound, inspection), false);
+});
+
+test('expandedSoundQueries accepts GBK-patched soundCP932Pair upper bounds (0xFE) and fails closed on mutations', () => {
+  const { bytes, view, inspection, vaFromRaw, setSlot } = makeSyntheticPEImage(996);
+  let cursor = 0x1100;
+  const place = (pattern, values = {}) => {
+    const start = cursor;
+    cursor = (emitPattern(bytes, view, vaFromRaw, cursor, pattern, values) + 15) & ~15;
+    return vaFromRaw(start);
+  };
+  const soundOwner = vaFromRaw(0x9000);
+  const formatBuffer = vaFromRaw(0x9100);
+  const noopCode = vaFromRaw(0x1000);
+  const loadedField = 0x20c1c;
+
+  // Root getters 938..942 (pre-2.6.1.74 192-byte node deltas).
+  const rootDefs = [
+    ['expandedLoaded', loadedField, 938],
+    ['expandedVolume', loadedField + 0xcc, 939],
+    ['expandedPlay', loadedField + 0xd0, 940],
+    ['expandedSysplay', loadedField + 0xd4, 941],
+    ['expandedMute', loadedField + 0xe0, 942],
+  ];
+  for (const [role, fieldOff, slot] of rootDefs) {
+    const getterPat =
+      role === 'expandedMute' ? '8b81 @u(m) 33c983f8ff0f44c1c3' : '8b81 @u(m) c3';
+    const getterVA = place(getterPat, { m: fieldOff });
+    const stubRaw = cursor;
+    place(MID_EMOTE_CODE.main939.replace('masterVolume', role), { soundOwner, [role]: getterVA });
+    setSlot(slot, stubRaw);
+  }
+
+  // Shared helpers (soundCP932Pair offset recorded for in-place patching).
+  const formatVA = place(MID_EMOTE_CODE.format, { _: noopCode });
+  const keyBytesCompareVA = place(MID_EMOTE_CODE.keyBytesCompare);
+  const keyStringCompareVA = place(MID_EMOTE_CODE.keyStringCompare, {
+    keyBytesCompare: keyBytesCompareVA,
+    _: noopCode,
+  });
+  const lowerSoundByteVA = place(MID_EMOTE_CODE.lowerSoundByte, { _: noopCode });
+  const pairRaw = cursor;
+  const pairVA = place(MID_EMOTE_CODE.soundCP932Pair);
+  const lowerSoundKeyVA = place(MID_EMOTE_CODE.lowerSoundKey, {
+    soundCP932Pair: pairVA,
+    lowerSoundByte: lowerSoundByteVA,
+  });
+
+  // Pre-2.6.1.74 192-byte node lookups, matchers, and 21 getters (943..963).
+  const fields = [0x9c, 0xa0, 0xa4, 0x80, 0xa8, 0xac, 0xb0];
+  const lookupPat = EXPANDED_SOUND_CODE.lookup
+    .replaceAll('b89d829753', 'b8abaaaa2a')
+    .replaceAll('c1fa06', 'c1fa05')
+    .replaceAll('81c7c4000000', '81c7c0000000');
+  const patch192 = (s) =>
+    s
+      .replaceAll('b89d829753', 'b8abaaaa2a')
+      .replaceAll('c1fa06', 'c1fa05')
+      .replaceAll('81c7c4000000', '81c7c0000000')
+      .replaceAll('8eb8000000', '8eb4000000')
+      .replaceAll('8ebc000000', '8eb8000000')
+      .replaceAll('86b8000000', '86b4000000');
+  const namespaces = [
+    ['Filename', 943, patch192(EXPANDED_SOUND_CODE.filenameMatch)],
+    ['Type', 950, patch192(EXPANDED_SOUND_CODE.typeMatch)],
+    ['Key', 957, patch192(EXPANDED_SOUND_CODE.keyMatch)],
+  ];
+  for (const [ns, first, matchPat] of namespaces) {
+    const matcherName = `expanded${ns}Match`;
+    const matchRaw = cursor;
+    const matchVA = vaFromRaw(matchRaw);
+    place(matchPat, {
+      [matcherName]: matchVA,
+      expandedRecordMatch: matchVA,
+      keyStringCompare: keyStringCompareVA,
+      _: noopCode,
+    });
+    const lookupVA = place(lookupPat.replaceAll('expandedRecordMatch', matcherName), {
+      [matcherName]: matchVA,
+      lowerSoundKey: lowerSoundKeyVA,
+      expandedPartsBegin: loadedField + 0x24,
+      expandedPartsEnd: loadedField + 0x28,
+      _: noopCode,
+    });
+    for (const [idx, member] of fields.entries()) {
+      const role = `expanded${ns}${idx}`;
+      const w = new DataView(new ArrayBuffer(4));
+      w.setUint32(0, member, true);
+      const memberHex = [...new Uint8Array(w.buffer)]
+        .map((v) => v.toString(16).padStart(2, '0'))
+        .join('');
+      const value =
+        idx === 6
+          ? `85c075058d7064eb0e8bb0${memberHex}33c083feff0f44f0`
+          : idx === 5
+            ? `85c0750583ceffeb068bb0${memberHex}`
+            : `be${idx === 1 || idx === 2 ? '01000000' : '64000000'}85c074068bb0${memberHex}`;
+      const getterVA = place(
+        MID_EMOTE_CODE.filenameVolume
+          .replace('filenameLookup', 'lookup')
+          .replace('be6400000085c074068bb098000000', value),
+        { lookup: lookupVA, _: noopCode },
+      );
+      const stubRaw = cursor;
+      place(MID_EMOTE_CODE.main943.replace('filenameVolume', role), {
+        soundOwner,
+        formatBuffer,
+        format: formatVA,
+        [role]: getterVA,
+      });
+      setSlot(first + idx, stubRaw);
+    }
+  }
+
+  const expected26 = Array.from({ length: 26 }, (_, i) => 938 + i);
+
+  // 1. Original CP932 pair helper proves all 26 expanded sound query slots.
+  assert.deepEqual(nativeMidEmoteEvidence(bytes, inspection).soundQuerySlots, expected26);
+
+  // 2. Standard GBK binary localization patch (4 upper bounds 0x9F/0xEF/0x7E/0xFC -> 0xFE) also proves all 26 slots.
+  const gbkBytes = bytes.slice();
+  emitPattern(gbkBytes, new DataView(gbkBytes.buffer), vaFromRaw, pairRaw, MID_EMOTE_CODE.soundGBKPair);
+  assert.deepEqual(nativeMidEmoteEvidence(gbkBytes, inspection).soundQuerySlots, expected26);
+
+  // 3. Any unexpected mutation in the GBK pair helper fails closed.
+  const broken = gbkBytes.slice();
+  broken[pairRaw + 17] = 0xfd;
+  assert.equal(nativeMidEmoteEvidence(broken, inspection).soundQuerySlots, undefined);
 });
