@@ -28,8 +28,66 @@ export const CJK_TEXT_FALLBACKS = Object.freeze({
   ]),
 });
 const GENERIC_FAMILIES = new Set(['sans-serif', 'serif', 'monospace', 'system-ui']);
-const BASELINE_PROBE_TEXT = 'Hg國鬱';
+const BASELINE_PROBE_TEXT = 'Hg國鬱直然';
 let fixedFontLoading;
+
+function outerBorderSolidOpaque(rgba, width, height) {
+  for (let x = 0; x < width; x++)
+    if (rgba[x * 4 + 3] !== 255 || rgba[((height - 1) * width + x) * 4 + 3] !== 255) return false;
+  for (let y = 1; y < height - 1; y++)
+    if (rgba[y * width * 4 + 3] !== 255 || rgba[(y * width + width - 1) * 4 + 3] !== 255)
+      return false;
+  return true;
+}
+
+function captureGlyphMask(glyphs, font, text, metric, size) {
+  const left = Math.floor(-metric.actualBoundingBoxLeft),
+    right = Math.ceil(metric.actualBoundingBoxRight),
+    top = Math.ceil(metric.actualBoundingBoxAscent),
+    bottom = Math.ceil(metric.actualBoundingBoxDescent),
+    width = Math.max(0, right - left),
+    height = Math.max(0, top + bottom);
+  if (!width || !height) return { left, top, width, height, alpha: new Uint8Array(0) };
+  const pad = Math.min(8, Math.max(2, Math.ceil(size / 8))),
+    captureWidth = width + pad * 2,
+    captureHeight = height + pad * 2;
+  glyphs.canvas.width = captureWidth;
+  glyphs.canvas.height = captureHeight;
+  glyphs.prepare(font);
+  glyphs.ctx.clearRect(0, 0, captureWidth, captureHeight);
+  glyphs.ctx.fillStyle = 'white';
+  glyphs.ctx.fillText(text, -left + pad, top + pad);
+  const rgba = glyphs.ctx.getImageData(0, 0, captureWidth, captureHeight).data;
+  let minX = pad,
+    maxX = pad + width - 1,
+    minY = pad,
+    maxY = pad + height - 1;
+  if (!outerBorderSolidOpaque(rgba, captureWidth, captureHeight)) {
+    for (let yy = 0; yy < captureHeight; yy++)
+      for (let xx = 0; xx < captureWidth; xx++) {
+        if (yy >= minY && yy <= maxY && xx >= minX && xx <= maxX) continue;
+        if (rgba[(yy * captureWidth + xx) * 4 + 3] !== 0) {
+          if (xx < minX) minX = xx;
+          if (xx > maxX) maxX = xx;
+          if (yy < minY) minY = yy;
+          if (yy > maxY) maxY = yy;
+        }
+      }
+  }
+  const outWidth = maxX - minX + 1,
+    outHeight = maxY - minY + 1,
+    alpha = new Uint8Array(outWidth * outHeight);
+  for (let yy = 0; yy < outHeight; yy++)
+    for (let xx = 0; xx < outWidth; xx++)
+      alpha[yy * outWidth + xx] = rgba[((minY + yy) * captureWidth + (minX + xx)) * 4 + 3];
+  return {
+    left: left - (pad - minX),
+    top: top + (pad - minY),
+    width: outWidth,
+    height: outHeight,
+    alpha,
+  };
+}
 export class CanvasTextGlyphs {
   /** @param {import('../../types/world.d.ts').CanvasTextGlyphsOptions} [options] */
   constructor({
@@ -114,7 +172,7 @@ export class CanvasTextGlyphs {
   glyph(font, character) {
     const key = JSON.stringify([font, character]);
     if (this.cache.has(key)) return this.cache.get(key);
-    this.prepare(font);
+    const size = this.prepare(font);
     const metric = this.ctx.measureText(character);
     let emAscent;
     this.ctx.textBaseline = 'top';
@@ -130,37 +188,30 @@ export class CanvasTextGlyphs {
       let probeTop = this.baselineCache.get(baselineKey);
       if (probeTop === undefined) {
         const probe = this.ctx.measureText(BASELINE_PROBE_TEXT);
-        probeTop = Number.isFinite(probe?.actualBoundingBoxAscent)
-          ? Math.ceil(probe.actualBoundingBoxAscent)
-          : 0;
+        if (
+          Number.isFinite(probe?.actualBoundingBoxAscent) &&
+          Number.isFinite(probe?.actualBoundingBoxDescent) &&
+          Number.isFinite(probe?.actualBoundingBoxLeft) &&
+          Number.isFinite(probe?.actualBoundingBoxRight)
+        ) {
+          probeTop = captureGlyphMask(this, font, BASELINE_PROBE_TEXT, probe, size).top;
+        } else {
+          probeTop = Number.isFinite(probe?.actualBoundingBoxAscent)
+            ? Math.ceil(probe.actualBoundingBoxAscent)
+            : 0;
+        }
         this.baselineCache.set(baselineKey, probeTop);
         if (this.baselineCache.size > 256)
           this.baselineCache.delete(this.baselineCache.keys().next().value);
       }
       resolvedEmAscent = Math.max(Math.trunc(emAscent), probeTop);
     }
-    const left = Math.floor(-metric.actualBoundingBoxLeft),
-      right = Math.ceil(metric.actualBoundingBoxRight),
-      top = Math.ceil(metric.actualBoundingBoxAscent),
-      bottom = Math.ceil(metric.actualBoundingBoxDescent),
-      width = Math.max(0, right - left),
-      height = Math.max(0, top + bottom),
-      alpha = new Uint8Array(width * height);
-    if (width && height) {
-      this.canvas.width = width;
-      this.canvas.height = height;
-      this.prepare(font);
-      this.ctx.clearRect(0, 0, width, height);
-      this.ctx.fillStyle = 'white';
-      this.ctx.fillText(character, -left, top);
-      const rgba = this.ctx.getImageData(0, 0, width, height).data;
-      for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[i * 4 + 3];
-    }
+    const mask = captureGlyphMask(this, font, character, metric, size);
     const glyph = {
-      width,
-      height,
-      originX: left,
-      originY: top,
+      width: mask.width,
+      height: mask.height,
+      originX: mask.left,
+      originY: mask.top,
       // STRING requests an em height, rather than the full font bounding box.
       // Keep the resolved font-level em ascent consistent across all glyphs on
       // a line so tall characters do not fall back to the larger font ascent
@@ -168,7 +219,7 @@ export class CanvasTextGlyphs {
       ...(resolvedEmAscent !== undefined ? { emAscent: resolvedEmAscent } : {}),
       advanceX: Math.round(metric.width),
       advanceY: 0,
-      alpha,
+      alpha: mask.alpha,
     };
     this.cache.set(key, glyph);
     if (this.cache.size > 4096) this.cache.delete(this.cache.keys().next().value);

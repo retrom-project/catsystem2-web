@@ -183,7 +183,7 @@ test('mixed tall and short CJK glyphs on the same line share one uniform baselin
       下: { ascent: 19, descent: 2 },
       眼: { ascent: 20, descent: 2 },
       睛: { ascent: 21, descent: 2 },
-      Hg國鬱: { ascent: 21, descent: 3 },
+      Hg國鬱直然: { ascent: 21, descent: 3 },
     },
     context = {
       textBaseline: 'alphabetic',
@@ -252,7 +252,7 @@ test('Latin primary font with shorter em ascent still aligns CJK fallback glyphs
       一: { ascent: 12, descent: -9 },
       下: { ascent: 20, descent: 3 },
       睛: { ascent: 22, descent: 3 },
-      Hg國鬱: { ascent: 22, descent: 6 },
+      Hg國鬱直然: { ascent: 22, descent: 6 },
     },
     context = {
       textBaseline: 'alphabetic',
@@ -301,6 +301,133 @@ test('Latin primary font with shorter em ascent still aligns CJK fallback glyphs
     baselines.add(firstFaceRow + glyph.originY);
   }
   assert.equal(baselines.size, 1, `expected uniform baseline, got ${[...baselines]}`);
+});
+
+test('padded glyph capture preserves pixels rendered above actualBoundingBoxAscent and keeps top outline intact', () => {
+  // Simulates CoreText/DirectWrite CJK fonts (e.g. PingFang SC / Microsoft YaHei at 20px)
+  // where fillText draws 2px above Math.ceil(actualBoundingBoxAscent) for tall kanji.
+  const perChar = {
+      我: { ascent: 16, descent: 2, topOverhang: 2 },
+      直: { ascent: 16, descent: 2, topOverhang: 2 },
+      了: { ascent: 15, descent: 2, topOverhang: 0 },
+      一: { ascent: 9, descent: -6, topOverhang: 0 },
+      下: { ascent: 15, descent: 2, topOverhang: 0 },
+      Hg國鬱直然: { ascent: 16, descent: 3, topOverhang: 2 },
+    },
+    canvas = { width: 1, height: 1 },
+    drawState = { text: '', x: 0, y: 0, rgba: new Uint8ClampedArray(4) },
+    context = {
+      textBaseline: 'alphabetic',
+      font: '',
+      measureText(text) {
+        const m = perChar[text] ?? { ascent: 15, descent: 2, topOverhang: 0 },
+          offset = this.textBaseline === 'top' ? 17.2 : 0;
+        return {
+          width: 20,
+          actualBoundingBoxLeft: 0,
+          actualBoundingBoxRight: 20,
+          actualBoundingBoxAscent: m.ascent - offset,
+          actualBoundingBoxDescent: m.descent + offset,
+          fontBoundingBoxAscent: 23 - offset,
+          fontBoundingBoxDescent: 6 + offset,
+        };
+      },
+      clearRect() {
+        drawState.rgba = new Uint8ClampedArray(canvas.width * canvas.height * 4);
+      },
+      fillText(text, x, y) {
+        const m = perChar[text] ?? { ascent: 15, descent: 2, topOverhang: 0 };
+        const y0 = Math.max(0, y - m.ascent - m.topOverhang),
+          y1 = Math.min(canvas.height, y + m.descent),
+          x0 = Math.max(0, x),
+          x1 = Math.min(canvas.width, x + 20);
+        for (let py = y0; py < y1; py++)
+          for (let px = x0; px < x1; px++) {
+            const at = (py * canvas.width + px) * 4;
+            drawState.rgba[at] = 255;
+            drawState.rgba[at + 1] = 255;
+            drawState.rgba[at + 2] = 255;
+            drawState.rgba[at + 3] = 255;
+          }
+      },
+      getImageData(_x, _y, width, height) {
+        assert.equal(width, canvas.width);
+        assert.equal(height, canvas.height);
+        return { data: drawState.rgba };
+      },
+    };
+  canvas.getContext = () => context;
+  const source = new CanvasTextGlyphs({ canvas: () => canvas }),
+    font = { height: -20, weight: 400 },
+    baselines = new Set();
+  for (const ch of '我直了一下') {
+    const glyph = source.glyph(font, ch),
+      expected = perChar[ch];
+    assert.equal(
+      glyph.originY,
+      expected.ascent + expected.topOverhang,
+      `${ch} must preserve top overhang rows above actualBoundingBoxAscent`,
+    );
+    assert.equal(
+      glyph.height,
+      expected.ascent + expected.topOverhang + expected.descent,
+      `${ch} bitmap height must include overhang rows`,
+    );
+    assert.equal(glyph.emAscent, 18, 'font baseline must reflect rasterized probe ascent');
+    const row = new Int32Array(22);
+    row[1] = ch.charCodeAt(0);
+    row[2] = -1;
+    row[3] = 0xff000000;
+    row[6] = row[7] = 20;
+    row[13] = 1;
+    row[14] = 1;
+    const shape = rasterTextGlyph(
+      { glyphs: source, font: () => font, character: () => ch, narrowEncoding: 'gbk' },
+      row,
+    );
+    assert.equal(faceCount(shape), glyph.alpha.length, `${ch} lost face rows`);
+    let firstFaceRow = -1,
+      firstOutlineRow = -1;
+    for (let y = 0; y < shape.height; y++) {
+      for (let x = 0; x < shape.width; x++) {
+        const at = (y * shape.width + x) * 4;
+        if (shape.rgba[at + 3] !== 0 && firstOutlineRow === -1) firstOutlineRow = y;
+        if (shape.rgba[at] !== 0 && firstFaceRow === -1) firstFaceRow = y;
+      }
+    }
+    assert.ok(
+      firstFaceRow >= 1 && firstOutlineRow === firstFaceRow - 1,
+      `${ch} must retain full 1px top around-outline above face (outline=${firstOutlineRow}, face=${firstFaceRow})`,
+    );
+    baselines.add(firstFaceRow + glyph.originY);
+  }
+  assert.equal(baselines.size, 1, `expected uniform baseline, got ${[...baselines]}`);
+});
+
+test('around-outlined glyph taller than emAscent keeps row 0 for its top outline without losing face rows', () => {
+  const source = canvasGlyphs({}, 19.828125),
+    font = { height: -26, weight: 400 },
+    glyph = source.glyph(font, '猫'),
+    row = new Int32Array(22);
+  row[1] = 0x9999;
+  row[2] = -1;
+  row[3] = 0xff000000;
+  row[6] = row[7] = 26;
+  row[14] = 1;
+  const shape = rasterTextGlyph(
+    { glyphs: source, font: () => font, character: () => '猫', narrowEncoding: 'gbk' },
+    row,
+  );
+  assert.equal(faceCount(shape), glyph.alpha.length);
+  let row0Face = 0,
+    row0Outline = 0;
+  for (let x = 0; x < shape.width; x++) {
+    const at = x * 4;
+    if (shape.rgba[at] !== 0) row0Face++;
+    if (shape.rgba[at + 3] !== 0) row0Outline++;
+  }
+  assert.equal(row0Face, 0, 'top row must be reserved for around outline, not face pixels');
+  assert.ok(row0Outline > 0, 'top row must contain the around outline');
 });
 
 test('custom GDI metrics and FreeType glyph placement retain their existing raster policy', () => {

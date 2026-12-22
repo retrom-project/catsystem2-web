@@ -148,7 +148,10 @@ export function rasterTextGlyph(
         ? r[7] - glyph.originY + 1
         : glyph.emAscent === undefined
           ? Math.min(metric.ascent, Math.abs(r[7])) - glyph.originY + 1
-          : Math.max(0, Math.min(glyph.emAscent, Math.abs(r[7])) - glyph.originY + 1),
+          : Math.max(
+              r[14] !== 0 ? 1 : 0,
+              Math.min(glyph.emAscent, Math.abs(r[7])) - glyph.originY + 1,
+            ),
     gw = Math.max(0, Math.min(glyph.width, 128 - x - 1)),
     gh = Math.max(0, Math.min(glyph.height, 128 - y - 1)),
     width = image ? r[7] + padding + 2 : Math.max(0, x + gw + padding + 2),
