@@ -863,10 +863,7 @@ test('GameFiles merges split-root setup/ base archives while preserving root pat
       'setup/kcs.int',
       file(encryptedKif([['main.kcs', ascii('base-main-kcs')]], { vcode2: 'SPLIT-V2' })),
     ],
-    [
-      'setup/scene.int',
-      file(encryptedKif([['01.cst', ascii('base-jp')]], { vcode2: 'SPLIT-V2' })),
-    ],
+    ['setup/scene.int', file(encryptedKif([['01.cst', ascii('base-jp')]], { vcode2: 'SPLIT-V2' }))],
   ]);
   const game = new GameFiles(input, { overlayRoots: ['.retrom/patches/chs'] });
   await game.open();

@@ -918,7 +918,8 @@ async function selectNativeProfileInner(game, explicit) {
     const versions = new Set(selected.map((item) => nativeABI(item.profile).engineVersion));
     if (versions.size === 1) {
       const canonical = selected.filter(
-        (item) => (item.name.replaceAll('\\', '/').split('/').pop() ?? '').toLowerCase() === 'cs2.exe',
+        (item) =>
+          (item.name.replaceAll('\\', '/').split('/').pop() ?? '').toLowerCase() === 'cs2.exe',
       );
       if (canonical.length === 1) selected = canonical;
     }

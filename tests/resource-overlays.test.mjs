@@ -226,10 +226,10 @@ test('an explicitly selected font must exist in that layer even when another lay
 test('textCharacterMap enables CJK glyph fallbacks for CP932 substitution patches without an overlay font', async () => {
   const { CatSystem2 } = await import('../src/engine.mjs');
   const { CJK_TEXT_FALLBACKS } = await import('../src/render/native-text.mjs');
-  const game = new GameFiles(
-    input({ [`${chs}/metadata/codepage.bin`]: textCodepageBytes() }),
-    { overlayRoots: [chs], textCodepagePath: `${chs}/metadata/codepage.bin` },
-  );
+  const game = new GameFiles(input({ [`${chs}/metadata/codepage.bin`]: textCodepageBytes() }), {
+    overlayRoots: [chs],
+    textCodepagePath: `${chs}/metadata/codepage.bin`,
+  });
   await game.open();
   const canvas = { width: 0, height: 0, hidden: false, getContext: () => null };
   const audioContext = {

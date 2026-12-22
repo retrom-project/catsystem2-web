@@ -2792,7 +2792,9 @@ export class ParticlesGL {
             alphaOperation === 4 &&
             usesTextureAndDiffuse(alphaArgs)
           ? colorOperation
-          : colorOperation === 4 && alphaOperation === 2 && (alphaArgs[0] === 0 || alphaArgs[0] === 1)
+          : colorOperation === 4 &&
+              alphaOperation === 2 &&
+              (alphaArgs[0] === 0 || alphaArgs[0] === 1)
             ? 1
             : 0;
       // A GLSL ES discard precedes framebuffer writes, including depth and stencil.
@@ -3115,7 +3117,7 @@ export class ParticlesGL {
           if (!valid(verts)) continue;
           if (
             discardZeroAlpha &&
-            verts.every((v) => (v.diffuse ? v.diffuse[3] <= 0 : (v.color >>> 24) === 0))
+            verts.every((v) => (v.diffuse ? v.diffuse[3] <= 0 : v.color >>> 24 === 0))
           )
             continue;
           if (cullOffscreen) {

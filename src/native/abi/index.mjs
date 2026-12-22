@@ -2566,10 +2566,7 @@ export function refineVerifiedNativeABI(base, { executableSha256, anchors, struc
       base.plugins?.emoteDriver === 'native' &&
       (base.plugins?.emoteProgramHeaderTokens ?? 2) !== observedHeaderTokens;
   if (
-    (!needGrowth &&
-      !needCompositeWideBase &&
-      !needBitmapBlurPreservesBase &&
-      !needHeaderTokens) ||
+    (!needGrowth && !needCompositeWideBase && !needBitmapBlurPreservesBase && !needHeaderTokens) ||
     !/^[a-f0-9]{64}$/.test(executableSha256) ||
     !structure ||
     structure.mainCount > base.tables.main.count ||

@@ -257,13 +257,9 @@ function expandedSoundQueries(reader) {
     }
     if (
       !ok ||
-      ![
-        'format',
-        'lowerSoundKey',
-        'lowerSoundByte',
-        'keyStringCompare',
-        'keyBytesCompare',
-      ].every((role) => reader.callee(role, code[role])) ||
+      !['format', 'lowerSoundKey', 'lowerSoundByte', 'keyStringCompare', 'keyBytesCompare'].every(
+        (role) => reader.callee(role, code[role]),
+      ) ||
       !(
         reader.callee('soundCP932Pair', code.soundCP932Pair) ||
         reader.callee('soundCP932Pair', code.soundGBKPair)

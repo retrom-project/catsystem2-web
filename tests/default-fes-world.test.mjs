@@ -759,7 +759,7 @@ test('LOGSTRING FES script layout commands decode raw token bytes for size, marg
     await h.task.player.notify('BIND');
     await h.task.syncObjects();
     const history = h.instance.byKey.get('history');
-    const cyan = (0xff000000 | (255 << 16) | (244 << 8) | 123) | 0;
+    const cyan = 0xff000000 | (255 << 16) | (244 << 8) | 123 | 0;
     assert.deepEqual([...history.palettes[1]], [cyan, 0xff000000 | 0, cyan]);
     for (const slot of history.slots) {
       const child = h.instance.collection.graph.get(slot.main),

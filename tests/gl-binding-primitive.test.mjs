@@ -476,11 +476,7 @@ test('fast2d program remains active after an uber-shader draw and solidTriangles
     // Include 1 visible quad, 1 zero-alpha quad (culled under alphaTest), and 1 offscreen quad (culled).
     r.calls.length = 0;
     gpu.drawGeometry(
-      [
-        quad(0, 0, 2, 0xffffffff),
-        quad(0, 0, 2, 0x00ffffff),
-        quad(500, 500, 10, 0xffffffff),
-      ],
+      [quad(0, 0, 2, 0xffffffff), quad(0, 0, 2, 0x00ffffff), quad(500, 500, 10, 0xffffffff)],
       frame,
       {},
     );

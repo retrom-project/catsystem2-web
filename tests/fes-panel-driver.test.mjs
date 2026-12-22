@@ -745,12 +745,10 @@ test('SAVEPANEL parts without matching HG3 frame metadata default to [0, 0] posi
       write: async () => true,
       stat: async () => ({ modifiedMs: Date.UTC(2025, 3, 18, 11, 23, 45) }),
     },
-    world = await imageWorld(
-      'sdk-4.01-engine-2.6.1.74',
-      { 'sparse_ind.hg3': sparsePanel },
-      true,
-      { storage, glyphs },
-    );
+    world = await imageWorld('sdk-4.01-engine-2.6.1.74', { 'sparse_ind.hg3': sparsePanel }, true, {
+      storage,
+      glyphs,
+    });
   try {
     const { api } = await setupImages(world),
       object = imageObject(api, 12, 'data_ind', {
@@ -761,10 +759,7 @@ test('SAVEPANEL parts without matching HG3 frame metadata default to [0, 0] posi
       });
     setFESPanelFile(object, 'sparse_ind');
     setFESSavePanelType(object, readType(['SIMAGE', '4', '0x100']));
-    setFESSavePanelType(
-      object,
-      readType(['SSTR', '5', '0x200', '4', '8', '0xffffff', '0', '0']),
-    );
+    setFESSavePanelType(object, readType(['SSTR', '5', '0x200', '4', '8', '0xffffff', '0', '0']));
     await api.images.setSave(api.instance, object, 1, 0x400, 0);
     assert.deepEqual(await api.images.partPosition(api.instance, object, 100), [4, 4]);
     assert.deepEqual(await api.images.partPosition(api.instance, object, 4), [0, 0]);

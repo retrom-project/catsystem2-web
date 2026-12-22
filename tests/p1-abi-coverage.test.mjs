@@ -801,8 +801,7 @@ test('expandedSoundQueries accepts GBK-patched soundCP932Pair upper bounds (0xFE
     ['expandedMute', loadedField + 0xe0, 942],
   ];
   for (const [role, fieldOff, slot] of rootDefs) {
-    const getterPat =
-      role === 'expandedMute' ? '8b81 @u(m) 33c983f8ff0f44c1c3' : '8b81 @u(m) c3';
+    const getterPat = role === 'expandedMute' ? '8b81 @u(m) 33c983f8ff0f44c1c3' : '8b81 @u(m) c3';
     const getterVA = place(getterPat, { m: fieldOff });
     const stubRaw = cursor;
     place(MID_EMOTE_CODE.main939.replace('masterVolume', role), { soundOwner, [role]: getterVA });
@@ -897,7 +896,13 @@ test('expandedSoundQueries accepts GBK-patched soundCP932Pair upper bounds (0xFE
 
   // 2. Standard GBK binary localization patch (4 upper bounds 0x9F/0xEF/0x7E/0xFC -> 0xFE) also proves all 26 slots.
   const gbkBytes = bytes.slice();
-  emitPattern(gbkBytes, new DataView(gbkBytes.buffer), vaFromRaw, pairRaw, MID_EMOTE_CODE.soundGBKPair);
+  emitPattern(
+    gbkBytes,
+    new DataView(gbkBytes.buffer),
+    vaFromRaw,
+    pairRaw,
+    MID_EMOTE_CODE.soundGBKPair,
+  );
   assert.deepEqual(nativeMidEmoteEvidence(gbkBytes, inspection).soundQuerySlots, expected26);
 
   // 3. Any unexpected mutation in the GBK pair helper fails closed.
@@ -920,12 +925,22 @@ test('nativeBitmapBlurPreservesBase distinguishes pre-2.6.1.70 and 2.6.1.70+ CBi
   const pre70 = bytes.slice();
   pre70.set(
     [
-      0x8b, 0x41, 0x18, // mov eax, [ecx+0x18]
-      0x83, 0xf8, 0x03, // cmp eax, 3
-      0x74, 0x06, // je +6
-      0x83, 0xf8, 0x04, // cmp eax, 4
-      0x74, 0x01, // je +1
-      0xc2, 0x08, 0x00, // ret 8
+      0x8b,
+      0x41,
+      0x18, // mov eax, [ecx+0x18]
+      0x83,
+      0xf8,
+      0x03, // cmp eax, 3
+      0x74,
+      0x06, // je +6
+      0x83,
+      0xf8,
+      0x04, // cmp eax, 4
+      0x74,
+      0x01, // je +1
+      0xc2,
+      0x08,
+      0x00, // ret 8
     ],
     dispRaw,
   );
@@ -935,11 +950,23 @@ test('nativeBitmapBlurPreservesBase distinguishes pre-2.6.1.70 and 2.6.1.70+ CBi
   const post70 = bytes.slice();
   post70.set(
     [
-      0x83, 0x7e, 0x18, 0x03, // cmp dword ptr [esi+0x18], 3
-      0x83, 0x7e, 0x18, 0x04, // cmp dword ptr [esi+0x18], 4
-      0x01, 0x6e, 0x30, // add [esi+0x30], ebp
-      0x01, 0x4e, 0x34, // add [esi+0x34], ecx
-      0xc2, 0x08, 0x00, // ret 8
+      0x83,
+      0x7e,
+      0x18,
+      0x03, // cmp dword ptr [esi+0x18], 3
+      0x83,
+      0x7e,
+      0x18,
+      0x04, // cmp dword ptr [esi+0x18], 4
+      0x01,
+      0x6e,
+      0x30, // add [esi+0x30], ebp
+      0x01,
+      0x4e,
+      0x34, // add [esi+0x34], ecx
+      0xc2,
+      0x08,
+      0x00, // ret 8
     ],
     dispRaw,
   );
