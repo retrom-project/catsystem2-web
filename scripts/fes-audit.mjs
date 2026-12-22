@@ -24,21 +24,37 @@ export async function validateRegistry() {
     ids.add(row.id);
     if (!statuses.includes(row.status) || !row.names.length || !row.note || !row.implementation)
       throw new Error(`Incomplete contract ${row.id}`);
+    if (row.nativeStatus !== undefined && !statuses.includes(row.nativeStatus))
+      throw new Error(`Invalid nativeStatus on contract ${row.id}`);
+    if (row.legacyStatus !== undefined && !statuses.includes(row.legacyStatus))
+      throw new Error(`Invalid legacyStatus on contract ${row.id}`);
     if (new URL(row.source).hostname !== 'cs2.suki.jp')
       throw new Error(`Non-primary source ${row.id}`);
-    if (row.status === 'implemented' && !row.evidence.length)
+    if (
+      (row.status === 'implemented' || row.nativeStatus === 'implemented') &&
+      !row.evidence.length
+    )
       throw new Error(`Implemented without evidence ${row.id}`);
     for (const evidence of row.evidence) await readFile(path.join(root, evidence));
   }
 }
 
-export function summary() {
+export function summary(field = 'status') {
   const result = {};
   for (const row of registry.contracts) {
+    const value = field === 'status' ? row.status : (row[field] ?? row.status);
     result[row.domain] ||= Object.fromEntries(statuses.map((s) => [s, 0]));
-    result[row.domain][row.status]++;
+    result[row.domain][value]++;
   }
   return result;
+}
+
+export function splitSummary() {
+  return {
+    overall: summary('status'),
+    native: summary('nativeStatus'),
+    legacy: summary('legacyStatus'),
+  };
 }
 
 const escape = (s) => s.replaceAll('|', '\\|').replaceAll('\n', ' ');
@@ -57,7 +73,7 @@ export function document() {
     '',
     'Unsupported FES verbs and initialization columns are located diagnostics. Undeclared object targets are not synthesized as IMAGE objects. Normal whole-row expressions preserve their reviewed native lookup and miss rules; the independent bare evaluator retains its own diagnostics. The normal coordinator executes typed KX2/custom SUBCOMMAND programs through the shared MOT manager. Evidence for a reviewed family and input range does not establish arbitrary external headers, unsupported types or unsafe numeric cases.',
     '',
-    '## Counts',
+    '## Counts (overall)',
     '',
     '| Domain | Implemented | Partial | Missing | Browser substitution |',
     '| --- | ---: | ---: | ---: | ---: |',
@@ -65,19 +81,37 @@ export function document() {
       ([domain, counts]) => `| ${domain} | ${statuses.map((s) => counts[s]).join(' | ')} |`,
     ),
     '',
+    '## Counts (production native vs legacy fallback)',
+    '',
+    'Production execution runs through `NativeWorld` (`sscript.kcs` + `MOT` + `FESCoordinator`). Legacy `Stage`/`FESObject` fallback is only reachable in standalone non-native fixtures. Rows with distinct native vs legacy status list both below.',
+    '',
+    '| Domain | Native implemented | Native partial | Legacy implemented | Legacy partial |',
+    '| --- | ---: | ---: | ---: | ---: |',
+    ...Object.keys(summary()).map((domain) => {
+      const n = summary('nativeStatus')[domain],
+        l = summary('legacyStatus')[domain];
+      return `| ${domain} | ${n.implemented} | ${n.partial} | ${l.implemented} | ${l.partial} |`;
+    }),
+    '',
   ];
   for (const domain of Object.keys(summary())) {
     lines.push(
       `## ${domain}`,
       '',
-      '| Contract / primary reference | Documented signatures | Status | Evidence | Remaining behavior |',
-      '| --- | --- | --- | --- | --- |',
+      '| Contract / primary reference | Documented signatures | Status | Native / Legacy | Evidence | Remaining behavior |',
+      '| --- | --- | --- | --- | --- | --- |',
     );
     for (const row of registry.contracts.filter((r) => r.domain === domain)) {
       const evidence = row.evidence.map((file) => `[${file}](../../${file})`).join(', ') || '—';
       const signatures = (row.signatures || []).map((s) => `\`${escape(s)}\``).join('<br>') || '—';
+      const nativeStatus = row.nativeStatus ?? row.status,
+        legacyStatus = row.legacyStatus ?? row.status;
+      const split =
+        nativeStatus === legacyStatus
+          ? nativeStatus
+          : `native: ${nativeStatus}<br>legacy: ${legacyStatus}`;
       lines.push(
-        `| [${escape(row.names.join(', '))}](${row.source}) | ${signatures} | ${row.status} | ${evidence} | ${escape(row.note)} |`,
+        `| [${escape(row.names.join(', '))}](${row.source}) | ${signatures} | ${row.status} | ${split} | ${evidence} | ${escape(row.note)} |`,
       );
     }
     lines.push('');

@@ -1095,3 +1095,17 @@ test('FES debugging emits structured Unicode text and evaluated values without s
   assert.deepEqual([...p.unsupportedCommands], []);
   assert.equal(p.root.finished, 0);
 });
+
+test('FES/CST audit ledger validates and splits production native vs legacy fallback coverage', async () => {
+  const { validateRegistry, splitSummary } = await import('../scripts/fes-audit.mjs');
+  await validateRegistry();
+  const split = splitSummary();
+  assert.ok(
+    split.native['cst-command'].implemented > split.legacy['cst-command'].implemented,
+    'production native CST coverage must be tracked separately from legacy fallback partials',
+  );
+  assert.ok(
+    split.native['cst-command'].partial < split.legacy['cst-command'].partial,
+    'production native CST partials must be narrower than legacy fallback partials',
+  );
+});

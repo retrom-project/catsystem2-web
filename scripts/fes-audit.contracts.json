@@ -143,12 +143,14 @@
       "names": ["after"],
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/scene/reference/image_plane/after.html",
-      "implementation": "src/scene.mjs; src/stage.mjs",
+      "implementation": "src/native/world.mjs; src/stage.mjs; src/render/stage.mjs",
       "evidence": ["tests/scene-contracts.test.mjs"],
-      "note": "Records afterimage parameters and reset state; multi-pass trail rendering requires renderer acceptance.",
+      "note": "Production NativeWorld executes sscript.kcs afterimage tasks directly. Legacy Stage/StageRenderer now records and renders bounded motion-trail ghosts; exact D3D9 depth/tint trail parity remains legacy-partial.",
       "signatures": [
         "[pl] (no) after (num) (interval) (ox) (oy) (oz) (alpha) (sx) (sy) (sz) (oc) (depth)"
-      ]
+      ],
+      "nativeStatus": "implemented",
+      "legacyStatus": "partial"
     },
     {
       "id": "scene.reference.image_plane.base",
@@ -256,12 +258,14 @@
       "id": "scene.reference.image_plane.delay",
       "domain": "cst-command",
       "names": ["delay"],
-      "status": "partial",
+      "status": "implemented",
       "source": "https://cs2.suki.jp/manual/scene/reference/image_plane/delay.html",
-      "implementation": "src/scene.mjs; src/stage.mjs",
-      "evidence": ["tests/scene-contracts.test.mjs"],
-      "note": "Sets per-bank and default motion start delay (including no-bank reset form); exact frame-queue scheduling parity remains partial.",
-      "signatures": ["[bg/cg/eg/fg/fw/pl] (no) delay (frame)"]
+      "implementation": "src/motion/instance.mjs; src/native/fes-motion-driver.mjs; src/stage.mjs",
+      "evidence": ["tests/scene-contracts.test.mjs", "tests/motion-contracts.test.mjs"],
+      "note": "Production NativeWorld applies per-object uint32 delay through MOT scheduling; legacy Stage now applies o.delay to motion/arc/spline/quake start frames and busy() checks.",
+      "signatures": ["[bg/cg/eg/fg/fw/pl] (no) delay (frame)"],
+      "nativeStatus": "implemented",
+      "legacyStatus": "implemented"
     },
     {
       "id": "scene.reference.image_plane.disp",
@@ -435,31 +439,43 @@
       "id": "scene.reference.motion.amove",
       "domain": "cst-command",
       "names": ["amove1", "amove2", "amove3"],
-      "status": "partial",
+      "status": "implemented",
       "source": "https://cs2.suki.jp/manual/scene/reference/motion/amove.html",
-      "implementation": "src/scene.mjs; src/stage.mjs",
-      "evidence": ["tests/execution.test.mjs"],
-      "note": "Only a subset of the documented behavior is implemented; matching a token or recording a hint does not complete this row.",
+      "implementation": "src/motion/target.mjs; src/native/fes-motion-driver.mjs; src/stage.mjs; src/fes/object.mjs",
+      "evidence": [
+        "tests/execution.test.mjs",
+        "tests/scene-contracts.test.mjs",
+        "tests/motion-contracts.test.mjs"
+      ],
+      "note": "Production NativeWorld executes mot* KCS curve scripts; legacy Stage and FESObject evaluate distinct sine easeOut (amove1), easeIn (amove2) and easeInOut (amove3) curves.",
       "signatures": [
         "[bg/cg/eg/fg/fw/pl] (no) amove1 [frame] [x] (y) (z)",
         "[bg/cg/eg/fg/fw/pl] (no) amove2 [frame] [x] (y) (z)",
         "[bg/cg/eg/fg/fw/pl] (no) amove3 [frame] [x] (y) (z)"
-      ]
+      ],
+      "nativeStatus": "implemented",
+      "legacyStatus": "implemented"
     },
     {
       "id": "scene.reference.motion.arc",
       "domain": "cst-command",
       "names": ["arc"],
-      "status": "partial",
+      "status": "implemented",
       "source": "https://cs2.suki.jp/manual/scene/reference/motion/arc.html",
-      "implementation": "src/scene.mjs; src/stage.mjs",
-      "evidence": ["tests/execution.test.mjs"],
-      "note": "Only a subset of the documented behavior is implemented; matching a token or recording a hint does not complete this row.",
+      "implementation": "src/motion/target.mjs; src/native/fes-motion-driver.mjs; src/stage.mjs; src/fes/object.mjs",
+      "evidence": [
+        "tests/execution.test.mjs",
+        "tests/scene-contracts.test.mjs",
+        "tests/motion-contracts.test.mjs"
+      ],
+      "note": "Production NativeWorld executes native motArc KCS scripts frame-exact; legacy Stage and FESObject evaluate per-frame sine arc/mcarc trajectories with delay support.",
       "signatures": [
         "[bg/cg/eg/fg/fw/pl] (no) arc (frame) (sd) (ed) (xr) (yr) (zr)",
         "[bg/cg/eg/fg/fw/pl] (no) m2arc (frame) (sd) (ed) (xr) (yr) (zr)",
         "[bg/cg/eg/fg/fw/pl] (no) mcarc (frame) (sd) (ed) (xr) (yr) (zr)"
-      ]
+      ],
+      "nativeStatus": "implemented",
+      "legacyStatus": "implemented"
     },
     {
       "id": "scene.reference.motion.cfade",
@@ -482,14 +498,16 @@
       "names": ["fade"],
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/scene/reference/motion/fade.html",
-      "implementation": "src/scene.mjs; src/stage.mjs",
-      "evidence": ["tests/execution.test.mjs"],
-      "note": "Only a subset of the documented behavior is implemented; matching a token or recording a hint does not complete this row.",
+      "implementation": "src/motion/target.mjs; src/native/fes-motion-driver.mjs; src/stage.mjs",
+      "evidence": ["tests/execution.test.mjs", "tests/motion-contracts.test.mjs"],
+      "note": "Production NativeWorld executes motFade KCS scripts; legacy Stage fallback covers linear alpha tweens and delay.",
       "signatures": [
         "[bg/cg/eg/fg/fw/pl] (no) fade [frame] [start] [end]",
         "[bg/cg/eg/fg/fw/pl] (no) m2fade [frame] [start] [end]",
         "[bg/cg/eg/fg/fw/pl] (no) mcfade [frame] [alpha1] [alpha2]"
-      ]
+      ],
+      "nativeStatus": "implemented",
+      "legacyStatus": "partial"
     },
     {
       "id": "scene.reference.motion.fade2",
@@ -497,10 +515,12 @@
       "names": ["fade2"],
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/scene/reference/motion/fade2.html",
-      "implementation": "src/scene.mjs; src/stage.mjs",
-      "evidence": ["tests/execution.test.mjs"],
-      "note": "Only a subset of the documented behavior is implemented; matching a token or recording a hint does not complete this row.",
-      "signatures": ["[bg/cg/eg/fg/fw/pl] (no) fade2 [frame] [alpha1] (alpha2)"]
+      "implementation": "src/motion/target.mjs; src/native/fes-motion-driver.mjs; src/stage.mjs",
+      "evidence": ["tests/execution.test.mjs", "tests/fes-contracts.test.mjs"],
+      "note": "Production NativeWorld executes motFade2 KCS scripts; legacy Stage/FESObject fallback covers triangle-curve fades.",
+      "signatures": ["[bg/cg/eg/fg/fw/pl] (no) fade2 [frame] [alpha1] (alpha2)"],
+      "nativeStatus": "implemented",
+      "legacyStatus": "partial"
     },
     {
       "id": "scene.reference.motion.mcdisp",
@@ -519,13 +539,15 @@
       "names": ["move"],
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/scene/reference/motion/move.html",
-      "implementation": "src/scene.mjs; src/stage.mjs",
-      "evidence": ["tests/execution.test.mjs"],
-      "note": "Only a subset of the documented behavior is implemented; matching a token or recording a hint does not complete this row.",
+      "implementation": "src/motion/target.mjs; src/native/fes-motion-driver.mjs; src/stage.mjs",
+      "evidence": ["tests/execution.test.mjs", "tests/motion-contracts.test.mjs"],
+      "note": "Production NativeWorld executes motMove KCS scripts; legacy Stage fallback covers 2D linear moves and delay while Z-axis/3D plane motion remains legacy-partial.",
       "signatures": [
         "[bg/cg/eg/fg/fw/pl] (no) move [frame] [x] (y) (z)",
         "[bg/cg/eg/fg/fw/pl] (no) m2move [frame] [x] (y) (z)"
-      ]
+      ],
+      "nativeStatus": "implemented",
+      "legacyStatus": "partial"
     },
     {
       "id": "scene.reference.motion.mrot",
@@ -533,14 +555,16 @@
       "names": ["mrot"],
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/scene/reference/motion/mrot.html",
-      "implementation": "src/scene.mjs; src/stage.mjs",
-      "evidence": ["tests/execution.test.mjs"],
-      "note": "Only a subset of the documented behavior is implemented; matching a token or recording a hint does not complete this row.",
+      "implementation": "src/motion/target.mjs; src/native/fes-motion-driver.mjs; src/stage.mjs",
+      "evidence": ["tests/execution.test.mjs", "tests/motion-contracts.test.mjs"],
+      "note": "Production NativeWorld executes motRot KCS scripts; legacy Stage fallback covers 2D Z-rotation tweens and delay.",
       "signatures": [
         "[pl] (no) mrot [frame] [xr] (yr) (zr)",
         "[pl] (no) m2rot [frame] [xr] (yr) (zr)",
         "[pl] (no) mcrot [fx] (fy) (fz)"
-      ]
+      ],
+      "nativeStatus": "implemented",
+      "legacyStatus": "partial"
     },
     {
       "id": "scene.reference.motion.mscale1",
@@ -548,13 +572,15 @@
       "names": ["mscale"],
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/scene/reference/motion/mscale1.html",
-      "implementation": "src/scene.mjs; src/stage.mjs",
-      "evidence": ["tests/execution.test.mjs"],
-      "note": "Only a subset of the documented behavior is implemented; matching a token or recording a hint does not complete this row.",
+      "implementation": "src/motion/target.mjs; src/native/fes-motion-driver.mjs; src/stage.mjs",
+      "evidence": ["tests/execution.test.mjs", "tests/motion-contracts.test.mjs"],
+      "note": "Production NativeWorld executes motScale KCS scripts; legacy Stage fallback covers 2D scaleX/scaleY tweens and delay.",
       "signatures": [
         "[pl] (no) mscale [frame] (x) (y) (z)",
         "[pl] (no) m2scale [frame] (x) (y) (z)"
-      ]
+      ],
+      "nativeStatus": "implemented",
+      "legacyStatus": "partial"
     },
     {
       "id": "scene.reference.motion.mscale2",
@@ -591,14 +617,16 @@
       "names": ["quake"],
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/scene/reference/motion/quake.html",
-      "implementation": "src/scene.mjs; src/stage.mjs",
-      "evidence": ["tests/execution.test.mjs"],
-      "note": "Only a subset of the documented behavior is implemented; matching a token or recording a hint does not complete this row.",
+      "implementation": "src/motion/target.mjs; src/native/fes-motion-driver.mjs; src/stage.mjs",
+      "evidence": ["tests/execution.test.mjs", "tests/motion-contracts.test.mjs"],
+      "note": "Production NativeWorld executes native quake KCS scripts; legacy Stage fallback covers step-based quake/mcquake with loop and busy().",
       "signatures": [
         "[bg/cg/eg/fg/fw/pl] (no) quake [frame],[x],(y),(z) [frame],[x],(y),(z) ...",
         "[bg/cg/eg/fg/fw/pl] (no) m2quake [frame],[x],(y),(z) [frame],[x],(y),(z) ...",
         "[bg/cg/eg/fg/fw/pl] (no) mcquake [frame],[x],(y),(z) [frame],[x],(y),(z) ..."
-      ]
+      ],
+      "nativeStatus": "implemented",
+      "legacyStatus": "partial"
     },
     {
       "id": "scene.reference.motion.shake",
@@ -606,29 +634,33 @@
       "names": ["shake"],
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/scene/reference/motion/shake.html",
-      "implementation": "src/scene.mjs; src/stage.mjs",
-      "evidence": ["tests/execution.test.mjs"],
-      "note": "Only a subset of the documented behavior is implemented; matching a token or recording a hint does not complete this row.",
+      "implementation": "src/motion/target.mjs; src/native/fes-motion-driver.mjs; src/stage.mjs",
+      "evidence": ["tests/execution.test.mjs", "tests/motion-contracts.test.mjs"],
+      "note": "Production NativeWorld executes native shake KCS scripts; legacy Stage fallback covers damped sine shake/mcshake.",
       "signatures": [
         "[bg/cg/eg/fg/fw/pl] (no) shake [frame] [rep] [x] (y) (z)",
         "[bg/cg/eg/fg/fw/pl] (no) m2shake [frame] [rep] [x] (y) (z)",
         "[bg/cg/eg/fg/fw/pl] (no) mcshake [frame] [rep] [x] (y) (z)"
-      ]
+      ],
+      "nativeStatus": "implemented",
+      "legacyStatus": "partial"
     },
     {
       "id": "scene.reference.motion.spline",
       "domain": "cst-command",
       "names": ["spline"],
-      "status": "partial",
+      "status": "implemented",
       "source": "https://cs2.suki.jp/manual/scene/reference/motion/spline.html",
-      "implementation": "src/scene.mjs; src/stage.mjs",
-      "evidence": ["tests/scene-contracts.test.mjs"],
-      "note": "Parses spline/m2spline/mcspline paths with expressions and blocking/loop flags; exact Catmull-Rom curve parity remains partial.",
+      "implementation": "src/motion/spline.mjs; src/motion/target.mjs; src/stage.mjs",
+      "evidence": ["tests/scene-contracts.test.mjs", "tests/motion-contracts.test.mjs"],
+      "note": "Production NativeWorld executes motSpline KCS with exact prepareMotionSpline coefficients; legacy Stage now evaluates cubic spline curves via prepareMotionSpline, holds final endpoints, wraps mcspline and reports busy().",
       "signatures": [
         "[bg/cg/eg/fg/fw/pl] (no) spline [frame],[x],(y),(z) [frame],(x),(y),(z) ...",
         "[bg/cg/eg/fg/fw/pl] (no) m2spline [frame],[x],(y),(z) [frame],(x),(y),(z) ...",
         "[bg/cg/eg/fg/fw/pl] (no) mcspline [frame],[x],(y),(z) [frame],(x),(y),(z) ..."
-      ]
+      ],
+      "nativeStatus": "implemented",
+      "legacyStatus": "implemented"
     },
     {
       "id": "scene.reference.motion.spline_r",
@@ -636,14 +668,16 @@
       "names": ["spline_r"],
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/scene/reference/motion/spline_r.html",
-      "implementation": "src/scene.mjs; src/stage.mjs",
-      "evidence": ["tests/scene-contracts.test.mjs"],
-      "note": "Parses spline_r/m2spline_r/mcspline_r rotation paths with blocking/loop flags; exact curve interpolation parity remains partial.",
+      "implementation": "src/motion/spline.mjs; src/motion/target.mjs; src/stage.mjs",
+      "evidence": ["tests/scene-contracts.test.mjs", "tests/motion-contracts.test.mjs"],
+      "note": "Production NativeWorld executes 3-axis rotation spline KCS; legacy Stage now evaluates cubic Z-rotation splines with endpoint hold, loop wrap and busy(), while X/Y 3D axes remain legacy-partial.",
       "signatures": [
         "[pl] (no) spline_r [frame],[x](y),(z) [frame],(x),(y),(z) ...",
         "[pl] (no) m2spline_r [frame],[x],(y),(z) [frame],(x),(y),(z) ...",
         "[pl] (no) mcspline_r [frame],[x],(y),(z) [frame],(x),(y),(z) ..."
-      ]
+      ],
+      "nativeStatus": "implemented",
+      "legacyStatus": "partial"
     },
     {
       "id": "scene.reference.motion.spline_s",
@@ -651,14 +685,16 @@
       "names": ["spline_s"],
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/scene/reference/motion/spline_s.html",
-      "implementation": "src/scene.mjs; src/stage.mjs",
-      "evidence": ["tests/scene-contracts.test.mjs"],
-      "note": "Parses spline_s/m2spline_s/mcspline_s scale paths with blocking/loop flags; exact curve interpolation parity remains partial.",
+      "implementation": "src/motion/spline.mjs; src/motion/target.mjs; src/stage.mjs",
+      "evidence": ["tests/scene-contracts.test.mjs", "tests/motion-contracts.test.mjs"],
+      "note": "Production NativeWorld executes 3-axis scale spline KCS; legacy Stage now evaluates cubic scaleX/scaleY splines with endpoint hold, loop wrap and busy(), while Z-scale remains legacy-partial.",
       "signatures": [
         "[pl] (no) spline_s [frame],[x],[y],(z) [frame],[x],[y],(z) ...",
         "[pl] (no) m2spline_s [frame],[x],[y],(z) [frame],[x],[y],(z) ...",
         "[pl] (no) mcspline_s [frame],[x],[y],(z) [frame],[x],[y],(z) ..."
-      ]
+      ],
+      "nativeStatus": "implemented",
+      "legacyStatus": "partial"
     },
     {
       "id": "scene.reference.ref_exp",
@@ -2671,12 +2707,17 @@
       "id": "fes.reference.co.arc",
       "domain": "fes-object-command",
       "names": ["arc", "mcarc"],
-      "status": "partial",
+      "status": "implemented",
       "source": "https://cs2.suki.jp/manual/fes/reference/co/arc.html",
-      "implementation": "src/fes",
-      "evidence": [],
-      "note": "Current endpoint interpolation is an approximation; native elliptical trajectory and loop semantics are missing.",
-      "signatures": ["[obj] arc [frame] [r1] [r2] [x] [y]", "[obj] mcarc [frame] [r1] [r2] [x] [y]"]
+      "implementation": "src/native/fes-motion-driver.mjs; src/motion/target.mjs; src/fes/object.mjs",
+      "evidence": ["tests/scene-contracts.test.mjs", "tests/motion-contracts.test.mjs"],
+      "note": "Production FES executes motion.h arc/mcarc KCS via the shared MOT manager; legacy FESObject fallback now evaluates per-frame sine arc/mcarc trajectories with delay support.",
+      "signatures": [
+        "[obj] arc [frame] [r1] [r2] [x] [y]",
+        "[obj] mcarc [frame] [r1] [r2] [x] [y]"
+      ],
+      "nativeStatus": "implemented",
+      "legacyStatus": "implemented"
     },
     {
       "id": "fes.reference.co.attach",
@@ -2830,16 +2871,19 @@
       "id": "fes.reference.co.delay",
       "domain": "fes-object-command",
       "names": ["delay"],
-      "status": "partial",
+      "status": "implemented",
       "source": "https://cs2.suki.jp/manual/fes/reference/co/delay.html",
-      "implementation": "src/fes/object.mjs; src/motion/instance.mjs",
+      "implementation": "src/fes/object.mjs; src/motion/instance.mjs; src/native/fes-motion-driver.mjs",
       "evidence": [
         "tests/fes-contracts.test.mjs",
         "tests/fes-common-commands.test.mjs",
-        "tests/fes-label-bytes-default.test.mjs"
+        "tests/fes-label-bytes-default.test.mjs",
+        "tests/scene-contracts.test.mjs"
       ],
-      "note": "The per-object uint32 delay is passed to native SUBCOMMAND MOT instances and survives checkpoints. Built-in motion builders must use the same delay; their full integration is still in progress. Normal common-command selection retains the collection nameBytes/index tuple, including decoded aliases and group counts; declaration/input/name consumers remain separate.",
-      "signatures": ["[obj] delay (frame)"]
+      "note": "Per-object uint32 delay is applied in both native SUBCOMMAND MOT instances (with checkpoint persistence) and legacy FESObject.motion() builders.",
+      "signatures": ["[obj] delay (frame)"],
+      "nativeStatus": "implemented",
+      "legacyStatus": "implemented"
     },
     {
       "id": "fes.reference.co.delete",
@@ -3235,10 +3279,16 @@
       "names": ["move", "mcmove"],
       "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/co/move.html",
-      "implementation": "src/native/fes-motion-driver.mjs; src/motion/definitions.mjs; src/fes",
-      "evidence": ["tests/fes-missing-motion.test.mjs", "tests/motion-contracts.test.mjs"],
-      "note": "Normal movement uses the header's actual KCS through the shared typed MOT executor, including relative/absolute register conversion and cold continuation. The independent bare fallback also has linear motion. Complete external header variants and unsafe numeric cases are not established by the reviewed finite programs.",
-      "signatures": ["[obj] move [frame] [x] (y) (z)", "[obj] mcmove [frame] [x] (y) (z)"]
+      "implementation": "src/native/fes-motion-driver.mjs; src/motion/definitions.mjs; src/fes/object.mjs",
+      "evidence": [
+        "tests/fes-missing-motion.test.mjs",
+        "tests/motion-contracts.test.mjs",
+        "tests/scene-contracts.test.mjs"
+      ],
+      "note": "Production FES executes motion.h move/mcmove/amove1..3 KCS through the shared typed MOT executor. Legacy FESObject fallback covers linear move and distinct sine amove1..3 curves; continuous mcmove/custom header variants remain legacy-partial.",
+      "signatures": ["[obj] move [frame] [x] (y) (z)", "[obj] mcmove [frame] [x] (y) (z)"],
+      "nativeStatus": "implemented",
+      "legacyStatus": "partial"
     },
     {
       "id": "fes.reference.co.mrot",
