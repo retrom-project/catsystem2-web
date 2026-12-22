@@ -12,6 +12,8 @@ import {
   validateFESExpression,
   auditEmoteDirectives,
   extractMplSpecFromCst,
+  extractRwipeMaskFromCst,
+  extractParticleAuditFromCst,
   auditEmoteProgramHeaderTokens,
   auditPSZDocument,
   readHG3Headers,
@@ -533,6 +535,52 @@ test('scanGame detects pending FES commands, malformed expressions, TYPE 1 alpha
     assert.equal(report.fes.expressionErrors.length, 2);
     assert.equal(report.fes.alphaMaskButtons.count, 1);
     assert.ok(report.warnings.some((w) => w.code === 'ARCHIVE_STRAY_SUBFOLDER_SAVES'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('extractRwipeMaskFromCst and extractParticleAuditFromCst flag missing masks, textures, banks and corrupt efk', async () => {
+  assert.equal(extractRwipeMaskFromCst('rwipe wipe01 30'), 'wipe01');
+  assert.equal(extractRwipeMaskFromCst('rwipe $str1 30'), null);
+  assert.deepEqual(extractParticleAuditFromCst('particle3 9 snow flake 20 10000 0'), {
+    verb: 'particle3',
+    bank: 9,
+    invalidBank: true,
+    program: 'snow',
+    texture: 'flake',
+  });
+  assert.deepEqual(extractParticleAuditFromCst('particle3 0 stop'), {
+    verb: 'particle3',
+    bank: 0,
+    invalidBank: false,
+    program: null,
+    texture: null,
+  });
+
+  const dir = await mkdtemp(join(tmpdir(), 'cs2-cst-efk-scan-'));
+  try {
+    const { catScene } = await import('./helpers.mjs');
+    const cst = catScene([
+      [0x30, 'rwipe missing_mask 30'],
+      [0x30, 'particle3 9 snow missing_tex 10 10000 0'],
+    ]);
+    const zipBytes = buildZip([
+      {
+        name: 'startup.xml',
+        data: '<document><APP><title>AuditTest</title></APP><SCREEN><width>800</width><height>600</height></SCREEN></document>',
+      },
+      { name: 'kcs/main.kcs', data: kcsProgram([[59]]) },
+      { name: 'scene/s01.cst', data: cst },
+      { name: 'efk/broken.efk', data: new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]) },
+    ]);
+    const zipPath = join(dir, 'audit.zip');
+    await writeFile(zipPath, zipBytes);
+    const report = await scanGame(zipPath, { profile: '2.6.1.76' });
+    assert.ok(report.warnings.some((w) => w.code === 'CST_RWIPE_MISSING_MASK'));
+    assert.ok(report.warnings.some((w) => w.code === 'CST_PARTICLE_INVALID_BANK'));
+    assert.ok(report.warnings.some((w) => w.code === 'CST_PARTICLE_MISSING_TEXTURE'));
+    assert.ok(report.warnings.some((w) => w.code === 'EFK_INVALID_EFFECT'));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

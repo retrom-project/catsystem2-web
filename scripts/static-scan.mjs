@@ -53,6 +53,7 @@ import { EmoteProfiles, sections as parseEmoteSections } from '../src/emote/prof
 import { diagnoseMountedEmoteDriver, extractEmotePSBKey } from '../src/emote/driver-identity.mjs';
 import { EmoteDocument } from '../src/emote/document.mjs';
 import { EmoteAnimation } from '../src/emote/animation.mjs';
+import { readEffekseerEffect } from '../src/effekseer/effect-reader.mjs';
 import { EmoteGeometry } from '../src/emote/geometry.mjs';
 import { curveValue } from '../src/emote/geometry-content.mjs';
 import { EmoteMaterials } from '../src/emote/materials.mjs';
@@ -1922,6 +1923,43 @@ function extractScriptBlendModeFromCst(body) {
   return null;
 }
 
+export function extractRwipeMaskFromCst(body) {
+  const parts = String(body || '')
+    .trim()
+    .split(/\s+/);
+  if (parts[0]?.toLowerCase() !== 'rwipe') return null;
+  const mask = parts[1];
+  if (!mask || /^[-+\d@$%#\\(]/.test(mask)) return null;
+  const clean = mask.split(':')[0];
+  return clean || null;
+}
+
+export function extractParticleAuditFromCst(body) {
+  const parts = String(body || '')
+    .trim()
+    .split(/\s+/);
+  const verb = parts[0]?.toLowerCase();
+  if (verb !== 'particle' && verb !== 'particle2' && verb !== 'particle3') return null;
+  const words = parts.slice(1);
+  const hasBank = /^-?\d+$/.test(words[0] || '');
+  const bank = hasBank ? Number.parseInt(words.shift(), 10) : null;
+  const sub = words.shift()?.toLowerCase() ?? '';
+  const invalidBank = bank !== null && (bank < 0 || bank >= 8);
+  if (!sub || ['stop', 'end', 'set', 'alpha', 'blend', 'fade'].includes(sub)) {
+    return { verb, bank, invalidBank, program: null, texture: null };
+  }
+  // Ignore numeric-first forms or variable placeholders (e.g. `particle3 0 60 fade` or `$str0`).
+  if (/^[-+\d@$%#\\(]/.test(sub)) {
+    return { verb, bank, invalidBank, program: null, texture: null };
+  }
+  const rawTex = words[0] ?? '';
+  const texture =
+    rawTex && rawTex.toLowerCase() !== 'none' && rawTex !== '0' && !/^[-+\d@$%#\\(]/.test(rawTex)
+      ? rawTex.split(':')[0] || null
+      : null;
+  return { verb, bank, invalidBank, program: sub, texture };
+}
+
 export async function scanGame(targetPath, options = {}) {
   const {
     hg3Limit = 0,
@@ -3160,10 +3198,25 @@ export async function scanGame(targetPath, options = {}) {
     const cstMplSpecs = [];
     const scriptBlendModes = new Set();
     const cstLangPlaceholderScripts = new Set();
+    const rwipeMissingMasks = new Map();
+    const particleInvalidBanks = new Map();
+    const particleMissingTextures = new Map();
     let cstBareCrCount = 0;
     const cstBareCrSamples = [];
     let cstlBareCrCount = 0;
     const cstlBareCrSamples = [];
+    const hasMountedImage = (imageName) => {
+      if (!imageName) return true;
+      if (typeof game.resolveCategory === 'function')
+        return game.resolveCategory(imageName, 'image') !== null;
+      return Boolean(
+        game.has?.(imageName) ||
+          game.has?.(`${imageName}.hg3`) ||
+          game.has?.(`${imageName}.hg2`) ||
+          game.has?.(`${imageName}.png`) ||
+          game.has?.(`${imageName}.bmp`),
+      );
+    };
 
     for (const cstName of cstNames) {
       try {
@@ -3190,6 +3243,20 @@ export async function scanGame(targetPath, options = {}) {
             if (mplSpec) cstMplSpecs.push({ spec: mplSpec, script: cstName });
             const bmode = extractScriptBlendModeFromCst(body);
             if (bmode) scriptBlendModes.add(bmode.mode);
+            const rwipeMask = extractRwipeMaskFromCst(body);
+            if (rwipeMask && !hasMountedImage(rwipeMask))
+              addMapHit(rwipeMissingMasks, rwipeMask, cstName);
+            const ptclAudit = extractParticleAuditFromCst(body);
+            if (ptclAudit) {
+              if (ptclAudit.invalidBank)
+                addMapHit(particleInvalidBanks, `${ptclAudit.verb}:${ptclAudit.bank}`, cstName);
+              if (ptclAudit.texture && !hasMountedImage(ptclAudit.texture))
+                addMapHit(
+                  particleMissingTextures,
+                  `${ptclAudit.verb}:${ptclAudit.program}:${ptclAudit.texture}`,
+                  cstName,
+                );
+            }
             const head = body.split(/\s+/)[0];
             if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(head)) continue;
             const low = head.toLowerCase();
@@ -3256,6 +3323,9 @@ export async function scanGame(targetPath, options = {}) {
       scriptBlendModes: [...scriptBlendModes].sort((a, b) => a - b),
       mplSpecsCount: cstMplSpecs.length,
       langPlaceholderScripts: [...cstLangPlaceholderScripts].sort(),
+      rwipeMissingMasks: mapToEntries(rwipeMissingMasks),
+      particleInvalidBanks: mapToEntries(particleInvalidBanks),
+      particleMissingTextures: mapToEntries(particleMissingTextures),
       scenePlayerMissingContractCommands: mapToEntries(scenePlayerMissing),
       scenePlayerUnknownCommands: mapToEntries(scenePlayerUnknown),
     };
@@ -3301,6 +3371,27 @@ export async function scanGame(targetPath, options = {}) {
         category: 'cst',
         code: 'CST_UNKNOWN_LINE_KINDS',
         items: [...unknownLineKinds],
+      });
+    if (report.cst.rwipeMissingMasks.length)
+      report.warnings.push({
+        category: 'cst',
+        code: 'CST_RWIPE_MISSING_MASK',
+        count: report.cst.rwipeMissingMasks.length,
+        items: report.cst.rwipeMissingMasks.slice(0, 20),
+      });
+    if (report.cst.particleInvalidBanks.length)
+      report.warnings.push({
+        category: 'cst',
+        code: 'CST_PARTICLE_INVALID_BANK',
+        count: report.cst.particleInvalidBanks.length,
+        items: report.cst.particleInvalidBanks.slice(0, 20),
+      });
+    if (report.cst.particleMissingTextures.length)
+      report.warnings.push({
+        category: 'cst',
+        code: 'CST_PARTICLE_MISSING_TEXTURE',
+        count: report.cst.particleMissingTextures.length,
+        items: report.cst.particleMissingTextures.slice(0, 20),
       });
     if (report.cst.scenePlayerMissingContractCommands.length)
       report.warnings.push({
@@ -3792,6 +3883,20 @@ export async function scanGame(targetPath, options = {}) {
       }
     }
 
+    const efkParseErrors = [];
+    const efkVersionWarnings = [];
+    for (const efkName of notableFiles.efk) {
+      try {
+        const bytes = await game.require(efkName);
+        readEffekseerEffect(bytes, {
+          identity: efkName,
+          onWarning: (warning) => efkVersionWarnings.push({ name: efkName, ...warning }),
+        });
+      } catch (error) {
+        efkParseErrors.push({ name: efkName, error: error.message });
+      }
+    }
+
     report.media = {
       extensionCounts: extCounts,
       hg3Total: hg3Names.length,
@@ -3810,6 +3915,8 @@ export async function scanGame(targetPath, options = {}) {
         [...blendTypeSamples.entries()].sort(([a], [b]) => a - b),
       ),
       unsupportedBlendTypes,
+      efkParseErrors,
+      efkVersionWarnings,
       notableFiles,
     };
 
@@ -3851,6 +3958,20 @@ export async function scanGame(targetPath, options = {}) {
         category: 'media',
         code: 'EFK_ASSETS_WITHOUT_CAPABILITY',
         count: notableFiles.efk.length,
+      });
+    if (efkParseErrors.length)
+      report.warnings.push({
+        category: 'media',
+        code: 'EFK_INVALID_EFFECT',
+        count: efkParseErrors.length,
+        items: efkParseErrors.slice(0, 10),
+      });
+    if (efkVersionWarnings.length)
+      report.warnings.push({
+        category: 'media',
+        code: 'EFK_UNVERIFIED_VERSION',
+        count: efkVersionWarnings.length,
+        items: efkVersionWarnings.slice(0, 10),
       });
     if (notableFiles.ppi.length > 0)
       report.warnings.push({
