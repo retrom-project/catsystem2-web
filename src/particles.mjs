@@ -60,6 +60,7 @@ export class Particles {
       clock,
       epoch = 0,
       onDebug = null,
+      onDiagnostic = null,
       atlas,
       projectGeometry = particleGeometry,
       scriptBounds,
@@ -86,6 +87,7 @@ export class Particles {
     this.scriptLoadsBeforeTexture = scriptLoadsBeforeTexture;
     this.readScript = readScript;
     this.onDebug = onDebug;
+    this.onDiagnostic = onDiagnostic;
     this.atlas = atlas;
     this.projectGeometry = projectGeometry;
     this.scriptBounds = scriptBounds;
@@ -261,27 +263,87 @@ export class Particles {
       alpha: bank.alpha,
     };
   }
-  refreshAttachment(bank) {
-    if (bank.attachPlane === -1) {
-      bank.attachment = null;
-      return -1;
-    }
+  recordMissingTexture(bank, textureName) {
+    const label = `particle-missing-texture:${textureName}`,
+      message = `Missing particle texture resource: ${textureName}`;
+    this.unsupported.add(label);
+    this.events.push({ type: 'missing-texture', name: textureName, bank: bank.key, message });
+    this.onDiagnostic?.('particle-missing-texture', {
+      bank: bank.key,
+      program: bank.program,
+      texture: textureName,
+      message,
+    });
+    this.onDebug?.({
+      type: 'particle-missing-texture',
+      bank: bank.key,
+      program: bank.program,
+      texture: textureName,
+      message,
+    });
+  }
+  recordAttachmentUnavailable(bank, plane, namespace, message) {
+    const label = `particle-attach-unavailable:${namespace}:${plane}`;
+    this.unsupported.add(label);
+    this.events.push({
+      type: 'attachment-unavailable',
+      bank: bank.key,
+      plane,
+      namespace,
+      message,
+    });
+    this.onDiagnostic?.('particle-attachment-unavailable', {
+      bank: bank.key,
+      plane,
+      namespace,
+      message,
+    });
+    this.onDebug?.({
+      type: 'particle-attachment-unavailable',
+      bank: bank.key,
+      plane,
+      namespace,
+      message,
+    });
+  }
+  resolveAttachment(bank, plane, namespace) {
+    if (plane === -1) return { ok: true, id: -1, attachment: null };
     const provider = this.attachment || this.stage.particleAttachment;
     if (typeof provider !== 'function')
-      throw new Error(`Particle attachment ${bank.attachPlane} has no native graph mapping`);
-    const attachment = provider(bank.attachPlane, {
-      namespace: bank.attachmentNamespace,
+      return {
+        ok: false,
+        message: `Particle attachment ${plane} has no native graph mapping`,
+      };
+    const attachment = provider(plane, {
+      namespace,
       bank: bank.key,
     });
     const permitsUnresolvedGraph =
-      bank.attachmentNamespace === 'graph' &&
-      (bank.family === 'plugin' || this.deferGraphAttachment);
+      namespace === 'graph' && (bank.family === 'plugin' || this.deferGraphAttachment);
     if (!attachment && !permitsUnresolvedGraph)
-      throw new Error(`Particle attachment graph is unavailable: ${bank.attachPlane}`);
-    if (bank.attachmentNamespace === 'cst' && !Number.isInteger(attachment.id))
-      throw new Error('CST particle attachment requires its resolved native graph id');
-    bank.attachment = attachment;
-    return attachment?.id ?? bank.attachPlane;
+      return {
+        ok: false,
+        message: `Particle attachment graph is unavailable: ${plane}`,
+      };
+    if (namespace === 'cst' && attachment && !Number.isInteger(attachment.id))
+      return {
+        ok: false,
+        message: 'CST particle attachment requires its resolved native graph id',
+      };
+    return { ok: true, id: attachment?.id ?? plane, attachment };
+  }
+  refreshAttachment(bank) {
+    const resolved = this.resolveAttachment(bank, bank.attachPlane, bank.attachmentNamespace);
+    if (!resolved.ok) {
+      const plane = bank.attachPlane,
+        namespace = bank.attachmentNamespace;
+      bank.attachPlane = -1;
+      bank.attachment = null;
+      this.recordAttachmentUnavailable(bank, plane, namespace, resolved.message);
+      return -1;
+    }
+    bank.attachment = resolved.attachment;
+    return resolved.id;
   }
   async load(key, { nativeTextureName, nativeProgramName, nativeAtlasState, registers, ...spec }) {
     if (!this.game || !this.images)
@@ -352,13 +414,13 @@ export class Particles {
         previous,
       );
       if (bank.texture && !bank.externalDraw && !bank.nativeAtlas.pointer)
-        this.events.push({ type: 'missing-texture', name: bank.texture, bank: bank.key });
+        this.recordMissingTexture(bank, bank.texture);
     } else if (bank.texture) {
       try {
         bank.texture = this.resource('image', bank.texture, 'hg3');
       } catch (error) {
         if (!String(error.message).startsWith('Missing image resource:')) throw error;
-        this.events.push({ type: 'missing-texture', name: bank.texture, bank: bank.key });
+        this.recordMissingTexture(bank, bank.texture);
         bank.texture = null;
       }
     }
@@ -497,10 +559,18 @@ export class Particles {
     this.metadata(bank);
   }
   attach(key, plane, namespace = 'graph') {
-    const bank = this.require(key);
-    bank.attachPlane = namespace === 'graph' && !plane ? -1 : plane | 0;
+    const bank = this.require(key),
+      nextPlane = namespace === 'graph' && !plane ? -1 : plane | 0,
+      resolved = this.resolveAttachment(bank, nextPlane, namespace);
+    if (!resolved.ok) {
+      this.recordAttachmentUnavailable(bank, nextPlane, namespace, resolved.message);
+      return false;
+    }
+    bank.attachPlane = nextPlane;
     bank.attachmentNamespace = namespace;
-    if (bank.instance) bank.instance.attachPlane = this.refreshAttachment(bank);
+    bank.attachment = resolved.attachment;
+    if (bank.instance) bank.instance.attachPlane = resolved.id;
+    return true;
   }
   busy(key) {
     if (key === undefined || key === null)

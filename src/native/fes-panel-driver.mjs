@@ -222,8 +222,9 @@ export class FESPanelImages extends FESDifImages {
   }
   async partPosition(instance, object, id) {
     const geometry = await this.panelMetadata(instance, object, id);
-    if (!geometry)
-      throw new Error(`PANEL part position metadata is unavailable: ${object.file}:${id}`);
+    // Native GetImageOffset zeroes both coordinates before metadata lookup, so
+    // PANEL parts whose ID has no matching frame in the panel HG3 default to [0, 0].
+    if (!geometry) return [0, 0];
     return [geometry.getInt32(0, true), geometry.getInt32(4, true)];
   }
   async compositePart(destination, source, position) {
@@ -517,7 +518,9 @@ export class FESPanelImages extends FESDifImages {
     }
     await this.tone(output, object.toneRGB);
     if (object.blurX !== 1 || object.blurY !== 1)
-      await bitmapBlur(output, object.blurX, object.blurY);
+      await bitmapBlur(output, object.blurX, object.blurY, {
+        updateBase: !nativeABI(this.world.profile).graphics.bitmapBlurPreservesBase,
+      });
     await this.replace(object, r.bitmap);
     return true;
   }

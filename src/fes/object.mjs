@@ -132,22 +132,52 @@ export class FESObject {
         )
       : this.text.length;
   }
-  motion(frames, properties, from, to, curve = 'linear') {
+  motion(frames, properties, from, to, curve = 'linear', options = {}) {
+    const delay = Math.max(0, (options.delay ?? this.motionDelay ?? 0) | 0);
     for (let i = 0; i < properties.length; i++) this[properties[i]] = from[i];
     this.motions = this.motions.filter((m) => !m.properties.some((p) => properties.includes(p)));
-    if (frames <= 0) for (let i = 0; i < properties.length; i++) this[properties[i]] = to[i];
-    else this.motions.push({ frames, properties, from, to, elapsed: 0, curve });
+    if (frames <= 0 && delay === 0 && !options.loop)
+      for (let i = 0; i < properties.length; i++) this[properties[i]] = to[i];
+    else
+      this.motions.push({
+        frames: Math.max(1, frames),
+        properties,
+        from,
+        to,
+        elapsed: 0,
+        delay,
+        curve,
+        ...(options.arc ? { arc: options.arc } : {}),
+        ...(options.loop ? { loop: true } : {}),
+      });
   }
   advance(frame) {
     this.motionTarget?.update(frame);
     for (const m of this.motions) {
-      let t = Math.min(1, ++m.elapsed / m.frames);
-      if (m.curve === 'ease') t = t * t * (3 - 2 * t);
-      if (m.curve === 'triangle') t = t <= 0.5 ? t * 2 : (1 - t) * 2;
+      if (m.delay > 0) {
+        m.delay--;
+        continue;
+      }
+      m.elapsed++;
+      let t = m.loop ? (m.elapsed / m.frames) % 1 : Math.min(1, m.elapsed / m.frames);
+      if (m.arc) {
+        const { fromAngle, toAngle, dx, dy } = m.arc,
+          v =
+            Math.sin(((fromAngle + (toAngle - fromAngle) * t) * Math.PI) / 180) -
+            Math.sin((fromAngle * Math.PI) / 180);
+        this[m.properties[0]] = m.from[0] + dx * v;
+        if (m.properties.length > 1) this[m.properties[1]] = m.from[1] + dy * v;
+        continue;
+      }
+      if (m.curve === 'amove1' || m.curve === 'easeOut') t = Math.sin((t * Math.PI) / 2);
+      else if (m.curve === 'amove2' || m.curve === 'easeIn') t = 1 - Math.cos((t * Math.PI) / 2);
+      else if (m.curve === 'amove3' || m.curve === 'easeInOut') t = 0.5 - Math.cos(t * Math.PI) / 2;
+      else if (m.curve === 'ease') t = t * t * (3 - 2 * t);
+      else if (m.curve === 'triangle') t = t <= 0.5 ? t * 2 : (1 - t) * 2;
       for (let i = 0; i < m.properties.length; i++)
         this[m.properties[i]] = m.from[i] + (m.to[i] - m.from[i]) * t;
     }
-    this.motions = this.motions.filter((m) => m.elapsed < m.frames);
+    this.motions = this.motions.filter((m) => m.loop || m.delay > 0 || m.elapsed < m.frames);
   }
   finish() {
     this.motionTarget?.finish();
@@ -267,11 +297,19 @@ export function objectCommand(s, o, sub, args, context = {}) {
     case 'amove1':
     case 'amove2':
     case 'amove3':
-      o.motion(p(0), ['x', 'y'], [o.x, o.y], [p(1), p(2)], sub === 'move' ? 'linear' : 'ease');
+      o.motion(p(0), ['x', 'y'], [o.x, o.y], [p(1), p(2)], sub === 'move' ? 'linear' : sub);
       break;
-    case 'arc': {
-      const change = Math.sin((p(2) * Math.PI) / 180) - Math.sin((p(1) * Math.PI) / 180);
-      o.motion(p(0), ['x', 'y'], [o.x, o.y], [o.x + change * p(3), o.y + change * p(4)], 'ease');
+    case 'arc':
+    case 'mcarc': {
+      const fromAngle = p(1),
+        toAngle = p(2),
+        dx = p(3),
+        dy = p(4),
+        change = Math.sin((toAngle * Math.PI) / 180) - Math.sin((fromAngle * Math.PI) / 180);
+      o.motion(p(0), ['x', 'y'], [o.x, o.y], [o.x + change * dx, o.y + change * dy], 'arc', {
+        arc: { fromAngle, toAngle, dx, dy },
+        loop: sub === 'mcarc',
+      });
       break;
     }
     case 'stop':

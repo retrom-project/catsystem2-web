@@ -1,25 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
 // Adapted from CatSystemKit FESExpression (OWCramer).
-const precedence = {
-  '||': 2,
-  '&&': 3,
-  '|': 4,
-  '^': 5,
-  '&': 6,
-  '==': 7,
-  '!=': 7,
-  '<': 8,
-  '>': 8,
-  '<=': 8,
-  '>=': 8,
-  '<<': 9,
-  '>>': 9,
-  '+': 10,
-  '-': 10,
-  '*': 11,
-  '/': 11,
-  '%': 11,
-};
 const operations = {
   '||': (a, b) => Number(!!a || !!b),
   '&&': (a, b) => Number(!!a && !!b),
@@ -99,19 +79,24 @@ const shuntingBindings = {
   END: { left: -1, right: 0, arity: 0 },
 };
 
-function parseShuntingExpression(rawTokens, text) {
+function parseShuntingExpression(rawTokens, text, { operand = false } = {}) {
   if (!rawTokens.length) throw new Error(`Incomplete expression: ${text}`);
   // Classify tokens and disambiguate unary +/- and prefix/postfix ++/--,
   // skipping non-ASCII tokens (kind 0 in the native lexer, e.g. full-width Shift-JIS ￥).
   const classified = [];
   let prev = null;
   for (const raw of rawTokens) {
-    if (raw.charCodeAt(0) >= 0x80) {
+    if (typeof raw === 'string' && raw.charCodeAt(0) >= 0x80) {
       prev = { kind: 'ignored' };
       continue;
     }
     let item;
-    if (/^(?:0x[\da-f]+|\d+)$/i.test(raw)) {
+    if (operand && typeof raw === 'object' && raw !== null) {
+      if (raw.kind === 'number') item = { kind: 'value', node: raw };
+      else if (raw.kind === 'identifier')
+        item = { kind: 'value', node: { ...raw, index: undefined } };
+      else throw new Error(`Unsupported FES operand token in ${text}`);
+    } else if (/^(?:0x[\da-f]+|\d+)$/i.test(raw)) {
       item = { kind: 'value', node: { kind: 'number', value: Number(raw) | 0 } };
     } else if (raw === '@' || /^[a-z_][a-z_\d]*$/i.test(raw)) {
       item = { kind: 'value', node: { kind: 'identifier', name: raw, index: undefined } };
@@ -132,9 +117,27 @@ function parseShuntingExpression(rawTokens, text) {
     } else {
       throw new Error(`Unexpected '${raw}' in expression ${text}`);
     }
+    if (
+      operand &&
+      (prev?.kind === 'value' || (prev?.kind === 'op' && (prev.op === ')' || prev.op === ']'))) &&
+      item.kind === 'value'
+    ) {
+      const label = item.node.kind === 'number' ? item.node.value : item.node.name;
+      throw new Error(`Unexpected '${label}' in expression ${text}`);
+    }
+    if (
+      operand &&
+      prev?.kind === 'op' &&
+      shuntingBindings[prev.op].arity === 2 &&
+      item.kind === 'op' &&
+      (item.op === ')' || item.op === ']')
+    )
+      throw new Error(`Incomplete expression: ${text}`);
     classified.push(item);
     prev = item;
   }
+  if (operand && prev?.kind === 'op' && shuntingBindings[prev.op].arity === 2)
+    throw new Error(`Incomplete expression: ${text}`);
 
   const endEntry = { op: 'END', valueDepth: 0 };
   const operators = [endEntry];
@@ -220,98 +223,17 @@ export function evaluate(text, context, depth = 0) {
   return runExpressionTree(tree, text, context, depth, false);
 }
 
-function evaluateTokens(tokens, text, context, depth, operand) {
-  let at = 0;
-  const take = (token) => tokens[at] === token && (++at, true);
-  const required = (token) => {
-    if (!take(token)) throw new Error(`Missing '${token}' in expression ${text}`);
-  };
-  function primary() {
-    const token = tokens[at++];
-    if (token === undefined) throw new Error(`Incomplete expression: ${text}`);
-    if (['-', '+', '!', '~', '++', '--'].includes(token))
-      return { kind: 'unary', op: token, value: primary() };
-    let node;
-    if (operand && token?.kind === 'number') node = token;
-    else if (token === '(') {
-      node = expression(1);
-      required(')');
-    } else if (['$', '\\', '#'].includes(token)) {
-      let index;
-      if (take('(')) {
-        index = expression(1);
-        required(')');
-      } else {
-        const number = tokens[at++];
-        if (operand && number?.kind === 'number') index = number;
-        else if (/^\d+$/.test(number || '')) index = { kind: 'number', value: Number(number) };
-        else if (!operand && context.macro?.(number) !== undefined)
-          index = { kind: 'macro', value: context.macro(number) };
-        else if (
-          context.player?.nativeNamedVariable &&
-          ((operand && number?.kind === 'identifier') ||
-            (!operand && typeof number === 'string' && /^[a-z_][a-z_\d]*$/i.test(number)))
-        ) {
-          let elementIndex;
-          if (take('[')) {
-            elementIndex = expression(1);
-            required(']');
-          }
-          index = operand
-            ? { ...number, index: elementIndex }
-            : { kind: 'identifier', name: number, index: elementIndex };
-        } else throw new Error(`Invalid variable index in ${text}`);
-      }
-      node = { kind: 'variable', local: token === '\\', index };
-    } else if (/^(0x[\da-f]+|\d+)$/i.test(token))
-      node = { kind: 'number', value: Number(token) | 0 };
-    else if (typeof token === 'string' && Object.hasOwn(precedence, token)) {
-      // Native shunting-yard builds a binary node with a NULL left child when
-      // a binary operator lacks a left operand (e.g. `/55`), and evalNode
-      // returns 0 before evaluating either child.
-      return { kind: 'binary', op: token, left: null, right: expression(precedence[token] + 1) };
-    } else {
-      if (operand && token?.kind !== 'identifier')
-        throw new Error(`Unsupported FES operand token in ${text}`);
-      let index;
-      if (take('[')) {
-        index = expression(1);
-        required(']');
-      }
-      node = operand ? { ...token, index } : { kind: 'identifier', name: token, index };
-    }
-    if (tokens[at] === '++' || tokens[at] === '--')
-      node = { kind: 'postfix', op: tokens[at++], value: node };
-    return node;
-  }
-  function expression(min) {
-    let node = primary();
-    while (at < tokens.length) {
-      const op = tokens[at],
-        binding = assignments.has(op) ? 1 : precedence[op] || 0;
-      if (binding < min) break;
-      at++;
-      const right = expression(binding + (assignments.has(op) ? 0 : 1));
-      node = { kind: 'binary', op, left: node, right };
-    }
-    return node;
-  }
-  const tree = expression(1);
-  if (at !== tokens.length) throw new Error(`Unexpected '${tokens[at]}' in expression ${text}`);
-  return runExpressionTree(tree, text, context, depth, operand);
-}
-
 function runExpressionTree(tree, text, context, depth, operand) {
   function reference(node) {
     if (node.kind !== 'variable') throw new Error(`Invalid assignment target in ${text}`);
     if (!node.index) return null;
     if (
-      !operand &&
       node.index.kind === 'identifier' &&
       !node.index.parenthesized &&
       !context.player?.nativeNamedVariable &&
-      context.macro?.(node.index.name) === undefined &&
-      context.system?.(node.index.name) === undefined
+      (operand ||
+        (context.macro?.(node.index.name) === undefined &&
+          context.system?.(node.index.name) === undefined))
     )
       throw new Error(`Invalid variable index in ${text}`);
     const index = run(node.index);
@@ -428,7 +350,7 @@ export function condition(line) {
 // retain evaluate's tokenizer and macro behavior above.
 const operandOperators = [
   ...assignments,
-  ...Object.keys(precedence),
+  ...Object.keys(operations),
   '++',
   '--',
   '!',
@@ -437,6 +359,7 @@ const operandOperators = [
   ')',
   '[',
   ']',
+  '$$',
   '$',
   '\\',
   '#',
@@ -574,5 +497,6 @@ export function evaluateOperand(bytes, context) {
   )
     return tokens[1].value;
   const text = Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
-  return evaluateTokens(tokens, text, context, 0, true);
+  const tree = parseShuntingExpression(tokens, text, { operand: true });
+  return runExpressionTree(tree, text, context, 0, true);
 }

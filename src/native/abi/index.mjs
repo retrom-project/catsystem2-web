@@ -2556,13 +2556,17 @@ export function refineVerifiedNativeABI(base, { executableSha256, anchors, struc
     needCompositeWideBase =
       typeof observedCompositeWideBase === 'boolean' &&
       Boolean(base.graphics?.compositeWideBase) !== observedCompositeWideBase,
+    observedBitmapBlurPreservesBase = anchors?.wrapperEvidence?.bitmapBlurPreservesBase,
+    needBitmapBlurPreservesBase =
+      typeof observedBitmapBlurPreservesBase === 'boolean' &&
+      Boolean(base.graphics?.bitmapBlurPreservesBase) !== observedBitmapBlurPreservesBase,
     observedHeaderTokens = anchors?.midEmote?.emoteProgramHeaderTokens,
     needHeaderTokens =
       (observedHeaderTokens === 2 || observedHeaderTokens === 3) &&
       base.plugins?.emoteDriver === 'native' &&
       (base.plugins?.emoteProgramHeaderTokens ?? 2) !== observedHeaderTokens;
   if (
-    (!needGrowth && !needCompositeWideBase && !needHeaderTokens) ||
+    (!needGrowth && !needCompositeWideBase && !needBitmapBlurPreservesBase && !needHeaderTokens) ||
     !/^[a-f0-9]{64}$/.test(executableSha256) ||
     !structure ||
     structure.mainCount > base.tables.main.count ||
@@ -2579,8 +2583,16 @@ export function refineVerifiedNativeABI(base, { executableSha256, anchors, struc
       profile,
       executableSha256,
       ...(needGrowth ? { globalFile: { ...base.globalFile, growthBytes: growth } } : {}),
-      ...(needCompositeWideBase
-        ? { graphics: { ...base.graphics, compositeWideBase: observedCompositeWideBase } }
+      ...(needCompositeWideBase || needBitmapBlurPreservesBase
+        ? {
+            graphics: {
+              ...base.graphics,
+              ...(needCompositeWideBase ? { compositeWideBase: observedCompositeWideBase } : {}),
+              ...(needBitmapBlurPreservesBase
+                ? { bitmapBlurPreservesBase: observedBitmapBlurPreservesBase }
+                : {}),
+            },
+          }
         : {}),
       ...(needHeaderTokens
         ? { plugins: { ...base.plugins, emoteProgramHeaderTokens: observedHeaderTokens } }
@@ -3054,6 +3066,14 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
   if (!candidate) return null;
   if (anchors.wrapperEvidence?.globalFileGrowthBytes === 0x80000)
     candidate = { ...candidate, globalFile: { ...candidate.globalFile, growthBytes: 0x80000 } };
+  if (typeof anchors.wrapperEvidence?.bitmapBlurPreservesBase === 'boolean')
+    candidate = {
+      ...candidate,
+      graphics: {
+        ...candidate.graphics,
+        bitmapBlurPreservesBase: anchors.wrapperEvidence.bitmapBlurPreservesBase,
+      },
+    };
   let resolved;
   try {
     resolved = freeze(resolveABI(candidate));

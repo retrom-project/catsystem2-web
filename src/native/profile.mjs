@@ -230,7 +230,7 @@ const reviewedBuilds = Object.freeze({
 
 const wrapperSectionPattern = /^(\.bind|\.enigma\d*|\.vmp\d*|upx\d*|\.adata)$/i;
 const localizedExecutablePattern =
-  /(?:_chs|_cn|_zh|_sc|_tc|_chinesize|chs\.exe|cn\.exe|chinesize\.exe|汉化|中文)/i;
+  /(?:_chs|_cn|_zh|_sc|_tc|_chinesize|chs\.exe|cn\.exe|chinesize\.exe|汉化|中文|翻译|翻譯|机翻|機翻|简中|簡中|繁中)/i;
 
 /** @param {string} name */
 export function isLocalizedExecutableName(name) {
@@ -606,6 +606,24 @@ export function extractRuntimeNativeAnchors(bytes) {
     notify570 = singleImm(570),
     notify571 = singleImm(571),
     notify572 = singleImm(572);
+  /**
+   * Slot 690 normally pushes `screenMosaicFirst` near its entry, while some
+   * earlier builds (e.g. 2.6.1.18) have a larger stack setup before pushing it.
+   * When the short scan misses, fail closed by requiring slot 691's immediate
+   * (`screenMosaicFirst + 1`) to match a push of `v691 - 1` in slot 690.
+   * @returns {number | null}
+   */
+  const extractScreenMosaicFirst = () => {
+    const direct = singleImm(690);
+    if (direct !== null) return direct;
+    const next = singleImm(691);
+    if (next === null || next <= 128) return null;
+    const off690 = slotOffset(690);
+    if (off690 < 0) return null;
+    const expected = next - 1;
+    const wide = scanHandlerPushImmediates(bytes, off690, 1024);
+    return wide.includes(expected) ? expected : null;
+  };
   return {
     mainCount: main.count,
     blockSizes,
@@ -629,7 +647,7 @@ export function extractRuntimeNativeAnchors(bytes) {
         : null,
     observedScriptNotifications: { 570: notify570, 571: notify571, 572: notify572 },
     textCp932First: singleImm(611),
-    screenMosaicFirst: singleImm(690),
+    screenMosaicFirst: extractScreenMosaicFirst(),
     legacy23DisplayLogLimitSlot: findLegacy23DisplayLogLimitSlot(bytes, slotOffset, main.count),
     ...(main.count < 869 && nativeEarlyTextTaskKind47Evidence(bytes, inspected)
       ? { earlyTextTaskKind47: true }
@@ -895,6 +913,16 @@ async function selectNativeProfileInner(game, explicit) {
   if (selected.length > 1) {
     const localized = selected.filter((item) => item.localized);
     if (localized.length === 1) selected = localized;
+  }
+  if (selected.length > 1) {
+    const versions = new Set(selected.map((item) => nativeABI(item.profile).engineVersion));
+    if (versions.size === 1) {
+      const canonical = selected.filter(
+        (item) =>
+          (item.name.replaceAll('\\', '/').split('/').pop() ?? '').toLowerCase() === 'cs2.exe',
+      );
+      if (canonical.length === 1) selected = canonical;
+    }
   }
   if (selected.length !== 1)
     throw new Error(

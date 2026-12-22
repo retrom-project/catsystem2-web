@@ -130,6 +130,7 @@ export class NativeFESSoundConfiguration {
       else this.soundConfiguration.set(selected.field, value, selected.selector);
     }
     this.configuration.deriveVolumes();
+    if (context.notify === false) return !!selected;
     const result = this.changed?.(name, context, { recognized: !!selected });
     return result?.then ? result.then(() => !!selected) : !!selected;
   }

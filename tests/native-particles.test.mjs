@@ -345,6 +345,13 @@ test('NativeParticleTask degrades unimplemented and missing KCS PPI loads to ina
     assert.equal(restored.particles.get(taskUnimpl).bank, null);
     await restored.sendEngine(taskUnimpl, restored.root, 0x13b, 0, 0);
     assert.equal(restored.particles.get(taskUnimpl).active, false);
+
+    // Missing texture on loaded plugin task emits particle-missing-texture via nativeDiagnostic.
+    const taskMissingTex = await world.objects.create({ kind: 16, parent: world.root });
+    machine.writeString('probe', 32);
+    machine.writeString('no_such_tex', 64);
+    await call(0x2b5, [taskMissingTex, 32, 64, 2, floatBits(10000), 128]);
+    assert.ok(diagnostics.some((d) => d.kind === 'particle-missing-texture'));
   } finally {
     await world.close();
     await restored?.close();

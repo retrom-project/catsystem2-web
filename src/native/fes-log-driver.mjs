@@ -4,6 +4,7 @@ import { nativeABI } from './abi/index.mjs';
 import { FESLogModel, initializeFESLog } from './fes-log-model.mjs';
 import { FESLogTextService } from './fes-log-text-service.mjs';
 import { fesDefinitionResourceReference } from './fes-definitions.mjs';
+import { fesNarrowText } from '../fes/tokens.mjs';
 
 export function initializeFESLogObject(object, { profile }) {
   if (object.nativeType === 38 && !nativeABI(profile).capabilities.utf8Text)
@@ -177,14 +178,22 @@ export class FESLogDriver {
         await model.blockColor(p(0), p(1));
         break;
       case 'layout':
-        if (args.length)
-          return model.layout(args[0], args.slice(1), (value) =>
+        if (args.length) {
+          const mode =
+            context.layoutMode ??
+            (context.text
+              ? context.text(0)
+              : typeof args[0] === 'string'
+                ? args[0]
+                : fesNarrowText(args[0]));
+          return model.layout(mode, args.slice(1), (value) =>
             typeof value === 'number'
               ? value
               : context.evaluate
                 ? context.evaluate(value)
                 : instance.value(value),
           );
+        }
         break;
       case 'reset':
         await model.reset();

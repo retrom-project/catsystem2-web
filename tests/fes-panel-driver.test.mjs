@@ -724,3 +724,53 @@ test('SAVEPANEL SSTR respects narrowEncoding (GBK vs CP932) on narrow profiles',
     }
   }
 });
+
+test('SAVEPANEL parts without matching HG3 frame metadata default to [0, 0] position', async () => {
+  // Sparse panel HG3 with only frame ID 100 (like sys_saveload_ind.hg3); part ID 4 has no frame.
+  const sparsePanel = hg3(2, 2, solid(30)),
+    sparseView = new DataView(sparsePanel.buffer);
+  sparseView.setUint32(16, 100, true);
+  sparseView.setUint32(36 + 12, 4, true); // offsetX = 4
+  sparseView.setUint32(36 + 16, 4, true); // offsetY = 4
+  sparseView.setUint32(36 + 20, 8, true); // canvasWidth = 8
+  sparseView.setUint32(36 + 24, 8, true); // canvasHeight = 8
+
+  const thumb = solid(220),
+    file = new NativeGlobalFile();
+  file.write(0x100, hg3(2, 2, thumb));
+  file.write(0x200, Uint8Array.from([...encodeCP932('AB'), 0]));
+  const raw = await file.file(),
+    storage = {
+      read: async (name) => (name === 'save0001.dat' ? raw : null),
+      write: async () => true,
+      stat: async () => ({ modifiedMs: Date.UTC(2025, 3, 18, 11, 23, 45) }),
+    },
+    world = await imageWorld('sdk-4.01-engine-2.6.1.74', { 'sparse_ind.hg3': sparsePanel }, true, {
+      storage,
+      glyphs,
+    });
+  try {
+    const { api } = await setupImages(world),
+      object = imageObject(api, 12, 'data_ind', {
+        renderID: 6,
+        pri: 25,
+        disp: true,
+        displayValue: 1,
+      });
+    setFESPanelFile(object, 'sparse_ind');
+    setFESSavePanelType(object, readType(['SIMAGE', '4', '0x100']));
+    setFESSavePanelType(object, readType(['SSTR', '5', '0x200', '4', '8', '0xffffff', '0', '0']));
+    await api.images.setSave(api.instance, object, 1, 0x400, 0);
+    assert.deepEqual(await api.images.partPosition(api.instance, object, 100), [4, 4]);
+    assert.deepEqual(await api.images.partPosition(api.instance, object, 4), [0, 0]);
+    setFESPanelDisplayID(object, 4);
+    await api.images.update(api.instance, object);
+    const composed = await world.graphics.images.get(api.images.resource(object).bitmap).pixels();
+    assert.deepEqual(composed, resourceExpected(thumb, 2, 2));
+    // Text part whose ID also has no frame metadata in sparse_ind.hg3 renders cleanly at [0, 0].
+    setFESPanelDisplayID(object, 5);
+    await api.images.update(api.instance, object);
+  } finally {
+    await world.close();
+  }
+});

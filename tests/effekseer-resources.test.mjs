@@ -136,10 +136,13 @@ test('shared immutable Effect references outlive a task FILE owner', async () =>
 test('a missing Effect is null while missing texture remains an explicit missing binding', async () => {
   const s = await setup({ missingTexture: true });
   assert.equal(await s.service.load('absent'), null);
+  assert.equal(s.warnings.at(-1).type, 'effekseer-missing-effect');
+  assert.equal(s.warnings.at(-1).name, 'absent');
   assert.equal(await s.service.load(''), null);
   const asset = await s.service.load('spark');
   assert.equal(asset.textures.color[0].missing, true);
   assert.equal(asset.textures.color[0].frame, null);
+  assert.equal(s.warnings.at(-1).type, 'effekseer-missing-texture');
   assert.equal(s.decodes, 0);
   s.service.release(asset.id);
   assert.equal(s.service.assets.size, 0);
@@ -155,6 +158,8 @@ test('a readable unverified version warns with SHA-bound resource identity', asy
 test('unreadable Effect structure throws and cleans the failed asset', async () => {
   const s = await setup({ malformed: true });
   await assert.rejects(s.service.load('spark'), /SKFE .*requires|SKFE .*invalid count/);
+  assert.equal(s.warnings.at(-1).type, 'effekseer-invalid-effect');
+  assert.match(s.warnings.at(-1).identity, /^effects\.int\/spark\.efk@sha256:[a-f0-9]{64}$/);
   assert.equal(s.service.assets.size, 0);
   assert.equal(s.service.byID.size, 0);
 });

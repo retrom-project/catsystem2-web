@@ -1201,6 +1201,7 @@ export default {
     planeSourceViaInput: true,
   },
   graphics: {
+    bitmapBlurPreservesBase: true,
     bitmapResizeUsesLegacyCells: true,
     bitmapResizeRequiresCanvas: true,
     bitmapCompositeUsesLegacyRows: true,

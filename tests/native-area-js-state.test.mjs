@@ -11,6 +11,7 @@ import { NativeGraphicsPacket } from '../src/native/graphics-task.mjs';
 import { floatBits } from '../src/kcs.mjs';
 import { nativeABI } from '../src/native/abi/index.mjs';
 import { mapABIMessage } from '../src/native/abi/messages.mjs';
+import { blendAreaPixels } from '../src/native/area-effect-pixels.mjs';
 import { kcsProgram } from './helpers.mjs';
 
 test('2.6.1.67 KCS retains and advances the owned area crossfade', async (t) => {
@@ -572,5 +573,73 @@ test('2.6.1.63 kind 27 area crossfade computes exact diffBounds, blends identica
     assert.deepEqual([...(await vram.pixels()).subarray(0, 4)], [10, 20, 30, 255]);
   } finally {
     await world.close();
+  }
+});
+
+test('blendAreaPixels aligned 32-bit SWAR fast paths match unaligned byte-by-byte output bit-for-bit', () => {
+  const width = 17,
+    height = 13,
+    bytes = width * height * 4,
+    fillPattern = (seed) => {
+      const buf = new Uint8Array(bytes);
+      for (let i = 0; i < bytes; i++) buf[i] = (i * seed + (i >> 2) * 37 + seed) & 255;
+      return buf;
+    },
+    srcBytes = fillPattern(13),
+    dstBytes = fillPattern(29),
+    maskBytes = fillPattern(53),
+    unalignedView = (data) => {
+      const backing = new Uint8Array(data.length + 1);
+      backing.set(data, 1);
+      return backing.subarray(1);
+    },
+    srcUnaligned = unalignedView(srcBytes),
+    dstUnaligned = unalignedView(dstBytes),
+    maskUnaligned = unalignedView(maskBytes);
+
+  for (const kind of [26, 27, 29, 30]) {
+    for (const withMask of kind === 27 ? [false] : [false, true]) {
+      for (const elapsed of [0, 1, 7, 15, 29, 30]) {
+        const outAligned = new Uint8Array(bytes),
+          outUnalignedBacking = new Uint8Array(bytes + 1),
+          outUnaligned = outUnalignedBacking.subarray(1),
+          common = {
+            kind,
+            sourceOrigin: [0, 0],
+            destinationOrigin: [0, 0],
+            maskOrigin: [0, 0],
+            width,
+            height,
+            duration: 30,
+            blendDuration: 12,
+            elapsed,
+            fadeIn: true,
+            positionedWipeMask: false,
+          };
+        blendAreaPixels(
+          {
+            ...common,
+            source: { width, height, rgba: srcBytes },
+            destination: { width, height, rgba: dstBytes },
+            mask: withMask ? { width, height, rgba: maskBytes } : null,
+          },
+          outAligned,
+        );
+        blendAreaPixels(
+          {
+            ...common,
+            source: { width, height, rgba: srcUnaligned },
+            destination: { width, height, rgba: dstUnaligned },
+            mask: withMask ? { width, height, rgba: maskUnaligned } : null,
+          },
+          outUnaligned,
+        );
+        assert.deepEqual(
+          outAligned,
+          outUnaligned,
+          `mismatch for kind=${kind} withMask=${withMask} elapsed=${elapsed}`,
+        );
+      }
+    }
   }
 });

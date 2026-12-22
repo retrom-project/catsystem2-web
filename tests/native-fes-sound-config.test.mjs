@@ -251,3 +251,51 @@ test('World FES configuration and KCS read one sound tree after a fresh-world ch
     }
   }
 });
+
+test('setsndconfexnonotify updates sound config and derived volumes without invoking changed notification', async () => {
+  const { profile } = golden.profiles[0],
+    { configuration, soundConfiguration } = fesSoundConfigurationFixture(profile),
+    notifications = [],
+    game = memoryGame({
+      'main.kcs': kcsProgram([[37, 32], [43, 0xd1, 4], [37, 64], [43, 0x47, 4], [59]]),
+      'mute.fes': new TextEncoder().encode(
+        '#START\nsetsndconfexnonotify 0 volume voice\ngetsndconfex 6 volume voice\nnext HOLD\n#HOLD\nwait 1\nnext HOLD\n#RESTORE\nsetsndconfex 65 volume voice\n',
+      ),
+    }),
+    random = new ParticleRandom(),
+    world = new NativeWorld({
+      game,
+      images: {},
+      profile,
+      configuration,
+      soundConfiguration,
+      random,
+      motionLibrary: new MotionLibrary(game, { profile, random }),
+      host: {},
+      storage: {
+        read: (name) => game.read(name),
+        write: async () => true,
+        remove: async () => true,
+      },
+    });
+  try {
+    await world.initialize('main.kcs');
+    const origChanged = world.fesSoundConfiguration.changed;
+    world.fesSoundConfiguration.changed = (...args) => {
+      notifications.push(args[0]);
+      return origChanged?.(...args);
+    };
+    const id = await world.objects.create({ kind: 34, parent: world.main.id }),
+      implementation = world.objects.objects.get(id).implementation;
+    await implementation.load('mute.fes', world.main);
+    await implementation.tick();
+    assert.equal(world.runtime.variableBank(world.main).get(6), 0);
+    assert.equal(world.soundConfiguration.get('volume', { by: 'key', query: 'voice' }), 0);
+    assert.deepEqual(notifications, []);
+    await implementation.player.notify('RESTORE');
+    assert.equal(world.soundConfiguration.get('volume', { by: 'key', query: 'voice' }), 65);
+    assert.deepEqual(notifications, ['volume']);
+  } finally {
+    await world.close({ flushFiles: false });
+  }
+});

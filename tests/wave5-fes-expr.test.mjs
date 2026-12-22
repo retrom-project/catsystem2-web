@@ -3,7 +3,7 @@
 // 5 real commercial script quirks caught across 7 CatSystem2 titles.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluate, assign } from '../src/fes/expression.mjs';
+import { evaluate, evaluateOperand, assign } from '../src/fes/expression.mjs';
 import { FESPlayer } from '../src/fes/player.mjs';
 import { encodeCP932 } from '../src/kcs/strings.mjs';
 import { fesByteView } from '../src/fes/tokens.mjs';
@@ -443,3 +443,53 @@ for (const profile of profiles) {
     }
   });
 }
+
+test('FES numeric operands match native shunting-yard for bare/nested variable prefixes (wait \\) while preserving fail-closed guards', async () => {
+  const ctx = makeContext({ globals: { 1: 10, 12: 0 }, locals: { 1: 2, 2: 20, 10: 200 } });
+  const bank = makeNativeBank({ globals: { 1: 10, 12: 0 }, locals: { 1: 2, 2: 20, 10: 200 } });
+
+  // Bare variable prefixes (e.g. scenejump.fes `#NO`: `wait \`) evaluate to 0 like native kcInterpriter.
+  for (const [source, expected] of [
+    ['\\', 0],
+    ['$', 0],
+    ['#', 0],
+    ['$$', 0],
+    ['(\\)', 0],
+    ['($)', 0],
+    ['\\()', 0],
+    ['\\\\1', 20],
+    ['\\$1', 200],
+    ['$$1', 2],
+  ]) {
+    assert.equal(evaluateOperand(ascii(source), ctx), expected, `evaluateOperand(${source})`);
+    assert.equal(evaluateNativeExpression(source, bank), expected, `native(${source})`);
+  }
+
+  // Fail-closed guards remain intact for malformed numeric operands.
+  assert.throws(() => evaluateOperand(ascii('(++$12)+'), ctx), /Incomplete expression/);
+  assert.equal(ctx.globals[12], 0, 'malformed trailing binary operand must not mutate state');
+  assert.throws(() => evaluateOperand(ascii('1 2'), ctx), /Unexpected/);
+  assert.throws(() => evaluateOperand(ascii('$missing'), ctx), /Invalid variable index/);
+
+  // End-to-end native runtime world executes `wait \` (like scenejump.fes #NO) as a 1-frame wait then exits cleanly.
+  const world = await defaultFESWorld(profiles[0], {
+    'case.kcs': kcsProgram([[59]]),
+    'screen.fes': encodeCP932(
+      ['#START', '$10 = 1', 'wait \\', '$11 = 1', 'exit 0', 'next SLEEP', '#SLEEP', 'break'].join(
+        '\n',
+      ),
+    ),
+  });
+  try {
+    world.runtime.variableBank(world.objects.objects.get(world.main.id)).initialize(64);
+    const { instance } = await loadDefaultFES(world);
+    await world.objects.tick(1);
+    assert.equal(instance.global(10), 1);
+    assert.equal(instance.global(11), 0, 'wait \\ yields one frame before continuing');
+    assert.equal(instance.commandDelayUntil, 2);
+    await world.objects.tick(2);
+    assert.equal(instance.global(11), 1, 'execution resumes after wait \\ and runs exit cleanly');
+  } finally {
+    await world.close();
+  }
+});

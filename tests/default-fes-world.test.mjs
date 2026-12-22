@@ -740,3 +740,41 @@ for (const profile of profiles) {
     }
   });
 }
+
+test('LOGSTRING FES script layout commands decode raw token bytes for size, margin, indent, and palettes', async () => {
+  const source =
+      '#MACRO\nV_FSZ 4\n#DEFINE\nLOGSTRING history\n#OBJECT COUNT POS2 SIZE2 PRI\nhistory 1 area:0 area:0 60001\n#START\nnext IDLE\n#IDLE\n#BIND\nhistory setlog $0\nhistory reset\nhistory layout size 16+V_FSZ 20+V_FSZ 24+V_FSZ 28+V_FSZ 32+V_FSZ\nhistory layout margin 10 12 0 0\nhistory layout indent 1\nhistory layout vcolor 123 244 255 0 0 0 123 244 255\nhistory disp 1\nbreak\n',
+    world = await defaultFESWorld('grisaia3-jp-engine-2.6.1.58', {
+      'screen.fes': bytes(source),
+      'area.hg3': hg3(120, 48, new Uint8Array(120 * 48 * 4)),
+    });
+  try {
+    const h = await loadDefaultFES(world);
+    await h.task.tick();
+    const handle = world.displayLogs.create(h.id),
+      log = world.displayLogs.get(handle);
+    append(world.displayLogs, log, 'Line1');
+    append(world.displayLogs, log, 'Line2');
+    h.instance.setGlobal(0, handle);
+    await h.task.player.notify('BIND');
+    await h.task.syncObjects();
+    const history = h.instance.byKey.get('history');
+    const cyan = 0xff000000 | (255 << 16) | (244 << 8) | 123 | 0;
+    assert.deepEqual([...history.palettes[1]], [cyan, 0xff000000 | 0, cyan]);
+    for (const slot of history.slots) {
+      const child = h.instance.collection.graph.get(slot.main),
+        layout = world.text.fes.layout(child);
+      assert.deepEqual(
+        [197, 198, 199, 200, 201].map((w) => layout.word(w)),
+        [20, 24, 28, 32, 36],
+      );
+      assert.deepEqual(
+        [207, 208, 209, 210].map((w) => layout.word(w)),
+        [10, 12, 0, 0],
+      );
+      assert.equal(layout.word(218), 1);
+    }
+  } finally {
+    await world.close();
+  }
+});

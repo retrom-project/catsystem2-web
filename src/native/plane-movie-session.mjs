@@ -155,7 +155,10 @@ export class NativePlaneMovies {
     try {
       const bytes = await readNativeResource(this.world, filename, 3);
       this.check(token);
-      if (bytes === null) return null;
+      if (bytes === null) {
+        this.world.host?.nativeDiagnostic?.({ type: 'plane-movie-missing', filename });
+        return null;
+      }
       record.sha256 = await nativeImageIdentity(bytes);
       this.check(token);
       record.source = await sourceInfo(filename, bytes);

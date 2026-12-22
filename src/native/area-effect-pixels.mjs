@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // CPU effects address bitmap storage rows, independently of logical image Y.
 const littleEndian = new Uint8Array(Uint32Array.of(1).buffer)[0] === 1;
+// Bit-exact 4-channel blend: each 16-bit lane sums at most 255 * 256 = 0xff00,
+// so no carry crosses between lanes and the result matches (s * inv + d * w) >> 8.
+function blendWord(s, d, invWeight, weight) {
+  const rb = (((s & 0x00ff00ff) * invWeight + (d & 0x00ff00ff) * weight) >>> 8) & 0x00ff00ff,
+    ga = (((s >>> 8) & 0x00ff00ff) * invWeight + ((d >>> 8) & 0x00ff00ff) * weight) & 0xff00ff00;
+  return (rb | ga) >>> 0;
+}
 export function physicalPixel(frame, x, y) {
   return ((frame.height - 1 - y) * frame.width + x) * 4;
 }
@@ -84,7 +91,36 @@ export function blendAreaPixels(
     return;
   }
 
+  const aligned =
+    dstRgba !== null &&
+    (srcRgba.byteOffset & 3) === 0 &&
+    (dstRgba.byteOffset & 3) === 0 &&
+    (output.byteOffset & 3) === 0;
+
   if (kind === 29) {
+    if (aligned) {
+      const src32 = new Uint32Array(srcRgba.buffer, srcRgba.byteOffset, srcRgba.byteLength >>> 2),
+        dst32 = new Uint32Array(dstRgba.buffer, dstRgba.byteOffset, dstRgba.byteLength >>> 2),
+        out32 = new Uint32Array(output.buffer, output.byteOffset, output.byteLength >>> 2);
+      for (let y = 0; y < blendHeight; y++) {
+        let si = (srcH - 1 - (srcBaseY + y)) * srcW + srcBaseX,
+          di = (dstH - 1 - (dstBaseY + y)) * dstW + dstBaseX,
+          oi = (height - 1 - y - placeY) * width + placeX;
+        if (!maskRgba) {
+          out32.set(
+            0 < wipeThreshold
+              ? src32.subarray(si, si + blendWidth)
+              : dst32.subarray(di, di + blendWidth),
+            oi,
+          );
+          continue;
+        }
+        let maskAt = ((maskH - 1 - (y + maskY)) * maskW + maskX) * 4 + 2;
+        for (let x = 0; x < blendWidth; x++, si++, di++, oi++, maskAt += 4)
+          out32[oi] = maskRgba[maskAt] < wipeThreshold ? src32[si] : dst32[di];
+      }
+      return;
+    }
     for (let y = 0; y < blendHeight; y++) {
       let srcAt = ((srcH - 1 - (srcBaseY + y)) * srcW + srcBaseX) * 4,
         dstAt = ((dstH - 1 - (dstBaseY + y)) * dstW + dstBaseX) * 4,
@@ -113,11 +149,7 @@ export function blendAreaPixels(
       startX = bounds ? bounds[0] : 0,
       startY = bounds ? bounds[1] : 0,
       endX = bounds ? bounds[2] : blendWidth,
-      endY = bounds ? bounds[3] : blendHeight,
-      aligned =
-        (srcRgba.byteOffset & 3) === 0 &&
-        (dstRgba.byteOffset & 3) === 0 &&
-        (output.byteOffset & 3) === 0;
+      endY = bounds ? bounds[3] : blendHeight;
     if (aligned) {
       const src32 = new Uint32Array(srcRgba.buffer, srcRgba.byteOffset, srcRgba.byteLength >>> 2),
         dst32 = new Uint32Array(dstRgba.buffer, dstRgba.byteOffset, dstRgba.byteLength >>> 2),
@@ -143,20 +175,19 @@ export function blendAreaPixels(
             }
             continue;
           }
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-          const srcAt = si << 2,
-            dstAt = di << 2,
-            outAt = oi << 2;
-          output[outAt] = (srcRgba[srcAt] * invWeight + dstRgba[dstAt] * constWeight) >> 8;
-          output[outAt + 1] =
-            (srcRgba[srcAt + 1] * invWeight + dstRgba[dstAt + 1] * constWeight) >> 8;
-          output[outAt + 2] =
-            (srcRgba[srcAt + 2] * invWeight + dstRgba[dstAt + 2] * constWeight) >> 8;
-          output[outAt + 3] =
-            (srcRgba[srcAt + 3] * invWeight + dstRgba[dstAt + 3] * constWeight) >> 8;
+          const blended =
+            constWeight === 0
+              ? s
+              : constWeight === 256
+                ? d
+                : blendWord(s, d, invWeight, constWeight);
+          if (out32[oi] !== blended) {
+            out32[oi] = blended;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
         }
       }
       return maxX >= minX
@@ -178,6 +209,47 @@ export function blendAreaPixels(
       }
     }
     return null;
+  }
+
+  if (aligned) {
+    const src32 = new Uint32Array(srcRgba.buffer, srcRgba.byteOffset, srcRgba.byteLength >>> 2),
+      dst32 = new Uint32Array(dstRgba.buffer, dstRgba.byteOffset, dstRgba.byteLength >>> 2),
+      out32 = new Uint32Array(output.buffer, output.byteOffset, output.byteLength >>> 2);
+    if (!maskRgba) {
+      const weight = weightLut[0],
+        invWeight = 256 - weight;
+      for (let y = 0; y < blendHeight; y++) {
+        let si = (srcH - 1 - (srcBaseY + y)) * srcW + srcBaseX,
+          di = (dstH - 1 - (dstBaseY + y)) * dstW + dstBaseX,
+          oi = (height - 1 - y - placeY) * width + placeX;
+        if (weight === 0) out32.set(src32.subarray(si, si + blendWidth), oi);
+        else if (weight === 256) out32.set(dst32.subarray(di, di + blendWidth), oi);
+        else
+          for (let x = 0; x < blendWidth; x++, si++, di++, oi++) {
+            const s = src32[si],
+              d = dst32[di];
+            out32[oi] = s === d ? s : blendWord(s, d, invWeight, weight);
+          }
+      }
+      return;
+    }
+    for (let y = 0; y < blendHeight; y++) {
+      let si = (srcH - 1 - (srcBaseY + y)) * srcW + srcBaseX,
+        di = (dstH - 1 - (dstBaseY + y)) * dstW + dstBaseX,
+        oi = (height - 1 - y - placeY) * width + placeX,
+        maskAt = ((maskH - 1 - (y + maskY)) * maskW + maskX) * 4 + 2;
+      for (let x = 0; x < blendWidth; x++, si++, di++, oi++, maskAt += 4) {
+        const weight = weightLut[maskRgba[maskAt]];
+        if (weight === 0) out32[oi] = src32[si];
+        else if (weight === 256) out32[oi] = dst32[di];
+        else {
+          const s = src32[si],
+            d = dst32[di];
+          out32[oi] = s === d ? s : blendWord(s, d, 256 - weight, weight);
+        }
+      }
+    }
+    return;
   }
 
   for (let y = 0; y < blendHeight; y++) {
