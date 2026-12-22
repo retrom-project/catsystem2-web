@@ -136,6 +136,7 @@ const FES_DIRECT_RUNTIME_COMMANDS = new Set([
   'setconf',
   'getsndconfex',
   'setsndconfex',
+  'setsndconfexnonotify',
   'm2_getconf',
   'm2_setconf',
   'gettime',

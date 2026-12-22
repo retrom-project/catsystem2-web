@@ -1502,20 +1502,22 @@ export class FESInstance {
         if (value !== undefined) this.setGlobal(index, value);
         break;
       }
-      case 'setsndconfex': {
+      case 'setsndconfex':
+      case 'setsndconfexnonotify': {
         if (typeof host.soundConfigTokens !== 'function')
-          throw new Error('FES setsndconfex requires its native sound configuration token service');
+          throw new Error(`FES ${head} requires its native sound configuration token service`);
         const tokens = host.soundConfigTokens(line).slice(1);
         if (!tokens.length) break;
         const value = this.value(this.soundArgument(tokens[0]));
         if (tokens[1] === undefined) break;
         if (typeof host.setSoundConfig !== 'function')
-          throw new Error('FES setsndconfex requires its native sound configuration service');
+          throw new Error(`FES ${head} requires its native sound configuration service`);
         this.player.enqueue(
           host.setSoundConfig(tokens.slice(1), value, {
             instance: this,
             text: (token) => this.soundArgument(token),
             evaluate: (token) => this.value(token),
+            notify: head !== 'setsndconfexnonotify',
           }),
         );
         break;
