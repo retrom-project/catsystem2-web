@@ -308,5 +308,20 @@ for (const profile of ['sdk-4.01-engine-2.6.1.74', 'nekopara-vol3-engine-2.6.1.7
     assert.equal(wipe.state.alpha, 0, 'completed degraded wipe reveals new frame fully');
     assert.equal(wipe.state.active, 0);
     await world.objects.release(wipeId);
+
+    // Area wipe (kind 26) with missing mask emits area-effect-missing-mask and degrades cleanly.
+    const areaId = await world.objects.create({ kind: 26, parent: world.main.id }),
+      area = world.areaEffects.tasks.get(areaId),
+      src = world.graphics.images.create(4, 4, world.main.id),
+      dst = world.graphics.images.create(4, 4, world.main.id);
+    diagnostics.length = 0;
+    await area.initialize([10, src, 0, 0, dst, 0, 0, 0, 0, 0, 4, 4, 0, 0]);
+    assert.equal(area.state.initialized, false);
+    assert.equal(diagnostics.length, 1);
+    assert.equal(diagnostics[0].type, 'area-effect-missing-mask');
+    assert.equal(diagnostics[0].kind, 26);
+    await world.objects.release(areaId);
+    await world.graphics.images.release(src);
+    await world.graphics.images.release(dst);
   });
 }

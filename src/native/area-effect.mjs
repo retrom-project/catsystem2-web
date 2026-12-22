@@ -443,7 +443,15 @@ export class NativeAreaEffectTask {
       blendDuration: extended ? Math.max(1, params[1] | 0) : 1,
       fadeIn: alpha && Boolean(params[offset + 8]),
     });
-    if (!source || (!alpha && !destination) || (kind !== 27 && !mask)) return;
+    if (!source || (!alpha && !destination) || (kind !== 27 && !mask)) {
+      if (kind !== 27 && !mask)
+        this.world.host?.nativeDiagnostic?.({
+          type: 'area-effect-missing-mask',
+          kind,
+          task: this.record.id,
+        });
+      return;
+    }
     const input = images.get(source),
       target = destination && images.get(destination),
       stencil = mask && images.get(mask);

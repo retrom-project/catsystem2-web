@@ -67,26 +67,34 @@ export class NativeMovies {
     this.pending = Promise.resolve();
     this.failure = null;
   }
-  exclusive(operation) {
+  exclusive(operation, { captureFailure = false } = {}) {
     const result = this.pending.then(operation);
     this.pending = result.catch((error) => {
-      this.failure ??= error;
+      if (captureFailure) this.failure ??= error;
     });
     return result;
   }
   async settle() {
     await this.pending;
-    if (this.failure) throw this.failure;
+    if (this.failure) {
+      const error = this.failure;
+      this.failure = null;
+      throw error;
+    }
     await this.directShow()?.update(this.activated);
     await this.planeMovies()?.settle();
     await this.pending;
-    if (this.failure) throw this.failure;
+    if (this.failure) {
+      const error = this.failure;
+      this.failure = null;
+      throw error;
+    }
   }
   callbacks(handle, adapter, filename) {
-    adapter.ended = () => this.exclusive(() => this.ended(handle));
+    adapter.ended = () => this.exclusive(() => this.ended(handle), { captureFailure: true });
     adapter.error = (error) => {
       this.diagnostic({ type: 'movie-error', filename, message: error.message });
-      return this.exclusive(() => this.ended(handle));
+      return this.exclusive(() => this.ended(handle), { captureFailure: true });
     };
   }
   gate(value, clear = false) {
@@ -142,6 +150,7 @@ export class NativeMovies {
       await this.inputGate(owner, 0);
       this.gate(1);
       if (!(await adapter.open(filename))) {
+        this.diagnostic({ type: 'movie-open-failed', filename });
         await this.inputGate(owner, 1);
         this.gate(0);
         await this.releaseSession(handle);
@@ -303,6 +312,7 @@ export class NativeMovies {
   }
   async restore(state) {
     if (this.sessions.size) throw new Error('Native movie restore requires a fresh service');
+    this.failure = null;
     this.renderGate = state.renderGate;
     this.clearBlack = state.clearBlack;
     this.singletonHandles.clear();
@@ -357,6 +367,7 @@ export class NativeMovies {
   async close() {
     await this.planeMovies()?.close();
     await this.pending;
+    this.failure = null;
     this.singletonHandles.clear();
     for (const handle of [...this.sessions.keys()]) await this.releaseSession(handle);
   }

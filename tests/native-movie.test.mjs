@@ -489,3 +489,37 @@ test('autoplay-blocked BrowserNativeMovie.play() rolls back running and hides th
     globalThis.document = previousDocument;
   }
 });
+
+test('NativeMovies.settle clears transient failure without per-frame poisoning and diagnoses failed open', async () => {
+  const diagnostics = [],
+    f = fixture({ diagnostic: (detail) => diagnostics.push(detail) });
+  try {
+    // Missing movie emits movie-open-failed diagnostic and returns 0 cleanly.
+    assert.equal((await f.call(0x109, ['missing'])).value, 0);
+    assert.equal(diagnostics.at(-1)?.type, 'movie-open-failed');
+    assert.equal(diagnostics.at(-1)?.filename, 'missing');
+
+    // Awaited exclusive() rejection propagates to caller without poisoning settle().
+    await assert.rejects(
+      f.movies.exclusive(async () => {
+        throw new Error('awaited movie op failed');
+      }),
+      /awaited movie op failed/,
+    );
+    await f.movies.settle();
+
+    // Background callback rejection surfaces once on settle() and does NOT rethrow every frame.
+    const bgError = new Error('background callback failed');
+    const bg = f.movies.exclusive(
+      async () => {
+        throw bgError;
+      },
+      { captureFailure: true },
+    );
+    await assert.rejects(bg, /background callback failed/);
+    await assert.rejects(f.movies.settle(), /background callback failed/);
+    await f.movies.settle();
+  } finally {
+    await f.movies.close();
+  }
+});
