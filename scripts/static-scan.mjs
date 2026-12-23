@@ -1935,6 +1935,22 @@ export function extractRwipeMaskFromCst(body) {
   return clean || null;
 }
 
+export function extractWipeMaskFromFes(tokens, hasObjectHead = false) {
+  const parts = Array.isArray(tokens)
+    ? tokens
+    : String(tokens || '')
+        .trim()
+        .split(/\s+/);
+  const verb = (hasObjectHead ? parts[1] : parts[0])?.toLowerCase();
+  if (hasObjectHead ? verb !== 'wipe' : verb !== 'rwipe') return null;
+  const rawMask = hasObjectHead ? parts[3] : parts[2];
+  if (!rawMask) return null;
+  const stripped = rawMask.replace(/^["']|["']$/g, '');
+  if (!stripped || /^[-+\d@$%#\\(]/.test(stripped)) return null;
+  const clean = stripped.split(':')[0];
+  return clean || null;
+}
+
 export function extractParticleAuditFromCst(body) {
   const parts = String(body || '')
     .trim()
@@ -2518,7 +2534,20 @@ export async function scanGame(targetPath, options = {}) {
     const utf8StringConsistencyIssues = [];
     const fesMplSpecs = [];
     const fesLangPlaceholderScripts = new Set();
+    const fesWipeMissingMasks = new Map();
     let usesM2PlaneInFes = false;
+    const hasMountedImage = (imageName) => {
+      if (!imageName) return true;
+      if (typeof game.resolveCategory === 'function')
+        return game.resolveCategory(imageName, 'image') !== null;
+      return Boolean(
+        game.has?.(imageName) ||
+          game.has?.(`${imageName}.hg3`) ||
+          game.has?.(`${imageName}.hg2`) ||
+          game.has?.(`${imageName}.png`) ||
+          game.has?.(`${imageName}.bmp`),
+      );
+    };
 
     const addMapHit = (map, key, script) => {
       let set = map.get(key);
@@ -2859,6 +2888,9 @@ export async function scanGame(targetPath, options = {}) {
                 ) {
                   fesMplSpecs.push({ spec: arg2, script: fesName });
                 }
+                const fesAreaMask = extractWipeMaskFromFes(tokens, true);
+                if (fesAreaMask && !hasMountedImage(fesAreaMask))
+                  addMapHit(fesWipeMissingMasks, `wipe:${fesAreaMask}`, fesName);
                 if (!KNOWN_FES_OBJECT_VERBS.has(vLow) && !subcommands.has(vLow)) {
                   const objStatus = FES_OBJ_CONTRACT_STATUS.get(vLow);
                   if (objStatus === 'missing')
@@ -2869,6 +2901,9 @@ export async function scanGame(targetPath, options = {}) {
               }
             } else if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(head)) {
               const hLow = head.toLowerCase();
+              const fesScreenMask = extractWipeMaskFromFes(tokens, false);
+              if (fesScreenMask && !hasMountedImage(fesScreenMask))
+                addMapHit(fesWipeMissingMasks, `rwipe:${fesScreenMask}`, fesName);
 
               // Validate `debug <expr>` expression (catches leading-operator crashes like `debug /55`)
               if (hLow === 'debug' && verb && expressionErrors.length < 30) {
@@ -3053,6 +3088,7 @@ export async function scanGame(targetPath, options = {}) {
       unsupportedLayoutModes: mapToEntries(unsupportedLayoutModes),
       utf8StringConsistencyIssues,
       langPlaceholderScripts: [...fesLangPlaceholderScripts].sort(),
+      wipeMissingMasks: mapToEntries(fesWipeMissingMasks),
     };
 
     if (fesParseErrors.length)
@@ -3172,6 +3208,13 @@ export async function scanGame(targetPath, options = {}) {
         count: report.fes.missingContractObjectVerbs.length,
         items: report.fes.missingContractObjectVerbs,
       });
+    if (report.fes.wipeMissingMasks.length)
+      report.warnings.push({
+        category: 'fes',
+        code: 'FES_WIPE_MISSING_MASK',
+        count: report.fes.wipeMissingMasks.length,
+        items: report.fes.wipeMissingMasks.slice(0, 20),
+      });
     if (report.fes.unknownCommands.length)
       report.warnings.push({
         category: 'fes',
@@ -3206,18 +3249,6 @@ export async function scanGame(targetPath, options = {}) {
     const cstBareCrSamples = [];
     let cstlBareCrCount = 0;
     const cstlBareCrSamples = [];
-    const hasMountedImage = (imageName) => {
-      if (!imageName) return true;
-      if (typeof game.resolveCategory === 'function')
-        return game.resolveCategory(imageName, 'image') !== null;
-      return Boolean(
-        game.has?.(imageName) ||
-          game.has?.(`${imageName}.hg3`) ||
-          game.has?.(`${imageName}.hg2`) ||
-          game.has?.(`${imageName}.png`) ||
-          game.has?.(`${imageName}.bmp`),
-      );
-    };
 
     for (const cstName of cstNames) {
       try {

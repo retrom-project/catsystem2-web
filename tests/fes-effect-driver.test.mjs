@@ -495,3 +495,116 @@ test('area allocation clears real MOT on invalid parent; RGB24 mask conversion o
     await world.close();
   }
 });
+
+for (const profile of profiles) {
+  test(`${profile}: FES rwipe with missing mask degrades to crossfade with diagnostic and completes without freezing`, async () => {
+    const world = await effectWorld(profile);
+    const diagnostics = [];
+    world.host.nativeDiagnostic = (detail) => diagnostics.push(detail);
+    try {
+      const h = await setupEffects(world);
+      const created = await h.api.effects.screenCommand(
+        'rwipe',
+        ['4', 'missing_mask', '0', '50000'],
+        {
+          top: h.top.handle,
+          evaluate,
+        },
+      );
+      assert.equal(created.created, true);
+      const effect = created.effect;
+
+      // Frame 1 allocates FE RWipe (kind 39) with mask=0 instead of throwing rejectAllocation.
+      await h.api.advance(1);
+      assert.equal(effect.phase, 'waiting');
+      assert.equal(effect.taskKind, 39);
+      assert.deepEqual(effect.ownedBitmaps, []);
+      const task = world.screenEffects.tasks.get(effect.taskId);
+      assert.ok(task);
+      assert.equal(task.state.degradedMask, true);
+      assert.equal(task.state.alpha, 255);
+      assert.ok(
+        diagnostics.some(
+          (d) =>
+            d.type === 'screen-effect-missing-mask' &&
+            d.scope === 'fes' &&
+            d.mask === 'missing_mask',
+        ),
+      );
+      assert.equal(
+        diagnostics.filter((d) => d.type === 'screen-effect-missing-mask' && d.kind === 39).length,
+        1,
+      );
+
+      // Advance through waiting -> ready -> running; verify crossfade alpha decreases and does not re-emit duplicate task diagnostics.
+      await h.api.advance(2);
+      await h.api.advance(3);
+      assert.equal(effect.phase, 'running');
+      assert.equal(task.state.active, 1);
+      assert.equal(
+        diagnostics.filter((d) => d.type === 'screen-effect-missing-mask' && d.kind === 39).length,
+        1,
+      );
+
+      const alphas = [];
+      for (let frame = 4; frame <= 8; frame++) {
+        await world.objects.tick(frame);
+        if (world.screenEffects.tasks.has(effect.taskId)) {
+          await task.render();
+          alphas.push(task.state.alpha);
+        }
+        for (const object of h.api.collection.ordered().slice())
+          if (h.api.effects.supports(object)) await h.api.effects.update(object);
+        await h.api.effects.collectDeleted();
+      }
+      assert.ok(
+        alphas.some((a) => a > 0 && a < 255),
+        `expected intermediate crossfade alpha, got ${alphas}`,
+      );
+      assert.equal(alphas.at(-1), 0, 'degraded rwipe reaches alpha=0');
+      assert.equal(h.api.collection.lookup('__rwipeobj__', 0), null, '__rwipeobj__ cleaned up');
+      assert.equal(world.screenEffects.tasks.has(effect.taskId), false, 'FE RWipe task released');
+    } finally {
+      await world.close();
+    }
+  });
+
+  test(`${profile}: FES area wipe with missing mask skips cleanly with diagnostic and re-enables Draw`, async () => {
+    const world = await effectWorld(profile);
+    const diagnostics = [];
+    world.host.nativeDiagnostic = (detail) => diagnostics.push(detail);
+    try {
+      const h = await setupEffects(world),
+        plane = h.api.add(4, 'plane', {
+          width: 4,
+          height: 3,
+          vramX: 0,
+          vramY: 0,
+          beforeCount: 1,
+          currentCount: 1,
+        });
+      const created = await h.api.effects.areaCommand('wipe', plane, ['4', 'missing_area_mask'], {
+        evaluate,
+        referenceIndex: 0,
+      });
+      assert.equal(created.created, true);
+      const effect = created.effect;
+
+      for (let frame = 1; frame <= 6; frame++) await h.api.advance(frame);
+      assert.ok(
+        diagnostics.some(
+          (d) =>
+            d.type === 'screen-effect-missing-mask' &&
+            d.scope === 'fes' &&
+            d.mask === 'missing_area_mask',
+        ),
+      );
+      assert.ok(diagnostics.some((d) => d.type === 'area-effect-missing-mask'));
+      assert.equal(h.api.collection.lookup('__wipeobj__', 0), null, '__wipeobj__ cleaned up');
+      assert.equal(world.graphics.drawTasks.get(h.surface).state.enabled, 1, 'Draw re-enabled');
+      assert.equal(world.areaEffects.tasks.has(effect.taskId), false, 'FE Wipe task released');
+    } finally {
+      await world.close();
+    }
+  });
+}

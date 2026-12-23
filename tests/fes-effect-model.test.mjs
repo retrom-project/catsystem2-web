@@ -596,7 +596,7 @@ for (const profile of profiles) {
   });
 }
 
-test('failed parent/mask allocation stays visible and preserves FES identity; in-flight checkpoints reject', async () => {
+test('failed parent allocation rejects; missing wipe/rwipe masks degrade without throwing; in-flight checkpoints reject', async () => {
   const events = [];
   const model = new FESEffectModel({
     plane: () => null,
@@ -607,10 +607,27 @@ test('failed parent/mask allocation stays visible and preserves FES identity; in
   assert.equal(e.deleted, false);
   assert.equal(e.phase, 'failed');
   assert.deepEqual(events, [['clear', 'bad']]);
+
+  // Missing WIPE (type 8) and RWIPE (type 27) masks degrade without throwing or owning handle 0.
+  const sent = [];
+  let nextTask = 100;
   const missingMask = new FESEffectModel({
-    plane: () => ({ nativeType: 4, vram: [0, 0], size: [2, 2] }),
+    plane: () => ({ nativeType: 4, vram: [0, 0], size: [2, 2], beforeCount: 0, currentCount: 1 }),
     drawing: () => ({ taskId: 9, bitmap: 7, offset: [0, 0] }),
     loadMask: async () => 0,
+    hasView: () => true,
+    prepareCaptures: async () => {},
+    capture: async () => {},
+    packet: (words) => words,
+    createTask: async (kind, name) => {
+      const id = nextTask++;
+      sent.push(['createTask', id, kind, name]);
+      return id;
+    },
+    send: async (id, msg, l, payload) => {
+      sent.push(['send', id, msg, l, payload ? [...payload] : null]);
+      return 0;
+    },
     clearMotion: (effect) => events.push(['clear', effect.identity]),
   });
   const wipe = missingMask.declare({
@@ -618,10 +635,27 @@ test('failed parent/mask allocation stays visible and preserves FES identity; in
     name: 'wipe',
     type: 8,
     parent: 'plane',
+    duration: 4,
+    mask: 'missing_area_mask',
   });
-  await assert.rejects(missingMask.allocate(wipe), /mask could not be loaded/);
-  assert.equal(wipe.deleted, false);
-  assert.equal(wipe.failure, 'the WIPE mask could not be loaded');
+  assert.equal(await missingMask.allocate(wipe), true);
+  assert.equal(wipe.phase, 'waiting');
+  assert.deepEqual(wipe.ownedBitmaps, []);
+  assert.equal(wipe.packetWords[4], 0);
+
+  const rwipe = missingMask.declare({
+    identity: 'missingRwipeMask',
+    name: '__rwipeobj__',
+    type: 27,
+    parent: 'top',
+    duration: 6,
+    mask: 'missing_screen_mask',
+  });
+  assert.equal(await missingMask.allocate(rwipe), true);
+  assert.equal(rwipe.phase, 'waiting');
+  assert.equal(rwipe.taskKind, 39);
+  assert.deepEqual(rwipe.ownedBitmaps, []);
+  assert.equal(rwipe.packetWords[3], 0);
   let release;
   const waiting = new FESEffectModel({
     objectExists: () => false,

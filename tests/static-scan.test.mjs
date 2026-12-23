@@ -13,6 +13,7 @@ import {
   auditEmoteDirectives,
   extractMplSpecFromCst,
   extractRwipeMaskFromCst,
+  extractWipeMaskFromFes,
   extractParticleAuditFromCst,
   auditEmoteProgramHeaderTokens,
   auditPSZDocument,
@@ -540,9 +541,13 @@ test('scanGame detects pending FES commands, malformed expressions, TYPE 1 alpha
   }
 });
 
-test('extractRwipeMaskFromCst and extractParticleAuditFromCst flag missing masks, textures, banks and corrupt efk', async () => {
+test('extractRwipeMaskFromCst, extractWipeMaskFromFes and extractParticleAuditFromCst flag missing masks, textures, banks and corrupt efk', async () => {
   assert.equal(extractRwipeMaskFromCst('rwipe wipe01 30'), 'wipe01');
   assert.equal(extractRwipeMaskFromCst('rwipe $str1 30'), null);
+  assert.equal(extractWipeMaskFromFes('rwipe 30 wipe01 0 50000', false), 'wipe01');
+  assert.equal(extractWipeMaskFromFes('rwipe 30 $str1', false), null);
+  assert.equal(extractWipeMaskFromFes('plane wipe 20 area_mask', true), 'area_mask');
+  assert.equal(extractWipeMaskFromFes('plane wipe 20 %var', true), null);
   assert.deepEqual(extractParticleAuditFromCst('particle3 9 snow flake 20 10000 0'), {
     verb: 'particle3',
     bank: 9,
@@ -571,6 +576,10 @@ test('extractRwipeMaskFromCst and extractParticleAuditFromCst flag missing masks
         data: '<document><APP><title>AuditTest</title></APP><SCREEN><width>800</width><height>600</height></SCREEN></document>',
       },
       { name: 'kcs/main.kcs', data: kcsProgram([[59]]) },
+      {
+        name: 'fes/test.fes',
+        data: '#DEFINE\nPLANE p\n#START\nrwipe 30 fes_missing_mask\np wipe 20 fes_missing_area\n',
+      },
       { name: 'scene/s01.cst', data: cst },
       { name: 'efk/broken.efk', data: new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]) },
     ]);
@@ -578,6 +587,9 @@ test('extractRwipeMaskFromCst and extractParticleAuditFromCst flag missing masks
     await writeFile(zipPath, zipBytes);
     const report = await scanGame(zipPath, { profile: '2.6.1.76' });
     assert.ok(report.warnings.some((w) => w.code === 'CST_RWIPE_MISSING_MASK'));
+    assert.ok(report.warnings.some((w) => w.code === 'FES_WIPE_MISSING_MASK'));
+    assert.ok(report.fes.wipeMissingMasks.some((m) => m.name === 'rwipe:fes_missing_mask'));
+    assert.ok(report.fes.wipeMissingMasks.some((m) => m.name === 'wipe:fes_missing_area'));
     assert.ok(report.warnings.some((w) => w.code === 'CST_PARTICLE_INVALID_BANK'));
     assert.ok(report.warnings.some((w) => w.code === 'CST_PARTICLE_MISSING_TEXTURE'));
     assert.ok(report.warnings.some((w) => w.code === 'EFK_INVALID_EFFECT'));
