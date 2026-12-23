@@ -363,21 +363,24 @@ export class NativeScreenEffectTask {
       imported = 0;
     const degradeMissingMask = async (reason = 'missing-mask', extra = {}) => {
       const previousMask = state.mask,
-        previousSource = state.maskSource;
+        previousSource = state.maskSource,
+        alreadyDegraded = state.degradedMask === true;
       state.mask = 0;
       state.maskSource = 0;
       state.degradedMask = true;
       state.alpha = duration ? 255 : 0;
       this.releaseSurface(previousMask);
       if (previousSource) await this.world.graphics.images.release(previousSource);
-      this.world.host?.nativeDiagnostic?.({
-        type: 'screen-effect-missing-mask',
-        kind: this.record.kind,
-        task: this.record.id,
-        handle: params[3] >>> 0,
-        reason,
-        ...extra,
-      });
+      if (!alreadyDegraded) {
+        this.world.host?.nativeDiagnostic?.({
+          type: 'screen-effect-missing-mask',
+          kind: this.record.kind,
+          task: this.record.id,
+          handle: params[3] >>> 0,
+          reason,
+          ...extra,
+        });
+      }
     };
     if (context.nativePointer && handle) {
       if (!this.owner.importMask)
@@ -422,16 +425,19 @@ export class NativeScreenEffectTask {
       this.releaseSurface(previousMask);
       if (previousSource) await images.release(previousSource);
       if (!mask) {
+        const alreadyDegraded = state.degradedMask === true;
         state.degradedMask = true;
         state.alpha = duration ? 255 : 0;
-        this.world.host?.nativeDiagnostic?.({
-          type: 'screen-effect-missing-mask',
-          kind: this.record.kind,
-          task: this.record.id,
-          handle: params[3] >>> 0,
-          reason: 'invalid-bpp',
-          bpp: bitmap.state.bpp,
-        });
+        if (!alreadyDegraded) {
+          this.world.host?.nativeDiagnostic?.({
+            type: 'screen-effect-missing-mask',
+            kind: this.record.kind,
+            task: this.record.id,
+            handle: params[3] >>> 0,
+            reason: 'invalid-bpp',
+            bpp: bitmap.state.bpp,
+          });
+        }
       } else {
         state.degradedMask = false;
         delete state.alpha;

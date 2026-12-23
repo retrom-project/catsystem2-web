@@ -282,8 +282,7 @@ export class FESEffectModel {
     } else {
       // WIPE decodes/converts the mask before child construction.
       const mask = await this.need('loadMask')(effect.mask);
-      if (!mask) return this.rejectAllocation(effect, 'the WIPE mask could not be loaded');
-      effect.ownedBitmaps.push(mask);
+      if (mask) effect.ownedBitmaps.push(mask);
       let words;
       if (plane.beforeCount === 0) {
         effect.taskKind = 28;
@@ -322,8 +321,7 @@ export class FESEffectModel {
     let mask = 0;
     if (effect.type === 27) {
       mask = await this.need('loadMask')(effect.mask);
-      if (!mask) return this.rejectAllocation(effect, 'the RWIPE mask could not be loaded');
-      effect.ownedBitmaps.push(mask);
+      if (mask) effect.ownedBitmaps.push(mask);
       // Declaration allocation has this capture too; command-time capture is separate.
       await this.captureFirst(effect.minimum, effect.maximum);
     }
