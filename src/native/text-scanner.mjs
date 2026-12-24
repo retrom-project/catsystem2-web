@@ -9,6 +9,8 @@ import {
 import { nativeUTF16 } from './utf8-codec.mjs';
 import { parseNativeIntegerPrefix } from './standard.mjs';
 
+export const UNICODE_UNIT_FLAG = 0x20000;
+
 export function nativeTextUnits(bytes, utf8 = false, pairs = 'standard', displaySpans = []) {
   const spans = copyDisplayTextSpans(displaySpans, bytes.length);
   if (spans.length) {
@@ -79,33 +81,39 @@ export function scanNativeText(
     wait = state?.wait ?? 0;
   const contexts = state?.contexts?.slice() ?? [],
     ids = new Map(state?.ids ?? []),
+    unitCode = (u) => (u & UNICODE_UNIT_FLAG ? u & 0xffff : u),
+    isUnicodeUnit = (u) => Boolean(u & UNICODE_UNIT_FLAG),
     next = () => (at < units.length ? units[at++] : 0);
   const numeric = () => {
     const start = at;
     let value = 0;
-    if (!/[0-9]/.test(String.fromCharCode(units[at] ?? 0))) return null;
-    const hex = units[at] === 48 && [88, 120].includes(units[at + 1]);
+    if (!/[0-9]/.test(String.fromCharCode(unitCode(units[at] ?? 0)))) return null;
+    const hex = unitCode(units[at] ?? 0) === 48 && [88, 120].includes(unitCode(units[at + 1] ?? 0));
     if (hex) at += 2;
     const radix = hex ? 16 : 10;
     while (at < units.length) {
-      const digit = Number.parseInt(String.fromCharCode(units[at]), radix);
+      const digit = Number.parseInt(String.fromCharCode(unitCode(units[at])), radix);
       if (!Number.isInteger(digit) || digit >= radix) break;
       value = (Math.imul(value, radix) + digit) >>> 0;
       at++;
     }
-    if (units[at] === 59) at++;
+    if (unitCode(units[at] ?? 0) === 59) at++;
     return { value, used: at - start };
   };
   const parameter = () => {
     const result = [];
     while (at < units.length) {
-      const code = next();
+      const code = unitCode(next());
       if (code === 59) break;
       result.push(code);
     }
     return result;
   };
   const emit = (code, mode = 0, x = 0, y = 0, unicode = Number(utf8)) => {
+    if (code & UNICODE_UNIT_FLAG) {
+      code &= 0xffff;
+      unicode = 1;
+    }
     const sourceCode = code > 65535 && code <= 0x1ffff ? code & 65535 : undefined;
     if (sourceCode !== undefined) {
       code = decodeNarrowUnit(sourceCode, 'cp932').charCodeAt(0);
@@ -114,15 +122,17 @@ export function scanNativeText(
     const style = mode >= 0 && mode <= 2;
     const revealTime =
       !style || mode === 2 || rate === null ? 0 : Math.floor((Math.imul(wait, rate) >>> 0) / 10);
+    const spaceCode = unicode && !utf8 ? 0x3000 : punctuation.space,
+      periodCode = unicode && !utf8 ? 0x3002 : punctuation.period;
     if (
       style &&
       mode !== 2 &&
       rate !== null &&
       code > 9 &&
       code !== 65535 &&
-      (!get(33) || (code !== 32 && code !== punctuation.space))
+      (!get(33) || (code !== 32 && code !== spaceCode))
     )
-      wait = (wait + get(code === punctuation.period ? 32 : 31)) >>> 0;
+      wait = (wait + get(code === periodCode ? 32 : 31)) >>> 0;
     records.push({
       code: code & 65535,
       mode,
@@ -140,13 +150,16 @@ export function scanNativeText(
   };
   function escape(mode) {
     if (!parse && !ruby) return false;
-    const lead = next();
+    const leadRaw = next(),
+      lead = unitCode(leadRaw);
     if (!lead) return false;
     if (lead !== 92) {
       at--;
       return false;
     }
-    const original = next(),
+    const originalRaw = next(),
+      original = unitCode(originalRaw),
+      origUnicode = isUnicodeUnit(leadRaw) || isUnicodeUnit(originalRaw),
       c = String.fromCharCode(original).toLowerCase();
     if (narrowEscapes && !narrowEscapes.includes(c)) return true;
     if (c === '$') {
@@ -168,7 +181,7 @@ export function scanNativeText(
       return true;
     }
     if (c === 'c') {
-      const qualifier = next(),
+      const qualifier = unitCode(next()),
         q = String.fromCharCode(qualifier).toLowerCase();
       if (!qualifier) {
         if (parse) color = defaultColor;
@@ -184,13 +197,13 @@ export function scanNativeText(
       }
       if (!n) {
         if (q === 'r') {
-          if (next() === 59) at++;
+          if (unitCode(next()) === 59) at++;
         } else if (qualifier === 59) at++;
       }
       return true;
     }
     if (c === 'f') {
-      const qualifier = next(),
+      const qualifier = unitCode(next()),
         q = String.fromCharCode(qualifier).toLowerCase();
       if (q === 'n') {
         mainSize = get(11, 24);
@@ -198,11 +211,11 @@ export function scanNativeText(
         return true;
       }
       if (q === 'l' || q === 's') {
-        const tail = next(),
+        const tail = unitCode(next()),
           double = String.fromCharCode(tail).toLowerCase() === q;
         mainSize = get(q === 'l' ? (double ? 13 : 12) : double ? 9 : 10, 24);
         rubySize = get(q === 'l' ? (double ? 18 : 17) : double ? 14 : 15, 12);
-        const last = double ? next() : tail;
+        const last = double ? unitCode(next()) : tail;
         if (last && last !== 59) at--;
         return true;
       }
@@ -216,18 +229,18 @@ export function scanNativeText(
       }
       if (!n) {
         if (q === 'r') {
-          if (next() === 59) at++;
+          if (unitCode(next()) === 59) at++;
         } else if (qualifier === 59) at++;
       }
       return true;
     }
     if (c === 'i') {
-      const q = next();
+      const q = unitCode(next());
       if (q === 100 || q === 68) {
         const n = numeric();
         let second = 0;
         if (n) {
-          if (next() === 58) second = numeric()?.value ?? 0;
+          if (unitCode(next()) === 58) second = numeric()?.value ?? 0;
           else at--;
         }
         if (!ids.has(n?.value ?? 0)) ids.set(n?.value ?? 0, second);
@@ -238,14 +251,14 @@ export function scanNativeText(
       return true;
     }
     if (c === 'p') {
-      const q = next(),
+      const q = unitCode(next()),
         n = { 108: 1, 76: 1, 99: 2, 67: 2, 114: 3, 82: 3 }[q];
       if (!n) at--;
       if (parse) emit(n ?? 1);
       return true;
     }
     if (c === 'w') {
-      const q = next();
+      const q = unitCode(next());
       if (!legacyNarrow && (q === 114 || q === 82)) {
         if (parse) {
           wait = 0;
@@ -283,11 +296,12 @@ export function scanNativeText(
       return true;
     }
     if (c === 's') {
-      emit(punctuation.space);
+      const unicodeSpace = utf8 || origUnicode;
+      emit(unicodeSpace ? 0x3000 : punctuation.space, 0, 0, 0, Number(unicodeSpace));
       emit(0);
       return true;
     }
-    emit(original, mode);
+    emit(original, mode, 0, 0, Number(utf8 || isUnicodeUnit(originalRaw)));
     return true;
   }
   function scan(mode = 0) {
@@ -297,16 +311,17 @@ export function scanNativeText(
         if (at < before) throw new Error('Text scanner moved before its input');
         continue;
       }
-      const c = next();
+      const raw = next(),
+        c = unitCode(raw);
       if (!c) continue;
       if (c === 91 && mode === 0) {
         if (parse || ruby) {
           scan(1);
           if (parse) group++;
-        } else emit(c);
+        } else emit(c, 0, 0, 0, Number(utf8 || isUnicodeUnit(raw)));
       } else if (c === 47 && mode === 1) mode = 2;
       else if (c === 93 && (mode === 1 || mode === 2)) return;
-      else if (mode !== 2 || parse) emit(c, mode);
+      else if (mode !== 2 || parse) emit(c, mode, 0, 0, Number(utf8 || isUnicodeUnit(raw)));
     }
   }
   scan();

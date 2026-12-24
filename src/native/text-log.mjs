@@ -9,6 +9,7 @@ import {
   nativeDataPair,
   nativeDataArgument,
   narrowPairPolicy,
+  decodeNarrowBytes,
   encodeNarrowBytes,
 } from './data-text.mjs';
 import { parseNativeIntegerPrefix } from './standard.mjs';
@@ -23,6 +24,10 @@ const concat = (...parts) => Uint8Array.from(parts.flatMap((p) => [...p]));
 const empty = () => new Uint8Array();
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 const cstring = (bytes) => bytes.subarray(0, bytes.includes(0) ? bytes.indexOf(0) : bytes.length);
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder('utf-8');
+const utf8StrictDecoder = new TextDecoder('utf-8', { fatal: true });
+const UTF8_FULL_WIDTH_SPACE = utf8Encoder.encode('\u3000');
 const unit = (bytes, at, pairs) => {
   const b = bytes[at] ?? 0;
   if (!b) return { code: 0, size: 0 };
@@ -31,7 +36,7 @@ const unit = (bytes, at, pairs) => {
     return { code: 0x5c00 | bytes[at + 1], size: 2 };
   return { code: ((b << 24) >> 24) & 65535, size: 1 };
 };
-export function cleanDisplayLog(input, escape, pairs = 'standard') {
+export function cleanDisplayLog(input, escape, pairs = 'standard', utf8 = false) {
   const bytes = cstring(input),
     out = [];
   const number = (at) => {
@@ -41,7 +46,7 @@ export function cleanDisplayLog(input, escape, pairs = 'standard') {
   };
   for (let at = 0; at < bytes.length; ) {
     if (bytes[at] !== 92) {
-      const n = nativeDataPair(bytes, at, pairs) ? 2 : 1;
+      const n = !utf8 && nativeDataPair(bytes, at, pairs) ? 2 : 1;
       out.push(...bytes.subarray(at, at + n));
       at += n;
       continue;
@@ -89,6 +94,121 @@ function rubySpan(bytes, at, pairs) {
   return { size: i - at, width: base.length };
 }
 const firstIndent = new Set([0x8169, 0x816d, 0x816f, 0x8175, 0x8177]);
+const unicodeFirstIndent = new Set([
+  0x2018, 0x201c, 0x3008, 0x300a, 0x300c, 0x300e, 0x3010, 0xff08, 0xff3b, 0xff5b,
+]);
+function displayCodePointColumns(cp) {
+  return cp < 0x80 || (cp >= 0xff61 && cp <= 0xff9f) ? 1 : 2;
+}
+function displayStringColumns(text) {
+  let columns = 0;
+  for (let i = 0; i < text.length; ) {
+    const cp = text.codePointAt(i);
+    columns += displayCodePointColumns(cp);
+    i += cp > 0xffff ? 2 : 1;
+  }
+  return columns;
+}
+function rubySpanUnicode(text, at) {
+  if (text[at] !== '[') return null;
+  let i = at + 1,
+    width = 0,
+    reading = false;
+  while (i < text.length) {
+    if (text[i] === '\\' && i + 1 < text.length && (text[i + 1] === '[' || text[i + 1] === '\\')) {
+      if (!reading) width += 1;
+      i += 2;
+      continue;
+    }
+    const cp = text.codePointAt(i),
+      step = cp > 0xffff ? 2 : 1;
+    if (cp === 93) return { size: i - at + 1, width };
+    if (cp === 47 && !reading) reading = true;
+    else if (!reading) width += displayCodePointColumns(cp);
+    i += step;
+  }
+  return { size: i - at, width };
+}
+function wrapDisplayLogUnicode(bytes, model, speaker, tag, crNext, translated) {
+  const cfg = model.config,
+    text = utf8Decoder.decode(bytes),
+    speakerText = speaker?.length ? utf8Decoder.decode(speaker) : '',
+    rows = [],
+    col = Math.max(1, cfg.col | 0);
+  let at = 0,
+    prefix = cfg.dispName && !cfg.nameline ? speakerText : '',
+    indent = (cfg.nameindent | 0) - displayStringColumns(prefix);
+  const firstCp = text.length ? text.codePointAt(0) : 0,
+    pad = unicodeFirstIndent.has(firstCp) ? displayCodePointColumns(firstCp) : 0;
+  while (at < text.length) {
+    const start = at;
+    let padding = '';
+    for (let i = 0; i < Math.max(0, indent); i += 2) padding += i + 1 < indent ? '\u3000' : ' ';
+    prefix += padding;
+    const prefixCols = displayStringColumns(prefix);
+    let width = 0,
+      cut = 0;
+    if (prefixCols < col) {
+      while (at < text.length) {
+        const ruby = rubySpanUnicode(text, at);
+        if (ruby) {
+          if (width + ruby.width + prefixCols > col + (cfg.prof | 0) && width > 0) break;
+          width += ruby.width;
+          at += ruby.size;
+          if (width + prefixCols >= col) break;
+          continue;
+        }
+        if (text[at] === '\\' && at + 1 < text.length) {
+          const next = text[at + 1];
+          if (crNext && (next === 'n' || next === 'N')) {
+            at += 2;
+            cut = 2;
+            break;
+          }
+          if (next === '[' || next === '\\') {
+            if (width + 1 + prefixCols > col && width > 0) break;
+            at += 2;
+            width += 1;
+            if (width + prefixCols >= col) break;
+            continue;
+          }
+        }
+        if (text[at] === '\n') {
+          at += 1;
+          cut = 1;
+          break;
+        }
+        const cp = text.codePointAt(at),
+          step = cp > 0xffff ? 2 : 1,
+          cols = displayCodePointColumns(cp);
+        if (cols + width + prefixCols > col && width > 0) break;
+        at += step;
+        width += cols;
+        if (width + prefixCols >= col) break;
+      }
+    }
+    if (at === start) {
+      if (text[at] === '\n') {
+        at += 1;
+        cut = 1;
+      } else {
+        const cp = text.codePointAt(at);
+        at += cp > 0xffff ? 2 : 1;
+      }
+    }
+    const lineText = prefix + text.slice(start, at - cut);
+    rows.push({
+      tag,
+      first: utf8Encoder.encode(lineText),
+      second: empty(),
+      utf8: true,
+      ...(translated ? { translated: true } : {}),
+    });
+    prefix = '';
+    indent = pad + (cfg.nameindent | 0);
+  }
+  return rows;
+}
 export function wrapDisplayLog(
   bytes,
   model,
@@ -97,7 +217,10 @@ export function wrapDisplayLog(
   crNext,
   pairs = 'standard',
   fullWidthSpace = Uint8Array.of(0x81, 0x40),
+  options = null,
 ) {
+  if (options?.utf8)
+    return wrapDisplayLogUnicode(bytes, model, speaker, tag, crNext, Boolean(options.translated));
   const cfg = model.config,
     rows = [];
   let stalled = null;
@@ -229,7 +352,46 @@ export function decodeDisplayLog(bytes, blockWords = 7) {
 export class NativeDisplayLogs {
   constructor(world) {
     this.world = world;
+    this.textHook = world.textHook ?? null;
     this.blockRecordWords = nativeABI(world.profile).displayLog?.blockRecordWords ?? 7;
+  }
+  decodeLogBytes(bytes, utf8Hint = false) {
+    const raw = cstring(bytes);
+    if (!raw.length) return '';
+    if (utf8Hint || this.world.sceneTextEncoding === 'utf8') {
+      try {
+        return utf8StrictDecoder.decode(raw);
+      } catch {
+        // Fall back to narrow encoding when the incoming bytes are not valid UTF-8.
+      }
+    }
+    return decodeNarrowBytes(raw, this.world.narrowEncoding, this.world.textCharacterMap);
+  }
+  resolveLogSpeaker(decoded) {
+    if (!this.textHook?.hasTextRules || !decoded.length) return null;
+    const direct = this.textHook.resolveSpeaker(decoded);
+    if (direct !== null) return direct;
+    const sep = decoded.indexOf('\uff20');
+    if (sep < 0) return null;
+    const before = decoded.slice(0, sep),
+      after = decoded.slice(sep + 1);
+    if (after.length) {
+      const mapped = this.textHook.resolveSpeaker(after);
+      if (mapped !== null) {
+        const result = `${before}\uff20${mapped}`;
+        this.textHook.noteTranslated(result);
+        return result;
+      }
+    }
+    if (before.length) {
+      const mapped = this.textHook.resolveSpeaker(before);
+      if (mapped !== null) {
+        const result = `${mapped}\uff20${after}`;
+        this.textHook.noteTranslated(result);
+        return result;
+      }
+    }
+    return null;
   }
   get(handle) {
     return this.world.runtime.handles.get(handle, 'display-log');
@@ -287,6 +449,7 @@ export class NativeDisplayLogs {
     path = -1,
     extra = -1,
     fullWidthSpace,
+    options = null,
   ) {
     scene = cstring(scene);
     let sceneIndex = -1;
@@ -307,13 +470,58 @@ export class NativeDisplayLogs {
     const tag = (model.blockBase + model.blocks.length) >>> 0,
       b = [0, sceneIndex, cstBlock >>> 0, 0, 0, 0xffffffff, path >>> 0, extra >>> 0];
     const pairs = narrowPairPolicy(this.world.narrowEncoding);
-    name = cleanDisplayLog(name, model.config.escape, pairs);
-    text = cleanDisplayLog(text, model.config.escape, pairs);
+    const inputUtf8 = Boolean(options?.utf8 || this.world.sceneTextEncoding === 'utf8');
+    let nameTranslated = false,
+      textTranslated = false,
+      decodedName = null,
+      decodedText = null;
+    const rawName = cstring(name),
+      rawText = cstring(text);
+    if (this.textHook?.hasTextRules) {
+      if (rawName.length) {
+        decodedName = this.decodeLogBytes(rawName, inputUtf8);
+        const resolved = this.resolveLogSpeaker(decodedName);
+        if (resolved !== null) {
+          decodedName = resolved;
+          nameTranslated = true;
+        }
+      }
+      if (rawText.length) {
+        decodedText = this.decodeLogBytes(rawText, inputUtf8);
+        const resolved = this.textHook.resolveText(decodedText);
+        if (resolved !== null) {
+          decodedText = resolved;
+          textTranslated = true;
+        }
+      }
+    }
+    const translated = nameTranslated || textTranslated,
+      rowUtf8 = translated;
+    if (rowUtf8) {
+      if (rawName.length) {
+        if (decodedName === null) decodedName = this.decodeLogBytes(rawName, inputUtf8);
+        name = utf8Encoder.encode(decodedName);
+      } else name = empty();
+      if (rawText.length) {
+        if (decodedText === null) decodedText = this.decodeLogBytes(rawText, inputUtf8);
+        text = utf8Encoder.encode(decodedText);
+      } else text = empty();
+    }
+    name = cleanDisplayLog(name, model.config.escape, pairs, rowUtf8);
+    text = cleanDisplayLog(text, model.config.escape, pairs, rowUtf8);
     let speaker = empty(),
       nameRow = -1;
     if (name.length) {
       b[0] |= 2;
-      speaker = concat(model.prefix, name, model.suffix);
+      const prefix =
+          rowUtf8 && model.prefix.length
+            ? utf8Encoder.encode(decodeNarrowBytes(model.prefix, 'cp932'))
+            : model.prefix,
+        suffix =
+          rowUtf8 && model.suffix.length
+            ? utf8Encoder.encode(decodeNarrowBytes(model.suffix, 'cp932'))
+            : model.suffix;
+      speaker = concat(prefix, name, suffix);
       let i = model.speakers.findIndex((n) => same(n, speaker));
       if (i < 0) {
         i = model.speakers.length;
@@ -322,7 +530,18 @@ export class NativeDisplayLogs {
       b[5] = i;
       if (model.config.nameline) {
         nameRow = model.rowBase + model.rows.length;
-        model.rows.push({ tag, first: speaker, second: empty() });
+        if (rowUtf8) {
+          if (translated) this.textHook?.noteTranslated(utf8Decoder.decode(speaker));
+          model.rows.push({
+            tag,
+            first: speaker,
+            second: empty(),
+            utf8: true,
+            ...(translated ? { translated: true } : {}),
+          });
+        } else {
+          model.rows.push({ tag, first: speaker, second: empty() });
+        }
       }
     }
     if (text.length) {
@@ -333,9 +552,14 @@ export class NativeDisplayLogs {
         tag,
         this.world.configuration.fields.log.crNext,
         pairs,
-        fullWidthSpace ??
-          encodeNarrowBytes('\u3000', this.world.narrowEncoding, this.world.textCharacterMap),
+        rowUtf8
+          ? UTF8_FULL_WIDTH_SPACE
+          : (fullWidthSpace ??
+              encodeNarrowBytes('\u3000', this.world.narrowEncoding, this.world.textCharacterMap)),
+        rowUtf8 ? { utf8: true, translated } : null,
       );
+      if (translated)
+        for (const row of rows) this.textHook?.noteTranslated(utf8Decoder.decode(row.first));
       b[0] |= 1;
       b[3] = model.rowBase + model.rows.length;
       model.rows.push(...rows);
@@ -429,7 +653,8 @@ export class NativeDisplayLogs {
           paragraph,
           path,
           -1,
-          utf8 ? new TextEncoder().encode('\u3000') : undefined,
+          utf8 ? UTF8_FULL_WIDTH_SPACE : undefined,
+          utf8 ? { utf8: true } : null,
         );
       }
     }
@@ -479,8 +704,28 @@ export class NativeDisplayLogs {
             if (bytes) second.push(bytes);
           }
         }
-      row.first = concat(...first);
-      row.second = concat(...second);
+      let firstBytes = concat(...first),
+        secondBytes = concat(...second);
+      if (this.textHook?.hasTextRules) {
+        if (firstBytes.length) {
+          const resolved = this.textHook.resolveText(utf8Decoder.decode(firstBytes));
+          if (resolved !== null) {
+            firstBytes = utf8Encoder.encode(resolved);
+            row.utf8 = true;
+            row.translated = true;
+          }
+        }
+        if (secondBytes.length) {
+          const resolved = this.textHook.resolveText(utf8Decoder.decode(secondBytes));
+          if (resolved !== null) {
+            secondBytes = utf8Encoder.encode(resolved);
+            row.secondUtf8 = true;
+            row.secondTranslated = true;
+          }
+        }
+      }
+      row.first = firstBytes;
+      row.second = secondBytes;
     }
     model.revision++;
   }

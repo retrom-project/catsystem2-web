@@ -50,6 +50,7 @@ export function nativeTextFontPublication(owner, parser, config) {
           utf8: parser.utf8,
           narrowEncoding: parser.narrowEncoding,
           textCharacterMap: parser.textCharacterMap,
+          textHook: parser.textHook,
           config: bytes,
         },
         [new Int32Array(22)],
@@ -159,6 +160,7 @@ export class NativeTextFonts {
       mode,
       narrowEncoding: this.narrowEncoding,
       textCharacterMap: this.textCharacterMap,
+      textHook: this.world?.textHook ?? null,
       glyphs: this,
     });
     parser.config = config;
@@ -176,7 +178,8 @@ export class NativeTextFonts {
       }
       this.open(key, bytes);
     }
-    if (!this.fonts.get(key)?.face) await this.source.ensureFont?.(font.face);
+    if (!this.fonts.get(key)?.face || this.world?.textHook?.active)
+      await this.source.ensureFont?.(font.face);
   }
   open(key, bytes) {
     const m = this.module,

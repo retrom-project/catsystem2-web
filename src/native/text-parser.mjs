@@ -7,7 +7,7 @@ import {
   utf8TextProfiles,
   utf8FullTextProfiles,
 } from './text-profile-data.mjs';
-import { scanNativeText, nativeTextUnits } from './text-scanner.mjs';
+import { scanNativeText, nativeTextUnits, UNICODE_UNIT_FLAG } from './text-scanner.mjs';
 import { layoutText, textControl, textVisible } from './text-layout.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
 import { nativeABI } from './abi/index.mjs';
@@ -15,6 +15,7 @@ import {
   decodeNarrowBytes,
   decodeNarrowUnit,
   narrowPairPolicy,
+  narrowPunctuation,
   normalizeNarrowEncoding,
   copyDisplayTextSpans,
   sliceDisplayTextSpans,
@@ -61,6 +62,7 @@ export class NativeTextParser {
     mode = 'cp932',
     narrowEncoding = 'cp932',
     textCharacterMap,
+    textHook = null,
     glyphs,
     rate = 0,
     config,
@@ -70,6 +72,7 @@ export class NativeTextParser {
       mode,
       narrowEncoding: normalizeNarrowEncoding(narrowEncoding),
       textCharacterMap,
+      textHook,
       glyphs,
       rate,
     });
@@ -134,7 +137,7 @@ export class NativeTextParser {
       escapement: 0,
       orientation: 0,
       italic: 0,
-      backend: v.getInt32(at + 20, true),
+      backend: this.textHook?.fontPriority ? 0 : v.getInt32(at + 20, true),
       fixed: v.getInt32(at + 12, true),
     };
   }
@@ -172,6 +175,18 @@ export class NativeTextParser {
   }
   appendText(text) {
     return this.append(this.utf8 ? new TextEncoder().encode(text) : encodeCP932(text));
+  }
+  appendUnicodeText(text) {
+    const value = String(text ?? '');
+    if (!value.length) return;
+    const encoded = new TextEncoder().encode(value);
+    this.source = join(this.source, encoded);
+    this.rawCursor = this.source.length;
+    for (let i = 0; i < value.length; i++) {
+      const code = value.charCodeAt(i);
+      this.units.push(code === 65535 ? 65535 : UNICODE_UNIT_FLAG | code);
+    }
+    this.dirty = true;
   }
   scan() {
     const config = [
@@ -243,14 +258,13 @@ export class NativeTextParser {
       ? String.fromCharCode(r[1])
       : decodeNarrowUnit(r[1], this.narrowEncoding, this.textCharacterMap);
   }
-  width(r) {
-    if (!textVisible(r) && !(this.utf8 && this.hasASCII && r[21] && !this.crBreaksLine)) return 0;
-    const font = this.font(r),
-      double = (this.displaySourceCodes.get(r) ?? r[1]) > 255,
-      fixed = double ? !this.c(34) || font.fixed : font.fixed;
-    if (font.backend) return this.glyphs.advance(font, r[1]);
+  isSpaceRecord(r) {
+    const space = r[21] ? 0x3000 : narrowPunctuation(this.narrowEncoding).space;
+    return r[1] === 32 || r[1] === space;
+  }
+  measureCanvasWidth(font, r, double, fixed) {
     if (double && fixed) return r[7];
-    const metric = this.glyphs.measure(font, this.character(r));
+    const metric = this.glyphs.measure?.(font, this.character(r));
     const measured = metric?.width;
     return Number.isFinite(measured)
       ? fixed && !(nativeABI(this.profile).text.gdiSBCSUsesMeasuredWidth && !double)
@@ -259,6 +273,19 @@ export class NativeTextParser {
       : double
         ? r[7]
         : (r[7] + 1) >>> 1;
+  }
+  width(r) {
+    if (!textVisible(r) && !(this.utf8 && this.hasASCII && r[21] && !this.crBreaksLine)) return 0;
+    const font = this.font(r),
+      double = (this.displaySourceCodes.get(r) ?? r[1]) > 255,
+      fixed = double ? !this.c(34) || font.fixed : font.fixed;
+    if (font.backend) {
+      const advance = this.glyphs.advance(font, r[1]);
+      if (advance !== 0 || !this.textHook?.active || !textVisible(r) || this.isSpaceRecord(r))
+        return advance;
+      return this.measureCanvasWidth({ ...font, backend: 0 }, r, double, fixed);
+    }
+    return this.measureCanvasWidth(font, r, double, fixed);
   }
   layout() {
     this.hasASCII = this.rows.some((r) => textVisible(r) && r[1] < 256);
@@ -324,8 +351,9 @@ export class NativeTextParser {
     return out;
   }
   snapshot() {
-    const { glyphs, displaySourceCodes, ...data } = this;
+    const { glyphs, displaySourceCodes, textHook, ...data } = this;
     void glyphs;
+    void textHook;
     return structuredClone({
       ...data,
       profiles: this.profiles.map((s) => [...s]),

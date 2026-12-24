@@ -146,6 +146,7 @@ export interface CatSystem2Options {
   video?: HTMLVideoElement | null;
   nativeProfile?: string;
   textEncoding?: 'auto' | SceneTextEncoding;
+  textHook?: ArrayBufferView | ArrayBuffer | null;
   uiLanguage?: number;
   steam?: SteamProvider | null;
   randomSeed?: number;

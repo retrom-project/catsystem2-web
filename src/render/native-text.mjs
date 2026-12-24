@@ -92,11 +92,18 @@ export class CanvasTextGlyphs {
   /** @param {import('../../types/world.d.ts').CanvasTextGlyphsOptions} [options] */
   constructor({
     family = () => FIXED_TEXT_FAMILY,
+    priorityFamilies = () => [],
     fallbackFamilies = () => [],
     ensureFamily = null,
     canvas = () => new OffscreenCanvas(1, 1),
   } = {}) {
-    Object.assign(this, { family, fallbackFamilies, ensureFamily, canvasFactory: canvas });
+    Object.assign(this, {
+      family,
+      priorityFamilies,
+      fallbackFamilies,
+      ensureFamily,
+      canvasFactory: canvas,
+    });
     this.canvas = null;
     this.ctx = null;
     this.cache = new Map();
@@ -104,6 +111,8 @@ export class CanvasTextGlyphs {
   }
   async ensureFont(face) {
     if (!this.ensureFamily) return;
+    for (const priority of this.priorityFamilies(face || '') ?? [])
+      await this.ensureFamily(priority);
     await this.ensureFamily(face || '');
     for (const fallback of this.fallbackFamilies(face || '') ?? [])
       await this.ensureFamily(fallback);
@@ -131,16 +140,28 @@ export class CanvasTextGlyphs {
     if (font.escapement || font.orientation)
       throw new Error('Native text GDI rotated font orientation is not recovered');
     const primary = this.family(font.face || '');
+    const priorityRaw = this.priorityFamilies(font.face || '') ?? [];
     const extras = this.fallbackFamilies(font.face || '') ?? [];
     const generic = (family) =>
       typeof family === 'string' && GENERIC_FAMILIES.has(family.toLowerCase());
-    const rawChain = primary
-      ? [primary, ...extras]
-      : [
+    const priority = priorityRaw.filter((family) => !generic(family));
+    const rawChain = priority.length
+      ? [
+          ...priority,
+          ...(primary ? [primary] : []),
           ...extras.filter((family) => !generic(family)),
           FIXED_TEXT_FAMILY,
           ...extras.filter(generic),
-        ];
+          ...priorityRaw.filter(generic),
+          'sans-serif',
+        ]
+      : primary
+        ? [primary, ...extras]
+        : [
+            ...extras.filter((family) => !generic(family)),
+            FIXED_TEXT_FAMILY,
+            ...extras.filter(generic),
+          ];
     const chain = [];
     for (const item of rawChain)
       if (typeof item === 'string' && item && !chain.includes(item)) chain.push(item);

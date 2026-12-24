@@ -89,6 +89,7 @@ type HostEngineOptions = {
   prepareSceneWorkers?: boolean;
   sceneWorkers?: Awaited<ReturnType<typeof prepareBrowserModules>>;
   frameSource: { now(): number };
+  textHook?: Uint8Array | ArrayBuffer | null;
   reclaimStorage?: (request: { targetBytes: number }) => Promise<unknown>;
   onClosed(): void;
 };

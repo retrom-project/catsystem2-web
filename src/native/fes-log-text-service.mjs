@@ -64,9 +64,14 @@ export class FESLogTextService {
     child.z = 0;
     markFESObjectDirty(this.instance, child);
   }
-  source(handle, bytes) {
+  source(handle, bytes, options = null) {
     const s = this.text.state(this.child(handle));
     s.source = bytes ? bytes.slice() : new Uint8Array();
+    s.sourceDisplaySpans = [];
+    if (options?.utf8) s.sourceUtf8 = true;
+    else delete s.sourceUtf8;
+    if (options?.translated) s.sourceTranslated = true;
+    else delete s.sourceTranslated;
     s.pendingClear = s.fullSource = true;
     s.oldLength = 0;
     s.remaining = -1;

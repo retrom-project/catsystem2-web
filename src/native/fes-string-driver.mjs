@@ -349,6 +349,8 @@ export class FESStringDriver {
           this.displayInputs.get(s.source) ?? [],
           s.source.length,
         );
+        delete s.sourceUtf8;
+        delete s.sourceTranslated;
         s.pendingClear = s.fullSource = true;
         s.oldLength = 0;
         s.remaining = -1;
@@ -358,6 +360,8 @@ export class FESStringDriver {
           decodeNativeCP932(this.input(instance, target, args, context)),
         );
         s.sourceDisplaySpans = [];
+        delete s.sourceUtf8;
+        delete s.sourceTranslated;
         s.pendingClear = s.fullSource = true;
         s.oldLength = 0;
         s.remaining = -1;
@@ -393,6 +397,8 @@ export class FESStringDriver {
       case 'clear':
         s.source = new Uint8Array();
         s.sourceDisplaySpans = [];
+        delete s.sourceUtf8;
+        delete s.sourceTranslated;
         s.pendingClear = s.fullSource = true;
         s.oldLength = 0;
         s.remaining = -1;
@@ -1000,6 +1006,8 @@ export class FESStringDriver {
         if (s.source.length)
           await send(3, 0, 0, join(s.source, Uint8Array.of(0)), {
             displaySpans: s.sourceDisplaySpans,
+            ...(s.sourceUtf8 ? { utf8Bytes: true } : {}),
+            ...(s.sourceTranslated ? { translated: true } : {}),
           });
         s.oldLength = s.source.length;
         s.fullSource = false;
@@ -1007,6 +1015,8 @@ export class FESStringDriver {
       } else if (s.oldLength !== s.source.length) {
         await send(3, 0, 0, join(s.source.subarray(s.oldLength), Uint8Array.of(0)), {
           displaySpans: sliceDisplayTextSpans(s.sourceDisplaySpans, s.oldLength, s.source.length),
+          ...(s.sourceUtf8 ? { utf8Bytes: true } : {}),
+          ...(s.sourceTranslated ? { translated: true } : {}),
         });
         s.oldLength = s.source.length;
         if (!nv && messages.maxOperation >= 14) s.line = await send(14);

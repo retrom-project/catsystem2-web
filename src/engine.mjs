@@ -33,6 +33,7 @@ import { prepareSceneWorkerPool } from './native/scene-workers.mjs';
 import { browserWindowsLanguageID } from './native/windows-language-ids.mjs';
 import { NativeSteam } from './native/steam.mjs';
 import { requireCheckpointRestoreOwner } from './native/original-adapter.mjs';
+import { NativeTextHook, normalizeTextHookBytes } from './native/text-hook.mjs';
 /** @typedef {import('./files.mjs').GameFiles} GameFiles */
 /** @typedef {import('../types/files.d.ts').MovieSource} MovieSource */
 /** @typedef {import('../types/checkpoint.d.ts').CatSystem2Checkpoint} CatSystem2Checkpoint */
@@ -161,6 +162,7 @@ export class CatSystem2 {
     video,
     nativeProfile,
     textEncoding = 'auto',
+    textHook = null,
     uiLanguage,
     steam = null,
     randomSeed,
@@ -185,6 +187,9 @@ export class CatSystem2 {
     if (!['auto', 'cp932', 'gbk', 'big5', 'utf8'].includes(textEncoding))
       throw new TypeError('Unsupported CatSystem2 text encoding');
     this.requestedTextEncoding = textEncoding;
+    const textHookBytes = normalizeTextHookBytes(textHook);
+    /** @type {NativeTextHook | null} */
+    this.textHook = textHookBytes ? NativeTextHook.parse(textHookBytes) : null;
     this.requestedUILanguage = uiLanguage;
     this.randomSeed = randomSeed;
     this.reclaimStorage = reclaimStorage;
@@ -448,6 +453,17 @@ export class CatSystem2 {
     this.onState(this.status());
   }
   /** @returns {string[]} */
+  textGlyphPriorityFamilies() {
+    if (!this.textHook?.fontPriority || this.game.overlayFontName) return [];
+    const generic = new Set(['sans-serif', 'serif', 'monospace', 'system-ui']);
+    return [...new Set([...CJK_TEXT_FALLBACKS.gbk, ...CJK_TEXT_FALLBACKS.big5])].filter(
+      (family) =>
+        family !== FIXED_TEXT_FAMILY &&
+        family !== 'Droid Sans Fallback' &&
+        !generic.has(family.toLowerCase()),
+    );
+  }
+  /** @returns {string[]} */
   textGlyphFallbackFamilies() {
     if (this.requestedTextEncoding === 'utf8')
       return [
@@ -458,9 +474,10 @@ export class CatSystem2 {
         ]),
       ];
     const primary = this.game.overlayFontName && this.renderer?.defaultFont;
-    const mappedFallback = this.game.textCharacterMap
-      ? [...new Set([...CJK_TEXT_FALLBACKS.gbk, ...CJK_TEXT_FALLBACKS.big5])]
-      : null;
+    const mappedFallback =
+      this.game.textCharacterMap || this.textHook?.active
+        ? [...new Set([...CJK_TEXT_FALLBACKS.gbk, ...CJK_TEXT_FALLBACKS.big5])]
+        : null;
     if (primary)
       return [
         primary,
@@ -526,6 +543,7 @@ export class CatSystem2 {
       narrowEncoding: this.narrowEncoding,
       sceneTextEncoding: this.sceneTextEncoding,
       textCharacterMap: this.game.textCharacterMap,
+      textHook: this.textHook,
       startupDocument: startup,
       nativeModule,
       bootstrapOwner: {
@@ -537,6 +555,7 @@ export class CatSystem2 {
         glyphs: new CanvasTextGlyphs({
           /** @param {string} name */
           family: (name) => this.renderer.fonts.get(name.toLowerCase()),
+          priorityFamilies: () => this.textGlyphPriorityFamilies(),
           fallbackFamilies: () => this.textGlyphFallbackFamilies(),
           /** @param {string} name */
           ensureFamily: (name) => this.renderer.ensureFontLoaded(name),

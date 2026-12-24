@@ -3,6 +3,9 @@
 import { nativeTextUnits } from './text-scanner.mjs';
 import { parseNativeIntegerPrefix } from './standard.mjs';
 import { narrowPunctuation, normalizeNarrowEncoding } from './data-text.mjs';
+import { utf8FullTextProfiles } from './text-profile-data.mjs';
+const unicodeForbidden = new Set(utf8FullTextProfiles[0]);
+const unicodeRepeat = new Set(utf8FullTextProfiles[2]);
 export class LegacyTextState {
   constructor(narrowEncoding = 'cp932') {
     this.narrowEncoding = normalizeNarrowEncoding(narrowEncoding);
@@ -10,6 +13,7 @@ export class LegacyTextState {
     this.words[470] = 0xff000000;
     for (let i = 471; i <= 475; i++) this.words[i] = 20;
     this.rows = [];
+    this.rowUnicode = [];
     this.configured = false;
   }
   w(i, n) {
@@ -20,6 +24,7 @@ export class LegacyTextState {
     const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     for (let i = 0; i < count; i++) this.words[177 + i] = v.getInt32(i * 4, true);
     this.rows = [];
+    this.rowUnicode = [];
     this.configured = true;
     for (let i = 471; i <= 475; i++) this.words[i] = this.words[183];
     this.words[46] = this.words[193];
@@ -29,6 +34,7 @@ export class LegacyTextState {
   }
   clear() {
     this.rows = [];
+    this.rowUnicode = [];
     this.w(459, this.w(188));
     this.w(460, this.w(189));
     this.w(461, 0);
@@ -44,33 +50,42 @@ export class LegacyTextState {
   }
   newline() {
     this.rows.push(this.control(0));
+    this.rowUnicode.push(0);
     this.w(460, this.w(460) + this.w(183) + this.w(186));
     this.w(459, this.w(468) ? this.w(183) + this.w(185) : 0);
     return this.rows.length + 1 < this.w(192);
   }
-  glyph(code) {
+  glyph(code, unicode = false) {
     if (this.rows.length + 1 >= this.w(192)) return false;
     if (
       this.w(469) &&
       !this.rows.length &&
-      code === narrowPunctuation(this.narrowEncoding).quoteOpen
+      (unicode
+        ? code === 0x300c || code === 0x201c
+        : code === narrowPunctuation(this.narrowEncoding).quoteOpen)
     )
       this.w(468, 1);
     else if (!code) return this.newline();
     const size = this.w(183),
       advance = code > 255 ? size : Math.trunc((size - 3) / 2) + 4;
     if (this.w(199) && advance + this.w(459) + Math.imul(size, this.w(200)) >= this.w(179)) {
-      const forbidden = this.profile(201, 202),
-        repeat = this.profile(330, 331);
+      const forbidden = unicode ? unicodeForbidden : this.profile(201, 202),
+        repeat = unicode ? unicodeRepeat : this.profile(330, 331);
       if (!forbidden.has(code) && !repeat.has(code)) {
         if (!this.newline()) return false;
       } else if (this.w(459) + advance > this.w(179)) {
+        const narrowRepeat = this.profile(330, 331);
         let previous = this.rows.length - 1;
-        while (previous >= 0 && repeat.has(this.rows[previous][0])) previous--;
+        while (
+          previous >= 0 &&
+          (this.rowUnicode[previous] ? unicodeRepeat : narrowRepeat).has(this.rows[previous][0])
+        )
+          previous--;
         if (previous >= 0) {
           const at = previous + 1,
             moved = this.rows.length - at;
           this.rows.splice(at, 0, this.control(0));
+          this.rowUnicode.splice(at, 0, 0);
           this.w(460, this.w(460) + size + this.w(186));
           this.w(459, this.w(468) ? size + this.w(185) : 0);
           for (let i = at + 1; i <= at + moved; i++) {
@@ -89,6 +104,7 @@ export class LegacyTextState {
     r[4] = advance;
     r[5] = this.w(183);
     this.rows.push(r);
+    this.rowUnicode.push(unicode ? 1 : 0);
     this.w(459, this.w(459) + advance + this.w(185));
     return true;
   }
@@ -103,7 +119,15 @@ export class LegacyTextState {
   }
   append(bytes, characterPairs) {
     if (!this.configured) return 0;
-    const units = nativeTextUnits(bytes, false, characterPairs);
+    return this.appendUnits(nativeTextUnits(bytes, false, characterPairs), false);
+  }
+  appendUnicode(text) {
+    if (!this.configured) return 0;
+    const value = String(text ?? '');
+    const units = Array.from({ length: value.length }, (_, i) => value.charCodeAt(i));
+    return this.appendUnits(units, true);
+  }
+  appendUnits(units, unicode = false) {
     let at = 0,
       success = false,
       inRuby = false,
@@ -120,14 +144,19 @@ export class LegacyTextState {
     };
     while (at < units.length) {
       let code = units[at++];
+      if (unicode && code === 13) continue;
+      if (unicode && code === 10) {
+        if (!reading) this.glyph(0, unicode);
+        continue;
+      }
       if (code > 255) {
         if (reading) ruby.push(code);
-        else if (!this.glyph(code)) break;
+        else if (!this.glyph(code, unicode)) break;
         else success = true;
         continue;
       }
       if (!this.w(197)) {
-        if (!this.glyph(code)) break;
+        if (!this.glyph(code, unicode)) break;
         success = true;
         continue;
       }
@@ -162,12 +191,12 @@ export class LegacyTextState {
           }
           this.w(183, size);
           if (units[at] === 59) at++;
-        } else if (c === 'n') this.glyph(0);
-        else if (c === '\\') this.glyph(92);
+        } else if (c === 'n') this.glyph(0, unicode);
+        else if (c === '\\') this.glyph(92, unicode);
         continue;
       }
       if (code === 93 && reading) {
-        this.ruby(baseStart, baseEnd, ruby);
+        this.ruby(baseStart, baseEnd, ruby, unicode);
         reading = inRuby = false;
         continue;
       }
@@ -178,12 +207,12 @@ export class LegacyTextState {
       }
       if (reading) ruby.push(code);
       // Escaped ASCII continues parsing controls even when the glyph is clipped.
-      else if (this.glyph(code)) success = true;
+      else if (this.glyph(code, unicode)) success = true;
     }
     this.vertical(this.w(196));
     return Number(success);
   }
-  ruby(start, end, codes) {
+  ruby(start, end, codes, unicode = false) {
     while (start < this.rows.length && !this.rows[start][0]) start++;
     if (start >= this.rows.length) return 0;
     const first = this.rows.length,
@@ -196,6 +225,7 @@ export class LegacyTextState {
       r[5] = rubySize;
       r[6] = 1;
       this.rows.push(r);
+      this.rowUnicode.push(unicode ? 1 : 0);
     }
     const width =
         this.rows.slice(start, end).reduce((n, r) => n + r[4] + this.w(185), 0) - this.w(185),
@@ -275,7 +305,10 @@ export class LegacyTextState {
     }
   }
   mark() {
-    if (this.rows.length < this.w(192)) this.rows.push(this.control(65535));
+    if (this.rows.length < this.w(192)) {
+      this.rows.push(this.control(65535));
+      this.rowUnicode.push(0);
+    }
   }
   bytes() {
     const out = new Uint8Array(this.rows.length * 40),
@@ -285,15 +318,18 @@ export class LegacyTextState {
     return out;
   }
   snapshot() {
+    const hasUnicode = this.rowUnicode.some(Boolean);
     return {
       words: this.words.slice(),
       rows: this.rows.map((r) => r.slice()),
+      ...(hasUnicode ? { rowUnicode: this.rowUnicode.slice() } : {}),
       configured: this.configured,
     };
   }
   restore(s) {
     this.words = new Int32Array(s.words);
     this.rows = s.rows.map((r) => new Int32Array(r));
+    this.rowUnicode = s.rowUnicode ? Array.from(s.rowUnicode) : new Array(this.rows.length).fill(0);
     this.configured = s.configured;
   }
 }
