@@ -4832,6 +4832,17 @@
       "signatures": []
     },
     {
+      "id": "fes.native-object.TIPS",
+      "domain": "fes-object",
+      "names": ["TIPS"],
+      "status": "partial",
+      "source": "https://cs2.suki.jp/download",
+      "implementation": "src/fes/types.mjs; src/native/fes-data.mjs; src/native/fes-string-table.mjs; src/native/fes-coordinator.mjs; src/native/text-log.mjs",
+      "evidence": ["tests/fes-tips.test.mjs"],
+      "note": "Allocates type-41 TIPS objects (with 2.6.1.92 factory index 34), parses config CSV tables via #OBJECT FILE (RFC quoted fields, numeric col 0 skipping headers, first-wins duplicate policy), evaluates multi-column get into the owning string bank without overwriting misses, and preserves CST mestips extra links through NativeDisplayLogs.rebuild() and save/load.",
+      "signatures": []
+    },
+    {
       "id": "fes.native-command.sortsave",
       "domain": "fes-extension",
       "names": ["sortsave"],

@@ -981,7 +981,7 @@ export function checkPEAgainstABI(exeBytes, abi, world) {
     });
   }
 
-  // 8. VIEWPORT definition type check
+  // 8. VIEWPORT / TIPS definition type checks
   const abiDefTypes = abi.fes?.definitionTypes ?? FES_OBJECT_DEFINITION_ORDER;
   if (anchors.features?.viewport && !abiDefTypes.includes('VIEWPORT')) {
     mismatches.push({
@@ -990,6 +990,15 @@ export function checkPEAgainstABI(exeBytes, abi, world) {
       peValue: true,
       abiValue: false,
       message: 'PE contains VIEWPORT marker but ABI fes.definitionTypes omits VIEWPORT',
+    });
+  }
+  if (anchors.features?.tips && !abiDefTypes.includes('TIPS')) {
+    mismatches.push({
+      field: 'fes.definitionTypes.TIPS',
+      severity: 'warning',
+      peValue: true,
+      abiValue: false,
+      message: 'PE contains TIPS marker but ABI fes.definitionTypes omits TIPS',
     });
   }
 

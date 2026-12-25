@@ -8,6 +8,7 @@ import { validateNativeSignature, nativeSignatureDifferences } from './signature
 import { NATIVE_SEMANTICS } from './semantics.mjs';
 import { resolveNativeTables } from './tables.mjs';
 import { validateFESCommonHeads, lookupFESCommonHead } from './fes-common-heads.mjs';
+import { FES_OBJECT_DEFINITION_ORDER_92 } from '../../fes/types.mjs';
 
 /** @typedef {import('../../../types/abi.d.ts').DeriveRuntimeNativeABIInput} DeriveRuntimeNativeABIInput */
 /** @typedef {import('../../../types/abi.d.ts').FESCommonHeadLookupResult} FESCommonHeadLookupResult */
@@ -622,6 +623,7 @@ function deriveModernABI(
     drawEnablePendingPolicy = null,
     drawPendingCopiesWholeBitmap = null,
     imageCoordModeUsesLocalPosition = null,
+    definitionTypes = null,
   },
 ) {
   const configuration = {
@@ -786,7 +788,7 @@ function deriveModernABI(
       ...(cameraMessages ? { cameraMessages } : {}),
     },
     ...(mainCount >= 1083 ? { displayLog: { blockRecordWords: 8 } } : {}),
-    ...(utf8MessageBox || imageCoordModeUsesLocalPosition !== null
+    ...(utf8MessageBox || imageCoordModeUsesLocalPosition !== null || definitionTypes !== null
       ? {
           fes: {
             ...base.fes,
@@ -794,6 +796,7 @@ function deriveModernABI(
             ...(imageCoordModeUsesLocalPosition !== null
               ? { imageCoordModeUsesLocalPosition }
               : {}),
+            ...(definitionTypes !== null ? { definitionTypes: [...definitionTypes] } : {}),
           },
         }
       : {}),
@@ -1083,6 +1086,7 @@ const engine92 = deriveModernABI(engine76, {
   textToSpeech: true,
   utf8MessageBox: true,
   emoteProgramHeaderTokens: 3,
+  definitionTypes: FES_OBJECT_DEFINITION_ORDER_92,
 });
 
 const engine92Amakano2Plus = deriveModernABI(engine76, {
@@ -1106,6 +1110,7 @@ const engine92Amakano2Plus = deriveModernABI(engine76, {
   textToSpeech: true,
   utf8MessageBox: true,
   emoteProgramHeaderTokens: 2,
+  definitionTypes: FES_OBJECT_DEFINITION_ORDER_92,
 });
 
 function deriveEngine63FamilyABI({
@@ -2687,6 +2692,9 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       utf8MessageBox: engineVersionAtLeast(engineVersion, '2.6.1.90'),
       utf8CrBreaksLine: mainCount >= 1065 || engineVersionAtLeast(engineVersion, '2.6.1.80'),
       emoteProgramHeaderTokens: anchors.midEmote?.emoteProgramHeaderTokens ?? null,
+      ...(mainCount >= 1083 || features.tips
+        ? { definitionTypes: FES_OBJECT_DEFINITION_ORDER_92 }
+        : {}),
       engineVersion,
       profile,
       executableSha256,

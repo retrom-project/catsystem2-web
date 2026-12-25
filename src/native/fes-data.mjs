@@ -1,22 +1,28 @@
 // SPDX-License-Identifier: MPL-2.0
-// STRTABLE byte cells and FILELIST indexed entries are JS-owned. Neither
-// object allocates a renderer or an original data/map object.
+// STRTABLE/TIPS byte cells and FILELIST indexed entries are JS-owned. None of
+// these objects allocates a renderer or an original data/map object.
 import { nativeABI } from './abi/index.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
 import { fesNarrowText } from '../fes/tokens.mjs';
 import { fesFileListPattern, fesFileListKey, fesFileListEntries } from './fes-file-list.mjs';
-import { readFESStringTable, fesStringTableCell } from './fes-string-table.mjs';
+import {
+  readFESStringTable,
+  fesStringTableCell,
+  readFESTipsTable,
+  fesTipsRow,
+} from './fes-string-table.mjs';
 
 export class NativeFESData {
   constructor(world) {
     this.world = world;
   }
   supports(object) {
-    return [34, 35].includes(object.nativeType);
+    return [34, 35, 41].includes(object.nativeType);
   }
   async initialize(instance, object) {
     if (object.deleted) return this.close(object);
     if (object.nativeType === 34) return this.stringTable(instance, object);
+    if (object.nativeType === 41) return this.tipsTable(instance, object);
     return (object.nativeDataState ??= { entries: [] });
   }
   async stringTable(instance, object) {
@@ -31,6 +37,21 @@ export class NativeFESData {
       state.rows = [];
       const bytes = await this.world.runtime.read(file, 'config');
       if (bytes?.length) state.rows = readFESStringTable(bytes);
+    }
+    return state;
+  }
+  async tipsTable(instance, object) {
+    const state = (object.nativeDataState ??= { appliedDefinitions: 0, rows: [] }),
+      definitions = object.nativeDefinitions ?? [];
+    for (; state.appliedDefinitions < definitions.length; state.appliedDefinitions++) {
+      const row = definitions[state.appliedDefinitions],
+        tokens = row.values,
+        column = row.columns.findIndex((token) => fesNarrowText(token) === 'FILE');
+      if (column < 0 || tokens[column] === undefined) continue;
+      const file = instance.soundArgument(tokens[column]);
+      state.rows = [];
+      const bytes = await this.world.runtime.read(file, 'config');
+      if (bytes?.length) state.rows = readFESTipsTable(bytes);
     }
     return state;
   }
@@ -115,6 +136,21 @@ export class NativeFESData {
       if (status !== -1) this.setGlobal(instance, status, Number(found));
       return 0;
     }
+    if (object.nativeType === 41 && verb === 'get') {
+      const tokens = args,
+        value = (i) =>
+          tokens[i] === undefined ? -1 : instance.value(instance.soundArgument(tokens[i])),
+        state = await this.tipsTable(instance, object);
+      if (!tokens.length) return 0;
+      const tipId = value(0) | 0,
+        cells = fesTipsRow(state.rows, tipId);
+      for (let colIdx = 0; 1 + colIdx < tokens.length; colIdx++) {
+        const reg = value(1 + colIdx);
+        if (cells !== null && colIdx < cells.length)
+          this.setString(instance, reg, cells[colIdx], context);
+      }
+      return 0;
+    }
     throw new Error(`Unimplemented FES ${object.type} command ${verb}`);
   }
   async loadStringTable(_instance, object, file) {
@@ -122,6 +158,13 @@ export class NativeFESData {
     state.rows = [];
     const bytes = await this.world.runtime.read(file, 'config');
     if (bytes?.length) state.rows = readFESStringTable(bytes);
+    return state;
+  }
+  async loadTipsTable(_instance, object, file) {
+    const state = (object.nativeDataState ??= { appliedDefinitions: 0, rows: [] });
+    state.rows = [];
+    const bytes = await this.world.runtime.read(file, 'config');
+    if (bytes?.length) state.rows = readFESTipsTable(bytes);
     return state;
   }
   async close() {}

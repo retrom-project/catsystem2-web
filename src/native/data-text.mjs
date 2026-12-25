@@ -838,3 +838,57 @@ export function nativeDataTSV(bytes) {
   }
   return rows;
 }
+/**
+ * Parse RFC-style comma-separated rows from raw byte data, preserving raw byte
+ * cells and stopping at an embedded NUL terminator.
+ * @param {Uint8Array} bytes
+ * @returns {Uint8Array<ArrayBuffer>[][]}
+ */
+export function nativeDataCSV(bytes) {
+  const view = nativeDataString(bytes);
+  /** @type {Uint8Array<ArrayBuffer>[][]} */
+  const rows = [];
+  let at = 0;
+  while (at < view.length) {
+    /** @type {Uint8Array<ArrayBuffer>[]} */
+    const fields = [];
+    while (at < view.length && view[at] !== 13 && view[at] !== 10) {
+      /** @type {number[]} */
+      const field = [],
+        quoted = view[at] === 34;
+      if (quoted) at++;
+      let end = false;
+      while (at < view.length && !end) {
+        const byte = view[at];
+        if (!quoted && (byte === 44 || byte === 13 || byte === 10)) break;
+        if (quoted && byte === 34) {
+          if (view[at + 1] === 34) {
+            field.push(34);
+            at += 2;
+          } else {
+            at++;
+            end = true;
+          }
+        } else if (quoted && (byte === 13 || byte === 10)) {
+          at++;
+          if (view[at] === (byte === 13 ? 10 : 13)) at++;
+        } else {
+          field.push(byte);
+          at++;
+        }
+      }
+      while (at < view.length && view[at] !== 44 && view[at] !== 13 && view[at] !== 10) at++;
+      const hadComma = view[at] === 44;
+      if (hadComma) at++;
+      fields.push(Uint8Array.from(field));
+      if (hadComma && (at >= view.length || view[at] === 13 || view[at] === 10))
+        fields.push(new Uint8Array());
+    }
+    rows.push(fields);
+    if (at < view.length) {
+      const newline = view[at++];
+      if (newline === 13 && view[at] === 10) at++;
+    }
+  }
+  return rows;
+}

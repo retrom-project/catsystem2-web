@@ -677,6 +677,7 @@ export interface RuntimeNativeAnchorFeatures {
   readonly redirectHeads: boolean;
   readonly soundConfigEx?: boolean;
   readonly viewport?: boolean;
+  readonly tips?: boolean;
 }
 
 export interface RuntimeNativeAnchors {

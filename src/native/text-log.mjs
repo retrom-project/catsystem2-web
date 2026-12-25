@@ -369,7 +369,8 @@ export class NativeDisplayLogs {
         const parts = [],
           names = [];
         let voice = false,
-          paragraph = !paragraphState;
+          paragraph = !paragraphState,
+          extra = -1;
         for (let line = 0; line < data.reader.type(block, -1); line++) {
           const kind = data.reader.type(block, line),
             raw = data.reader.text(block, line, {
@@ -401,6 +402,10 @@ export class NativeDisplayLogs {
                   voice = true;
                   break;
                 }
+            } else if (tokens[0] === 'mestips' && tokens[1] !== undefined) {
+              extra =
+                evaluateNativeExpression(tokens[1], this.world.runtime.variableBank(task, false)) |
+                0;
             } else {
               const token = command.split(' ')[0];
               if (paragraphName.slice(0, token.length).toLowerCase() === token.toLowerCase()) {
@@ -428,7 +433,7 @@ export class NativeDisplayLogs {
           voice,
           paragraph,
           path,
-          -1,
+          extra,
           utf8 ? new TextEncoder().encode('\u3000') : undefined,
         );
       }

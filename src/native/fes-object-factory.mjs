@@ -113,7 +113,8 @@ export function createFESTypedObject(
   else if (raw === 24 || raw === 38) initializeFESLog(object);
   else if (raw === 23) initializeFESParticle(object);
   else if (raw === 40) initializeFESViewport(object);
-  else if (raw !== 0 && raw !== 34 && raw !== 35 && !effects.has(raw)) specialized = true;
+  else if (raw !== 0 && raw !== 34 && raw !== 35 && raw !== 41 && !effects.has(raw))
+    specialized = true;
   if (specialized) {
     if (typeof initializeSpecial !== 'function' || initializeSpecial(object) !== true)
       throw new Error(`FES ${declared} requires its pure family initializer`);

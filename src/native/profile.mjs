@@ -636,6 +636,7 @@ export function extractRuntimeNativeAnchors(bytes) {
       redirectHeads: hasAsciiMarker(bytes, '_redirect'),
       soundConfigEx: hasAsciiMarker(bytes, 'getsndconfex') && hasAsciiMarker(bytes, 'setsndconfex'),
       viewport: hasAsciiMarker(bytes, 'VIEWPORT'),
+      tips: hasAsciiMarker(bytes, '\0TIPS\0'),
     },
     soundFirst: singleImm(156),
     drawEnable: singleImm(262),
