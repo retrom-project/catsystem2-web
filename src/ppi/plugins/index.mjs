@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { rain, rain_line } from './rain.mjs';
+import { rain, rain_line, rain_v20 } from './rain.mjs';
 import { energy } from './energy.mjs';
 import { dark_tri } from './dark-tri.mjs';
 import { digi, digiring } from './digi.mjs';
@@ -9,9 +9,9 @@ import { happy } from './happy.mjs';
 import { paper } from './paper.mjs';
 import { sakura } from './sakura.mjs';
 import { fall_spark } from './fall-spark.mjs';
-import { ice, ice2 } from './ice.mjs';
+import { ice, ice_always_additive, ice2 } from './ice.mjs';
 import { bang2 } from './bang2.mjs';
-import { photon } from './photon.mjs';
+import { photon, photon_oneshot } from './photon.mjs';
 import { exprode } from './exprode.mjs';
 import { prism } from './prism.mjs';
 import { rubble } from './rubble.mjs';
@@ -41,7 +41,7 @@ import { wc_thunder } from './wc-thunder.mjs';
 import { wc_mirror, wc_prism } from './wc-mirror.mjs';
 import { wc_roundy, wc_roundz } from './wc-round.mjs';
 import { wc_slash } from './wc-slash.mjs';
-import { s_080103, s_080102 } from './numeric-mesh.mjs';
+import { s_080103, s_080103_inset_uv, s_080102 } from './numeric-mesh.mjs';
 import { s_040102 } from './numeric-paths.mjs';
 import { o_150102 } from './numeric-trails.mjs';
 import { o_150101 } from './numeric-boxes.mjs';
@@ -133,7 +133,7 @@ const definitions = {
   swordspark,
   s_arrow,
   a_light,
-  rain: { ...rain, variants: { 'rain-origin-scale': rain_line } },
+  rain: { ...rain, variants: { 'rain-origin-scale': rain_line, 'rain-v2.0': rain_v20 } },
   energy,
   dark_tri,
   digi,
@@ -148,11 +148,11 @@ const definitions = {
   dust: { ...dust, variants: { 'dust-wander': dust_wander } },
   star,
   rubble,
-  ice,
+  ice: { ...ice, variants: { 'ice-always-additive': ice_always_additive } },
   ice2,
   bang2,
-  photon,
-  a_photon: photon,
+  photon: { ...photon, variants: { 'photon-oneshot': photon_oneshot } },
+  a_photon: { ...photon, variants: { 'photon-oneshot': photon_oneshot } },
   exprode,
   prism: { ...prism, variants: { 'wc-prism': wc_prism } },
   matrix_rain,
@@ -183,7 +183,7 @@ const definitions = {
   wc_roundz,
   wc_slash,
   wc_steam,
-  s_080103,
+  s_080103: { ...s_080103, variants: { 's-080103-inset-uv': s_080103_inset_uv } },
   s_080102,
   s_040102,
   o_150102,

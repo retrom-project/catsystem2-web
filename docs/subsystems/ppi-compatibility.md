@@ -5,9 +5,9 @@
 Product PPI execution is JavaScript. [Particles](../../src/particles.mjs) owns
 banks and clocks; [JSPluginRuntime](../../src/ppi/js-runtime.mjs) owns module statics,
 private particle state, RNG and lifecycle. The 135 implemented plugin
-algorithms (with 11 named compatibility variants) live under
-[src/ppi/plugins](../../src/ppi/plugins), backed by 130 verified DLL
-version records across 115 plugin names in
+algorithms (with 16 named compatibility variants) live under
+[src/ppi/plugins](../../src/ppi/plugins), backed by 157 verified DLL
+version records across 135 plugin names in
 [verified-versions.mjs](../../src/ppi/verified-versions.mjs). StageRenderer owns textures,
 geometry submission and the common destination/depth target. No DLL is mapped,
 initialized or executed by the product plugin path.

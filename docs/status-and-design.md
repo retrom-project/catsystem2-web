@@ -21,7 +21,7 @@
 ### 2.2 本地化、UI 与子系统完整度
 
 - **多编码文本与字体**：支持 Shift_JIS、GBK、Big5、UTF-8 自动识别与解码（含 `startup.xml`、FES 面板 SSTR、`NVSTRING8`、UIF `text-codepage.bin` 码表映射与 `%LANG%` 元数据），内置 CJK 字体回退链并保持字形基线与外轮廓完整。
-- **E-mote / PPI / Effekseer**：纯 JS 运行时完整承接；PPI 覆盖 115 个插件算法（含 11 个兼容变体、130 份已验 DLL 版本指纹）；E-mote 支持从挂载驱动动态提取 PSB v2 `xorshift128` 密钥；Effekseer 经 `mesh-batch.mjs` / `EffekseerTaskGPU` 接入共享 StageRenderer GPU；支持 `2.6.1.90/92` Camera task（kind 65）与 `getexvar`/`setexvar`。
+- **E-mote / PPI / Effekseer**：纯 JS 运行时完整承接；PPI 覆盖 135 个插件算法（含 16 个兼容变体、157 份已验 DLL 版本指纹）；E-mote 支持从挂载驱动动态提取 PSB v2 `xorshift128` 密钥；Effekseer 经 `mesh-batch.mjs` / `EffekseerTaskGPU` 接入共享 StageRenderer GPU；支持 `2.6.1.90/92` Camera task（kind 65）与 `getexvar`/`setexvar`。
 - **原生交互与存档闭环**：实现舞台内自绘 5 参数 `input_text` 弹窗（不抢占宿主顶栏退出交互），打通原生存档槽、快速存读档、便携 checkpoint、IndexedDB 配额不足时的自动回收，以及无黑屏的存档缩略图捕获；缺失过渡遮罩或视频素材时按受控降级与诊断路径处理，不污染后续帧或渲染管线。
 
 ### 2.3 已完成的关键性能与内存优化

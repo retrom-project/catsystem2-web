@@ -114,3 +114,45 @@ function rainDefinition(line) {
 }
 export const rain = rainDefinition(false);
 export const rain_line = rainDefinition(true);
+
+function spawnRainV20(instance, index) {
+  const { parameters: q, host, state: s } = instance,
+    r = q.values,
+    p = instance.particle(index);
+  p.pos.x = f(f(f(host.frand() * q.screenWidth) * 2) - f(q.screenWidth * 0.5));
+  p.pos.y = f(-f(f(host.frand() * q.screenHeight) * 2));
+  p.base.x = f(q.width * 0.5);
+  p.base.y = f(q.height * 0.5);
+  const rad1 = host.Deg2Rad(r[1]),
+    rad2 = host.Deg2Rad(r[2]),
+    ang = f(f(f(rad2 - rad1) * host.frand()) + rad1),
+    vel = s.particles[index];
+  vel[0] = 0;
+  vel[1] = r[0];
+  vel[2] = 0;
+  host.VecRotateZ(vel, ang);
+  p.rot.z = f(-ang);
+}
+
+export const rain_v20 = {
+  name: 'rain-v20-js',
+  apiVersion: 0x20001,
+  init(instance) {
+    instance.state.particles = Array.from({ length: instance.count }, () => [0, 0, 0]);
+    for (let i = 0; i < instance.count; i++) spawnRainV20(instance, i);
+  },
+  exec(instance) {
+    const s = instance.state,
+      dt = f((instance.frame - instance.before) >>> 0),
+      limitY = f(instance.parameters.screenHeight + 200);
+    for (let i = 0; i < instance.count; i++) {
+      const p = instance.particle(i),
+        vel = s.particles[i];
+      p.pos.x = f(f(vel[0] * dt) + p.pos.x);
+      p.pos.y = f(f(vel[1] * dt) + p.pos.y);
+      p.pos.z = f(f(vel[2] * dt) + p.pos.z);
+      if (p.pos.y > limitY) spawnRainV20(instance, i);
+    }
+  },
+  stop() {},
+};

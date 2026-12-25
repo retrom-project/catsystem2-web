@@ -223,3 +223,229 @@ test('only the reviewed captured concent identity selects frozen settings, while
   assert.equal(registry.select(live).moduleKey, 'concent');
   assert.notEqual(registry.select(live).implementation, selected.implementation);
 });
+
+test('verified active fallback variants (photon-oneshot, ice-always-additive, s-080103-inset-uv, rain-v2.0) select cleanly and exhibit exact diffs', async () => {
+  const f = Math.fround;
+  const reg = new PPIRegistry({ implementations: PPI_IMPLEMENTATIONS });
+  const cases = [
+    [
+      'a_photon',
+      0x20001,
+      '6178d2dc4deff9517253d4bc0fcc7eb477d6b8051e0b9bb3576dc85bd5f04cc9',
+      'photon-oneshot',
+    ],
+    [
+      'ice',
+      0x20001,
+      '4544d0f5ed4128712b60d3148010b6a427fbdfe25b61dc2db18c3911a69c270a',
+      'ice-always-additive',
+    ],
+    [
+      's_080103',
+      0x20001,
+      '7a453868fcda12e698390904746f0acf223df75eaa44ed26768970b0ed3578ff',
+      's-080103-inset-uv',
+    ],
+    [
+      'rain',
+      0x20000,
+      '2c85d6fcdbe2ff46b96579dd20d90b90321b51bdd2816d92e076ca6bf5772321',
+      'rain-v2.0',
+    ],
+    [
+      'rain',
+      0x20000,
+      '85cd9abde12a2a580051cbc2c008fb62933f61e1571b1ba8a510af90017aba0f',
+      'rain-v2.0',
+    ],
+  ];
+  for (let idx = 0; idx < cases.length; idx++) {
+    const [name, version, sha256, variantName] = cases[idx];
+    const warnings = [];
+    const selected = reg.select({ name, version, sha256, path: `ptclpi/${name}.ppi` }, (w) =>
+      warnings.push(w),
+    );
+    assert.equal(warnings.length, 0);
+    assert.equal(selected.moduleKey, `${name}::${variantName}`);
+    assert.equal(selected.implementation, PPI_IMPLEMENTATIONS[name].variants[variantName]);
+    // Mismatched hash warns and falls back to base implementation.
+    const fallback = reg.select(
+      {
+        name,
+        version,
+        sha256: (0xf0 + idx).toString(16).repeat(32),
+        path: `ptclpi/${name}.ppi`,
+      },
+      (w) => warnings.push(w),
+    );
+    assert.equal(fallback.implementation, PPI_IMPLEMENTATIONS[name]);
+    assert.equal(warnings.length, 1);
+
+    // Uninitialized Exec guard holds for every new variant.
+    const rt = new JSPluginRuntime({
+      registry: new PPIRegistry({
+        implementations: { authored: selected.implementation },
+        verified: [],
+      }),
+      warn: () => {},
+    });
+    try {
+      const inst = await rt.create(bytes, { ...options, autoStart: false });
+      const before = rt.random.snapshot();
+      const recs = inst.records().slice();
+      inst.active = true;
+      inst.update(2);
+      assert.deepEqual(inst.state, {});
+      assert.deepEqual(inst.records(), recs);
+      assert.deepEqual(rt.random.snapshot(), before);
+    } finally {
+      rt.close();
+    }
+  }
+
+  // 1. photon-oneshot ignores r[12]=1 loop flag and stays in phase 3.
+  {
+    const rt = new JSPluginRuntime({
+      registry: new PPIRegistry({
+        implementations: { authored: PPI_IMPLEMENTATIONS.a_photon.variants['photon-oneshot'] },
+        verified: [],
+      }),
+      warn: () => {},
+    });
+    try {
+      const inst = await rt.create(bytes, {
+        ...options,
+        count: 2,
+        registers: [1, 640, 360, 200, 200, 100, 50, 2, 2, 2, 1, 2, 1],
+      });
+      for (let frame = 0; frame <= 15; frame++) inst.update(frame);
+      assert.equal(inst.state.particles[0].phase, 3);
+      assert.equal(inst.particle(0).vertices[0].color >>> 24, 0);
+    } finally {
+      rt.close();
+    }
+  }
+
+  // 2. ice-always-additive forces blendMode=1 even when r[6] !== 0.
+  {
+    const rt = new JSPluginRuntime({
+      registry: new PPIRegistry({
+        implementations: { authored: PPI_IMPLEMENTATIONS.ice.variants['ice-always-additive'] },
+        verified: [],
+      }),
+      warn: () => {},
+    });
+    try {
+      const inst = await rt.create(bytes, {
+        ...options,
+        count: 4,
+        registers: [2, 100, 50, 0, 1, 0, 1],
+      });
+      assert.equal(inst.blendMode, 1);
+    } finally {
+      rt.close();
+    }
+  }
+
+  // 3. s-080103-inset-uv uses 0.46 UV span, [0, 0.01, 0.02, 0.03] zShifts even when r[8]=0, and does not clear blendMode.
+  {
+    const rt = new JSPluginRuntime({
+      registry: new PPIRegistry({
+        implementations: { authored: PPI_IMPLEMENTATIONS.s_080103.variants['s-080103-inset-uv'] },
+        verified: [],
+      }),
+      warn: () => {},
+    });
+    try {
+      const inst = await rt.create(bytes, {
+        ...options,
+        count: 4,
+        registers: [640, 360, 100, 200, 10, 20, 5, 30, 0],
+      });
+      assert.equal(inst.blendMode, 0);
+      assert.deepEqual([...inst.zShifts], [0, f(0.01), f(0.02), f(0.03)]);
+      assert.equal(inst.particle(0).vertices[1].u, f(0.46));
+      assert.equal(inst.particle(0).vertices[2].v, f(0.46));
+      assert.equal(inst.particle(3).vertices[0].u, 0.5);
+      assert.equal(inst.particle(3).vertices[3].u, f(0.5 + f(0.46)));
+    } finally {
+      rt.close();
+    }
+  }
+
+  // 4. rain-v2.0 uses 3-param VecRotateZ velocity, float dt, and live respawn past screenHeight + 200.
+  {
+    const rt = new JSPluginRuntime({
+      registry: new PPIRegistry({
+        implementations: { authored: PPI_IMPLEMENTATIONS.rain.variants['rain-v2.0'] },
+        verified: [],
+      }),
+      warn: () => {},
+    });
+    try {
+      const inst = await rt.create(bytes, {
+        ...options,
+        count: 3,
+        screenWidth: 1280,
+        screenHeight: 720,
+        registers: [50, -10, 10],
+      });
+      assert.equal(inst.blendMode, 0);
+      const y0 = inst.particle(0).pos.y;
+      inst.update(0); // dt = 1
+      assert.ok(inst.particle(0).pos.y > y0);
+      inst.setRegisters([2000, 0, 0]);
+      inst.update(100); // dt = 100 -> crosses 920 and respawns with y <= 0 and rot.z = -0
+      assert.ok(inst.particle(0).pos.y <= 0);
+      assert.equal(inst.state.particles[0][1], 2000);
+    } finally {
+      rt.close();
+    }
+  }
+});
+
+test('all 20 new wc_* / bare verified identities and both verified steam v2.1 builds select with zero warnings', () => {
+  const reg = new PPIRegistry({ implementations: PPI_IMPLEMENTATIONS });
+  const expectedNames = [
+    'rotbg',
+    'fall',
+    'invisi',
+    'bubble',
+    'heart',
+    'firebase3',
+    'firebase4',
+    'message',
+    'arrow',
+    'text01',
+    'wc_rotbg',
+    'wc_fall',
+    'wc_invisi',
+    'wc_bubble',
+    'wc_heart',
+    'wc_firebase3',
+    'wc_firebase4',
+    'wc_message',
+    'wc_arrow',
+    'wc_text01',
+  ];
+  for (const name of expectedNames) {
+    const entry = VERIFIED_PPI_VERSIONS.find((row) => row.name === name);
+    assert.ok(entry, `missing VERIFIED_PPI_VERSIONS entry for ${name}`);
+    const warnings = [];
+    const selected = reg.select({ ...entry, path: `ptclpi/${name}.ppi` }, (w) => warnings.push(w));
+    assert.equal(warnings.length, 0);
+    assert.equal(selected.implementation, PPI_IMPLEMENTATIONS[name]);
+  }
+  for (const sha256 of [
+    'dea3f0313a42e371485676033102aa37c3caeae97bd3300c62bee151ec49064a',
+    'ad564d7eb6ed6ac271dd5f8dfd0bbf1e0ada699a87f54c671cd9194fde6faedc',
+  ]) {
+    const warnings = [];
+    const selected = reg.select(
+      { name: 'steam', version: 0x20001, sha256, path: 'ptclpi/steam.ppi' },
+      (w) => warnings.push(w),
+    );
+    assert.equal(warnings.length, 0);
+    assert.equal(selected.implementation, PPI_IMPLEMENTATIONS.steam);
+  }
+});

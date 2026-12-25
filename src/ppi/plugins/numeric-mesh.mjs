@@ -42,46 +42,65 @@ function drawQuad(p, v, matrix) {
     vertex.z = f(f(f(f(x * matrix[2]) + f(y * matrix[6])) + f(z * matrix[10])) + matrix[14]);
   }
 }
-export const s_080103 = {
-  name: 's-080103-js',
-  apiVersion: 0x20001,
-  init(instance) {
-    const s = instance.state,
-      r = instance.parameters.values;
-    s.anchor = [r[0], r[1], 0];
-    s.size = f(r[2] / 100);
-    s.alpha = r[3];
-    s.rot = [instance.host.Deg2Rad(r[4]), instance.host.Deg2Rad(r[5])];
-    s.spin = f(r[6] / 100);
-    s.fade = r[7];
-    const additive = integer(r[8]) !== 0;
-    instance.blendMode = Number(additive);
-    const order = additive ? [0, 1, 2, 3] : [2, 0, 3, 1];
-    for (let n = 0; n < 4; n++) instance.host.SetZShift(order[n], f(n * (additive ? 0.01 : 0.001)));
-    s.particles = Array.from({ length: instance.count }, () => ({}));
-    for (let n = 0; n < instance.count; n++) reset(instance, n);
-  },
-  exec(instance) {
-    const s = instance.state,
-      step = delta(instance);
-    for (let n = 0; n < instance.count; n++) {
-      const p = instance.particle(n),
-        v = s.particles[n];
-      opacity(p, instance.host.LinearInt(0, s.alpha, 0, s.fade, f(v.tick)));
-      if (n === 0) v.angle = f(f(s.spin + s.spin) + v.angle);
-      else if (n === 1) v.angle = f(s.spin + v.angle);
-      else if (n === 2) v.angle = f(v.angle - f(s.spin + s.spin));
-      else if (n === 3) v.angle = f(v.angle - s.spin);
-      let matrix = scaling(v.size, v.size, 1);
-      matrix = rotate(matrix, 'x', s.rot[0]);
-      matrix = rotate(matrix, 'y', s.rot[1]);
-      matrix = rotate(matrix, 'z', v.angle);
-      for (let a = 0; a < 3; a++) matrix[12 + a] = f(matrix[12 + a] + s.anchor[a]);
-      drawQuad(p, v, matrix);
-      v.tick = (v.tick + step) | 0;
-    }
-  },
-};
+const S080103_INSET_Z = [0, f(0.01), f(0.02), f(0.03)];
+
+function createS080103({ name = 's-080103-js', insetUV = false } = {}) {
+  const atlasFor = (index) =>
+    insetUV ? [(index & 1) * 0.5, (index >> 1) * 0.5, f(0.46), f(0.46)] : undefined;
+  return {
+    name,
+    apiVersion: 0x20001,
+    init(instance) {
+      const s = instance.state,
+        r = instance.parameters.values;
+      s.anchor = [r[0], r[1], 0];
+      s.size = f(r[2] / 100);
+      s.alpha = r[3];
+      s.rot = [instance.host.Deg2Rad(r[4]), instance.host.Deg2Rad(r[5])];
+      s.spin = f(r[6] / 100);
+      s.fade = r[7];
+      const additive = integer(r[8]) !== 0;
+      if (insetUV) {
+        if (additive) instance.blendMode = 1;
+        for (let n = 0; n < 4; n++) instance.host.SetZShift(n, S080103_INSET_Z[n]);
+      } else {
+        instance.blendMode = Number(additive);
+        const order = additive ? [0, 1, 2, 3] : [2, 0, 3, 1];
+        for (let n = 0; n < 4; n++)
+          instance.host.SetZShift(order[n], f(n * (additive ? 0.01 : 0.001)));
+      }
+      s.particles = Array.from({ length: instance.count }, () => ({}));
+      for (let n = 0; n < instance.count; n++) reset(instance, n, atlasFor(n));
+    },
+    exec(instance) {
+      const s = instance.state,
+        step = delta(instance);
+      for (let n = 0; n < instance.count; n++) {
+        const p = instance.particle(n),
+          v = s.particles[n];
+        if (insetUV && v.mode !== 0) {
+          reset(instance, n, atlasFor(n));
+          v.tick = (v.tick + step) | 0;
+          continue;
+        }
+        opacity(p, instance.host.LinearInt(0, s.alpha, 0, s.fade, f(v.tick)));
+        if (n === 0) v.angle = f(f(s.spin + s.spin) + v.angle);
+        else if (n === 1) v.angle = f(s.spin + v.angle);
+        else if (n === 2) v.angle = f(v.angle - f(s.spin + s.spin));
+        else if (n === 3) v.angle = f(v.angle - s.spin);
+        let matrix = scaling(v.size, v.size, 1);
+        matrix = rotate(matrix, 'x', s.rot[0]);
+        matrix = rotate(matrix, 'y', s.rot[1]);
+        matrix = rotate(matrix, 'z', v.angle);
+        for (let a = 0; a < 3; a++) matrix[12 + a] = f(matrix[12 + a] + s.anchor[a]);
+        drawQuad(p, v, matrix);
+        v.tick = (v.tick + step) | 0;
+      }
+    },
+  };
+}
+export const s_080103 = createS080103();
+export const s_080103_inset_uv = createS080103({ name: 's-080103-inset-uv-js', insetUV: true });
 
 export const s_080102 = {
   name: 's-080102-js',
