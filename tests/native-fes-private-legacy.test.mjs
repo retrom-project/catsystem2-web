@@ -104,7 +104,7 @@ for (const own of golden.versions) {
       assert.equal(entry.signature.resultWritten, raw === 667);
     }
     assert.throws(
-      () => fresh.runtime.native('main', 688, [], fresh.main.machine, fresh.main),
+      () => fresh.runtime.native('main', 690, [], fresh.main.machine, fresh.main),
       /Unsupported/,
     );
   });

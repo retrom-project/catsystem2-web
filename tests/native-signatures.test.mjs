@@ -58,7 +58,7 @@ test('raw byte copies, real inout append and conditional XML output remain disti
 });
 
 test('unknown, ignored and bounded format-string evidence is retained in reviewed declarations', () => {
-  assert.equal(main(sdk, 688).parameters, null);
+  assert.equal(main(sdk, 690).parameters, null);
   assert.equal(main(sdk, 0).parameters.kind, 'ignored');
   assert.equal(main(sdk, 0).argumentWords, null);
   const formatted = main(sdk, 0x7c).parameters.at(-1).type;
@@ -75,7 +75,7 @@ test('signature comparisons expose real encoding differences and unresolved sema
   assert.equal(xml.relation, 'declaration-difference');
   assert.ok(xml.differences.includes('parameters'));
   assert.equal(
-    comparison.entries.find((entry) => entry.id === 688).relation,
+    comparison.entries.find((entry) => entry.id === 690).relation,
     'unresolved-semantic',
   );
   assert.equal(
