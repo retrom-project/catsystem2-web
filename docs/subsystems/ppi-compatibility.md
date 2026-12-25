@@ -4,7 +4,7 @@
 
 Product PPI execution is JavaScript. [Particles](../../src/particles.mjs) owns
 banks and clocks; [JSPluginRuntime](../../src/ppi/js-runtime.mjs) owns module statics,
-private particle state, RNG and lifecycle. The 133 implemented plugin
+private particle state, RNG and lifecycle. The 135 implemented plugin
 algorithms (with 11 named compatibility variants) live under
 [src/ppi/plugins](../../src/ppi/plugins), backed by 130 verified DLL
 version records across 115 plugin names in

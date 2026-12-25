@@ -74,6 +74,7 @@ import { windball, vortex, darkund, ground } from './wind-vortex.mjs';
 import { seed, seedrot, protect2 } from './seed.mjs';
 import { damage, light, pond, message } from './wiz-effects.mjs';
 import { rotbg, fall, invisi, bubble, heart } from './wc-extra.mjs';
+import { text01 } from './text01.mjs';
 const definitions = {
   windball,
   vortex,
@@ -99,6 +100,8 @@ const definitions = {
   wc_heart: heart,
   arrow,
   wc_arrow: arrow,
+  text01,
+  wc_text01: text01,
   volt,
   volt2,
   volt3,

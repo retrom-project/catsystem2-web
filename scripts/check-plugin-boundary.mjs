@@ -192,6 +192,7 @@ const PLUGIN_MODULES = Object.freeze([
   'src/ppi/plugins/spark.mjs',
   'src/ppi/plugins/wc-fields.mjs',
   'src/ppi/plugins/wc-extra.mjs',
+  'src/ppi/plugins/text01.mjs',
   'src/ppi/plugins/wc-mirror.mjs',
   'src/ppi/plugins/wc-rings.mjs',
   'src/ppi/plugins/wc-round.mjs',
