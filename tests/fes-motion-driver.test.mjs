@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { FESObjectGraph, FES_LAST_OBJECT_HANDLE } from '../src/native/fes-object-graph.mjs';
 import { FESMotionDriver, createFESMotionTarget } from '../src/native/fes-motion-driver.mjs';
+import { motionDefinition } from '../src/motion/definitions.mjs';
 import { MotionLibrary } from '../src/motion/library.mjs';
 import { ParticleRandom } from '../src/ppi/random.mjs';
 import { kcsProgram, memoryGame } from './helpers.mjs';
@@ -210,5 +211,49 @@ test('handle exhaustion and invalid checkpoint identities fail before uint32 wra
   assert.throws(
     () => new FESObjectGraph({ objects: [last, last], nextHandle: 0xffffffff }),
     /duplicate/,
+  );
+});
+
+test('FESMotionDriver.subcommand computes relative px/py/pz deltas from live object state when already busy', async () => {
+  // Mirrors heroinselect.fes: fade (marks object busy with base y=0) -> pos 0 30 (sets live y=30
+  // and queues pPos) -> move 10 0 0 (relative py[0] must compute 0 - 30 = -30, not stale 0 - 0 = 0).
+  const f = fixture('nekopara-vol3-engine-2.6.1.76'),
+    info = f.root;
+  info.x = 0;
+  info.y = 0;
+
+  // 1. Start an existing motion so info is busy with manager.base.pos = [0, 0, 0].
+  await f.driver.add(info, 'held', { registers: [1] });
+  assert.equal(f.driver.busy(info), true);
+
+  // 2. Simulate `info pos 0 30`: updates live object.y = 30 while busy (manager.base stays y = 0).
+  info.y = 30;
+
+  // 3. Queue relative subcommand `move 10 0 0` (`py[0]` computes `targetY - currentY`).
+  const def = motionDefinition('move', {
+    type: 'oneshot',
+    words: [
+      'held',
+      'p[30]',
+      'px[0]',
+      'py[0]',
+      'pz[0]',
+      ':',
+      '[0]',
+      '0',
+      '0',
+      '0',
+      '[1]',
+      '[2]',
+      '[3]',
+    ],
+  });
+  const handle = await f.driver.subcommand(info, def, ['10', '0', '0'], (token) => Number(token));
+  const record = f.targetFor(info).manager.records.get(handle);
+  assert.ok(record);
+  const { view, layout } = record.instance;
+  assert.deepEqual(
+    Array.from({ length: 7 }, (_, i) => view.getFloat32(layout.registers + i * 4, true)),
+    [10, 0, 0, 0, 0, -30, 0],
   );
 });
