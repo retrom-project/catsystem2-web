@@ -92,7 +92,7 @@ function clipLookupFor(cached) {
   };
 }
 
-function divideNativeModel(graph, layout, includesPage) {
+function divideNativeModel(graph, layout, includesPage, allowMeshCache = true) {
   const source = graph.textureTransform.slice(),
     offset = motionVector(graph.kx2, MOTION_ABI.vram),
     position = motionVector(source, MOTION_ABI.pos).map((v, i) => Math.fround(v + offset[i]));
@@ -106,7 +106,7 @@ function divideNativeModel(graph, layout, includesPage) {
       useEuler: !graph.textureMatrixExplicit,
     }),
     cached = divisionCacheEntry(graph, triangles, division);
-  if (!includesPage && cached) {
+  if (allowMeshCache && !includesPage && cached) {
     const meshKey = [position[0], position[1], ...triangles.map((t) => t[0].color)];
     if (
       cached.mesh &&
@@ -127,7 +127,9 @@ function divideNativeModel(graph, layout, includesPage) {
 }
 
 export function nativeTexturedGeometry(inputGraph, state, projection, layout, deform) {
-  const graph = inputGraph.mesh ? inputGraph : divideNativeModel(inputGraph, layout);
+  const graph = inputGraph.mesh
+    ? inputGraph
+    : divideNativeModel(inputGraph, layout, undefined, !deform);
   const triangles = nativeMeshGeometry(
     graph,
     state,

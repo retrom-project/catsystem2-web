@@ -2703,11 +2703,11 @@ function deriveModernBandDeltas(anchors) {
     screenMosaicFirst,
   } = anchors;
   const midDeltas = [];
-  if (drawEnable !== null) midDeltas.push(drawEnable - 286);
-  if (particleTaskMessageStart !== null) midDeltas.push(particleTaskMessageStart - 314);
-  if (controlFirst !== null) midDeltas.push(controlFirst - 377);
-  if (textCp932First !== null) midDeltas.push(textCp932First - 449);
-  if (scriptNotifications !== null) {
+  if (drawEnable != null) midDeltas.push(drawEnable - 286);
+  if (particleTaskMessageStart != null) midDeltas.push(particleTaskMessageStart - 314);
+  if (controlFirst != null) midDeltas.push(controlFirst - 377);
+  if (textCp932First != null) midDeltas.push(textCp932First - 449);
+  if (scriptNotifications != null) {
     if (
       scriptNotifications[571] !== scriptNotifications[570] + 3 ||
       scriptNotifications[572] !== scriptNotifications[570] + 2
@@ -2722,14 +2722,14 @@ function deriveModernBandDeltas(anchors) {
   if (midDelta < 0 || midDelta > 20 || midDeltas.some((d) => d !== midDelta)) return zero;
 
   let soundDelta = 0;
-  if (soundFirst !== null) {
+  if (soundFirst != null) {
     const candidate = soundFirst - 181;
     if (candidate < 0 || candidate > midDelta) return zero;
     soundDelta = candidate;
   }
 
   let mosaicDelta = 0;
-  if (screenMosaicFirst !== null) {
+  if (screenMosaicFirst != null) {
     const candidate = screenMosaicFirst - 507;
     if (candidate >= midDelta && candidate <= midDelta + 16) mosaicDelta = candidate;
   }
