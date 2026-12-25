@@ -7,6 +7,7 @@ import type { NativeConfiguration } from '../src/native/config.mjs';
 import type { NativeInputBindings } from '../src/native/input-bindings.mjs';
 import type { NativeSteam } from '../src/native/steam.mjs';
 import type { NativeFileStorage } from '../src/native/storage.mjs';
+import type { NativeTextHook } from '../src/native/text-hook.mjs';
 import type { NativeWorld } from '../src/native/world.mjs';
 import type { ParticleRandom } from '../src/ppi/random.mjs';
 import type { CanvasTextGlyphs } from '../src/render/native-text.mjs';
@@ -30,6 +31,7 @@ export interface MotionLibraryOptions {
 
 export interface CanvasTextGlyphsOptions {
   family?: (name: string) => string | undefined;
+  priorityFamilies?: (face?: string) => string[];
   fallbackFamilies?: (face?: string) => string[];
   ensureFamily?: ((name: string) => Promise<void>) | null;
   canvas?: () => OffscreenCanvas | HTMLCanvasElement;
@@ -139,6 +141,7 @@ export interface NativeWorldOptions {
   narrowEncoding?: NarrowEncoding;
   sceneTextEncoding?: SceneTextEncoding;
   textCharacterMap?: Uint16Array;
+  textHook?: NativeTextHook | ArrayBufferView | ArrayBuffer | null;
 }
 
 export interface NativeWorldGraphics {

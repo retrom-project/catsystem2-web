@@ -20,6 +20,7 @@ export async function dataWorld(
     narrowEncoding,
     sceneTextEncoding,
     textCharacterMap,
+    textHook,
   } = {},
 ) {
   const game = memoryGame({
@@ -40,6 +41,7 @@ export async function dataWorld(
       narrowEncoding,
       sceneTextEncoding,
       textCharacterMap,
+      textHook,
       motionLibrary: new MotionLibrary(game, { profile, random }),
       storage,
     });

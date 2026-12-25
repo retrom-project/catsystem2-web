@@ -305,7 +305,12 @@ export class FESLogModel {
     slot.sourceAbsolute = row ? (source.rowBase + sourceIndex) >>> 0 : null;
     slot.sourceTag = row?.tag ?? null;
     if (slot.main !== null) {
-      await this.service.source(slot.main, row?.first ?? null);
+      if (row?.utf8 || row?.translated)
+        await this.service.source(slot.main, row.first ?? null, {
+          utf8: Boolean(row.utf8),
+          translated: Boolean(row.translated),
+        });
+      else await this.service.source(slot.main, row?.first ?? null);
       await this.service.position(
         slot.main,
         o.positions[displayIndex * 2],
@@ -321,7 +326,14 @@ export class FESLogModel {
       const x = o.positions[displayIndex * 2],
         y = o.positions[displayIndex * 2 + 1],
         endY = slot.main === null ? 0 : this.service.endY(slot.main);
-      await this.service.source(slot.secondary, row?.second ?? null);
+      const secondUtf8 = Boolean(row?.secondUtf8 ?? row?.utf8),
+        secondTranslated = Boolean(row?.secondTranslated ?? row?.translated);
+      if (secondUtf8 || secondTranslated)
+        await this.service.source(slot.secondary, row?.second ?? null, {
+          utf8: secondUtf8,
+          translated: secondTranslated,
+        });
+      else await this.service.source(slot.secondary, row?.second ?? null);
       await this.service.position(
         slot.secondary,
         f(x + f(o.shiftSubX)),

@@ -84,8 +84,8 @@ export function rasterTextGlyph(
   } = {},
 ) {
   const font = parser.rasterFont?.(r) ?? parser.font(r),
-    ft = Boolean(font.backend),
     spaceCode = r[21] ? 0x3000 : narrowPunctuation(parser.narrowEncoding).space;
+  let ft = Boolean(font.backend);
   if (!image && (r[1] === 32 || r[1] === spaceCode) && !ft) return empty();
   let glyph, metric;
   if (image) {
@@ -116,7 +116,25 @@ export function rasterTextGlyph(
     };
   } else if (ft) {
     glyph = parser.glyphs.glyphNative(font, r[1]);
-    if (!glyph) return empty();
+    if (!glyph) {
+      if (
+        parser.textHook?.active &&
+        r[1] > 9 &&
+        r[1] !== 65535 &&
+        r[1] !== 32 &&
+        r[1] !== spaceCode &&
+        typeof parser.glyphs.glyph === 'function' &&
+        typeof parser.glyphs.measure === 'function' &&
+        typeof parser.character === 'function'
+      ) {
+        const fallbackFont = { ...font, backend: 0 };
+        glyph = parser.glyphs.glyph(fallbackFont, parser.character(r));
+        metric = parser.glyphs.measure(fallbackFont, 'Hg');
+        ft = false;
+      } else {
+        return empty();
+      }
+    }
   } else {
     glyph = parser.glyphs.glyph(font, parser.character(r));
     metric = parser.glyphs.measure(font, 'Hg');

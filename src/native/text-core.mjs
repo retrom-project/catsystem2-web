@@ -11,14 +11,41 @@ import { openImage } from '../formats/hg3.mjs';
 import { nativeTextUnits } from './text-scanner.mjs';
 import {
   narrowPunctuation,
+  narrowPairPolicy,
   normalizeNarrowEncoding,
   sliceDisplayTextSpans,
+  decodeNarrowBytes,
   decodeNarrowUnit,
 } from './data-text.mjs';
 import { packedBitmapWords } from './raster-kernel.mjs';
 import { nativePublicationPixels } from './image.mjs';
 const ownedWriters = new WeakSet(),
-  ownedImageFonts = new WeakMap();
+  ownedImageFonts = new WeakMap(),
+  utf8Encoder = new TextEncoder(),
+  utf8Decoder = new TextDecoder('utf-8');
+function decodeHookSource(bytes, utf8, narrowEncoding, textCharacterMap, displaySpans, pairPolicy) {
+  const raw = bytes.subarray(0, bytes.includes(0) ? bytes.indexOf(0) : bytes.length);
+  if (!raw.length) return '';
+  if (utf8) {
+    if (!displaySpans?.length) return utf8Decoder.decode(raw);
+    return nativeTextUnits(raw, true, 'standard', displaySpans)
+      .map((code) =>
+        code > 65535 ? decodeNarrowUnit(code & 65535, 'cp932') : String.fromCharCode(code),
+      )
+      .join('');
+  }
+  if (!displaySpans?.length && !raw.includes(255))
+    return decodeNarrowBytes(raw, narrowEncoding, textCharacterMap);
+  return nativeTextUnits(raw, false, pairPolicy, displaySpans)
+    .map((code) =>
+      code === 65535
+        ? '\uffff'
+        : code > 65535
+          ? decodeNarrowUnit(code & 65535, 'cp932')
+          : decodeNarrowUnit(code, narrowEncoding, textCharacterMap),
+    )
+    .join('');
+}
 const join = (arrays) => {
   const out = new Uint8Array(arrays.reduce((n, a) => n + a.length, 0));
   let at = 0;
@@ -31,13 +58,21 @@ const join = (arrays) => {
 export class JSTextRuntime {
   constructor(
     engine,
-    { world, glyphs, rate, narrowEncoding, textCharacterMap = world?.textCharacterMap } = {},
+    {
+      world,
+      glyphs,
+      rate,
+      narrowEncoding,
+      textCharacterMap = world?.textCharacterMap,
+      textHook = world?.textHook ?? null,
+    } = {},
   ) {
     Object.assign(this, { engine, world, profile: engine.profile });
     this.narrowEncoding = normalizeNarrowEncoding(
       narrowEncoding ?? world?.narrowEncoding ?? 'cp932',
     );
     this.textCharacterMap = textCharacterMap;
+    this.textHook = textHook;
     this.glyphs = new NativeTextFonts(
       glyphs ?? engine.textWindows?.glyphs ?? new CanvasTextGlyphs(),
       world,
@@ -171,6 +206,7 @@ export class JSTextWriter {
       mode: this.mode === 'nv' ? 'cp932' : this.mode === 'nv8' ? 'utf8' : this.mode,
       narrowEncoding: this.runtime.narrowEncoding,
       textCharacterMap: this.runtime.textCharacterMap,
+      textHook: this.runtime.textHook,
       glyphs: this.runtime.glyphs,
       rate: this.runtime.rate,
       config,
@@ -210,12 +246,60 @@ export class JSTextWriter {
     return this.config.slice();
   }
   async append(text) {
-    this.parser.appendText(String(text));
+    const input = String(text);
+    const hook = this.runtime.textHook;
+    if (hook?.hasTextRules) {
+      const resolved = hook.resolveText(input);
+      if (resolved !== null) {
+        if (this.mode === 'utf8') this.parser.appendText(resolved);
+        else this.parser.appendUnicodeText(resolved);
+        return;
+      }
+    }
+    this.parser.appendText(input);
   }
   async appendSource(text) {
     return this.append(text);
   }
-  async appendEncoded(bytes, displaySpans = []) {
+  async appendEncoded(bytes, displaySpans = [], options = null) {
+    const raw = bytes.subarray(0, bytes.includes(0) ? bytes.indexOf(0) : bytes.length);
+    const hook = this.runtime.textHook;
+    if (options?.utf8Bytes) {
+      let decoded = utf8Decoder.decode(raw);
+      if (!options.translated && hook?.hasTextRules && decoded.length) {
+        const resolved = hook.resolveText(decoded);
+        if (resolved !== null) decoded = resolved;
+      }
+      if (this.mode === 'utf8') {
+        this.parser.append(utf8Encoder.encode(decoded), []);
+        return decoded;
+      }
+      this.parser.appendUnicodeText(decoded);
+      return '';
+    }
+    if (!options?.translated && hook?.hasTextRules && raw.length) {
+      const pairPolicy = narrowPairPolicy(
+        this.runtime.narrowEncoding,
+        nativeABI(this.runtime.profile).text.characterLengthPairs,
+      );
+      const decoded = decodeHookSource(
+        raw,
+        this.mode === 'utf8',
+        this.runtime.narrowEncoding,
+        this.runtime.textCharacterMap,
+        displaySpans,
+        pairPolicy,
+      );
+      const resolved = hook.resolveText(decoded);
+      if (resolved !== null) {
+        if (this.mode === 'utf8') {
+          this.parser.append(utf8Encoder.encode(resolved), []);
+          return resolved;
+        }
+        this.parser.appendUnicodeText(resolved);
+        return '';
+      }
+    }
     this.parser.append(bytes, displaySpans);
     return this.mode === 'utf8'
       ? nativeTextUnits(bytes, true, 'standard', displaySpans)
@@ -743,9 +827,47 @@ export class JSNVTextWriter extends JSTextWriter {
     const { encodeCP932 } = await import('../kcs/strings.mjs');
     return this.appendEncoded(encodeCP932(String(text)));
   }
-  async appendEncoded(bytes, displaySpans = []) {
+  async appendEncoded(bytes, displaySpans = [], options = null) {
     const p = this.current();
     if (!p) return '';
+    const raw = bytes.subarray(0, bytes.includes(0) ? bytes.indexOf(0) : bytes.length);
+    const hook = this.runtime.textHook;
+    let translated = null;
+    if (options?.utf8Bytes) {
+      let decoded = utf8Decoder.decode(raw);
+      if (!options.translated && hook?.hasTextRules && decoded.length) {
+        const resolved = hook.resolveText(decoded);
+        if (resolved !== null) decoded = resolved;
+      }
+      if (this.innerMode === 'utf8') {
+        bytes = utf8Encoder.encode(decoded);
+        displaySpans = [];
+      } else {
+        translated = decoded;
+      }
+    } else if (!options?.translated && hook?.hasTextRules && raw.length) {
+      const pairPolicy = narrowPairPolicy(
+        this.runtime.narrowEncoding,
+        nativeABI(this.runtime.profile).text.characterLengthPairs,
+      );
+      const decoded = decodeHookSource(
+        raw,
+        this.innerMode === 'utf8',
+        this.runtime.narrowEncoding,
+        this.runtime.textCharacterMap,
+        displaySpans,
+        pairPolicy,
+      );
+      const resolved = hook.resolveText(decoded);
+      if (resolved !== null) {
+        if (this.innerMode === 'utf8') {
+          bytes = utf8Encoder.encode(resolved);
+          displaySpans = [];
+        } else {
+          translated = resolved;
+        }
+      }
+    }
     if (this.nv8FullCRScan) {
       let length = 0;
       while (length < bytes.length && bytes[length] !== 0) length++;
@@ -757,6 +879,22 @@ export class JSNVTextWriter extends JSTextWriter {
         } else i++;
       }
       if (length > 0) p.append(bytes, displaySpans);
+      return '';
+    }
+    if (translated !== null) {
+      let count = 0;
+      while (
+        translated.charCodeAt(count * 2) === 92 &&
+        (translated.charCodeAt(count * 2 + 1) === 114 ||
+          translated.charCodeAt(count * 2 + 1) === 82)
+      )
+        count++;
+      if (count) {
+        this.pendingCR = true;
+        this.crCount = count;
+        translated = translated.slice((count - 1) * 2);
+      }
+      p.appendUnicodeText(translated);
       return '';
     }
     let count = 0;
@@ -781,7 +919,7 @@ export class JSNVTextWriter extends JSTextWriter {
     const { encodeCP932 } = await import('../kcs/strings.mjs');
     return this.appendSecondaryEncoded(encodeCP932(String(text)));
   }
-  async appendSecondaryEncoded(bytes, displaySpans = []) {
+  async appendSecondaryEncoded(bytes, displaySpans = [], options = null) {
     const p = this.current(true);
     if (!p) return;
     if (this.pendingCR) {
@@ -791,6 +929,38 @@ export class JSNVTextWriter extends JSTextWriter {
       }
       this.pendingCR = false;
       this.crCount = this.nv8FullCRScan ? 1 : 0;
+    }
+    const raw = bytes.subarray(0, bytes.includes(0) ? bytes.indexOf(0) : bytes.length);
+    const hook = this.runtime.textHook;
+    if (options?.utf8Bytes) {
+      let decoded = utf8Decoder.decode(raw);
+      if (!options.translated && hook?.hasTextRules && decoded.length) {
+        const resolved = hook.resolveSpeaker(decoded);
+        if (resolved !== null) decoded = resolved;
+      }
+      if (this.innerMode === 'utf8') p.append(utf8Encoder.encode(decoded), []);
+      else p.appendUnicodeText(decoded);
+      return;
+    }
+    if (!options?.translated && hook?.hasTextRules && raw.length) {
+      const pairPolicy = narrowPairPolicy(
+        this.runtime.narrowEncoding,
+        nativeABI(this.runtime.profile).text.characterLengthPairs,
+      );
+      const decoded = decodeHookSource(
+        raw,
+        this.innerMode === 'utf8',
+        this.runtime.narrowEncoding,
+        this.runtime.textCharacterMap,
+        displaySpans,
+        pairPolicy,
+      );
+      const resolved = hook.resolveSpeaker(decoded);
+      if (resolved !== null) {
+        if (this.innerMode === 'utf8') p.append(utf8Encoder.encode(resolved), []);
+        else p.appendUnicodeText(resolved);
+        return;
+      }
     }
     p.append(bytes, displaySpans);
   }
@@ -830,6 +1000,8 @@ export class JSNVTextWriter extends JSTextWriter {
       mainFont = main.font(record),
       context = {
         glyphs: parser.glyphs,
+        narrowEncoding: parser.narrowEncoding,
+        textHook: parser.textHook,
         character: (r) => parser.character(r),
         font: (r) => ({ ...parser.font(r), weight: mainFont.weight, fixed: mainFont.fixed }),
       },

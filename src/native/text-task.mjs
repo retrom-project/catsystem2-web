@@ -28,6 +28,7 @@ const publicationSinks = new WeakMap(),
 export class NativeTextService {
   constructor(world, { glyphs = new CanvasTextGlyphs() } = {}) {
     this.world = world;
+    this.textHook = world.textHook ?? null;
     const abi = nativeABI(world.profile),
       executable = world.bootstrapOwner?.executable;
     this.remainingIsComplete = Boolean(
@@ -36,7 +37,10 @@ export class NativeTextService {
           executable.sha256 === abi.executableSha256 ||
           executable.abiObservation?.anchors?.wrapperEvidence?.cp932RemainingIsComplete === true),
     );
-    this.core = new NativeTextRuntime({ profile: world.profile }, { world, glyphs });
+    this.core = new NativeTextRuntime(
+      { profile: world.profile },
+      { world, glyphs, textHook: this.textHook },
+    );
     this.fes = null;
     this.log = null;
     this.publications = new Map();
@@ -428,6 +432,11 @@ export class NativeTextTask {
         await writer.clear();
         for (const event of this.text.sourceEvents) {
           if (event.kind === 'mark') await writer.mark();
+          else if (event.utf8Bytes || event.translated)
+            await writer.appendEncoded(event.bytes, event.displaySpans, {
+              ...(event.utf8Bytes ? { utf8Bytes: true } : {}),
+              ...(event.translated ? { translated: true } : {}),
+            });
           else await writer.appendEncoded(event.bytes, event.displaySpans);
         }
       }
@@ -454,12 +463,22 @@ export class NativeTextTask {
         if (!memory) throw new Error('Native text append requires sender memory');
         const bytes = this.readBytes(memory, l).slice();
         const displaySpans = copyDisplayTextSpans(context.displaySpans ?? [], bytes.length);
+        const appendOptions =
+          context.utf8Bytes || context.translated
+            ? {
+                ...(context.utf8Bytes ? { utf8Bytes: true } : {}),
+                ...(context.translated ? { translated: true } : {}),
+              }
+            : undefined;
         this.text.sourceEvents.push({
           kind: 'append',
           bytes,
           ...(displaySpans.length ? { displaySpans } : {}),
+          ...(appendOptions ?? {}),
         });
-        const text = await writer.appendEncoded(bytes, displaySpans);
+        const text = appendOptions
+          ? await writer.appendEncoded(bytes, displaySpans, appendOptions)
+          : await writer.appendEncoded(bytes, displaySpans);
         if (this.mode === 'utf8') this.text.source += text;
         return reply;
       }

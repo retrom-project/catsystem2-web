@@ -117,6 +117,7 @@ import { normalizeNarrowEncoding } from './data-text.mjs';
 import { nativeCategoryFilename, readNativeResource } from './resource-file.mjs';
 import { installNativeEmotionDefinitions } from './emotion-definition.mjs';
 import { EffekseerWorld, EFFEKSEER_FRAME_EXECUTOR } from '../effekseer/world.mjs';
+import { NativeTextHook, normalizeTextHookBytes } from './text-hook.mjs';
 
 const MAX_SOUND_PROBE_BYTES = 256 * 1024;
 const LANGUAGE_PLACEHOLDER_TOKENS = Object.freeze([
@@ -175,7 +176,14 @@ export class NativeWorld {
     narrowEncoding = 'cp932',
     sceneTextEncoding = narrowEncoding,
     textCharacterMap,
+    textHook = null,
   }) {
+    const resolvedTextHook =
+      textHook == null
+        ? null
+        : textHook instanceof NativeTextHook
+          ? textHook
+          : NativeTextHook.parse(normalizeTextHookBytes(textHook));
     Object.assign(this, {
       game,
       images,
@@ -184,6 +192,7 @@ export class NativeWorld {
       narrowEncoding: normalizeNarrowEncoding(narrowEncoding),
       sceneTextEncoding,
       textCharacterMap: copyTextCharacterMap(textCharacterMap),
+      textHook: resolvedTextHook,
       configuration,
       storage,
       audio,
@@ -929,7 +938,8 @@ export class NativeWorld {
     throw new Error(`Unreviewed application title policy ${this.profile}`);
   }
   refreshTitle() {
-    const title = this.applicationTitle();
+    const raw = this.applicationTitle();
+    const title = this.textHook?.resolveText(raw) ?? raw;
     this.host.nativeTitleChanged?.(title, this);
     return title;
   }
