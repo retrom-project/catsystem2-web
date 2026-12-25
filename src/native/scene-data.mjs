@@ -11,6 +11,7 @@ import { encodeNativeSceneHistory, decodeNativeSceneHistory } from './scene-hist
 import { NativeGlobalFile } from './persistence.mjs';
 import { nativeABI } from './abi/index.mjs';
 import { decodeNarrowBytes } from './data-text.mjs';
+import { recordMachineTextSource, clearMachineTextSource } from './text-provenance.mjs';
 
 const decoder = new TextDecoder('shift_jis');
 const utf8 = new TextEncoder();
@@ -96,6 +97,7 @@ export class NativeSceneReader {
     this.stringsSize = 0;
     this.block = 0;
     this.line = 0;
+    this.sourceName = '';
     this.filename = '';
     this.fileValue = 0;
     this.languages = [...new Set(languages)];
@@ -106,6 +108,7 @@ export class NativeSceneReader {
     const file = new Binary(bytes, 'Native CatScene');
     if (bytes.length < 8 || !file.magic('CatScene')) return false;
     this.body = null;
+    this.sourceName = '';
     this.offsetsOffset = this.stringsOffset = 0;
     const packed = file.u32(8),
       size = file.u32(12);
@@ -244,6 +247,39 @@ export class NativeSceneReader {
     return utf8.encode(segments.join(''));
   }
 
+  recordSource(block, line) {
+    block |= 0;
+    line |= 0;
+    if (!this.body) return null;
+    if (block < 0) block = this.block;
+    if (line < 0) line = this.line;
+    if (block < 0 || block >= this.blockCount || line < 0) return null;
+    const info = this.blockInfo(block);
+    if (line >= info.count) return null;
+    const kind = this.type(block, line);
+    if (kind !== 0x20 && kind !== 0x21) return null;
+    let singleDialogueInBlock = false;
+    if (kind === 0x20) {
+      let dialogueCount = 0;
+      for (let i = 0; i < info.count; i++) {
+        if (this.type(block, i) === 0x20) {
+          dialogueCount++;
+          if (dialogueCount > 1) break;
+        }
+      }
+      singleDialogueInBlock = dialogueCount === 1;
+    }
+    return {
+      script: this.sourceName || '',
+      fileMarker: this.filename || '',
+      block,
+      line,
+      entry: info.start + line,
+      kind,
+      singleDialogueInBlock,
+    };
+  }
+
   info(kind, block = 0) {
     if (!this.body) return -1;
     if (kind === 2) return this.block;
@@ -272,6 +308,7 @@ export class NativeSceneReader {
 
   restore(state) {
     Object.assign(this, structuredClone(state));
+    if (this.sourceName === undefined) this.sourceName = '';
     if (state.body) this.body = new Binary(state.body.slice(), 'Native CatScene body');
     return this;
   }
@@ -422,6 +459,7 @@ export class NativeSceneData {
     } catch (error) {
       diagnostic?.({ resource: name, error: error.message });
     }
+    if (success) this.reader.sourceName = String(name ?? '');
     this.reader.translations = null;
     if (behavior?.translations === false) return success;
     const translationName = `${stripExtension(name)}.cstl`,
@@ -648,7 +686,9 @@ export function nativeSceneData(id, args, machine, services = {}) {
       return word(0);
     }
     if ([0x409, 0x40e].includes(id) && !services.format) return undefined;
-    const bytes = reader.text(argument(2), argument(3), {
+    const blockArg = argument(2),
+      lineArg = argument(3);
+    const bytes = reader.text(blockArg, lineArg, {
       language: [0x409, 0x40e].includes(id) ? services.format(argument(4), machine) : '',
       toUTF8: id === 0x40d || id === 0x40e,
       textEncoding: services.world?.sceneTextEncoding ?? services.world?.narrowEncoding ?? 'cp932',
@@ -660,7 +700,14 @@ export function nativeSceneData(id, args, machine, services = {}) {
       (behavior?.directTextNull === 'reject' || (!direct && behavior?.implicitTextRecordRequired))
     )
       throw new Error('Native CST text has no readable record');
-    if (bytes) machine.writeStringBytes(bytes, destination);
+    if (bytes) {
+      machine.writeStringBytes(bytes, destination);
+      if (services.world?.textHook?.byId?.size > 0) {
+        const source = bytes.length ? reader.recordSource(blockArg, lineArg) : null;
+        if (source) recordMachineTextSource(machine, destination, bytes, source);
+        else clearMachineTextSource(machine, destination);
+      }
+    }
     return word(
       bytes
         ? bytes.length

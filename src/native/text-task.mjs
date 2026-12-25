@@ -16,10 +16,12 @@ import { MOTION_ABI, setMotionVector } from '../motion/abi.mjs';
 import { nativeReply } from '../kcs.mjs';
 import { nativeEngineWord, NATIVE_UNWRITTEN_WORD } from './engine-message.mjs';
 import { nativeDataMapped, decodeNarrowBytes, copyDisplayTextSpans } from './data-text.mjs';
+import { copyTextSourceSpans, lookupMachineTextSource } from './text-provenance.mjs';
 import { installNativeLegacyText } from './text-legacy.mjs';
 import { installNativeDisplayLogs } from './text-log.mjs';
 const copyTextFrame = NativeTextWriter.prototype.frame;
 const publicationSinks = new WeakMap(),
+  sourceEventProvenance = new WeakMap(),
   publicationPixels = Object.getPrototypeOf(Uint8ClampedArray.prototype),
   publicationLength = Object.getOwnPropertyDescriptor(publicationPixels, 'length').get,
   publicationSet = publicationPixels.set,
@@ -432,12 +434,16 @@ export class NativeTextTask {
         await writer.clear();
         for (const event of this.text.sourceEvents) {
           if (event.kind === 'mark') await writer.mark();
-          else if (event.utf8Bytes || event.translated)
-            await writer.appendEncoded(event.bytes, event.displaySpans, {
-              ...(event.utf8Bytes ? { utf8Bytes: true } : {}),
-              ...(event.translated ? { translated: true } : {}),
-            });
-          else await writer.appendEncoded(event.bytes, event.displaySpans);
+          else {
+            const provenance = sourceEventProvenance.get(event);
+            if (event.utf8Bytes || event.translated || provenance)
+              await writer.appendEncoded(event.bytes, event.displaySpans, {
+                ...(event.utf8Bytes ? { utf8Bytes: true } : {}),
+                ...(event.translated ? { translated: true } : {}),
+                ...(provenance ?? {}),
+              });
+            else await writer.appendEncoded(event.bytes, event.displaySpans);
+          }
         }
       }
       await this.output();
@@ -463,19 +469,40 @@ export class NativeTextTask {
         if (!memory) throw new Error('Native text append requires sender memory');
         const bytes = this.readBytes(memory, l).slice();
         const displaySpans = copyDisplayTextSpans(context.displaySpans ?? [], bytes.length);
-        const appendOptions =
+        const textSource =
+          context.textSource ??
+          (!context.textSourceSpans?.length && this.service.textHook?.byId?.size > 0
+            ? lookupMachineTextSource(memory, l, bytes)
+            : null);
+        const textSourceSpans = context.textSourceSpans?.length
+          ? copyTextSourceSpans(context.textSourceSpans, bytes.length)
+          : null;
+        const persistedOptions =
           context.utf8Bytes || context.translated
             ? {
                 ...(context.utf8Bytes ? { utf8Bytes: true } : {}),
                 ...(context.translated ? { translated: true } : {}),
               }
             : undefined;
-        this.text.sourceEvents.push({
+        const event = {
           kind: 'append',
           bytes,
           ...(displaySpans.length ? { displaySpans } : {}),
-          ...(appendOptions ?? {}),
-        });
+          ...(persistedOptions ?? {}),
+        };
+        this.text.sourceEvents.push(event);
+        const provenance =
+          textSource || textSourceSpans?.length
+            ? {
+                ...(textSource ? { textSource } : {}),
+                ...(textSourceSpans?.length ? { textSourceSpans } : {}),
+              }
+            : null;
+        if (provenance) sourceEventProvenance.set(event, provenance);
+        const appendOptions =
+          persistedOptions || provenance
+            ? { ...(persistedOptions ?? {}), ...(provenance ?? {}) }
+            : undefined;
         const text = appendOptions
           ? await writer.appendEncoded(bytes, displaySpans, appendOptions)
           : await writer.appendEncoded(bytes, displaySpans);
@@ -771,24 +798,56 @@ export class NativeNVTextTask extends NativeTextTask {
         {
           const bytes = this.readBytes(memory, l).slice();
           const displaySpans = copyDisplayTextSpans(context.displaySpans ?? [], bytes.length);
+          const textSource =
+            context.textSource ??
+            (!context.textSourceSpans?.length && this.service.textHook?.byId?.size > 0
+              ? lookupMachineTextSource(memory, l, bytes)
+              : null);
+          const textSourceSpans = context.textSourceSpans?.length
+            ? copyTextSourceSpans(context.textSourceSpans, bytes.length)
+            : null;
+          const appendOptions =
+            textSource || textSourceSpans?.length
+              ? {
+                  ...(textSource ? { textSource } : {}),
+                  ...(textSourceSpans?.length ? { textSourceSpans } : {}),
+                }
+              : undefined;
           this.text.sourceEvents.push({
             kind: 'append',
             bytes,
             ...(displaySpans.length ? { displaySpans } : {}),
           });
-          await writer.appendEncoded(bytes, displaySpans);
+          if (appendOptions) await writer.appendEncoded(bytes, displaySpans, appendOptions);
+          else await writer.appendEncoded(bytes, displaySpans);
         }
         this.text.done = false;
         return 0;
       case 4: {
         const bytes = this.readBytes(memory, l).slice(),
           displaySpans = copyDisplayTextSpans(context.displaySpans ?? [], bytes.length);
+        const textSource =
+          context.textSource ??
+          (!context.textSourceSpans?.length && this.service.textHook?.byId?.size > 0
+            ? lookupMachineTextSource(memory, l, bytes)
+            : null);
+        const textSourceSpans = context.textSourceSpans?.length
+          ? copyTextSourceSpans(context.textSourceSpans, bytes.length)
+          : null;
+        const appendOptions =
+          textSource || textSourceSpans?.length
+            ? {
+                ...(textSource ? { textSource } : {}),
+                ...(textSourceSpans?.length ? { textSourceSpans } : {}),
+              }
+            : undefined;
         this.text.sourceEvents.push({
           kind: 'secondary',
           bytes,
           ...(displaySpans.length ? { displaySpans } : {}),
         });
-        await writer.appendSecondaryEncoded(bytes, displaySpans);
+        if (appendOptions) await writer.appendSecondaryEncoded(bytes, displaySpans, appendOptions);
+        else await writer.appendSecondaryEncoded(bytes, displaySpans);
         this.text.done = false;
         return 0;
       }
@@ -914,7 +973,7 @@ export async function nativeText(id, args, machine, task, world) {
     if (!record || !abi.text.remainingTaskKinds.includes(record.kind))
       throw new Error('Native text remaining requires a reviewed STRING task');
   }
-  const send = (operation, w = 0, l = 0, payload = null) =>
+  const send = (operation, w = 0, l = 0, payload = null, extraContext = null) =>
     world.sendNativeEngine
       ? world.sendNativeEngine(
           args[0],
@@ -922,9 +981,15 @@ export async function nativeText(id, args, machine, task, world) {
           first + operation,
           w,
           l,
-          payload ? { payload } : {},
+          payload || extraContext ? { ...(payload ? { payload } : {}), ...extraContext } : {},
         )
-      : world.graphics.send(args[0], task.id, first + operation, w, l, payload);
+      : extraContext && world.sendEngine
+        ? world.sendEngine(args[0], task.id, first + operation, w, l, {
+            ...(payload ? { payload } : {}),
+            ...extraContext,
+            flags: 0,
+          })
+        : world.graphics.send(args[0], task.id, first + operation, w, l, payload);
   const configure = (operation) =>
     nativeCP932 && !nativeDataMapped(machine, args[1])
       ? send(operation)
@@ -947,14 +1012,17 @@ export async function nativeText(id, args, machine, task, world) {
       const format = world.runtime.services?.formatBytes;
       if (typeof format !== 'function')
         throw new Error('Native text append requires the original KCS formatter');
-      const source = Uint8Array.from([...format(args[1], machine), 0]),
+      const raw = format(args[1], machine);
+      const textSource =
+        world.textHook?.byId?.size > 0 ? lookupMachineTextSource(machine, args[1], raw) : null;
+      const source = Uint8Array.from([...raw, 0]),
         view = new DataView(source.buffer),
         payload = {
           load: (at) => view.getUint32(at, true),
           store: (at, value) => view.setUint32(at, value, true),
           bytes: (at, size) => source.subarray(at, at + size),
         };
-      await send(3, 0, 0, payload);
+      await send(3, 0, 0, payload, textSource ? { textSource } : null);
       break;
     }
     case 0x267:

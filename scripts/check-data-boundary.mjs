@@ -44,6 +44,7 @@ const DATA_MODULES = Object.freeze([
   'src/native/sparse-bytes.mjs',
   'src/native/storage.mjs',
   'src/native/string-bank.mjs',
+  'src/native/text-provenance.mjs',
   'src/native/tile-actions.mjs',
   'src/native/tile-game.mjs',
   'src/native/tile-hands.mjs',

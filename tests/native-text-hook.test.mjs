@@ -11,6 +11,10 @@ import {
   normalizeTextHookBytes,
 } from '../src/native/text-hook.mjs';
 import { CatSystem2 } from '../src/engine.mjs';
+import { NativeWorld } from '../src/native/world.mjs';
+import { NativeSceneData } from '../src/native/scene-data.mjs';
+import { NativeStringBank } from '../src/native/string-bank.mjs';
+import { nativeText } from '../src/native/text-task.mjs';
 import { NativeTextParser, parserDefaults } from '../src/native/text-parser.mjs';
 import { textVisible } from '../src/native/text-layout.mjs';
 import { JSTextRuntime, nativeTextPublicationWriter } from '../src/native/text-core.mjs';
@@ -26,6 +30,10 @@ import {
 } from '../src/render/native-text.mjs';
 import { nativeABI } from '../src/native/abi/index.mjs';
 import { encodeCP932 } from '../src/kcs/strings.mjs';
+import {
+  validateTextHookModule,
+  validateTextSinkProvenance,
+} from '../scripts/check-text-hook-boundary.mjs';
 import { dataWorld } from './fixtures/data-world.mjs';
 import { defaultFESWorld, loadDefaultFES } from './fixtures/default-fes-world.mjs';
 import { scene } from './fixtures/fes-log-model.mjs';
@@ -34,12 +42,9 @@ import { translation } from './helpers.mjs';
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder('utf-8');
 
-function encodeTextHook({ fontPriority = false, speakers = {}, byId = {}, byText = {} } = {}) {
-  const sections = [speakers, byId, byText].map((record) =>
-    Object.entries(record).map(([key, val]) => [utf8Encoder.encode(key), utf8Encoder.encode(val)]),
-  );
+function encodeRawTextHookSections(rawSections, { fontPriority = false } = {}) {
   let total = 16;
-  for (const entries of sections) {
+  for (const entries of rawSections) {
     total += 4;
     for (const [k, v] of entries) total += 8 + k.byteLength + v.byteLength;
   }
@@ -49,7 +54,7 @@ function encodeTextHook({ fontPriority = false, speakers = {}, byId = {}, byText
   view.setUint32(8, TEXT_HOOK_VERSION, true);
   view.setUint32(12, fontPriority ? TEXT_HOOK_FLAG_FONT_PRIORITY : 0, true);
   let pos = 16;
-  for (const entries of sections) {
+  for (const entries of rawSections) {
     view.setUint32(pos, entries.length, true);
     pos += 4;
     for (const [k, v] of entries) {
@@ -64,6 +69,13 @@ function encodeTextHook({ fontPriority = false, speakers = {}, byId = {}, byText
     }
   }
   return out;
+}
+
+function encodeTextHook({ fontPriority = false, speakers = {}, byId = {}, byText = {} } = {}) {
+  const sections = [speakers, byId, byText].map((record) =>
+    Object.entries(record).map(([key, val]) => [utf8Encoder.encode(key), utf8Encoder.encode(val)]),
+  );
+  return encodeRawTextHookSections(sections, { fontPriority });
 }
 
 function makeGlyphs(narrowWidth = 12, wideWidth = 24) {
@@ -1019,4 +1031,762 @@ test('CP932 displaySpans, parser snapshot/restore, NV8 full CR scan, and NativeW
   } finally {
     await world.close();
   }
+});
+
+test('Issue #55: invalid UTF-8 in key or value across speakers/byId/byText throws RTXTTHK1-prefixed Error with cause', () => {
+  const sectionLabels = ['speakers', 'byId', 'byText'];
+  const badSamples = [
+    Uint8Array.of(0xff),
+    Uint8Array.of(0xe3, 0x81), // truncated 3-byte sequence
+    Uint8Array.of(0x80), // lone continuation byte
+    Uint8Array.of(0xc0, 0xaf), // overlong encoding
+    Uint8Array.of(0xed, 0xa0, 0x80), // UTF-16 surrogate
+  ];
+  for (let s = 0; s < sectionLabels.length; s++) {
+    const label = sectionLabels[s];
+    for (const field of ['key', 'value']) {
+      for (const badBytes of badSamples) {
+        const sections = [[], [], []];
+        // Put one valid entry at index 0, and the malformed entry at index 1 to verify index reporting.
+        sections[s].push([utf8Encoder.encode('ok'), utf8Encoder.encode('正常')]);
+        sections[s].push(
+          field === 'key'
+            ? [badBytes, utf8Encoder.encode('値')]
+            : [utf8Encoder.encode('鍵'), badBytes],
+        );
+        const raw = encodeRawTextHookSections(sections);
+        const expectedPattern = new RegExp(`^RTXTTHK1 ${label}\\[1\\] ${field} is invalid UTF-8$`);
+        assert.throws(
+          () => decodeTextHookBinary(raw),
+          (err) => {
+            assert.ok(err instanceof Error);
+            assert.equal(err.name, 'Error');
+            assert.match(err.message, expectedPattern);
+            assert.ok(err.cause instanceof TypeError, 'original TextDecoder TypeError preserved');
+            return true;
+          },
+        );
+        assert.throws(() => NativeTextHook.parse(raw), { name: 'Error', message: expectedPattern });
+      }
+    }
+  }
+});
+
+test('Issue #53: strict fail-fast rejects every malformed RTXTTHK1 table across decode, parse, CatSystem2, and NativeWorld', () => {
+  const valid = encodeTextHook({
+    speakers: { アリス: '爱丽丝' },
+    byId: { '01_01.cst\x000:1': '按坐标译文' },
+    byText: { おはよう: '早上好' },
+  });
+
+  const makeCountOverflow = () => {
+    const buf = encodeTextHook();
+    new DataView(buf.buffer).setUint32(16, 2_000_001, true);
+    return buf;
+  };
+  const makeKeyLenOverflow = () => {
+    const buf = new Uint8Array(32);
+    buf.set(utf8Encoder.encode(TEXT_HOOK_MAGIC), 0);
+    const v = new DataView(buf.buffer);
+    v.setUint32(8, TEXT_HOOK_VERSION, true);
+    v.setUint32(16, 1, true); // 1 speaker
+    v.setUint32(20, 1024 * 1024 + 1, true); // keyLen > MAX_STRING_BYTES
+    return buf;
+  };
+  const makeValLenOverflow = () => {
+    const buf = new Uint8Array(36);
+    buf.set(utf8Encoder.encode(TEXT_HOOK_MAGIC), 0);
+    const v = new DataView(buf.buffer);
+    v.setUint32(8, TEXT_HOOK_VERSION, true);
+    v.setUint32(16, 1, true); // 1 speaker
+    v.setUint32(20, 1, true); // keyLen = 1
+    buf[24] = 0x61; // 'a'
+    v.setUint32(25, 1024 * 1024 + 1, true); // valLen > MAX_STRING_BYTES
+    return buf;
+  };
+  const makeTruncatedSectionCount = () => {
+    // 28 bytes: header(16) + speakers count=1(4) + keyLen=1(4) + 'a'(1) + valLen=0(4) -> truncated before byId count
+    const buf = encodeTextHook({ speakers: { a: '' } });
+    return buf.subarray(0, buf.length - 2);
+  };
+  const makeBadMagic = () => {
+    const buf = valid.slice();
+    buf[0] = 0x58;
+    return buf;
+  };
+  const makeBadVersion = () => {
+    const buf = valid.slice();
+    new DataView(buf.buffer).setUint32(8, 99, true);
+    return buf;
+  };
+  const makeBadUtf8 = () =>
+    encodeRawTextHookSections([[], [], [[utf8Encoder.encode('k'), Uint8Array.of(0xfe, 0xff)]]]);
+
+  const malformedBuffers = [
+    ['empty 0-byte Uint8Array', new Uint8Array(0), /^RTXTTHK1 payload size 0 is out of bounds$/],
+    ['too short 12 bytes', new Uint8Array(12), /^RTXTTHK1 payload size 12 is out of bounds$/],
+    ['too short 27 bytes', new Uint8Array(27), /^RTXTTHK1 payload size 27 is out of bounds$/],
+    ['bad magic', makeBadMagic(), /^RTXTTHK1 has invalid magic$/],
+    ['bad version', makeBadVersion(), /^RTXTTHK1 unsupported version 99$/],
+    [
+      'count overflow',
+      makeCountOverflow(),
+      /^RTXTTHK1 speakers entry count 2000001 exceeds limit$/,
+    ],
+    [
+      'key length overflow',
+      makeKeyLenOverflow(),
+      /^RTXTTHK1 speakers\[0\] key length .* out of bounds$/,
+    ],
+    [
+      'value length overflow',
+      makeValLenOverflow(),
+      /^RTXTTHK1 speakers\[0\] value length .* out of bounds$/,
+    ],
+    [
+      'truncated payload',
+      valid.subarray(0, valid.length - 1),
+      /^RTXTTHK1 .* (out of bounds|truncated)/,
+    ],
+    ['truncated section count', makeTruncatedSectionCount(), /^RTXTTHK1 truncated reading /],
+    ['bad UTF-8 value', makeBadUtf8(), /^RTXTTHK1 byText\[0\] value is invalid UTF-8$/],
+    ['trailing bytes', Uint8Array.from([...valid, 0, 1]), /^RTXTTHK1 has 2 trailing bytes$/],
+  ];
+
+  const dummyCanvas = {
+    width: 0,
+    height: 0,
+    hidden: true,
+    getContext: () => ({ fillStyle: '', fillRect() {}, clearRect() {}, drawImage() {} }),
+  };
+  const dummyGame = { width: 800, height: 600 };
+
+  for (const [label, bytes, rx] of malformedBuffers) {
+    const expected = { name: 'Error', message: rx };
+    assert.throws(() => decodeTextHookBinary(bytes), expected, `decodeTextHookBinary: ${label}`);
+    assert.throws(() => NativeTextHook.parse(bytes), expected, `NativeTextHook.parse: ${label}`);
+    assert.throws(
+      () => NativeTextHook.parse(bytes.slice().buffer),
+      expected,
+      `ArrayBuffer: ${label}`,
+    );
+    assert.throws(
+      () =>
+        new CatSystem2({
+          game: dummyGame,
+          canvas: dummyCanvas,
+          audioContext: { state: 'suspended' },
+          textHook: bytes,
+        }),
+      expected,
+      `new CatSystem2: ${label}`,
+    );
+    assert.throws(
+      () => new NativeWorld({ textHook: bytes }),
+      expected,
+      `new NativeWorld: ${label}`,
+    );
+  }
+
+  // Non-buffer JS types fail fast with TypeError carrying RTXTTHK1 prefix.
+  for (const bad of ['RTXTTHK1', 123, true, {}, [0x52, 0x54]]) {
+    assert.throws(
+      () => normalizeTextHookBytes(bad),
+      (err) => err instanceof TypeError && /^RTXTTHK1/.test(err.message),
+    );
+    assert.throws(
+      () => decodeTextHookBinary(bad),
+      (err) => err instanceof TypeError && /^RTXTTHK1/.test(err.message),
+    );
+    assert.throws(
+      () => NativeTextHook.parse(bad),
+      (err) => err instanceof TypeError && /^RTXTTHK1/.test(err.message),
+    );
+    assert.throws(
+      () =>
+        new CatSystem2({
+          game: dummyGame,
+          canvas: dummyCanvas,
+          audioContext: { state: 'suspended' },
+          textHook: bad,
+        }),
+      (err) => err instanceof TypeError && /^RTXTTHK1/.test(err.message),
+    );
+    assert.throws(
+      () => new NativeWorld({ textHook: bad }),
+      (err) => err instanceof TypeError && /^RTXTTHK1/.test(err.message),
+    );
+  }
+});
+
+test('Issue #54: collision-safe byId lookup contract and coordinate priority', () => {
+  const hook = NativeTextHook.parse(
+    encodeTextHook({
+      byId: {
+        // MTool single-file bare integer keys MUST NOT match CST records with script provenance.
+        0: 'WRONG_MTOOL_0',
+        1: 'WRONG_MTOOL_1',
+        9: 'WRONG_MTOOL_9',
+        54: 'WRONG_MTOOL_54',
+        500: 'WRONG_MTOOL_500',
+        // GalTransl .json keys MUST NOT match CST records from 01_01.cst.
+        '01_01.json\x000': 'WRONG_GALTRANSL_BLOCK',
+        '01_01.json\x001': 'WRONG_GALTRANSL_LINE',
+        '01_01.json\x009': 'WRONG_GALTRANSL_9',
+        '01_01.json\x009:2': 'WRONG_GALTRANSL_9_2',
+        '01_01.json\x00500': 'WRONG_GALTRANSL_500',
+        '01_01.json\x000:54': 'WRONG_GALTRANSL_COORD',
+        '01_01.json\x0054': 'WRONG_GALTRANSL_ENTRY',
+        // Valid CST keys at varying specificity.
+        '01_01.cst\x000:54': '精确块行坐标',
+        '01_01.cst\x0054': '偏移表序号坐标',
+        '01_01.cst\x000': '单句块坐标',
+        '01_01.cst\x001:0': '块1行0',
+        '01_01.cst\x001:1': '块1行1',
+        '01_01.cst\x001': '不应命中多句块',
+        '01_01.cst\x005:19': '说话人精确坐标',
+        '01_01.cst\x005': '块5对白不应串到说话人',
+        '01_01.cst\x0077': '仅偏移表条目命中',
+        'marker_scene\x002:0': '文件标记命中',
+      },
+    }),
+  );
+
+  // 1) Coordinate priority: block:line > entry > block.
+  assert.equal(
+    hook.resolveText('原文A', {
+      script: '01_01', // extensionless script still matches 01_01.cst!
+      block: 0,
+      line: 54,
+      entry: 54,
+      kind: 0x20,
+      singleDialogueInBlock: true,
+    }),
+    '精确块行坐标',
+  );
+  // Falls back to entry when block:line is absent.
+  assert.equal(
+    hook.resolveText('原文B', {
+      script: 'scene\\01_01.CST',
+      block: 3,
+      line: 2,
+      entry: 77,
+      kind: 0x20,
+      singleDialogueInBlock: true,
+    }),
+    '仅偏移表条目命中',
+  );
+  // Falls back to block ONLY when singleDialogueInBlock is true (or line == null).
+  assert.equal(
+    hook.resolveText('原文C', {
+      script: '01_01.cst',
+      block: 0,
+      line: 99,
+      entry: 999,
+      kind: 0x20,
+      singleDialogueInBlock: true,
+    }),
+    '单句块坐标',
+  );
+  assert.equal(
+    hook.resolveText('原文D', {
+      script: '01_01.cst',
+      block: 1,
+      line: 2, // not in byId; multi-dialogue block must NOT fall back to 01_01.cst\01!
+      entry: 998,
+      kind: 0x20,
+      singleDialogueInBlock: false,
+    }),
+    null,
+  );
+  // Speaker lookup resolves 0x21 block:line, NEVER collides with block dialogue key!
+  assert.equal(
+    hook.resolveSpeaker('洋輔', {
+      script: '01_01.cst',
+      block: 5,
+      line: 19,
+      entry: 112,
+      kind: 0x21,
+      singleDialogueInBlock: false,
+    }),
+    '说话人精确坐标',
+  );
+  assert.equal(
+    hook.resolveSpeaker('洋輔', {
+      script: '01_01.cst',
+      block: 5,
+      kind: 0x21,
+    }),
+    null,
+    'speaker lookup must NEVER match bare script\\0block dialogue key',
+  );
+  assert.equal(
+    hook.resolveSpeaker('洋輔', {
+      script: '01_01.cst',
+      block: 0,
+      line: 0,
+      entry: 0,
+      kind: 0x21,
+      singleDialogueInBlock: false,
+    }),
+    null,
+    'speaker at block=0,line=0,entry=0 must NEVER collide with bare block-0 dialogue key script\\00',
+  );
+  // fileMarker fallback works when script does not match.
+  assert.equal(
+    hook.resolveText('原文E', {
+      script: 'unknown.cst',
+      fileMarker: 'marker_scene.cst',
+      block: 2,
+      line: 0,
+      entry: 200,
+      kind: 0x20,
+    }),
+    '文件标记命中',
+  );
+  // Collision safety: no CST key for block 9 / entry 500 -> MUST NOT match MTool "9"/"500" or GalTransl ".json".
+  assert.equal(
+    hook.resolveText('未收录原文', {
+      script: '01_01.cst',
+      block: 9,
+      line: 2,
+      entry: 500,
+      kind: 0x20,
+      singleDialogueInBlock: true,
+    }),
+    null,
+  );
+  assert.equal(
+    hook.resolveText('空脚本名', {
+      script: '',
+      block: 0,
+      line: 1,
+      entry: 1,
+      kind: 0x20,
+    }),
+    null,
+  );
+  // Direct caller API ({ id } and bare { line }) remains 100% intact.
+  assert.equal(hook.resolveText('直接ID', { id: 54 }), 'WRONG_MTOOL_54');
+  assert.equal(hook.resolveText('直接行号', { line: 1 }), 'WRONG_MTOOL_1');
+});
+
+test('Issue #54: end-to-end CST provenance through 0x147/0xde/0x40d -> 0x114/0x115/0x116 -> FES STRING & NVSTRING, 0x266, Legacy, DisplayLogs, and clean checkpoints', async () => {
+  const cstBytes = scene([
+    [
+      [0x21, 'アリス'],
+      [0x20, 'はい'],
+      [0x02, ''],
+    ],
+    [
+      [0x21, 'アリス'],
+      [0x20, 'はい'],
+      [0x02, ''],
+    ],
+    [
+      [0x20, '一行目'],
+      [0x20, '一行目'],
+      [0x02, ''],
+    ],
+    [
+      [0x20, '変数$str50入り'],
+      [0x02, ''],
+    ],
+  ]);
+
+  // Pure byId table — empty byText AND empty speakers!
+  const hookBytes = encodeTextHook({
+    fontPriority: true,
+    byId: {
+      '01_01.cst\x000:0': '爱丽丝（序章）',
+      '01_01.cst\x000:1': '好的，明白了。',
+      '01_01.cst\x001:0': '爱丽丝（回想）',
+      '01_01.cst\x001:1': '是的，没错。',
+      '01_01.cst\x002:0': '第一行相同原文',
+      '01_01.cst\x002:1': '第二行不同译文',
+      '01_01.cst\x003:0': '展开后的变量句子',
+      // Collision traps that MUST NOT fire:
+      0: 'WRONG_MTOOL_0',
+      1: 'WRONG_MTOOL_1',
+      '01_01.json\x000:1': 'WRONG_GALTRANSL',
+    },
+  });
+
+  const fesScript = [
+    '#DEFINE',
+    'PLANE pl',
+    'STRING msg',
+    'STRING namebox',
+    'NVSTRING nv',
+    '#OBJECT VRAM POS SIZE PRI DISP PARENT DIV',
+    'msg 0,0 0,0 320,120 100 1 pl',
+    'namebox 0,128 0,128 200,60 100 1 pl',
+    'nv 0,200 0,200 320,160 100 1 pl 120',
+    '#START',
+    'nv insert',
+    'next IDLE',
+    '#IDLE',
+    'break',
+    '#SHOW_ONE',
+    'msg str $str1000',
+    'namebox str 【$str1001】',
+    'nv insert',
+    'nv name \\pr$str1001',
+    'nv apend $str1000',
+    'break',
+    '#SHOW_TWO_BATCH',
+    'msg clear',
+    'msg apend $str1000',
+    'msg apend $str1002',
+    'break',
+  ].join('\n');
+
+  const glyphs = makeGlyphs(12, 24);
+  const world = await defaultFESWorld(
+    'sdk-4.01-engine-2.6.1.74',
+    {
+      'screen.fes': encodeCP932(fesScript),
+      '01_01.cst': cstBytes,
+    },
+    { glyphs, textHook: hookBytes },
+  );
+  try {
+    const h = await loadDefaultFES(world);
+    const main = world.main;
+    const m = main.machine;
+    const call = (id, args) =>
+      world.runtime.native('main', id, args, m, main, world.runtime.scheduler);
+    const bank = world.runtime.stringBank(main, true);
+    // Share the script string bank with the loaded FES task (same as native spawnFES).
+    world.objects.objects.get(h.id).context.stringBank = main.context.stringBank;
+    // Also initialize task-implicit sceneData (0xdb) and direct sceneData handle (0x143).
+    await call(0xdb, []);
+    const handle = (await call(0x143, [])).value;
+    m.writeString('01_01', 256); // extensionless load!
+    assert.equal((await call(0x145, [handle, 256])).value, 1);
+    assert.equal((await call(0xdc, [256])).value, 1);
+    assert.equal(world.runtime.handles.get(handle, 'scene-data').reader.sourceName, '01_01');
+
+    // 1) Read block 0 line 0 (speaker "アリス") & line 1 (dialogue "はい") via 0x147 -> copy via stack -> 0x114.
+    assert.ok((await call(0x147, [handle, 512, 0, 1])).value > 0);
+    // Simulate KCS strcpy to another address (640) before 0x114!
+    const rawLine01 = m.bytes(512, encodeCP932('はい').length + 1).slice();
+    m.bytes(640, rawLine01.length).set(rawLine01);
+    await call(0x114, [1000, 640]);
+    // Read speaker via implicit 0xde -> 0x114.
+    assert.ok((await call(0xde, [768, 0, 0])).value > 0);
+    await call(0x114, [1001, 768]);
+    // Verify 0x115 round-trip back into machine memory preserves provenance.
+    assert.equal((await call(0x115, [1000, 896])).value, 1);
+    await call(0x114, [1003, 896]);
+    assert.equal(bank.getTextSource(1003)?.block, 0);
+    assert.equal(bank.getTextSource(1003)?.line, 1);
+
+    const drain = async (ticks = 8) => {
+      for (let i = 0; i < ticks; i++) await h.task.tick();
+    };
+    await drain(2);
+    // Run FES #SHOW_ONE: `msg str $str1000`, `namebox str 【$str1001】`, `nv name \pr$str1001`, `nv apend $str1000`.
+    h.instance.invoke('SHOW_ONE');
+    await drain(8);
+
+    const msgObj = h.instance.byKey.get('msg');
+    const nameObj = h.instance.byKey.get('namebox');
+    const nvObj = h.instance.byKey.get('nv');
+    const msgTask = world.graphics.get(msgObj.nativeTaskID);
+    const nameTask = world.graphics.get(nameObj.nativeTaskID);
+    const nvTask = world.graphics.get(nvObj.nativeTaskID);
+
+    assert.equal(extractText((await msgTask.writer()).parser), '好的，明白了。');
+    assert.equal(
+      extractText((await nameTask.writer()).parser),
+      '【爱丽丝（序章）】',
+      'FES 【$str1001】 wrapper must be preserved around byId speaker hit',
+    );
+    assert.equal(extractText((await nvTask.writer()).current()), '好的，明白了。');
+    assert.equal(extractText((await nvTask.writer()).current(true)), '爱丽丝（序章）');
+
+    // 2) Now load block 1 with IDENTICAL Japanese speaker "アリス" & dialogue "はい" -> DIFFERENT Chinese!
+    assert.ok((await call(0x147, [handle, 512, 1, 1])).value > 0);
+    await call(0x114, [1000, 512]);
+    assert.ok((await call(0x147, [handle, 768, 1, 0])).value > 0);
+    await call(0x114, [1001, 768]);
+    h.instance.invoke('SHOW_ONE');
+    await drain(8);
+    assert.equal(
+      extractText((await msgTask.writer()).parser),
+      '是的，没错。',
+      'identical Japanese text at (1,1) must disambiguate from (0,1) via byId',
+    );
+    assert.equal(
+      extractText((await nameTask.writer()).parser),
+      '【爱丽丝（回想）】',
+      'identical Japanese speaker at (1,0) must disambiguate from (0,0) via byId',
+    );
+
+    // 3) Multi-line batched `apend` before a single drive(): two identical "一行目" lines at (2,0) & (2,1).
+    assert.ok((await call(0x147, [handle, 512, 2, 0])).value > 0);
+    await call(0x114, [1000, 512]);
+    assert.ok((await call(0x147, [handle, 576, 2, 1])).value > 0);
+    await call(0x114, [1002, 576]);
+    h.instance.invoke('SHOW_TWO_BATCH');
+    await drain(6);
+    assert.equal(
+      extractText((await msgTask.writer()).parser),
+      '第一行相同原文第二行不同译文',
+      'batched multi-line apend must resolve each span independently via its CST byId coordinate',
+    );
+
+    // 4) In-place 0x116 expansion on CST text containing `$str50` preserves CST provenance!
+    bank.set(50, '太郎');
+    assert.ok((await call(0x147, [handle, 512, 3, 0])).value > 0);
+    await call(0x116, [512]); // expands "変数$str50入り" -> "変数太郎入り" in place
+    await call(0x114, [1000, 512]);
+    h.instance.invoke('SHOW_ONE');
+    await drain(8);
+    assert.equal(extractText((await msgTask.writer()).parser), '展开后的变量句子');
+
+    // 5) Direct 0x266 text append resolves via machine provenance!
+    const directTextID = await world.objects.create({ kind: 48, parent: main.id, name: 'direct' });
+    const directTask = world.graphics.get(directTextID);
+    const defaultPkt = await (await world.text.runtime()).defaultPacket('cp932');
+    m.bytes(2048, defaultPkt.length).set(defaultPkt);
+    await nativeText(0x264, [directTextID, 2048], m, main, world);
+    assert.ok((await call(0x147, [handle, 512, 1, 1])).value > 0);
+    await nativeText(0x266, [directTextID, 512], m, main, world);
+    assert.equal(
+      extractText((await directTask.writer()).parser),
+      '是的，没错。',
+      '0x266 direct append must resolve via machine CST provenance',
+    );
+
+    // 6) NativeLegacyTextTask resolves via 0x7c AND direct message 103!
+    const legacyID = await world.objects.create({ kind: 8, parent: main.id, name: 'legacy' });
+    const legacyTask = world.objects.objects.get(legacyID).implementation;
+    const lcfg = new Uint8Array(world.legacyText.configurationBytes);
+    const lcv = new DataView(lcfg.buffer);
+    lcv.setInt32(8, 240, true);
+    lcv.setInt32(12, 120, true);
+    lcv.setInt32(20, 1, true);
+    lcv.setInt32(24, 20, true);
+    lcv.setInt32(28, 10, true);
+    lcv.setInt32(60, 256, true);
+    lcv.setInt32(64, -1, true);
+    lcv.setInt32(80, 1, true);
+    await legacyTask.message([main.id, 101, 0, 0], { payload: makeMemory(lcfg) });
+    glyphs.rendered.length = 0;
+    assert.ok((await call(0x147, [handle, 512, 0, 1])).value > 0);
+    await world.legacyText.apply(0x7c, [legacyID, 512], m, main);
+    assert.equal(glyphs.rendered.map((e) => e.ch).join(''), '好的，明白了。');
+
+    glyphs.rendered.length = 0;
+    await legacyTask.message([main.id, 104, 0, 0]);
+    assert.ok((await call(0x147, [handle, 512, 1, 1])).value > 0);
+    await legacyTask.message([main.id, 103, 0, 512], { machine: m });
+    assert.equal(glyphs.rendered.map((e) => e.ch).join(''), '是的，没错。');
+
+    // 7) NativeDisplayLogs: 0x2ba (machine provenance), append, rebuild (single + multi-line), and remake!
+    const logHandle = world.displayLogs.create(main.id);
+    const logModel = world.displayLogs.get(logHandle);
+    logModel.config.col = 80;
+    logModel.config.dispName = 1;
+    logModel.config.nameline = 0;
+    assert.ok((await call(0x147, [handle, 512, 0, 0])).value > 0);
+    assert.ok((await call(0x147, [handle, 640, 0, 1])).value > 0);
+    m.writeString('01_01', 256);
+    await world.displayLogs.apply(0x2ba, [logHandle, 256, 0, 512, 640, 0, 0], m, main);
+    assert.ok(utf8Decoder.decode(logModel.rows[0].first).includes('爱丽丝（序章）'));
+    assert.ok(utf8Decoder.decode(logModel.rows[0].first).includes('好的，明白了。'));
+
+    // rebuild() resolves single-dialogue blocks, speakers, AND multi-line blocks via byId!
+    const sceneData = world.runtime.handles.get(handle, 'scene-data');
+    sceneData.history.appendPath('01_01', 3);
+    world.game.readCategory = (name, category) =>
+      world.game.read(category === 'scene' && !/\.[^/\\]+$/.test(name) ? name + '.cst' : name);
+    await world.displayLogs.rebuild(logModel, sceneData.history, 'vo', 'p', '', main, false);
+    const rebuiltRows = logModel.rows.map((r) => utf8Decoder.decode(r.first));
+    assert.ok(
+      rebuiltRows.some((r) => r.includes('爱丽丝（序章）') && r.includes('好的，明白了。')),
+    );
+    assert.ok(rebuiltRows.some((r) => r.includes('爱丽丝（回想）') && r.includes('是的，没错。')));
+    assert.ok(rebuiltRows.some((r) => r.includes('第一行相同原文第二行不同译文')));
+
+    // 8) Checkpoint cleanliness: no transient provenance or textHook serialized!
+    const bankSnap = bank.snapshot();
+    assert.equal(
+      'textSources' in bankSnap,
+      false,
+      'NativeStringBank snapshot must not serialize textSources',
+    );
+    const restoredBank = new NativeStringBank();
+    restoredBank.restore(bankSnap);
+    assert.equal(restoredBank.textSources.size, 0);
+
+    const taskSnap = msgTask.snapshot();
+    for (const ev of taskSnap.text.sourceEvents) {
+      assert.equal(
+        'textSource' in ev,
+        false,
+        'sourceEvents snapshot must not serialize textSource',
+      );
+      assert.equal(
+        'textSourceSpans' in ev,
+        false,
+        'sourceEvents snapshot must not serialize textSourceSpans',
+      );
+    }
+    const fesSnap = h.instance.runtime.snapshot();
+    assert.equal(JSON.stringify(fesSnap).includes('textSource'), false);
+
+    // NativeSceneReader tolerates legacy checkpoints without sourceName, and preserves sourceName when present.
+    const readerSnap = sceneData.reader.snapshot();
+    assert.equal(readerSnap.sourceName, '01_01');
+    const legacySnap = { ...readerSnap };
+    delete legacySnap.sourceName;
+    const restoredLegacyReader = new NativeSceneData().reader.restore(legacySnap);
+    assert.equal(restoredLegacyReader.sourceName, '');
+  } finally {
+    await world.close();
+  }
+
+  // 9) NativeDisplayLogs.remake() with byId (single-line and multi-line blocks in UTF-8 profile).
+  const remakeWorld = await dataWorld(
+    'nekopara-vol3-engine-2.6.1.76',
+    {
+      '01_01.cst': cstBytes,
+    },
+    { glyphs, textHook: hookBytes },
+  );
+  try {
+    remakeWorld.game.readCategory = (name, category) =>
+      remakeWorld.game.read(
+        category === 'scene' && !/\.[^/\\]+$/.test(name) ? name + '.cst' : name,
+      );
+    const handle = remakeWorld.displayLogs.create(remakeWorld.main.id);
+    const lm = remakeWorld.displayLogs.get(handle);
+    remakeWorld.displayLogs.append(
+      lm,
+      encodeCP932('01_01'),
+      0,
+      new Uint8Array(),
+      encodeCP932('x'),
+      false,
+      false,
+    );
+    remakeWorld.displayLogs.append(
+      lm,
+      encodeCP932('01_01'),
+      1,
+      new Uint8Array(),
+      encodeCP932('x'),
+      false,
+      false,
+    );
+    remakeWorld.displayLogs.append(
+      lm,
+      encodeCP932('01_01'),
+      2,
+      new Uint8Array(),
+      encodeCP932('x'),
+      false,
+      false,
+    );
+    await remakeWorld.displayLogs.remake(lm, 'ja', null);
+    assert.equal(utf8Decoder.decode(lm.rows[0].first), '好的，明白了。');
+    assert.equal(utf8Decoder.decode(lm.rows[1].first), '是的，没错。');
+    assert.equal(utf8Decoder.decode(lm.rows[2].first), '第一行相同原文第二行不同译文');
+
+    // 10) UTF-8/localized scene-data opcodes (0x409, 0x40b, 0x40d, 0x40e) record provenance
+    //     and STRING8 reconfigure (op=2) replays byId provenance cleanly without checkpoint leaks.
+    const main = remakeWorld.main;
+    const m = main.machine;
+    const call = (id, args) =>
+      remakeWorld.runtime.native('main', id, args, m, main, remakeWorld.runtime.scheduler);
+    const bank = remakeWorld.runtime.stringBank(main, true);
+    await call(0xdb, []);
+    const sceneHandle = (await call(0x143, [])).value;
+    m.writeString('01_01.cst', 256);
+    m.writeString('ja', 320);
+    assert.equal((await call(0x145, [sceneHandle, 256])).value, 1);
+    assert.equal((await call(0xdc, [256])).value, 1);
+
+    // 0x40d (UTF-8 direct) -> 0x114
+    assert.ok((await call(0x40d, [sceneHandle, 512, 0, 1])).value > 0);
+    await call(0x114, [1010, 512]);
+    assert.equal(bank.getTextSource(1010)?.block, 0);
+    assert.equal(bank.getTextSource(1010)?.line, 1);
+
+    // 0x40e (UTF-8 localized direct) -> 0x114
+    assert.ok((await call(0x40e, [sceneHandle, 576, 1, 1, 320])).value > 0);
+    await call(0x114, [1011, 576]);
+    assert.equal(bank.getTextSource(1011)?.block, 1);
+    assert.equal(bank.getTextSource(1011)?.line, 1);
+
+    // 0x409 (localized direct) & 0x40b (localized implicit) -> 0x114
+    assert.ok((await call(0x409, [sceneHandle, 640, 2, 0, 320])).value > 0);
+    await call(0x114, [1012, 640]);
+    assert.equal(bank.getTextSource(1012)?.block, 2);
+    assert.equal(bank.getTextSource(1012)?.line, 0);
+
+    assert.ok((await call(0x40b, [704, 2, 1, 320])).value > 0);
+    await call(0x114, [1013, 704]);
+    assert.equal(bank.getTextSource(1013)?.block, 2);
+    assert.equal(bank.getTextSource(1013)?.line, 1);
+
+    // STRING8 (kind 63) append + op=2 reconfigure replays byId translation without leaking provenance into snapshot.
+    const utf8TextID = await remakeWorld.objects.create({ kind: 63, parent: main.id, name: 'u8' });
+    const utf8Task = remakeWorld.graphics.get(utf8TextID);
+    const u8Pkt = await (await remakeWorld.text.runtime()).defaultPacket('utf8');
+    m.bytes(2048, u8Pkt.length).set(u8Pkt);
+    await utf8Task.message([main.id, 470, 0, 2048], { machine: m });
+    assert.ok((await call(0x40d, [sceneHandle, 512, 0, 1])).value > 0);
+    await utf8Task.message([main.id, 472, 0, 512], { machine: m });
+    assert.equal(extractText((await utf8Task.writer()).parser), '好的，明白了。');
+    // Reconfigure (op=2, msg 471): must replay byId translation!
+    await utf8Task.message([main.id, 471, 0, 2048], { machine: m });
+    assert.equal(extractText((await utf8Task.writer()).parser), '好的，明白了。');
+    const u8Snap = utf8Task.snapshot();
+    for (const ev of u8Snap.text.sourceEvents) {
+      assert.equal('textSource' in ev, false);
+      assert.equal('textSourceSpans' in ev, false);
+    }
+  } finally {
+    await remakeWorld.close();
+  }
+});
+
+test('Static boundary guard rejects unprefixed errors, unguarded TextDecoder.decode, and missing provenance forwarding', () => {
+  assert.throws(
+    () =>
+      validateTextHookModule(
+        'const d = new TextDecoder("utf-8", { fatal: true }); function f(b) { return d.decode(b); } throw new Error("RTXTTHK1 ok");',
+        'bad-decode.mjs',
+      ),
+    /must be wrapped in try\/catch/,
+  );
+  assert.throws(
+    () =>
+      validateTextHookModule(
+        'const d = new TextDecoder("utf-8", { fatal: true }); function f(b) { try { return d.decode(b); } catch { throw new Error("missing prefix"); } }',
+        'bad-prefix.mjs',
+      ),
+    /RTXTTHK1-prefixed/,
+  );
+  assert.throws(
+    () => validateTextSinkProvenance('hook.resolveText(decoded);', 'bad-sink.mjs'),
+    /must forward provenance options/,
+  );
+  assert.throws(
+    () => validateTextSinkProvenance('hook.resolveSpeaker(decoded);', 'bad-sink2.mjs'),
+    /must forward provenance options/,
+  );
+  // Valid snippets pass cleanly.
+  validateTextHookModule(
+    'const d = new TextDecoder("utf-8", { fatal: true }); function f(b) { try { return d.decode(b); } catch (cause) { throw new Error(`RTXTTHK1 bad`, { cause }); } }',
+    'ok.mjs',
+  );
+  validateTextSinkProvenance(
+    'hook.resolveText(decoded, source); hook.resolveSpeaker(name, source);',
+    'ok-sink.mjs',
+  );
 });

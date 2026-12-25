@@ -45,7 +45,27 @@ export function normalizeTextHookBytes(raw) {
   if (Reflect.apply(objectToString, raw, []) === '[object ArrayBuffer]') {
     return new Uint8Array(/** @type {ArrayBuffer} */ (raw)).slice();
   }
-  throw new TypeError('CatSystem2 textHook must be a Uint8Array or ArrayBuffer');
+  throw new TypeError('RTXTTHK1 textHook must be a Uint8Array or ArrayBuffer');
+}
+
+/**
+ * Decode a length-delimited UTF-8 field from an `RTXTTHK1` section with
+ * strict validation and an explicit `RTXTTHK1` error prefix.
+ *
+ * @param {Uint8Array} bytes
+ * @param {number} start
+ * @param {number} length
+ * @param {string} label
+ * @param {number} index
+ * @param {'key' | 'value'} field
+ * @returns {string}
+ */
+function decodeUtf8Field(bytes, start, length, label, index, field) {
+  try {
+    return utf8FatalDecoder.decode(bytes.subarray(start, start + length));
+  } catch (cause) {
+    throw new Error(`RTXTTHK1 ${label}[${index}] ${field} is invalid UTF-8`, { cause });
+  }
 }
 
 /**
@@ -75,7 +95,7 @@ function readSection(bytes, view, offset, label) {
     if (keyLen > MAX_STRING_BYTES || pos + keyLen > bytes.byteLength) {
       throw new Error(`RTXTTHK1 ${label}[${i}] key length ${keyLen} is out of bounds`);
     }
-    const key = utf8FatalDecoder.decode(bytes.subarray(pos, pos + keyLen));
+    const key = decodeUtf8Field(bytes, pos, keyLen, label, i, 'key');
     pos += keyLen;
     if (pos + 4 > bytes.byteLength) {
       throw new Error(`RTXTTHK1 truncated reading ${label}[${i}] value length`);
@@ -85,7 +105,7 @@ function readSection(bytes, view, offset, label) {
     if (valLen > MAX_STRING_BYTES || pos + valLen > bytes.byteLength) {
       throw new Error(`RTXTTHK1 ${label}[${i}] value length ${valLen} is out of bounds`);
     }
-    const value = utf8FatalDecoder.decode(bytes.subarray(pos, pos + valLen));
+    const value = decodeUtf8Field(bytes, pos, valLen, label, i, 'value');
     pos += valLen;
     map.set(key, value);
   }
@@ -334,7 +354,73 @@ function splitTextSegments(text) {
 }
 
 /**
- * @typedef {{ id?: string | number | null; script?: string | null; line?: number | null }} TextHookResolveOptions
+ * @param {string | null | undefined} raw
+ * @param {string[]} out
+ * @param {Set<string>} seen
+ */
+function addScriptVariants(raw, out, seen) {
+  if (typeof raw !== 'string') return;
+  const trimmed = raw.trim();
+  if (!trimmed.length) return;
+  const push = (/** @type {string} */ value) => {
+    if (value.length && !seen.has(value)) {
+      seen.add(value);
+      out.push(value);
+    }
+  };
+  const normalized = trimmed.replace(/\\/g, '/');
+  const slashAt = normalized.lastIndexOf('/');
+  const base = slashAt >= 0 ? normalized.slice(slashAt + 1) : normalized;
+  const pushVariants = (/** @type {string} */ value, /** @type {string} */ leaf) => {
+    push(value);
+    const lower = value.toLowerCase();
+    push(lower);
+    if (lower.endsWith('.cst') && value.length > 4) {
+      const stem = value.slice(0, -4);
+      push(stem);
+      push(stem.toLowerCase());
+    } else if (!leaf.includes('.')) {
+      push(`${value}.cst`);
+      push(`${lower}.cst`);
+    }
+  };
+  if (trimmed !== normalized) {
+    push(trimmed);
+    push(trimmed.toLowerCase());
+  }
+  pushVariants(normalized, base);
+  if (base !== normalized) pushVariants(base, base);
+}
+
+/**
+ * Build deduplicated, ordered script key candidates for collision-safe `byId` lookup.
+ * Never produces bare integer keys and never synthesizes `.json` extensions.
+ *
+ * @param {string | null | undefined} script
+ * @param {string | null | undefined} fileMarker
+ * @returns {string[]}
+ */
+function scriptCandidates(script, fileMarker) {
+  /** @type {string[]} */
+  const out = [];
+  /** @type {Set<string>} */
+  const seen = new Set();
+  addScriptVariants(script, out, seen);
+  addScriptVariants(fileMarker, out, seen);
+  return out;
+}
+
+/**
+ * @typedef {{
+ *   id?: string | number | null;
+ *   script?: string | null;
+ *   fileMarker?: string | null;
+ *   block?: number | null;
+ *   line?: number | null;
+ *   entry?: number | null;
+ *   kind?: number | null;
+ *   singleDialogueInBlock?: boolean;
+ * }} TextHookResolveOptions
  */
 
 export class NativeTextHook {
@@ -369,7 +455,7 @@ export class NativeTextHook {
   static parse(raw) {
     const bytes = normalizeTextHookBytes(raw);
     if (!bytes) {
-      throw new TypeError('CatSystem2 textHook must be a Uint8Array or ArrayBuffer');
+      throw new TypeError('RTXTTHK1 textHook must be a Uint8Array or ArrayBuffer');
     }
     return new NativeTextHook(decodeTextHookBinary(bytes));
   }
@@ -479,6 +565,76 @@ export class NativeTextHook {
   }
 
   /**
+   * Look up a `byId` entry without cross-format key collisions.
+   *
+   * - Direct `id` or bare `line` (when `script`, `fileMarker`, `block`, `entry` are all absent)
+   *   preserves the direct caller API.
+   * - When `script` or `fileMarker` is provided, only script-qualified `<cand>\0<coord>` keys
+   *   are consulted (never bare integer keys and never `.json` extensions).
+   * - Speaker lookups (`preferSpeaker` or `kind === 0x21`) only match explicit `id`,
+   *   `<cand>\0<block>:<line>`, or (when `block == null`) `<cand>\0<line>`, never bare
+   *   integer `<cand>\0<entry>` / `<cand>\0<block>`, so a speaker record at `entry === 0`
+   *   or `entry < blockCount` can never collide with a block-indexed dialogue entry.
+   *
+   * @param {TextHookResolveOptions | null | undefined} options
+   * @param {boolean} preferSpeaker
+   * @returns {string | null}
+   */
+  #lookupById(options, preferSpeaker) {
+    if (!options || this.byId.size === 0) return null;
+    if (options.id != null) {
+      const hit = this.byId.get(String(options.id));
+      return hit !== undefined ? hit : null;
+    }
+    const hasScript =
+      (typeof options.script === 'string' && options.script.trim().length > 0) ||
+      (typeof options.fileMarker === 'string' && options.fileMarker.trim().length > 0);
+    if (!hasScript) {
+      if (
+        options.script == null &&
+        options.fileMarker == null &&
+        options.block == null &&
+        options.entry == null &&
+        options.line != null
+      ) {
+        const hit = this.byId.get(String(options.line));
+        return hit !== undefined ? hit : null;
+      }
+      return null;
+    }
+    const candidates = scriptCandidates(options.script, options.fileMarker);
+    if (!candidates.length) return null;
+
+    /** @type {string[]} */
+    const coords = [];
+    if (options.block != null && options.line != null) {
+      coords.push(`${options.block}:${options.line}`);
+    }
+    if (!preferSpeaker && options.entry != null) {
+      coords.push(String(options.entry));
+    }
+    if (options.line != null && options.block == null) {
+      coords.push(String(options.line));
+    }
+    if (
+      !preferSpeaker &&
+      options.block != null &&
+      (options.singleDialogueInBlock || options.line == null)
+    ) {
+      coords.push(String(options.block));
+    }
+    if (!coords.length) return null;
+
+    for (const coord of coords) {
+      for (const cand of candidates) {
+        const hit = this.byId.get(`${cand}\0${coord}`);
+        if (hit !== undefined) return hit;
+      }
+    }
+    return null;
+  }
+
+  /**
    * @param {string} text
    * @param {boolean} preferSpeaker
    * @param {TextHookResolveOptions | null} [options]
@@ -488,28 +644,16 @@ export class NativeTextHook {
     if (!this.hasTextRules || typeof text !== 'string' || !text.length) return null;
     if (this.translatedOutputs.has(text)) return null;
 
-    if (!preferSpeaker && this.byId.size > 0 && options) {
-      /** @type {string | undefined} */
-      let byIdHit;
-      if (options.id != null) {
-        byIdHit = this.byId.get(String(options.id));
-      } else if (options.line != null) {
-        if (options.script != null) {
-          byIdHit = this.byId.get(`${options.script}\0${options.line}`);
-          if (byIdHit === undefined && options.script.includes('\\')) {
-            byIdHit = this.byId.get(`${options.script.replace(/\\/g, '/')}\0${options.line}`);
-          }
-        } else {
-          byIdHit = this.byId.get(String(options.line));
-        }
-      }
-      if (byIdHit !== undefined) {
+    const effectiveSpeaker = preferSpeaker || options?.kind === 0x21;
+    if (this.byId.size > 0 && options) {
+      const byIdHit = this.#lookupById(options, effectiveSpeaker);
+      if (byIdHit !== null) {
         this.noteTranslated(byIdHit);
         return byIdHit;
       }
     }
 
-    const single = this.#resolveSingle(text, preferSpeaker);
+    const single = this.#resolveSingle(text, effectiveSpeaker);
     if (single !== null) {
       this.noteTranslated(single);
       return single;
@@ -527,7 +671,7 @@ export class NativeTextHook {
     for (let i = 0; i < split.segments.length; i++) {
       const seg = split.segments[i];
       if (seg.length) {
-        const translated = this.#resolveSingle(seg, preferSpeaker);
+        const translated = this.#resolveSingle(seg, effectiveSpeaker);
         if (translated !== null) {
           anyMatched = true;
           matchedSegments.push(translated);
@@ -547,6 +691,27 @@ export class NativeTextHook {
   }
 
   /**
+   * Resolve text strictly through `byId` using script/coordinate provenance.
+   *
+   * @param {string} text
+   * @param {TextHookResolveOptions | null} [options]
+   * @param {boolean} [preferSpeaker]
+   * @returns {string | null}
+   */
+  resolveById(text, options = null, preferSpeaker = false) {
+    if (!this.hasTextRules || this.byId.size === 0 || typeof text !== 'string' || !text.length) {
+      return null;
+    }
+    if (this.translatedOutputs.has(text)) return null;
+    const hit = this.#lookupById(options, preferSpeaker || options?.kind === 0x21);
+    if (hit !== null) {
+      this.noteTranslated(hit);
+      return hit;
+    }
+    return null;
+  }
+
+  /**
    * Resolve dialogue or UI text through `RTXTTHK1`.
    *
    * @param {string} text
@@ -558,12 +723,13 @@ export class NativeTextHook {
   }
 
   /**
-   * Resolve speaker name through `RTXTTHK1` (preferring `speakers` table).
+   * Resolve speaker name through `RTXTTHK1` (preferring `byId`, then `speakers` table).
    *
    * @param {string} name
+   * @param {TextHookResolveOptions | null} [options]
    * @returns {string | null}
    */
-  resolveSpeaker(name) {
-    return this.#resolve(name, true, null);
+  resolveSpeaker(name, options = null) {
+    return this.#resolve(name, true, options);
   }
 }

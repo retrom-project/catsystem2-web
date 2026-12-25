@@ -65,7 +65,9 @@ export class FESLogTextService {
     markFESObjectDirty(this.instance, child);
   }
   source(handle, bytes, options = null) {
-    const s = this.text.state(this.child(handle));
+    const child = this.child(handle),
+      s = this.text.state(child);
+    this.text.clearTextSources?.(child);
     s.source = bytes ? bytes.slice() : new Uint8Array();
     s.sourceDisplaySpans = [];
     if (options?.utf8) s.sourceUtf8 = true;

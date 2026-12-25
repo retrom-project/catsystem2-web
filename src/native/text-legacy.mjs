@@ -16,6 +16,7 @@ import { rasterTextGlyph, compositeTextGlyph } from './text-raster.mjs';
 import { MOTION_ABI, setMotionVector } from '../motion/abi.mjs';
 import { nativeABI } from './abi/index.mjs';
 import { nativeEngineWord } from './engine-message.mjs';
+import { lookupMachineTextSource } from './text-provenance.mjs';
 export const NATIVE_LEGACY_TEXT_IDS = Object.freeze([
   ...Array.from({ length: 17 }, (_, i) => 0x7b + i),
   0x187,
@@ -105,6 +106,7 @@ export class NativeLegacyTextRuntime {
     return task;
   }
   async apply(id, args, machine, task) {
+    const sourceMachine = machine;
     machine = vmMemory(machine);
     const checkedInitializer =
         this.initializerBitmapBpp !== undefined && this.initializerSlots.includes(id),
@@ -133,16 +135,13 @@ export class NativeLegacyTextRuntime {
     }
     const arg = (i) => nativeDataArgument(args, machine, i),
       target = arg(0),
-      send = (message, w = 0, l = 0, bytes = null) =>
-        this.world.sendNativeEngine
-          ? this.world.sendNativeEngine(
-              target,
-              task.id,
-              message,
-              w,
-              l,
-              bytes ? { payload: payload(bytes) } : {},
-            )
+      send = (message, w = 0, l = 0, bytes = null, extraContext = null) => {
+        const ctx =
+          bytes || extraContext
+            ? { ...(bytes ? { payload: payload(bytes) } : {}), ...extraContext }
+            : {};
+        return this.world.sendNativeEngine
+          ? this.world.sendNativeEngine(target, task.id, message, w, l, ctx)
           : this.world.sendEngine
             ? this.world.sendEngine(
                 this.world.resolveTaskID ? this.world.resolveTaskID(target, task.id) : target,
@@ -150,11 +149,10 @@ export class NativeLegacyTextRuntime {
                 message,
                 w,
                 l,
-                bytes ? { payload: payload(bytes) } : {},
+                ctx,
               )
-            : this.world.graphics
-                .get(target)
-                ?.message([task.id, message, w, l], bytes ? { payload: payload(bytes) } : {});
+            : this.world.graphics.get(target)?.message([task.id, message, w, l], ctx);
+      };
     if (id === 0x7b || id === 0x1a2) {
       const bytes = new Uint8Array(this.configurationBytes),
         v = new DataView(bytes.buffer);
@@ -185,10 +183,16 @@ export class NativeLegacyTextRuntime {
     }
     if (id === 0x7c) {
       const service = this.world.runtime.services,
+        address = arg(1),
         bytes = service?.formatBytes
-          ? service.formatBytes(arg(1), machine)
-          : nativeDataCString(machine, arg(1));
-      if (!absentOwner) await send(103, 0, 0, Uint8Array.from([...bytes, 0]));
+          ? service.formatBytes(address, machine)
+          : nativeDataCString(machine, address),
+        textSource =
+          this.textHook?.byId?.size > 0
+            ? lookupMachineTextSource(sourceMachine, address, bytes)
+            : null;
+      if (!absentOwner)
+        await send(103, 0, 0, Uint8Array.from([...bytes, 0]), textSource ? { textSource } : null);
       return nativeReply(2);
     }
     if (id === 0x86) {
@@ -426,7 +430,12 @@ export class NativeLegacyTextTask {
             this.owner.narrowEncoding,
             this.owner.textCharacterMap,
           );
-          const translated = hook.resolveText(decoded);
+          const textSource =
+            context.textSource ?? (hook.byId.size > 0 ? lookupMachineTextSource(m, l, raw) : null);
+          const translated =
+            textSource?.kind === 0x21
+              ? hook.resolveSpeaker(decoded, textSource)
+              : hook.resolveText(decoded, textSource);
           appended =
             translated !== null
               ? t.appendUnicode(translated)
