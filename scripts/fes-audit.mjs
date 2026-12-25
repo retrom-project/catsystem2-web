@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // The registry is reviewed data, not a list inferred from switch-case spellings.
-import { readFile, writeFile, readdir, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, readdir, mkdir, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { format, resolveConfig } from 'prettier';
@@ -35,6 +35,14 @@ export async function validateRegistry() {
       !row.evidence.length
     )
       throw new Error(`Implemented without evidence ${row.id}`);
+    if (row.status === 'missing' && row.nativeStatus === 'implemented')
+      throw new Error(`Contradictory missing status with implemented nativeStatus on ${row.id}`);
+    if (row.status === 'missing' && row.evidence.length)
+      throw new Error(`Contradictory missing status with evidence on ${row.id}`);
+    for (const impl of row.implementation.split(/[;,]\s*/)) {
+      const trimmed = impl.trim();
+      if (trimmed.startsWith('src/')) await stat(path.join(root, trimmed));
+    }
     for (const evidence of row.evidence) await readFile(path.join(root, evidence));
   }
 }
