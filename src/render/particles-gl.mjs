@@ -151,7 +151,7 @@ let registeredReadOwnersVersion = 0;
 let activeConsumerScope = null;
 export function withNativeTextureConsumerScope(gpu, fn) {
   if (activeConsumerScope) return fn();
-  const scope = { gpu, consumer: undefined };
+  const scope = { gpu, consumer: undefined, metadataCache: undefined };
   activeConsumerScope = scope;
   try {
     return fn();
@@ -160,8 +160,10 @@ export function withNativeTextureConsumerScope(gpu, fn) {
   }
 }
 function invalidateConsumerScope(gpu) {
-  if (activeConsumerScope && (!gpu || activeConsumerScope.gpu === gpu))
+  if (activeConsumerScope && (!gpu || activeConsumerScope.gpu === gpu)) {
     activeConsumerScope.consumer = undefined;
+    activeConsumerScope.metadataCache = undefined;
+  }
 }
 function sameDescriptor(current, original) {
   return (
@@ -571,6 +573,8 @@ function nativeCachedTexture(gpu, frame, owner) {
   return texture;
 }
 function nativeTextureMetadataCache(gpu) {
+  if (activeConsumerScope?.gpu === gpu && activeConsumerScope.metadataCache !== undefined)
+    return activeConsumerScope.metadataCache;
   const cache = nativeTextureCaches.get(gpu);
   if (
     !cache ||
@@ -578,26 +582,35 @@ function nativeTextureMetadataCache(gpu) {
     !ordinaryTextureCachePorts(gpu) ||
     nativeTextureCacheStorage.get(gpu)?.textures !== cache.textures ||
     nativeTextureCacheStorage.get(gpu)?.revisions !== cache.revisions
-  )
+  ) {
+    if (activeConsumerScope?.gpu === gpu) activeConsumerScope.metadataCache = null;
     return null;
+  }
   for (let i = 0; i < textureMetadataPorts.length; i++) {
     const [name, brand, prototype, ports] = textureMetadataPorts[i],
       map = cache[name];
     try {
       Reflect.apply(brand, map, [undefined]);
     } catch {
+      if (activeConsumerScope?.gpu === gpu) activeConsumerScope.metadataCache = null;
       return null;
     }
-    if (Object.getPrototypeOf(map) !== prototype) return null;
+    if (Object.getPrototypeOf(map) !== prototype) {
+      if (activeConsumerScope?.gpu === gpu) activeConsumerScope.metadataCache = null;
+      return null;
+    }
     for (let j = 0; j < ports.length; j++) {
       const [key, value] = ports[j];
       if (
         Object.hasOwn(map, key) ||
         Object.getOwnPropertyDescriptor(prototype, key)?.value !== value
-      )
+      ) {
+        if (activeConsumerScope?.gpu === gpu) activeConsumerScope.metadataCache = null;
         return null;
+      }
     }
   }
+  if (activeConsumerScope?.gpu === gpu) activeConsumerScope.metadataCache = cache;
   return cache;
 }
 function settleNativeTextureCache(gpu) {
@@ -1191,7 +1204,6 @@ function glShadowState(gpu) {
   let state = nativeGLShadowStates.get(gpu);
   if (!state) {
     state = {
-      glCheckDirty: false,
       blitFramebufferProbed: false,
       drawFbo: null,
       readFbo: null,
@@ -1351,7 +1363,6 @@ export class ParticlesGL {
       settleVersion: -1,
     });
     nativeGLShadowStates.set(this, {
-      glCheckDirty: false,
       blitFramebufferProbed: false,
       drawFbo: null,
       readFbo: null,
@@ -1365,7 +1376,7 @@ export class ParticlesGL {
     this.pendingTextureTransparency = new Map();
     this.textureBytes = 0;
     this.textureSizes = new Map();
-    this.textureBudget = 128 * 1024 * 1024;
+    this.textureBudget = 256 * 1024 * 1024;
     this.ownedTextures = new Set([this.background, this.destination]);
     gl.uniform1i(this.uniform.image, 0);
     gl.uniform2f(this.uniform.resolution, width, height);
@@ -2324,12 +2335,13 @@ export class ParticlesGL {
           gl.UNSIGNED_BYTE,
           pixels,
         );
-        glShadowState(this).glCheckDirty = true;
       }
-      if (upload) this.pendingTextureTransparency.set(texture, upload);
+      if (upload) {
+        if (upload.transparent) this.pendingTextureTransparency.set(texture, upload);
+        else this.textureTransparency.set(texture, upload);
+      }
     } else {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame.canvas || frame);
-      glShadowState(this).glCheckDirty = true;
     }
     this.textureParameters(texture);
     const textures = textureCacheField(this, 'textures');
@@ -2354,11 +2366,9 @@ export class ParticlesGL {
     return texture;
   }
   #checkedError(force = false) {
-    const shadow = glShadowState(this),
-      pending = this.pendingTextureTransparency.size > 0;
-    if (!force && !pending && !shadow.glCheckDirty) return this.gl.NO_ERROR;
+    const pending = this.pendingTextureTransparency.size > 0;
+    if (!force && !pending) return this.gl.NO_ERROR;
     const error = this.gl.getError();
-    shadow.glCheckDirty = false;
     // Publish upload results at the existing error check. An unchecked or failed upload
     // always uses the shader, including during the frame that changed the texture.
     if (error === this.gl.NO_ERROR && pending)

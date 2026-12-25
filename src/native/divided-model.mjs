@@ -148,6 +148,8 @@ export function divideNativeTriangles(
             triangle,
             [f(column * cw), f(row * ch), f((column + 1) * cw), f((row + 1) * ch)],
             id,
+            column,
+            row,
           ),
           xPage = textureID % pageColumns,
           yPage = Math.trunc(textureID / pageColumns);

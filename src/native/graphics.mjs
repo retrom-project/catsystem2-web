@@ -33,6 +33,7 @@ import {
 } from '../render/native-geometry.mjs';
 import {
   isNativeTexturedModel,
+  isPureNativeTexturedTriangles,
   nativeTexturedGeometry,
 } from '../render/native-textured-geometry.mjs';
 import {
@@ -2173,12 +2174,18 @@ export class NativeGraphicTask {
         inputGraph.mesh.some(({ textureID }) => textureID < 0 || !pages.pages.has(textureID))
       )
         throw new Error('Divided mesh draw requires reviewed allocated texture pages');
+      const defaultEffect =
+        inputGraph.vertexEffectID === undefined &&
+        !Object.hasOwn(this.graphics, 'effectVertices') &&
+        this.graphics.effectVertices === NativeGraphics.prototype.effectVertices;
       const triangles = nativeTexturedGeometry(
         inputGraph,
         state,
         this.graphics.projection(state.cameraHandle),
         pages.layout,
-        (graph, vertices, triangle) => this.graphics.effectVertices(graph, vertices, triangle),
+        defaultEffect
+          ? undefined
+          : (graph, vertices, triangle) => this.graphics.effectVertices(graph, vertices, triangle),
       );
       const options = {
         blendMode: state.blendMode,
@@ -2219,17 +2226,18 @@ export class NativeGraphicTask {
               (Object.hasOwn(fields[key], 'value') &&
                 (key === 'vertexEffectID' ? fields[key].value === undefined : !fields[key].value)),
           ) &&
-          triangles.every(
-            (triangle) =>
-              Array.isArray(triangle.vertices) &&
-              triangle.vertices.every(
-                (vertex) =>
-                  ['x', 'y', 'z', 'w', 'u', 'v', 'color'].every(
-                    (key) =>
-                      typeof Object.getOwnPropertyDescriptor(vertex, key)?.value === 'number',
-                  ) && Object.getOwnPropertyDescriptor(vertex, 'diffuse') === undefined,
-              ),
-          );
+          (isPureNativeTexturedTriangles(triangles) ||
+            triangles.every(
+              (triangle) =>
+                Array.isArray(triangle.vertices) &&
+                triangle.vertices.every(
+                  (vertex) =>
+                    ['x', 'y', 'z', 'w', 'u', 'v', 'color'].every(
+                      (key) =>
+                        typeof Object.getOwnPropertyDescriptor(vertex, key)?.value === 'number',
+                    ) && Object.getOwnPropertyDescriptor(vertex, 'diffuse') === undefined,
+                ),
+            ));
         withNativeTextureConsumerScope(gpu, () => {
           const frames = nativeTexturePageFrames(
             this.graphics.texturePages,

@@ -18,13 +18,19 @@ import { nativeMeshGeometry } from '../native/mesh.mjs';
 export const isNativeTexturedModel = (graph) =>
   graph?.type === 1 && graph.vram === true && !graph.custom && !graph.callback;
 
-// Derived XY clips only: source transforms still run before comparison, and
-// division still queries each current dirty page and creates every output vertex.
+// Derived XY clips and divided mesh cache: source transforms still run before
+// comparison, and page selection still queries live dirty pages when filtered.
 // Weak keys keep this transient cache out of checkpoints and cold graph restores.
 const divisionClips = new WeakMap(),
+  pureTexturedTriangles = new WeakSet(),
   MAX_CACHED_TRIANGLES = 64,
   MAX_CACHED_CLIPS = 1024;
-function clipsFor(graph, triangles, division) {
+
+export function isPureNativeTexturedTriangles(triangles) {
+  return pureTexturedTriangles.has(triangles);
+}
+
+function divisionCacheEntry(graph, triangles, division) {
   const prototype = Object.getPrototypeOf(graph);
   if (prototype !== Object.prototype && prototype !== null) return undefined;
   if (
@@ -58,12 +64,20 @@ function clipsFor(graph, triangles, division) {
     cached.values.length !== values.length ||
     !values.every((value, index) => Object.is(value, cached.values[index]))
   ) {
-    cached = { values, clips: triangles.map(() => new Map()), count: 0 };
+    cached = { values, clips: triangles.map(() => new Map()), count: 0, meshKey: null, mesh: null };
     divisionClips.set(graph, cached);
   }
-  return (triangle, rectangle, index) => {
+  return cached;
+}
+
+function clipLookupFor(cached) {
+  if (!cached) return undefined;
+  return (triangle, rectangle, index, column, row) => {
     const clips = cached.clips[index],
-      key = rectangle.join(',');
+      key =
+        column !== undefined && row !== undefined && column < 65536
+          ? (row << 16) | column
+          : rectangle.join(',');
     let points = clips.get(key);
     if (!points) {
       points = clipNativeTriangle(triangle, rectangle);
@@ -90,30 +104,44 @@ function divideNativeModel(graph, layout, includesPage) {
     ),
     triangles = transformNativeTriangles(graph.triangles || rectangleTriangles(graph), source, {
       useEuler: !graph.textureMatrixExplicit,
-    });
+    }),
+    cached = divisionCacheEntry(graph, triangles, division);
+  if (!includesPage && cached) {
+    const meshKey = [position[0], position[1], ...triangles.map((t) => t[0].color)];
+    if (
+      cached.mesh &&
+      cached.meshKey &&
+      cached.meshKey.length === meshKey.length &&
+      meshKey.every((v, i) => Object.is(v, cached.meshKey[i]))
+    )
+      return { ...graph, mesh: cached.mesh };
+    const mesh = divideNativeTriangles(triangles, division, position, null, clipLookupFor(cached));
+    cached.meshKey = meshKey;
+    cached.mesh = mesh;
+    return { ...graph, mesh };
+  }
   return {
     ...graph,
-    mesh: divideNativeTriangles(
-      triangles,
-      division,
-      position,
-      includesPage,
-      clipsFor(graph, triangles, division),
-    ),
+    mesh: divideNativeTriangles(triangles, division, position, includesPage, clipLookupFor(cached)),
   };
 }
 
-export function nativeTexturedGeometry(
-  inputGraph,
-  state,
-  projection,
-  layout,
-  deform = (graph, vertices) => vertices,
-) {
+export function nativeTexturedGeometry(inputGraph, state, projection, layout, deform) {
   const graph = inputGraph.mesh ? inputGraph : divideNativeModel(inputGraph, layout);
-  return nativeMeshGeometry(graph, state, projection, (vertices, triangle) =>
-    deform(graph, vertices, triangle),
+  const triangles = nativeMeshGeometry(
+    graph,
+    state,
+    projection,
+    deform ? (vertices, triangle) => deform(graph, vertices, triangle) : undefined,
   );
+  if (
+    !deform &&
+    !inputGraph.mesh &&
+    !inputGraph.triangles &&
+    inputGraph.vertexEffectID === undefined
+  )
+    pureTexturedTriangles.add(triangles);
+  return triangles;
 }
 
 // Only approved plain model queries enter here. Unchanged texture pages

@@ -261,6 +261,7 @@ export async function detectGameSceneTextEncoding(game) {
   return 'cp932';
 }
 
+const noopState = () => {};
 export class CatSystem2 {
   /** @type {string | undefined} */
   #storageNamespace;
@@ -286,7 +287,7 @@ export class CatSystem2 {
     sceneWorkers = null,
     transitionalExe = null,
     frameSource = null,
-    onState = () => {},
+    onState = noopState,
     onClosed = () => {},
   }) {
     if (storageNamespace != null && (typeof storageNamespace !== 'string' || !storageNamespace))
@@ -564,7 +565,7 @@ export class CatSystem2 {
     this.world = this.createNativeWorld();
     if (checkpoint) {
       await this.restore(checkpoint, { preserveInput: false });
-      this.onState(this.status());
+      if (this.onState !== noopState) this.onState(this.status());
       return;
     }
     this.bindNativeBanks();
@@ -572,7 +573,7 @@ export class CatSystem2 {
     await this.world.initialize(main);
     this.bindNativeBanks();
     this.mode = 'running';
-    this.onState(this.status());
+    if (this.onState !== noopState) this.onState(this.status());
   }
   /** @returns {string[]} */
   textGlyphFallbackFamilies() {
@@ -1184,7 +1185,7 @@ export class CatSystem2 {
         if (directContext) this.renderer.setDirect?.(false);
       }
       this.world.completeHostFrame();
-      this.onState(this.status());
+      if (this.onState !== noopState) this.onState(this.status());
       return;
     }
     for (const p of [this.titleFES, this.windowFES, this.extraFES, this.modal?.player])
@@ -1204,7 +1205,7 @@ export class CatSystem2 {
         this.transitionState = null;
     }
     this.renderer.present();
-    this.onState(this.status());
+    if (this.onState !== noopState) this.onState(this.status());
   }
   /**
    * @param {number} frames

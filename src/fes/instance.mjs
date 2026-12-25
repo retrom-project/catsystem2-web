@@ -998,10 +998,35 @@ export class FESInstance {
   }
   skip(lines, pc, stopAtElse) {
     let depth = 0;
+    const hasMacros = this.macros.size > 0;
     for (; pc < lines.length; pc++) {
-      // Scanning only reads rows. Empty dictionaries need no executing copy;
-      // live dictionaries still emit macros on every visit.
-      const bytes = fesSourceBytes(this.macros.size ? this.expandMacros(lines[pc]) : lines[pc]);
+      const raw = fesSourceBytes(lines[pc]);
+      let bytes = raw;
+      if (hasMacros) {
+        if (!raw.length) continue;
+        const b0 = raw[0];
+        if (b0 === 0 || b0 === 0x1a) continue;
+        let mayControl = b0 === 47 || b0 === 92; // '/' comment or '\' continuation
+        if (!mayControl && ((b0 >= 65 && b0 <= 90) || (b0 >= 97 && b0 <= 122) || b0 === 95)) {
+          let end = 1;
+          while (end < raw.length) {
+            const c = raw[end];
+            if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95)
+              end++;
+            else break;
+          }
+          if (end < raw.length && (raw[end] === 47 || raw[end] === 92)) {
+            mayControl = true;
+          } else {
+            let ident = '';
+            for (let i = 0; i < end; i++) ident += String.fromCharCode(raw[i]);
+            mayControl =
+              ident === 'if' || ident === 'endif' || ident === 'else' || this.macros.has(ident);
+          }
+        }
+        if (!mayControl) continue;
+        bytes = fesSourceBytes(this.expandMacros(raw));
+      }
       if (bytes[0] === 105 && bytes[1] === 102) {
         const line = fesByteView(bytes);
         if (/^if *\(/.test(line) && !condition(line)[1]) depth++;
