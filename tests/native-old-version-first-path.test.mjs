@@ -240,16 +240,15 @@ for (const [version, profile, soundTypeMessage, otherType] of versions) {
           /command is absent/,
         );
         assert.deepEqual(world.fesSoundConfiguration.tokens('volume master'), ['volume', 'master']);
-        if (version === '2.6.1.67')
-          assert.deepEqual(world.fesSoundConfiguration.tokens('volume "master"'), [
-            'volume',
-            '"master"',
-          ]);
-        else
-          assert.throws(
-            () => world.fesSoundConfiguration.tokens('volume "master"'),
-            /Unreviewed.*allowQuotedFesNames/,
-          );
+        assert.deepEqual(world.fesSoundConfiguration.tokens('volume "master"'), [
+          'volume',
+          '"master"',
+        ]);
+        assert.deepEqual(world.fesSoundConfiguration.tokens('strvar 1011 ""'), [
+          'strvar',
+          '1011',
+          '""',
+        ]);
         assert.throws(() => abiForEngineVersion('2.6.1.99'), /Unregistered/);
         assert.equal(nativeABI(profile).tables.main.entries[385].signature.argumentWords, 4);
         assert.equal(nativeABI(profile).tables.main.entries[856].signature.argumentWords, 7);

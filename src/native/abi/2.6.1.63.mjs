@@ -413,7 +413,7 @@ export default {
     controlBytes: null,
     missingIdPathFields: null,
     crossfade: false,
-    allowQuotedFesNames: null,
+    allowQuotedFesNames: false,
     fesExtensions: false,
     fesLoadParameters: false,
     completionFrame: null,
@@ -3720,8 +3720,6 @@ export default {
     'sound.controlBytes':
       'Not admitted by the selected own first normal construction/three native wrappers; require own evidence at the actual consumer.',
     'sound.missingIdPathFields':
-      'Not admitted by the selected own first normal construction/three native wrappers; require own evidence at the actual consumer.',
-    'sound.allowQuotedFesNames':
       'Not admitted by the selected own first normal construction/three native wrappers; require own evidence at the actual consumer.',
     'sound.completionFrame':
       'Not admitted by the selected own first normal construction/three native wrappers; require own evidence at the actual consumer.',
