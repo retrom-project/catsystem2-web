@@ -118,6 +118,7 @@ import { nativeCategoryFilename, readNativeResource } from './resource-file.mjs'
 import { installNativeEmotionDefinitions } from './emotion-definition.mjs';
 import { EffekseerWorld, EFFEKSEER_FRAME_EXECUTOR } from '../effekseer/world.mjs';
 import { NativeTextHook, normalizeTextHookBytes } from './text-hook.mjs';
+import { singleSpanTextSource, sliceTextSourceSpans } from './text-provenance.mjs';
 
 const MAX_SOUND_PROBE_BYTES = 256 * 1024;
 const LANGUAGE_PLACEHOLDER_TOKENS = Object.freeze([
@@ -1097,24 +1098,40 @@ export class NativeWorld {
           sourceSpans = fesLiteralSourceSpans(bytes, instance),
           expanded = bank
             ? bank.expandDisplayBytes(bytes, sourceSpans)
-            : { bytes: bytes.slice(), spans: sourceSpans };
-        if (world.narrowEncoding !== 'cp932' && expanded.spans.length) {
-          pendingRowDisplay = { bytes: expanded.bytes, spans: expanded.spans };
+            : { bytes: bytes.slice(), spans: sourceSpans, textSourceSpans: [] };
+        if (
+          (world.narrowEncoding !== 'cp932' && expanded.spans.length) ||
+          expanded.textSourceSpans?.length
+        ) {
+          pendingRowDisplay = {
+            bytes: expanded.bytes,
+            spans: expanded.spans,
+            textSourceSpans: expanded.textSourceSpans ?? [],
+          };
           schedulePendingRowClear();
         } else {
           pendingRowDisplay = null;
         }
         return expanded;
       },
-      nativeFESDisplayArgumentBytes(token, sourceSpans = []) {
+      nativeFESDisplayArgumentBytes(
+        token,
+        sourceSpans = [],
+        _instance = null,
+        sourceTextSpans = [],
+      ) {
         const bank = record.context?.stringBank
             ? world.runtime.handles.get(record.context.stringBank, 'string-bank')
             : null,
           source = token instanceof Uint8Array ? token : encodeCP932(token),
           expanded = bank
-            ? bank.expandDisplayBytes(source, sourceSpans)
-            : { bytes: source, spans: sourceSpans };
-        return world.configuration.scriptReplacements.applyDisplay(expanded.bytes, expanded.spans);
+            ? bank.expandDisplayBytes(source, sourceSpans, sourceTextSpans)
+            : { bytes: source, spans: sourceSpans, textSourceSpans: sourceTextSpans };
+        return world.configuration.scriptReplacements.applyDisplay(
+          expanded.bytes,
+          expanded.spans,
+          expanded.textSourceSpans,
+        );
       },
       nativeFESStringBytes(bytes) {
         const bank = record.context?.stringBank
@@ -1139,16 +1156,27 @@ export class NativeWorld {
         if (!bank) return false;
         const value = bytes instanceof Uint8Array ? nativeDataString(bytes) : new Uint8Array();
         let displaySpans = [];
-        if (world.narrowEncoding !== 'cp932' && pendingRowDisplay && value.length) {
-          const { bytes: rowBytes, spans: rowSpans } = pendingRowDisplay;
+        let textSource = null;
+        if (pendingRowDisplay && value.length) {
+          const {
+            bytes: rowBytes,
+            spans: rowSpans,
+            textSourceSpans: rowTextSources,
+          } = pendingRowDisplay;
           const matchAt = lastSubarrayIndex(rowBytes, value);
-          if (matchAt >= 0) {
-            displaySpans = sliceDisplayTextSpans(rowSpans, matchAt, matchAt + value.length);
-          } else if (detectFESTextEncoding(value, world.narrowEncoding) === 'cp932') {
-            displaySpans = cp932LiteralDisplaySpans(value);
+          if (world.narrowEncoding !== 'cp932') {
+            if (matchAt >= 0) {
+              displaySpans = sliceDisplayTextSpans(rowSpans, matchAt, matchAt + value.length);
+            } else if (detectFESTextEncoding(value, world.narrowEncoding) === 'cp932') {
+              displaySpans = cp932LiteralDisplaySpans(value);
+            }
+          }
+          if (matchAt >= 0 && rowTextSources?.length) {
+            const sliced = sliceTextSourceSpans(rowTextSources, matchAt, matchAt + value.length);
+            textSource = singleSpanTextSource(sliced, value.length);
           }
         }
-        bank.setBytes(index, bytes, displaySpans);
+        bank.setBytes(index, bytes, displaySpans, textSource);
         return true;
       },
       copyStringBankBytes(target, source) {

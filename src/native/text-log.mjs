@@ -17,6 +17,7 @@ import { readTranslation } from '../formats/scene.mjs';
 import { NativeSceneData } from './scene-data.mjs';
 import { nativeCategoryFilename, readNativeResource } from './resource-file.mjs';
 import { evaluateNativeExpression } from './expression.mjs';
+import { lookupMachineTextSource } from './text-provenance.mjs';
 export const NATIVE_DISPLAY_LOG_IDS = Object.freeze([
   0x2b8, 0x2b9, 0x2ba, 0x2bb, 0x2bc, 0x311, 0x352, 0x353, 0x36c, 0x3d1, 0x40a, 0x439, 0x43a,
 ]);
@@ -367,16 +368,16 @@ export class NativeDisplayLogs {
     }
     return decodeNarrowBytes(raw, this.world.narrowEncoding, this.world.textCharacterMap);
   }
-  resolveLogSpeaker(decoded) {
+  resolveLogSpeaker(decoded, options = null) {
     if (!this.textHook?.hasTextRules || !decoded.length) return null;
-    const direct = this.textHook.resolveSpeaker(decoded);
+    const direct = this.textHook.resolveSpeaker(decoded, options);
     if (direct !== null) return direct;
     const sep = decoded.indexOf('\uff20');
     if (sep < 0) return null;
     const before = decoded.slice(0, sep),
       after = decoded.slice(sep + 1);
     if (after.length) {
-      const mapped = this.textHook.resolveSpeaker(after);
+      const mapped = this.textHook.resolveSpeaker(after, options);
       if (mapped !== null) {
         const result = `${before}\uff20${mapped}`;
         this.textHook.noteTranslated(result);
@@ -384,7 +385,7 @@ export class NativeDisplayLogs {
       }
     }
     if (before.length) {
-      const mapped = this.textHook.resolveSpeaker(before);
+      const mapped = this.textHook.resolveSpeaker(before, options);
       if (mapped !== null) {
         const result = `${mapped}\uff20${after}`;
         this.textHook.noteTranslated(result);
@@ -478,20 +479,35 @@ export class NativeDisplayLogs {
     const rawName = cstring(name),
       rawText = cstring(text);
     if (this.textHook?.hasTextRules) {
+      const sceneName = this.decodeLogBytes(scene, inputUtf8);
+      const speakerSource =
+        options?.speakerSource ??
+        (sceneName ? { script: sceneName, block: cstBlock >>> 0, kind: 0x21 } : null);
+      const textSource =
+        options?.textSource ??
+        (sceneName ? { script: sceneName, block: cstBlock >>> 0, kind: 0x20 } : null);
       if (rawName.length) {
         decodedName = this.decodeLogBytes(rawName, inputUtf8);
-        const resolved = this.resolveLogSpeaker(decodedName);
-        if (resolved !== null) {
-          decodedName = resolved;
+        if (options?.speakerTranslated) {
           nameTranslated = true;
+        } else {
+          const resolved = this.resolveLogSpeaker(decodedName, speakerSource);
+          if (resolved !== null) {
+            decodedName = resolved;
+            nameTranslated = true;
+          }
         }
       }
       if (rawText.length) {
         decodedText = this.decodeLogBytes(rawText, inputUtf8);
-        const resolved = this.textHook.resolveText(decodedText);
-        if (resolved !== null) {
-          decodedText = resolved;
+        if (options?.textTranslated) {
           textTranslated = true;
+        } else {
+          const resolved = this.textHook.resolveText(decodedText, textSource);
+          if (resolved !== null) {
+            decodedText = resolved;
+            textTranslated = true;
+          }
         }
       }
     }
@@ -591,7 +607,9 @@ export class NativeDisplayLogs {
       if (!(await data.load(entry.scene, read))) continue;
       for (let block = 0; block < entry.value; block++) {
         const parts = [],
-          names = [];
+          partSources = [],
+          names = [],
+          nameSources = [];
         let voice = false,
           paragraph = !paragraphState;
         for (let line = 0; line < data.reader.type(block, -1); line++) {
@@ -606,8 +624,11 @@ export class NativeDisplayLogs {
           if (kind === 2) paragraph = !paragraphState;
           else if (kind === 3) {
             if (paragraphState) paragraph = true;
-          } else if (kind === 32) parts.push(raw);
-          else if (kind === 33) {
+          } else if (kind === 32) {
+            parts.push(raw);
+            if (this.textHook?.byId?.size > 0)
+              partSources.push(data.reader.recordSource(block, line));
+          } else if (kind === 33) {
             const sep = utf8 ? new TextEncoder().encode('＠') : Uint8Array.of(0x81, 0x97);
             let at = -1;
             for (let i = 0; i <= raw.length - sep.length; i++)
@@ -616,6 +637,8 @@ export class NativeDisplayLogs {
                 break;
               }
             names.push(at < 0 ? raw : raw.subarray(at + sep.length));
+            if (this.textHook?.byId?.size > 0)
+              nameSources.push(data.reader.recordSource(block, line));
           } else if (kind === 48) {
             const command = new TextDecoder('shift_jis').decode(raw),
               tokens = command.split(' ').filter(Boolean);
@@ -643,18 +666,64 @@ export class NativeDisplayLogs {
             }
           }
         }
+        let expandedName = expand(concat(...names)),
+          expandedText = expand(concat(...parts));
+        let appendOptions = utf8 ? { utf8: true } : null;
+        if (this.textHook?.byId?.size > 0) {
+          const speakerSource = nameSources.length === 1 ? nameSources[0] : null;
+          let textSource = partSources.length === 1 ? partSources[0] : null;
+          let textTranslated = false;
+          if (parts.length > 1 && partSources.length === parts.length) {
+            const resolvedParts = [];
+            let anyByIdHit = false;
+            for (let i = 0; i < parts.length; i++) {
+              const partBytes = expand(parts[i]);
+              const decodedPart = this.decodeLogBytes(partBytes, utf8);
+              const byIdHit = decodedPart.length
+                ? this.textHook.resolveById(decodedPart, partSources[i], false)
+                : null;
+              if (byIdHit !== null) {
+                anyByIdHit = true;
+                resolvedParts.push({ text: byIdHit, source: partSources[i], matched: true });
+              } else {
+                resolvedParts.push({ text: decodedPart, source: partSources[i], matched: false });
+              }
+            }
+            if (anyByIdHit) {
+              const combined = resolvedParts
+                .map((part) => {
+                  if (part.matched || !part.text.length) return part.text;
+                  const fallback = this.textHook.resolveText(part.text, part.source);
+                  return fallback !== null ? fallback : part.text;
+                })
+                .join('');
+              this.textHook.noteTranslated(combined);
+              expandedText = utf8Encoder.encode(combined);
+              textTranslated = true;
+              textSource = null;
+            }
+          }
+          if (speakerSource || textSource || textTranslated) {
+            appendOptions = {
+              ...(appendOptions ?? {}),
+              ...(speakerSource ? { speakerSource } : {}),
+              ...(textSource ? { textSource } : {}),
+              ...(textTranslated ? { utf8: true, textTranslated: true } : {}),
+            };
+          }
+        }
         this.append(
           model,
           encodeCP932(entry.scene),
           block,
-          expand(concat(...names)),
-          expand(concat(...parts)),
+          expandedName,
+          expandedText,
           voice,
           paragraph,
           path,
           -1,
           utf8 ? UTF8_FULL_WIDTH_SPACE : undefined,
-          utf8 ? { utf8: true } : null,
+          appendOptions,
         );
       }
     }
@@ -682,9 +751,14 @@ export class NativeDisplayLogs {
         scenes.set(block[1], data);
       }
       const first = [],
-        second = [];
+        firstSources = [],
+        second = [],
+        secondSources = [];
       for (let line = 0; line < data.reader.type(block[2], -1); line++)
         if (data.reader.type(block[2], line) === 32) {
+          const lineSource = this.textHook?.hasTextRules
+            ? data.reader.recordSource(block[2], line)
+            : null;
           if (mainLanguage !== null) {
             const bytes = data.reader.text(block[2], line, {
               language: mainLanguage,
@@ -692,7 +766,10 @@ export class NativeDisplayLogs {
               textEncoding: this.world.sceneTextEncoding ?? this.world.narrowEncoding,
               textCharacterMap: this.world.textCharacterMap,
             });
-            if (bytes) first.push(bytes);
+            if (bytes) {
+              first.push(bytes);
+              if (lineSource) firstSources.push(lineSource);
+            }
           }
           if (secondaryLanguage !== null) {
             const bytes = data.reader.text(block[2], line, {
@@ -701,14 +778,59 @@ export class NativeDisplayLogs {
               textEncoding: this.world.sceneTextEncoding ?? this.world.narrowEncoding,
               textCharacterMap: this.world.textCharacterMap,
             });
-            if (bytes) second.push(bytes);
+            if (bytes) {
+              second.push(bytes);
+              if (lineSource) secondSources.push(lineSource);
+            }
           }
         }
       let firstBytes = concat(...first),
         secondBytes = concat(...second);
       if (this.textHook?.hasTextRules) {
+        const sceneName =
+          data.reader.sourceName || new TextDecoder('shift_jis').decode(model.scenes[block[1]]);
+        const blockSource = {
+          script: sceneName,
+          fileMarker: data.reader.filename || '',
+          block: block[2] >>> 0,
+          kind: 0x20,
+        };
+        const resolveRemake = (parts, sources, joinedBytes) => {
+          if (!joinedBytes.length) return null;
+          if (parts.length === 1 && sources.length === 1) {
+            return this.textHook.resolveText(utf8Decoder.decode(joinedBytes), sources[0]);
+          }
+          if (this.textHook.byId.size > 0 && parts.length > 1 && sources.length === parts.length) {
+            const resolvedParts = [];
+            let anyByIdHit = false;
+            for (let i = 0; i < parts.length; i++) {
+              const decodedPart = utf8Decoder.decode(parts[i]);
+              const byIdHit = decodedPart.length
+                ? this.textHook.resolveById(decodedPart, sources[i], false)
+                : null;
+              if (byIdHit !== null) {
+                anyByIdHit = true;
+                resolvedParts.push({ text: byIdHit, source: sources[i], matched: true });
+              } else {
+                resolvedParts.push({ text: decodedPart, source: sources[i], matched: false });
+              }
+            }
+            if (anyByIdHit) {
+              const combined = resolvedParts
+                .map((part) => {
+                  if (part.matched || !part.text.length) return part.text;
+                  const fallback = this.textHook.resolveText(part.text, part.source);
+                  return fallback !== null ? fallback : part.text;
+                })
+                .join('');
+              this.textHook.noteTranslated(combined);
+              return combined;
+            }
+          }
+          return this.textHook.resolveText(utf8Decoder.decode(joinedBytes), blockSource);
+        };
         if (firstBytes.length) {
-          const resolved = this.textHook.resolveText(utf8Decoder.decode(firstBytes));
+          const resolved = resolveRemake(first, firstSources, firstBytes);
           if (resolved !== null) {
             firstBytes = utf8Encoder.encode(resolved);
             row.utf8 = true;
@@ -716,7 +838,7 @@ export class NativeDisplayLogs {
           }
         }
         if (secondBytes.length) {
-          const resolved = this.textHook.resolveText(utf8Decoder.decode(secondBytes));
+          const resolved = resolveRemake(second, secondSources, secondBytes);
           if (resolved !== null) {
             secondBytes = utf8Encoder.encode(resolved);
             row.secondUtf8 = true;
@@ -768,16 +890,35 @@ export class NativeDisplayLogs {
     const formatted = (i) =>
       nativeDataFormat(args, machine, this.world.runtime.services, i) ?? empty();
     if (id === 0x2ba || id === 0x3d1 || id === 0x43a) {
+      const nameBytes = formatted(3),
+        textBytes = formatted(4);
+      let appendOptions = null;
+      if (this.textHook?.byId?.size > 0) {
+        const speakerSource = nameBytes.length
+          ? lookupMachineTextSource(machine, a(3), nameBytes)
+          : null;
+        const textSource = textBytes.length
+          ? lookupMachineTextSource(machine, a(4), textBytes)
+          : null;
+        if (speakerSource || textSource) {
+          appendOptions = {
+            ...(speakerSource ? { speakerSource } : {}),
+            ...(textSource ? { textSource } : {}),
+          };
+        }
+      }
       this.append(
         model,
         formatted(1),
         a(2),
-        formatted(3),
-        formatted(4),
+        nameBytes,
+        textBytes,
         a(5),
         a(6),
         id === 0x3d1 || id === 0x43a ? a(7) : -1,
         id === 0x43a ? a(8) : -1,
+        undefined,
+        appendOptions,
       );
       return done();
     }

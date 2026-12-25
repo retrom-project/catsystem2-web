@@ -861,6 +861,7 @@ export class FESCoordinator {
         if (signed >= first && signed <= last) {
           bank.entries.delete(key);
           bank.displaySpans.delete(key);
+          bank.textSources.delete(key);
           bank.dirty = true;
         }
       }
@@ -870,6 +871,7 @@ export class FESCoordinator {
       const key = index >>> 0;
       if (bank.entries.delete(key)) bank.dirty = true;
       bank.displaySpans.delete(key);
+      bank.textSources.delete(key);
     }
   }
   beforeStep() {
