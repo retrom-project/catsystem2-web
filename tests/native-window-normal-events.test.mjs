@@ -72,7 +72,11 @@ function enabled(world, id) {
   return [record.scriptEnabled, record.implementation.machine.executionMode];
 }
 
-for (const profile of ['rebellions-jp-engine-2.6.1.63', ...profiles])
+for (const profile of [
+  'rebellions-jp-engine-2.6.1.63',
+  ...profiles,
+  'amakano2-plus-engine-2.6.1.92',
+])
   test(`${profile} Main9 routes cancelled confirmation and direct close through ordinary window messages`, async () => {
     const current = await fixture(profile),
       { world, state } = current,
@@ -103,15 +107,16 @@ for (const profile of ['rebellions-jp-engine-2.6.1.63', ...profiles])
     }
   });
 
-test('the fixed modern close message does not grant unreviewed derived window transports', () => {
+test('verified modern 2.6.1.73..92 derived profiles wire the fixed 0x433 direct-close transport', () => {
   for (const profile of [
+    'amakano-engine-2.6.1.73',
     'island-engine-2.6.1.80',
     'amakano2-engine-2.6.1.90',
     'witchgarden-engine-2.6.1.92',
+    'amakano2-plus-engine-2.6.1.92',
   ]) {
-    assert.equal(nativeABI(profile).messages.windowDirectClose, undefined);
+    assert.equal(nativeABI(profile).messages.windowDirectClose, 0x433);
   }
-  assert.equal(nativeABI('amakano-engine-2.6.1.73').messages.windowDirectClose, 0x433);
 });
 
 test('normal window preparation resets real Input idle state before a cancelled close request', async () => {

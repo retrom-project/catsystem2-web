@@ -1104,6 +1104,7 @@ const engine80 = deriveModernABI(engine76, {
   profile: 'island-engine-2.6.1.80',
   executableSha256: '4ccb48ad4bb6bfb5a15a45b8e1f2c2e62072cfad9f1487f869561a473770ed94',
   mainCount: 1065,
+  windowDirectClose: engine76.messages.windowDirectClose,
   extraDeclared: [
     ...modernEmodefExtraDeclared,
     ...modernLanguagePlaceholderExtraDeclared,
@@ -1117,6 +1118,7 @@ const engine90 = deriveModernABI(engine76, {
   profile: 'amakano2-engine-2.6.1.90',
   executableSha256: '8c64af7a27380e088cf6bbaa916eb4c15f5d32e360eb6668f1d5f4a0c61e8fa4',
   mainCount: 1080,
+  windowDirectClose: engine76.messages.windowDirectClose,
   extraDeclared: [
     ...modernEmodefExtraDeclared,
     ...modernLanguagePlaceholderExtraDeclared,
@@ -1139,6 +1141,7 @@ const engine92 = deriveModernABI(engine76, {
   profile: 'witchgarden-engine-2.6.1.92',
   executableSha256: '25e982fc8148c4d9d064b9a3948caad806fba8d4ecab9987211a2426b102efb1',
   mainCount: 1087,
+  windowDirectClose: engine76.messages.windowDirectClose,
   extraDeclared: [
     ...modernEmodefExtraDeclared,
     ...modernLanguagePlaceholderExtraDeclared,
@@ -1166,6 +1169,7 @@ const engine92Amakano2Plus = deriveModernABI(engine76, {
   profile: 'amakano2-plus-engine-2.6.1.92',
   executableSha256: '69a06b969d65ae2a52e9ca86da2044d441cb9b7e3d394fcf58ca60f21b76e1f1',
   mainCount: 1087,
+  windowDirectClose: engine76.messages.windowDirectClose,
   extraDeclared: [
     ...modernEmodefExtraDeclared,
     ...modernLanguagePlaceholderExtraDeclared,
