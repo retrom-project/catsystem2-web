@@ -35,6 +35,7 @@ export class FESLogTextService {
       throw new Error('Generated LOG STRING requires its canonical FES handle');
     if (child.parentHandle != null)
       throw new Error('Generated LOG STRING must not acquire a PARENT link to the LOG');
+    if (specification.secondary) this.text.state(child).deferVRAMOutput = true;
     return child.handle;
   }
   configure(handle, width, height, priority, vramX, vramY) {
@@ -66,6 +67,10 @@ export class FESLogTextService {
   }
   source(handle, bytes) {
     const s = this.text.state(this.child(handle));
+    if (s.deferVRAMOutput && bytes?.length) {
+      delete s.deferVRAMOutput;
+      s.dirty = true;
+    }
     s.source = bytes ? bytes.slice() : new Uint8Array();
     s.pendingClear = s.fullSource = true;
     s.oldLength = 0;
@@ -86,6 +91,13 @@ export class FESLogTextService {
   }
   display(handle, value) {
     const child = this.child(handle);
+    if (value) {
+      const s = this.text.state(child);
+      if (s.deferVRAMOutput) {
+        delete s.deferVRAMOutput;
+        s.dirty = true;
+      }
+    }
     child.disp = !!value;
     child.displayValue = Number(!!value);
     markFESObjectDirty(this.instance, child);
