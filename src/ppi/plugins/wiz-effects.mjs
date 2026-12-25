@@ -516,3 +516,114 @@ export const pond = {
     s.elapsed = (s.elapsed + step) | 0;
   },
 };
+
+function resetMessage(instance, index) {
+  const s = instance.state,
+    h = instance.host,
+    p = instance.particle(index),
+    v = s.particles[index],
+    w = instance.parameters.width,
+    ht = instance.parameters.height,
+    row = Math.max(0, Math.min(31, s.rowIndex)),
+    stripH = f(ht * 0.03125);
+  uv(p, 0, f(row * 0.03125), 1, 0.03125);
+  v.verts = [
+    [0, 0, 0],
+    [w, 0, 0],
+    [0, stripH, 0],
+    [w, stripH, 0],
+  ];
+  v.pos = [s.localStart[0], s.localStart[1], 0];
+  v.scale = [1, 1, 1];
+  v.rot = [0, 0, 0];
+  v.vel = [f(-s.scrollSpeed), 0, 0];
+  p.pos.set([0, 0, 0]);
+  v.d0 = integer(f(f(h.frand() * 10) + 10));
+  v.d2 = integer(f(f(h.frand() * 20) + 20));
+  v.tick = 0;
+  v.mark = 0;
+  v.mode = 0;
+}
+
+export const message = {
+  name: 'message-js',
+  apiVersion: 0x20001,
+  init(instance) {
+    const s = instance.state,
+      h = instance.host,
+      r = instance.parameters.values;
+    s.center = [r[0], r[1], 0];
+    s.scale = [f(r[2] / 100), f(r[3] / 100), 1];
+    s.rot = [h.Deg2Rad(r[4]), h.Deg2Rad(r[5]), h.Deg2Rad(r[6])];
+    s.localStart = [r[7], r[8], 0];
+    s.scrollSpeed = f(r[9] / 100);
+    s.rowIndex = integer(r[10]);
+    if (integer(r[11]) !== 0) instance.blendMode = 1;
+    s.minX = f(-f(instance.parameters.screenWidth + instance.parameters.width));
+    s.elapsed = 0;
+    s.particles = Array.from({ length: instance.count }, () => ({
+      tick: 0,
+      mark: 0,
+      mode: 0,
+      d0: 0,
+      d2: 0,
+      pos: [0, 0, 0],
+      scale: [1, 1, 1],
+      rot: [0, 0, 0],
+      vel: [0, 0, 0],
+      verts: [
+        [0, 0, 0],
+        [0, 0, 0],
+        [0, 0, 0],
+        [0, 0, 0],
+      ],
+    }));
+    for (let i = 0; i < instance.count; i++) resetMessage(instance, i);
+  },
+  exec(instance) {
+    const s = instance.state,
+      r = instance.parameters.values,
+      dt = f((instance.frame - instance.before) >>> 0),
+      step = integer(dt),
+      offset = anchorOffset(instance);
+    s.center[0] = f(r[0] + offset[0]);
+    s.center[1] = f(r[1] + offset[1]);
+    let parent = matIdentity();
+    parent = matScale(parent, s.scale[0], s.scale[1], s.scale[2]);
+    parent = matRotX(parent, s.rot[0]);
+    parent = matRotY(parent, s.rot[1]);
+    parent = matRotZ(parent, s.rot[2]);
+    parent[12] = f(s.center[0] + parent[12]);
+    parent[13] = f(s.center[1] + parent[13]);
+    parent[14] = f(s.center[2] + parent[14]);
+    for (let i = 0; i < instance.count; i++) {
+      const p = instance.particle(i),
+        v = s.particles[i];
+      if (v.mode === 0) {
+        v.pos[0] = f(v.pos[0] + v.vel[0]);
+        if (v.pos[0] < s.minX) {
+          v.mode = 3;
+          v.mark = v.tick;
+        }
+      }
+      let local = matIdentity();
+      local = matScale(local, v.scale[0], v.scale[1], v.scale[2]);
+      local = matRotX(local, v.rot[0]);
+      local = matRotY(local, v.rot[1]);
+      local = matRotZ(local, v.rot[2]);
+      local[12] = f(v.pos[0] + local[12]);
+      local[13] = f(v.pos[1] + local[13]);
+      local[14] = f(v.pos[2] + local[14]);
+      const world = matMul(parent, local);
+      for (let k = 0; k < 4; k++) {
+        const [wx, wy, wz] = transformVec3(world, v.verts[k][0], v.verts[k][1], v.verts[k][2]);
+        p.vertices[k].x = wx;
+        p.vertices[k].y = wy;
+        p.vertices[k].z = wz;
+      }
+      v.tick = (v.tick + step) | 0;
+    }
+    s.elapsed = f(s.elapsed + dt);
+  },
+  stop() {},
+};

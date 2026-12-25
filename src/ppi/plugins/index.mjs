@@ -26,7 +26,7 @@ import { spiral } from './spiral.mjs';
 import { filmnoise } from './filmnoise.mjs';
 import { em_angry, em_double, em_double_21, em_question, em_question_a } from './emote-symbols.mjs';
 import { em_sweat } from './emote-sweat.mjs';
-import { steam, wc_steam } from './steam.mjs';
+import { steam, wc_steam, arrow } from './steam.mjs';
 import { blur } from './blur.mjs';
 import { dash } from './dash.mjs';
 import { em_note } from './emote-note.mjs';
@@ -68,11 +68,12 @@ import { twinkle } from './twinkle.mjs';
 import { torch } from './torch.mjs';
 import { tsubasa } from './tsubasa.mjs';
 import { fireball, fireball_21, fireball2, fireball2_21 } from './fireball.mjs';
-import { firebase, firebase2, fireptn } from './firebase.mjs';
+import { firebase, firebase2, firebase3, firebase4, fireptn } from './firebase.mjs';
 import { volt, volt2, volt3, volt4 } from './volt.mjs';
 import { windball, vortex, darkund, ground } from './wind-vortex.mjs';
 import { seed, seedrot, protect2 } from './seed.mjs';
-import { damage, light, pond } from './wiz-effects.mjs';
+import { damage, light, pond, message } from './wiz-effects.mjs';
+import { rotbg, fall, invisi, bubble, heart } from './wc-extra.mjs';
 const definitions = {
   windball,
   vortex,
@@ -84,6 +85,20 @@ const definitions = {
   damage,
   light,
   pond,
+  message,
+  wc_message: message,
+  rotbg,
+  wc_rotbg: rotbg,
+  fall,
+  wc_fall: fall,
+  invisi,
+  wc_invisi: invisi,
+  bubble,
+  wc_bubble: bubble,
+  heart,
+  wc_heart: heart,
+  arrow,
+  wc_arrow: arrow,
   volt,
   volt2,
   volt3,
@@ -92,6 +107,10 @@ const definitions = {
   fireball2: { ...fireball2, variants: { 'fireball2-2.1': fireball2_21 } },
   firebase,
   firebase2,
+  firebase3,
+  wc_firebase3: firebase3,
+  firebase4,
+  wc_firebase4: firebase4,
   fireptn,
   donyori,
   lightball,
