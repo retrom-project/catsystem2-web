@@ -106,7 +106,7 @@ function kinsoku(
     isBreak = (code) => code === 0 || (crBreaksLine && code === 8),
     isPeriod = (code) => (utf8 ? code === 46 || code === 12290 : code === punctuation.period),
     isSpace = (code) =>
-      utf8 ? code === 0x8140 || (crBreaksLine && code === 32) : code === punctuation.space;
+      utf8 ? code === 0x3000 || (crBreaksLine && code === 32) : code === punctuation.space;
   if (isBreak(rows[end][1])) return { end };
   let next = end + 1,
     previous = 65535,
@@ -253,6 +253,7 @@ export function layoutText(
   } = {},
 ) {
   const punctuation = narrowPunctuation(narrowEncoding),
+    spaceCode = utf8 ? 0x3000 : punctuation.space,
     isBreak = (code) => code === 0 || (crBreaksLine && code === 8);
   let index = 0,
     y = shift[1] + c(20),
@@ -332,7 +333,8 @@ export function layoutText(
             overflow = true;
             break;
           }
-          if (crBreaksLine || onFirstY || r[1] !== punctuation.space) probeX += r[6] + c(23);
+          if ((crBreaksLine && !(indent && indentOffset > 0)) || onFirstY || r[1] !== spaceCode)
+            probeX += r[6] + c(23);
           else r[6] = 0;
           onFirstY = true;
         }
