@@ -696,3 +696,36 @@ test('MS ADPCM refills reuse persistent routing nodes, hand off at slot boundari
     await run.mixer.dispose();
   }
 });
+
+test('natural source completion retains channel.source metadata while disconnecting routing cleanly', async () => {
+  for (const loopCount of [1, 2]) {
+    const { mixer, context, buffer } = await browserVorbis(1, 4000, 0),
+      channel = await mixer.play({
+        channel: 'native:ended',
+        file: 'owned.ogg',
+        group: 'native',
+        sourceMode: 'static',
+        nativeBufferPlayback: true,
+        loopCount,
+        nativeSpatial: {
+          enabled: true,
+          position: [1, 0, 0],
+          velocity: [-171.65, 0, 0],
+          minimumDistance: 1,
+          maximumDistance: 100,
+          dopplerFactor: 1,
+          speedOfSound: 343.3,
+        },
+      });
+    context.advance(buffer.duration * loopCount + 0.01);
+    assert.equal(channel.ended, true);
+    assert.ok(channel.source, 'ended channel retains source reference for post-render inspection');
+    assert.equal(channel.source.playbackRate.value, 2);
+    assert.equal(channel.gain, null, 'disconnected routing nodes are cleared after onended');
+    // Subsequent spatial updates, stop, and dispose must not throw on cleared routing.
+    mixer.setNativeSpatial('native:ended', { enabled: false, pan: 25 });
+    mixer.stop('native:ended');
+    assert.equal(channel.source, null, 'explicit detach clears retained source reference');
+    await mixer.dispose();
+  }
+});

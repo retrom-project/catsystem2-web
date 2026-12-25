@@ -730,7 +730,9 @@ export class AudioMixer {
       channel.completionCount = (channel.completionCount + remainingPasses) >>> 0;
     if (channel.loopCount > 0) channel.loopCount = 1;
     channel.staticHardwareLoop = false;
+    const endedSource = channel.source;
     this.detach(channel);
+    channel.source = endedSource;
     channel.nativeCompleted = true;
     channel.offset = 0;
     channel.remainingDuration = 0;
@@ -791,7 +793,7 @@ export class AudioMixer {
       channel.merger?.disconnect();
       channel.spatialNode?.disconnect();
       channel.spatialNode = null;
-      channel.source = channel.gain = channel.panner = null;
+      channel.gain = channel.panner = null;
       channel.sourceStarted = false;
       channel.stopScheduled = false;
       channel.stopScheduledAt = null;
@@ -1025,7 +1027,7 @@ export class AudioMixer {
     const gains = nativeSoundPanGains(channel.pan || 0);
     channel.panLeft?.gain.setValueAtTime(gains[0], this.context.currentTime);
     channel.panRight?.gain.setValueAtTime(gains[1], this.context.currentTime);
-    if (!channel.source) {
+    if (!channel.source || !channel.gain) {
       if (channel.nativeDraining)
         channel.playbackRate = channel.nativeSpatial.enabled
           ? spatialPlaybackRate(channel.nativeSpatial, channel.buffer.sampleRate)
@@ -1266,11 +1268,11 @@ export class AudioMixer {
       /* ignore already-stopped node */
     }
     channel.source.disconnect();
-    channel.gain.disconnect();
-    channel.panner.disconnect();
-    channel.panLeft.disconnect();
-    channel.panRight.disconnect();
-    channel.merger.disconnect();
+    channel.gain?.disconnect();
+    channel.panner?.disconnect();
+    channel.panLeft?.disconnect();
+    channel.panRight?.disconnect();
+    channel.merger?.disconnect();
     channel.spatialNode?.disconnect();
     channel.spatialNode = null;
     channel.source = channel.gain = channel.panner = null;
@@ -1531,7 +1533,12 @@ export class AudioMixer {
       // ADPCM's partial-prefix write can leave a hole containing the previous
       // locked bytes. Keep the routing graph persistent and hand off the four-
       // second ring at the upcoming sample-accurate slot boundary.
-      if (pcm.prefixOverwrites && previousRefills !== channel.pcmRefills && channel.source)
+      if (
+        pcm.prefixOverwrites &&
+        previousRefills !== channel.pcmRefills &&
+        channel.playing &&
+        channel.source
+      )
         this.swapRawQueueSource(channel, pcm, queue, state, stride, previousRefills, now);
       return;
     }
