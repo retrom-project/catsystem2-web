@@ -495,3 +495,51 @@ test('Bug #5 ABI semantics: main slot 1062 (0x426) is language.expandPlaceholder
     validateABI(structuredClone(abi));
   }
 });
+
+test('FES restoreEventContext ABI policy is false on <= 2.6.1.14 / 2.5.x and true/default on >= 2.6.1.18', (t) => {
+  t.after(() => clearDynamicABIs());
+  assert.equal(nativeABI('utatemeguri-engine-2.5.3.19').fes.restoreEventContext, false);
+  for (const profile of [
+    'grisaia-jp-engine-2.6.1.23',
+    'rebellions-jp-engine-2.6.1.63',
+    'sdk-4.01-engine-2.6.1.74',
+    'nekopara-vol3-engine-2.6.1.76',
+    'amakano2-plus-engine-2.6.1.92',
+  ])
+    assert.notEqual(nativeABI(profile).fes.restoreEventContext, false, profile);
+
+  const makeLegacy23 = (engineVersion, mainCount, shaByte) =>
+    deriveRuntimeNativeABI({
+      engineVersion,
+      executableSha256: shaByte.repeat(32),
+      anchors: {
+        mainCount,
+        blockSizes: [2856, 56, 28, 12],
+        systemVoiceRows: 32,
+        systemVoiceQueryWordIndex: -3211,
+        features: {
+          string8: false,
+          freeType: false,
+          m2Plane: false,
+          redirectHeads: false,
+        },
+        soundFirst: 162,
+        drawEnable: 232,
+        particleTaskMessageStart: 277,
+        controlFirst: 353,
+        scriptNotifications: { 570: 383, 571: 386, 572: 385 },
+        textCp932First: 390,
+        screenMosaicFirst: 447,
+        legacy23DisplayLogLimitSlot: 0x2fe,
+      },
+    });
+
+  assert.equal(makeLegacy23('2.6.1.14', 770, '14').fes.restoreEventContext, false);
+  assert.notEqual(makeLegacy23('2.6.1.18', 845, '18').fes.restoreEventContext, false);
+
+  for (const bad of [1, 'false', null]) {
+    const invalid = structuredClone(nativeABI('utatemeguri-engine-2.5.3.19'));
+    invalid.fes.restoreEventContext = bad;
+    assert.throws(() => validateABI(invalid), /event context restore/);
+  }
+});

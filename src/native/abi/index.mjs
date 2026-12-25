@@ -2023,6 +2023,14 @@ function deriveEngine23FamilyABI({
       lastMessage: soundLastMessage,
       delegateFrom: soundLastMessage + 1,
     },
+    ...(!engineVersionAtLeast(engineVersion, '2.6.1.18')
+      ? {
+          fes: {
+            ...engine23.fes,
+            restoreEventContext: false,
+          },
+        }
+      : {}),
     messages: {
       ...engine23.messages,
       root: {
@@ -2370,6 +2378,7 @@ function deriveEngine19ABI({
     },
     fes: {
       ...engine23.fes,
+      restoreEventContext: false,
       controlResources: {
         ...engine23.fes.controlResources,
         kinds: [40, 42],
@@ -3463,6 +3472,11 @@ function validateBehavior(abi) {
     throw new Error(`Invalid ABI FES image coordinate-mode positioning policy ${abi.id}`);
   if (Object.hasOwn(abi.fes ?? {}, 'utf8MessageBox') && typeof abi.fes.utf8MessageBox !== 'boolean')
     throw new Error(`Invalid ABI FES UTF-8 message box policy ${abi.id}`);
+  if (
+    Object.hasOwn(abi.fes ?? {}, 'restoreEventContext') &&
+    typeof abi.fes.restoreEventContext !== 'boolean'
+  )
+    throw new Error(`Invalid ABI FES event context restore policy ${abi.id}`);
   if (
     Object.hasOwn(abi.text ?? {}, 'utf8CrBreaksLine') &&
     typeof abi.text.utf8CrBreaksLine !== 'boolean'

@@ -1030,6 +1030,7 @@ export class FESPlayer {
             cgGallery: s.cgGallery?.snapshot() ?? null,
             finished: s.finished,
             suspended: s.suspended,
+            callStack: s.callStack,
             waitFrames: s.waitFrames,
             waitMotion: s.waitMotion,
             waitSound: s.waitSound,
@@ -1181,6 +1182,7 @@ export class FESPlayer {
         'nativeQueuePending',
       ])
         if (!(s.runtime && key === 'frameOrigin')) s[key] = structuredClone(saved[key]);
+      s.callStack = Array.isArray(saved.callStack) ? structuredClone(saved.callStack) : [];
       if (!s.program.blocks[s.label]) throw new Error('Save refers to missing FES block');
       s.cgGallery = saved.cgGallery ? CGGallery.restore(saved.cgGallery) : null;
       if (!s.runtime) {
