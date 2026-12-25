@@ -406,11 +406,27 @@ test('LOGSTRING8 unused secondary slots do not clear adjacent VRAM until seconda
       expectedPixels,
       'disabled secondary LOGSTRING8 slots must not overwrite adjacent VRAM pixels',
     );
+    const secondaryPlanes = () =>
+      f.object.slots.map((slot) => {
+        const child = f.graph.get(slot.secondary);
+        return f.world.graphics.get(child.nativeTaskID).plane;
+      });
+    assert.ok(secondaryPlanes().length > 0);
+    for (const plane of secondaryPlanes())
+      assert.equal(
+        plane.state.shown,
+        false,
+        'disabled secondary LOGSTRING8 planes must remain hidden with no ghost blit at (0,0)',
+      );
 
     // Once bilingual mode is enabled via remake + display, secondary output activates normally.
     await f.model.remake('ja', 'en');
     await f.model.display(1);
     await f.frame(3);
+    assert.ok(
+      secondaryPlanes().some((plane) => plane.state.shown),
+      'enabled secondary LOGSTRING8 slots show their graphics planes',
+    );
     assert.ok(
       (await countMarker()) < expectedPixels,
       'enabled secondary LOGSTRING8 slots write their rendered output to VRAM',
