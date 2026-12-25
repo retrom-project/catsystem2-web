@@ -150,6 +150,24 @@ function renderNativeCompatibilityBlock(stats) {
   ].join('\n');
 }
 
+function renderNativeCompatibilityBaselineTableBlock(stats) {
+  const sdk74 = stats.profiles.find((p) => p.profile === 'sdk-4.01-engine-2.6.1.74');
+  const game76 = stats.profiles.find((p) => p.profile === 'nekopara-vol3-engine-2.6.1.76');
+  if (!sdk74 || !game76) {
+    throw new Error('Missing baseline SDK74 or Game76 profile in NATIVE_ABIS');
+  }
+  const row = (label, p) =>
+    `| ${label} | ${fmtInt(p.mainSlots)} | ${fmtInt(p.recovered)} | ${fmtInt(p.declared)} | ${fmtInt(p.reserved)} | ${fmtInt(p.constantZero)} | ${fmtInt(p.unknown)} |`;
+  return [
+    '<!-- GENERATED:NATIVE-COMPATIBILITY-BASELINE-TABLE:START -->',
+    '| Main table | Slots | Recovered | Declared | Original no-op | Original constant zero | Unknown |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: |',
+    row('SDK / 2.6.1.74', sdk74),
+    row('Game / 2.6.1.76', game76),
+    '<!-- GENERATED:NATIVE-COMPATIBILITY-BASELINE-TABLE:END -->',
+  ].join('\n');
+}
+
 function renderPpiSummaryBlock(stats) {
   const { ppi } = stats;
   return [
@@ -181,21 +199,38 @@ export async function syncNativeABIDocs({ write = false, check = false } = {}) {
   const targets = [
     {
       relPath: 'docs/native/native-abi-data.md',
-      start: '<!-- GENERATED:NATIVE-ABI-DATA:START -->',
-      end: '<!-- GENERATED:NATIVE-ABI-DATA:END -->',
-      block: renderNativeAbiDataBlock(stats),
+      sections: [
+        {
+          start: '<!-- GENERATED:NATIVE-ABI-DATA:START -->',
+          end: '<!-- GENERATED:NATIVE-ABI-DATA:END -->',
+          block: renderNativeAbiDataBlock(stats),
+        },
+      ],
     },
     {
       relPath: 'docs/native/native-compatibility.md',
-      start: '<!-- GENERATED:NATIVE-COMPATIBILITY-SUMMARY:START -->',
-      end: '<!-- GENERATED:NATIVE-COMPATIBILITY-SUMMARY:END -->',
-      block: renderNativeCompatibilityBlock(stats),
+      sections: [
+        {
+          start: '<!-- GENERATED:NATIVE-COMPATIBILITY-SUMMARY:START -->',
+          end: '<!-- GENERATED:NATIVE-COMPATIBILITY-SUMMARY:END -->',
+          block: renderNativeCompatibilityBlock(stats),
+        },
+        {
+          start: '<!-- GENERATED:NATIVE-COMPATIBILITY-BASELINE-TABLE:START -->',
+          end: '<!-- GENERATED:NATIVE-COMPATIBILITY-BASELINE-TABLE:END -->',
+          block: renderNativeCompatibilityBaselineTableBlock(stats),
+        },
+      ],
     },
     {
       relPath: 'docs/subsystems/ppi-compatibility.md',
-      start: '<!-- GENERATED:PPI-COVERAGE-SUMMARY:START -->',
-      end: '<!-- GENERATED:PPI-COVERAGE-SUMMARY:END -->',
-      block: renderPpiSummaryBlock(stats),
+      sections: [
+        {
+          start: '<!-- GENERATED:PPI-COVERAGE-SUMMARY:START -->',
+          end: '<!-- GENERATED:PPI-COVERAGE-SUMMARY:END -->',
+          block: renderPpiSummaryBlock(stats),
+        },
+      ],
     },
   ];
 
@@ -203,13 +238,16 @@ export async function syncNativeABIDocs({ write = false, check = false } = {}) {
   for (const target of targets) {
     const absPath = path.join(root, target.relPath);
     const current = await readFile(absPath, 'utf8');
-    const updated = replaceMarkedSection(
-      current,
-      target.start,
-      target.end,
-      target.block,
-      target.relPath,
-    );
+    let updated = current;
+    for (const section of target.sections) {
+      updated = replaceMarkedSection(
+        updated,
+        section.start,
+        section.end,
+        section.block,
+        target.relPath,
+      );
+    }
     const formatted = await format(updated, {
       ...(await resolveConfig(absPath)),
       filepath: absPath,

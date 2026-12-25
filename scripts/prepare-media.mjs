@@ -84,20 +84,37 @@ export async function prepareMedia(
       if (!groups.has(key)) groups.set(key, { hit, sources: [] });
       groups.get(key).sources.push(name);
     }
-    const used = new Set();
-    let clipSeq = 0;
+    const byDigest = new Map();
     for (const { hit, sources } of groups.values()) {
-      sources.sort();
       const sourceSha256 = await digestHit(hit),
         sourceSize = hit.size,
+        digestKey = `${sourceSize}:${sourceSha256}`,
+        existing = byDigest.get(digestKey);
+      if (existing) {
+        for (const name of sources) existing.sources.add(name);
+      } else {
+        byDigest.set(digestKey, { hit, sourceSize, sourceSha256, sources: new Set(sources) });
+      }
+    }
+    const usedOutputs = new Set();
+    let clipSeq = 0;
+    for (const { hit, sourceSize, sourceSha256, sources: sourceSet } of byDigest.values()) {
+      const sources = [...sourceSet].sort(),
         stem = sources[0]
           .split('/')
           .at(-1)
-          .replace(/\.[^.]+$/, ''),
-        output = `${stem}${used.has(stem) ? '-' + sourceSha256.slice(0, 12) : ''}.mp4`,
-        outputPath = resolve(destination, output),
+          .replace(/\.[^.]+$/, '');
+      let output = `${stem}.mp4`;
+      if (usedOutputs.has(output.toLowerCase())) {
+        output = `${stem}-${sourceSha256.slice(0, 12)}.mp4`;
+        let collision = 2;
+        while (usedOutputs.has(output.toLowerCase())) {
+          output = `${stem}-${sourceSha256.slice(0, 12)}-${collision++}.mp4`;
+        }
+      }
+      usedOutputs.add(output.toLowerCase());
+      const outputPath = resolve(destination, output),
         temporary = `${outputPath}.partial.mp4`;
-      used.add(stem);
       const known =
         previous?.sourceIdentity === sourceIdentity &&
         previous.records.find(
@@ -129,7 +146,7 @@ export async function prepareMedia(
               '-map',
               '0:v:0',
               '-map',
-              '0:a?',
+              '0:a:0?',
               '-c:v',
               'libx264',
               '-preset',
@@ -144,6 +161,8 @@ export async function prepareMedia(
               'aac',
               '-b:a',
               '192k',
+              '-ac',
+              '2',
               '-movflags',
               '+faststart',
               '-y',
@@ -166,7 +185,7 @@ export async function prepareMedia(
         }
       }
       records.push({
-        sources: [...new Set(sources)],
+        sources,
         sourceSize,
         sourceSha256,
         output,

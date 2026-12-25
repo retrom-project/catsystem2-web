@@ -381,10 +381,14 @@ buffer so the line loader does not scan it again for each line. Against the
 unmodified x86 loader, the English fixture matched every lookup across 934
 unique keys, including fallback results.
 
-| Main table      | Slots | Recovered declarations | Original no-op | Original constant zero | Unresolved declarations |
-| --------------- | ----: | ---------------------: | -------------: | ---------------------: | ----------------------: |
-| SDK / 2.6.1.74  | 1,009 |                    694 |             82 |                     19 |                     214 |
-| Game / 2.6.1.76 | 1,055 |                    917 |             58 |                     17 |                      63 |
+<!-- GENERATED:NATIVE-COMPATIBILITY-BASELINE-TABLE:START -->
+
+| Main table      | Slots | Recovered | Declared | Original no-op | Original constant zero | Unknown |
+| --------------- | ----: | --------: | -------: | -------------: | ---------------------: | ------: |
+| SDK / 2.6.1.74  | 1,009 |       867 |        7 |             82 |                     19 |      34 |
+| Game / 2.6.1.76 | 1,055 |       927 |       11 |             58 |                     17 |      42 |
+
+<!-- GENERATED:NATIVE-COMPATIBILITY-BASELINE-TABLE:END -->
 
 Both generic/MOT tables contain 45 recovered declarations. The separate PTCL
 tables contain 44 slots for version 1 and 51 for version 2; their declarations

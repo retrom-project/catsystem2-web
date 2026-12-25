@@ -1781,7 +1781,7 @@
       "source": "https://cs2.suki.jp/manual/fes/reference/cn/baseimg.html",
       "implementation": "src/fes/instance.mjs; src/native/fes-graphics.mjs; src/native/draw-task.mjs",
       "evidence": ["tests/fes-baseimg-priority.test.mjs"],
-      "note": "Production FES captures priority-filtered stage layers into the draw base image; legacy standalone fallback omits native draw capture.",
+      "note": "Production setFESBaseImage deep-copies CIMAGE/IMAGE/BUTTON/PANEL/SAVEPANEL/IMGWND bitmaps or captures a PLANE's retained VRAM rectangle into the Draw surface base image (and clears it when omitted); legacy standalone fallback covers a subset.",
       "signatures": ["baseimg (obj)"],
       "nativeStatus": "implemented",
       "legacyStatus": "partial"
@@ -2518,7 +2518,7 @@
       "source": "https://cs2.suki.jp/manual/fes/reference/cn/sysvoice.html",
       "implementation": "src/fes/instance.mjs; src/native/fes-coordinator.mjs; src/native/fes-system-voice.mjs",
       "evidence": ["tests/fes-system-voice-default.test.mjs"],
-      "note": "Production FES plays configured system-voice banks through fes-system-voice.mjs; legacy standalone fallback omits sysvoice.",
+      "note": "Production fesSystemVoiceCommand selects enabled system-voice IDs from the 48 Settings slots using the shared integer MT RNG and writes the selected ID to the destination global variable without creating an audio channel or wait; legacy standalone fallback omits sysvoice.",
       "signatures": ["sysvoice [var]"],
       "nativeStatus": "implemented",
       "legacyStatus": "missing"
@@ -2590,16 +2590,16 @@
       "id": "fes-extension.drag---dragimg---draghelp---btnsimulate",
       "domain": "fes-extension",
       "names": ["drag / dragimg / draghelp / btnsimulate"],
-      "status": "implemented",
+      "status": "partial",
       "source": "https://cs2.suki.jp/download",
       "implementation": "src/native/fes-coordinator.mjs; src/native/fes-image-control-commands.mjs",
       "evidence": [
         "tests/fes-btnsimulate-default.test.mjs",
         "tests/fes-image-control-commands.test.mjs"
       ],
-      "note": "Production FES handles BUTTON drag and btnsimulate commands through native input and control routing; legacy standalone fallback omits them.",
+      "note": "Production FES implements BUTTON drag and two-argument btnsimulate through native input and control routing; dragimg and draghelp remain unimplemented (see docs/native/native-fes-task.md). Legacy standalone fallback omits all four.",
       "signatures": [],
-      "nativeStatus": "implemented",
+      "nativeStatus": "partial",
       "legacyStatus": "missing"
     },
     {
@@ -2654,7 +2654,7 @@
       "source": "https://cs2.suki.jp/download",
       "implementation": "src/fes/instance.mjs; src/native/fes-coordinator.mjs; src/native/fes-system-voice.mjs; src/native/sound-config.mjs",
       "evidence": ["tests/fes-system-voice-default.test.mjs"],
-      "note": "Production FES handles extended system-voice queries/playback via fes-system-voice.mjs; legacy standalone fallback omits sysvoiceex.",
+      "note": "Production fesSystemVoiceCommand selects system-voice IDs from the sound tree using readiness gating, comma-separated ID paths, and shared integer MT RNG into the destination global variable without playing audio or waiting; legacy standalone fallback omits sysvoiceex.",
       "signatures": [],
       "nativeStatus": "implemented",
       "legacyStatus": "missing"
@@ -4254,7 +4254,7 @@
       "id": "fes.reference.co.tonetable",
       "domain": "fes-object-command",
       "names": ["tonetable"],
-      "status": "implemented",
+      "status": "partial",
       "source": "https://cs2.suki.jp/manual/fes/reference/co/tonetable.html",
       "implementation": "src/native/fes-image-control-commands.mjs; src/native/fes-tone-table.mjs; src/native/fes-image-driver.mjs; src/native/fes-definitions.mjs",
       "evidence": [
@@ -4262,9 +4262,9 @@
         "tests/fixtures/fes-tone-table.json",
         "tests/fes-tone-table-default.test.mjs"
       ],
-      "note": "Production FESImageControlCommands implements tonetbl/gettonetbl on BGTABLE/BGTABLE2 through owned tone tables; legacy FESObject omits tone tables.",
+      "note": "The unversioned manual spells this command tonetable; both frozen SDK74/Game76 tables install tonetbl/gettonetbl only. Production FESImageControlCommands implements tonetbl/gettonetbl on BGTABLE/BGTABLE2 without inventing an unverified tonetable alias; manual applicability remains partial.",
       "signatures": ["[obj] tonetable [table]"],
-      "nativeStatus": "implemented",
+      "nativeStatus": "partial",
       "legacyStatus": "missing"
     },
     {

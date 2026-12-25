@@ -245,3 +245,50 @@ test(
     assert.deepEqual(second.records, first.records);
   },
 );
+
+test(
+  'prepareMedia deduplicates identical copies across locations and avoids output collisions for duplicate stems and Shift_JIS encrypted KIF names',
+  { skip: !hasFfmpeg() },
+  async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'cs2-prepare-media-dup-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const gameDir = join(dir, 'game');
+    const outDir = join(dir, 'out');
+    await mkdir(join(gameDir, 'movie'), { recursive: true });
+
+    const clipA = join(dir, 'a.mpg');
+    const clipB = join(dir, 'b.mpg');
+    makeTinyVideo(clipA, 'mpg', 'red');
+    makeTinyVideo(clipB, 'mpg', 'blue');
+
+    // Append 3 trailing bytes to clipA to verify odd (size % 8 !== 0) encrypted KIF plaintext tail.
+    const bytesA = Buffer.concat([await readFile(clipA), Buffer.from([0, 0, 0])]);
+    const bytesB = await readFile(clipB);
+
+    await writeFile(join(gameDir, 'game.exe'), peWithVCode2('2.6.1.76', 'MEDIA-KEY-2'));
+    await writeFile(join(gameDir, 'movie', 'op.mpg'), bytesA);
+    await writeFile(
+      join(gameDir, 'movie.int'),
+      encryptedKif(
+        [
+          ['op.mpg', bytesA],
+          ['動画.mpg', bytesB],
+        ],
+        { vcode2: 'MEDIA-KEY-2', seed: 0x35792468 },
+      ),
+    );
+    await writeFile(join(gameDir, 'update00.int'), kif([['op.mpg', bytesB]]));
+
+    const res = await prepareMedia(gameDir, { outputRoot: outDir, quiet: true });
+    assert.equal(res.videos, 2, 'identical clips across archives/loose files must deduplicate');
+    assert.equal(new Set(res.records.map((r) => r.output.toLowerCase())).size, 2);
+
+    const recA = res.records.find((r) => r.sourceSha256 === sha256(bytesA));
+    const recB = res.records.find((r) => r.sourceSha256 === sha256(bytesB));
+    assert.ok(recA && recB);
+    assert.ok(recA.sources.includes('movie/op.mpg'));
+    assert.ok(recA.sources.includes('movie.int/op.mpg'));
+    assert.ok(recB.sources.includes('movie.int/動画.mpg'));
+    assert.ok(recB.sources.includes('update00.int/op.mpg'));
+  },
+);
