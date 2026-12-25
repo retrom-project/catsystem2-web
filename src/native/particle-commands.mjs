@@ -71,13 +71,14 @@ export class NativeParticleCommands {
       packet.store(264, external ? 0 : a[4]);
       packet.bytes(268, 128).set(machine.bytes(a[external ? 4 : 5], 128));
       if (external) {
-        // This wrapper copies each group's first DWORD directly and the next
-        // seven register words through x87. The scalar count stays at +260.
-        for (let word = 0; word < 32; word++)
-          if (word % 8) {
-            const at = 268 + word * 4;
-            packet.store(at, quietFloat32Bits(packet.load(at)));
-          }
+        // Legacy wrappers copy each group's first DWORD directly and the next
+        // seven register words through x87; modern builds copy all 32 words raw.
+        if (!abi.particle?.stateCopiesRawWords)
+          for (let word = 0; word < 32; word++)
+            if (word % 8) {
+              const at = 268 + word * 4;
+              packet.store(at, quietFloat32Bits(packet.load(at)));
+            }
         const name = nativeDataFormat(args, machine, world.runtime.services, 5);
         if (name.length >= 256)
           throw new RangeError('The external Particle name exceeds its reviewed packet span');

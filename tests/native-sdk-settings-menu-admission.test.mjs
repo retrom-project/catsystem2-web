@@ -33,10 +33,10 @@ function declaration(profile) {
   if (profile === profiles[0]) {
     assert.match(entry.evidence, /SDK-2\.6\.1\.74-main393-full-wrapper/);
     assert.notEqual(entry.evidence, nativeABI(profiles[1]).tables.main.entries[393].evidence);
-    for (const id of [428, 361])
+    for (const id of [600, 691])
       assert.equal(nativeABI(profile).tables.main.entries[id].status, 'unknown');
   }
-  assert.equal(nativeABI(profile).tables.main.entries[688].status, 'unknown');
+  assert.equal(nativeABI(profile).tables.main.entries[690].status, 'unknown');
 }
 
 for (const profile of profiles) {

@@ -8,7 +8,7 @@ names; the main compiler's original symbol table has not been recovered.
 <!-- GENERATED:NATIVE-COMPATIBILITY-SUMMARY:START -->
 
 Reviewed table/ID meanings and signatures live once in
-`src/native/abi/semantics.mjs` (980 main meanings and
+`src/native/abi/semantics.mjs` (981 main meanings and
 45/44/51 auxiliary meanings).
 The engine modules (`2.6.1.23.mjs`, `2.6.1.63.mjs`, `2.6.1.67.mjs`, `2.6.1.74.mjs`,
 `2.6.1.76.mjs`) and `src/native/abi/index.mjs` explicitly register 16
@@ -385,8 +385,8 @@ unique keys, including fallback results.
 
 | Main table      | Slots | Recovered | Declared | Original no-op | Original constant zero | Unknown |
 | --------------- | ----: | --------: | -------: | -------------: | ---------------------: | ------: |
-| SDK / 2.6.1.74  | 1,009 |       867 |        7 |             82 |                     19 |      34 |
-| Game / 2.6.1.76 | 1,055 |       927 |       11 |             58 |                     17 |      42 |
+| SDK / 2.6.1.74  | 1,009 |       874 |        7 |             82 |                     19 |      27 |
+| Game / 2.6.1.76 | 1,055 |       934 |       11 |             58 |                     17 |      35 |
 
 <!-- GENERATED:NATIVE-COMPATIBILITY-BASELINE-TABLE:END -->
 

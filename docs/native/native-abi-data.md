@@ -5,7 +5,7 @@
 Native meanings live once in
 [semantics.mjs](../../src/native/abi/semantics.mjs), indexed by table namespace and
 numeric ID. Main, generic/MOT and the two particle namespaces remain separate.
-The catalog contains 980 reviewed main meanings and 45/44/51 auxiliary meanings.
+The catalog contains 981 reviewed main meanings and 45/44/51 auxiliary meanings.
 These are the union of the registered engines' recovered declarations, not a
 list of functions enabled in every engine. Project descriptive names do not
 claim to recover the compiler's original symbols.
@@ -30,16 +30,16 @@ unproved slots.
 | 2.6.1.39 | `futsuuno-engine-2.6.1.39`        |        884 |       777 |        7 |       54 |            17 |      29 | 45 / 44 / 51               |
 | 2.6.1.58 | `grisaia3-jp-engine-2.6.1.58`     |        935 |       800 |        7 |       80 |            19 |      29 | 45 / 44 / 51               |
 | 2.6.1.63 | `rebellions-jp-engine-2.6.1.63`   |        938 |       803 |        7 |       80 |            19 |      29 | 45 / 44 / 51               |
-| 2.6.1.67 | `bokutomo-engine-2.6.1.67`        |        938 |       811 |        7 |       80 |            19 |      21 | 45 / 44 / 51               |
-| 2.6.1.68 | `harukaze-engine-2.6.1.68`        |        972 |       811 |       66 |       57 |            17 |      21 | 45 / 44 / 51               |
-| 2.6.1.73 | `amakano-engine-2.6.1.73`         |       1003 |       863 |       37 |       57 |            17 |      29 | 45 / 44 / 51               |
-| 2.6.1.74 | `amakano-ss-plus-engine-2.6.1.74` |       1024 |       863 |       45 |       58 |            17 |      41 | 45 / 44 / 51               |
-| 2.6.1.74 | `sdk-4.01-engine-2.6.1.74`        |       1009 |       867 |        7 |       82 |            19 |      34 | 45 / 44 / 51               |
-| 2.6.1.76 | `nekopara-vol3-engine-2.6.1.76`   |       1055 |       927 |       11 |       58 |            17 |      42 | 45 / 44 / 51               |
-| 2.6.1.80 | `island-engine-2.6.1.80`          |       1065 |       927 |       21 |       58 |            17 |      42 | 45 / 44 / 51               |
-| 2.6.1.90 | `amakano2-engine-2.6.1.90`        |       1080 |       927 |       34 |       58 |            17 |      44 | 45 / 44 / 51               |
-| 2.6.1.92 | `amakano2-plus-engine-2.6.1.92`   |       1087 |       927 |       41 |       58 |            17 |      44 | 45 / 44 / 51               |
-| 2.6.1.92 | `witchgarden-engine-2.6.1.92`     |       1087 |       927 |       41 |       58 |            17 |      44 | 45 / 44 / 51               |
+| 2.6.1.67 | `bokutomo-engine-2.6.1.67`        |        938 |       812 |        7 |       80 |            19 |      20 | 45 / 44 / 51               |
+| 2.6.1.68 | `harukaze-engine-2.6.1.68`        |        972 |       812 |       66 |       57 |            17 |      20 | 45 / 44 / 51               |
+| 2.6.1.73 | `amakano-engine-2.6.1.73`         |       1003 |       870 |       37 |       57 |            17 |      22 | 45 / 44 / 51               |
+| 2.6.1.74 | `amakano-ss-plus-engine-2.6.1.74` |       1024 |       870 |       45 |       58 |            17 |      34 | 45 / 44 / 51               |
+| 2.6.1.74 | `sdk-4.01-engine-2.6.1.74`        |       1009 |       874 |        7 |       82 |            19 |      27 | 45 / 44 / 51               |
+| 2.6.1.76 | `nekopara-vol3-engine-2.6.1.76`   |       1055 |       934 |       11 |       58 |            17 |      35 | 45 / 44 / 51               |
+| 2.6.1.80 | `island-engine-2.6.1.80`          |       1065 |       934 |       21 |       58 |            17 |      35 | 45 / 44 / 51               |
+| 2.6.1.90 | `amakano2-engine-2.6.1.90`        |       1080 |       934 |       34 |       58 |            17 |      37 | 45 / 44 / 51               |
+| 2.6.1.92 | `amakano2-plus-engine-2.6.1.92`   |       1087 |       934 |       41 |       58 |            17 |      37 | 45 / 44 / 51               |
+| 2.6.1.92 | `witchgarden-engine-2.6.1.92`     |       1087 |       934 |       41 |       58 |            17 |      37 | 45 / 44 / 51               |
 
 The static registry represents 17,772 slots across 16 profiles,
 including 2,344 SDK74/Game76 baseline slots.

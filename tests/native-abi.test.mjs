@@ -360,8 +360,8 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
   }
   for (const id of [279, 280, 281, 282, 283, 287, 288])
     assert.equal(base.main.entries[id].status, 'declared');
-  assert.equal(base.main.entries[688].status, 'unknown');
-  const unknown = nativeABI('sdk-4.01-engine-2.6.1.74').tables.main.entries[688];
+  assert.equal(base.main.entries[690].status, 'unknown');
+  const unknown = nativeABI('sdk-4.01-engine-2.6.1.74').tables.main.entries[690];
   assert.equal(unknown.name, null);
   assert.equal(unknown.signature.parameters, null);
   assert.equal(unknown.signature.review, 'needs-review');

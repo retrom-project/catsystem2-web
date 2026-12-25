@@ -1519,8 +1519,8 @@ export default {
       count: 938,
       slots: {
         unknown: [
-          208, 442, 443, 457, 532, 588, 600, 601, 669, 682, 688, 690, 691, 692, 837, 838, 839, 840,
-          841, 842, 843,
+          208, 442, 443, 457, 532, 588, 600, 601, 669, 682, 690, 691, 692, 837, 838, 839, 840, 841,
+          842, 843,
         ],
         declared: [279, 280, 281, 282, 283, 287, 288],
 
@@ -1557,18 +1557,19 @@ export default {
           612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 622, 623, 624, 625, 628, 629, 630, 631,
           632, 633, 634, 635, 636, 637, 638, 639, 640, 641, 645, 646, 647, 648, 649, 650, 651, 653,
           654, 655, 657, 658, 659, 662, 663, 664, 665, 666, 667, 668, 674, 675, 676, 677, 678, 679,
-          680, 681, 683, 684, 685, 689, 693, 694, 695, 696, 697, 698, 699, 700, 701, 702, 703, 704,
-          705, 706, 707, 708, 709, 710, 711, 712, 713, 714, 715, 716, 717, 718, 719, 720, 721, 722,
-          723, 724, 725, 726, 727, 728, 729, 730, 731, 732, 733, 734, 735, 736, 737, 738, 739, 740,
-          741, 742, 743, 744, 745, 746, 747, 748, 749, 750, 751, 752, 753, 754, 755, 756, 757, 758,
-          759, 760, 761, 762, 763, 764, 765, 766, 767, 768, 769, 770, 771, 772, 773, 774, 775, 776,
-          777, 778, 779, 780, 781, 782, 783, 784, 785, 786, 787, 788, 789, 790, 791, 792, 793, 794,
-          795, 796, 797, 798, 799, 800, 801, 802, 803, 804, 805, 806, 807, 808, 809, 810, 811, 812,
-          813, 814, 815, 816, 817, 818, 819, 820, 821, 822, 823, 824, 825, 826, 827, 828, 829, 830,
-          831, 832, 833, 834, 835, 836, 844, 845, 846, 847, 848, 849, 850, 851, 852, 853, 854, 855,
-          856, 857, 858, 859, 860, 861, 862, 863, 864, 865, 866, 867, 868, 869, 870, 871, 872, 873,
-          874, 875, 876, 877, 878, 879, 880, 881, 882, 883, 884, 885, 886, 887, 888, 889, 890, 891,
-          892, 893, 894, 895, 896, 897, 898, 899, 900, 901, 902, 903, 904, 905, 934, 935, 936, 937,
+          680, 681, 683, 684, 685, 688, 689, 693, 694, 695, 696, 697, 698, 699, 700, 701, 702, 703,
+          704, 705, 706, 707, 708, 709, 710, 711, 712, 713, 714, 715, 716, 717, 718, 719, 720, 721,
+          722, 723, 724, 725, 726, 727, 728, 729, 730, 731, 732, 733, 734, 735, 736, 737, 738, 739,
+          740, 741, 742, 743, 744, 745, 746, 747, 748, 749, 750, 751, 752, 753, 754, 755, 756, 757,
+          758, 759, 760, 761, 762, 763, 764, 765, 766, 767, 768, 769, 770, 771, 772, 773, 774, 775,
+          776, 777, 778, 779, 780, 781, 782, 783, 784, 785, 786, 787, 788, 789, 790, 791, 792, 793,
+          794, 795, 796, 797, 798, 799, 800, 801, 802, 803, 804, 805, 806, 807, 808, 809, 810, 811,
+          812, 813, 814, 815, 816, 817, 818, 819, 820, 821, 822, 823, 824, 825, 826, 827, 828, 829,
+          830, 831, 832, 833, 834, 835, 836, 844, 845, 846, 847, 848, 849, 850, 851, 852, 853, 854,
+          855, 856, 857, 858, 859, 860, 861, 862, 863, 864, 865, 866, 867, 868, 869, 870, 871, 872,
+          873, 874, 875, 876, 877, 878, 879, 880, 881, 882, 883, 884, 885, 886, 887, 888, 889, 890,
+          891, 892, 893, 894, 895, 896, 897, 898, 899, 900, 901, 902, 903, 904, 905, 934, 935, 936,
+          937,
         ],
 
         reserved: mainReserved,
@@ -2247,9 +2248,24 @@ export default {
             'Own 2.6.1.67 Main0x4a3980 resolves Script raw171 and looks up the named CSS entry. 0x5027c0 imports whole little-endian words starting at the unsigned destination index with capacity clipping and marks that bank dirty. Control 1 writes whether the owner and record were present.',
         },
         {
-          ids: [576, 689],
+          ids: [576, 688, 689],
           value:
-            'Own 0x4a3ee0 sends a borrowed record through raw413 and 0x4a3ff0 sends an allocated and released tree through raw422 after lookup at 0x51ab30. Native Script and Top leave the caller result alias and source unchanged. An explicit record returns 1, and a miss returns 0. The allocated tail makes an unwritten record zero indeterminate.',
+            'Own 0x4a3ee0 sends a borrowed record through raw413 and 0x4a3ff0 sends an allocated and released tree through raw422 after lookup at 0x51ab30; write partner 688 queries the task tree and releases it, leaving globalFile untouched and returning 0 for reviewed Top and Script tasks. Native Script and Top leave the caller result alias and source unchanged. An explicit record returns 1, and a miss returns 0. The allocated tail makes an unwritten record zero indeterminate.',
+        },
+        {
+          ids: [600, 601],
+          value:
+            'sdkScope: desktop-author-or-export; kind 44 Windows desktop wallpaper export task (start/poll worker thread); guarded unknown.',
+        },
+        {
+          ids: [690, 691, 692],
+          value:
+            'sdkScope: desktop-author-or-export; kind 45/46 host file and Windows system-sound export tasks (start/poll worker thread); guarded unknown.',
+        },
+        {
+          ids: [837, 838, 839, 840, 841, 842, 843],
+          value:
+            'sdkScope: desktop-author-or-export; kind 49 Win32 developer quiz debug dialog task (unreachable in normal gameplay); guarded unknown.',
         },
         {
           ids: [836],
@@ -3633,7 +3649,7 @@ export default {
           },
         },
         {
-          ids: [576, 689],
+          ids: [576, 688, 689],
           fields: { review: 'reviewed' },
         },
         {

@@ -1007,32 +1007,45 @@ function scriptReplacements(reader) {
  * @param {ContractReader} reader
  */
 function sceneCheckpoints(reader) {
-  const slots = /** @type {const} */ ([991, 992, 994]);
   if (
-    !slots.every((slot) =>
-      reader.match(reader.inspection.slotOffset(slot), checkpointCode[`main${slot}`]),
-    ) ||
-    !reader.callee('format', code.format.replace('@c(_)', '@c(checkpointVMBytes)'))
+    !reader.match(reader.inspection.slotOffset(991), checkpointCode.main991) ||
+    !reader.match(reader.inspection.slotOffset(992), checkpointCode.main992)
   )
-    return false;
+    return null;
+  let twoArgPrune = false;
+  if (!reader.match(reader.inspection.slotOffset(994), checkpointCode.main994)) {
+    if (!reader.match(reader.inspection.slotOffset(994), checkpointCode.main994TwoArgs))
+      return null;
+    twoArgPrune = true;
+  }
+  if (!reader.callee('format', code.format.replace('@c(_)', '@c(checkpointVMBytes)'))) return null;
   let preSameIdLayout = false;
   if (!reader.callee('checkpointSelector', checkpointCode.selector)) {
     const preSelector = checkpointCode.selector
       .replace('b4bf0000', 'acbe0000')
       .replace('b8bf0000', 'b0be0000');
-    if (!reader.callee('checkpointSelector', preSelector)) return false;
+    if (!reader.callee('checkpointSelector', preSelector)) return null;
     preSameIdLayout = true;
   }
+  const variantChecks = twoArgPrune
+    ? /** @type {const} */ ([
+        ['checkpointAppend', checkpointCode.appendTwoArg],
+        ['checkpointRestore', checkpointCode.restoreTwoArg],
+        ['checkpointRemovePaths', checkpointCode.removePathsAfter],
+      ])
+    : /** @type {const} */ ([
+        ['checkpointAppend', checkpointCode.append],
+        ['checkpointRestore', checkpointCode.restore],
+        ['checkpointPrune', checkpointCode.prune],
+        ['checkpointSetValue', checkpointCode.setValue],
+        ['checkpointRemovePaths', checkpointCode.removePaths],
+      ]);
+  for (const [role, pattern] of variantChecks) if (!reader.callee(role, pattern)) return null;
   const subcontracts = /** @type {const} */ ([
     'selectorRelease',
-    'append',
-    'restore',
-    'prune',
     'lastPath',
     'getExtra',
     'setExtra',
-    'setValue',
-    'removePaths',
     'variableGet',
     'variableSet',
     'stringsEncode',
@@ -1047,11 +1060,11 @@ function sceneCheckpoints(reader) {
   ]);
   for (const name of subcontracts)
     if (!reader.callee('checkpoint' + name[0].toUpperCase() + name.slice(1), checkpointCode[name]))
-      return false;
+      return null;
   const resolvePattern = preSameIdLayout
     ? checkpointCode.resolveConfig.replace('880a0000', '84090000').replace('680a0000', '64090000')
     : checkpointCode.resolveConfig;
-  if (!reader.callee('checkpointResolveConfig', resolvePattern)) return false;
+  if (!reader.callee('checkpointResolveConfig', resolvePattern)) return null;
   if (!preSameIdLayout) {
     if (
       reader.find(checkpointCode.actorFactory) < 0 ||
@@ -1059,7 +1072,7 @@ function sceneCheckpoints(reader) {
       !reader.callee('replacementLoadConfig', replacementCode.configLoader) ||
       !reader.callee('replacementConfigBuilder', replacementCode.configBuilder)
     )
-      return false;
+      return null;
     const builder = reader.inspection.rawFromVA(reader.roles.get('replacementConfigBuilder') ?? 0),
       length = replacementCode.configBuilder
         .split(' ')
@@ -1069,20 +1082,20 @@ function sceneCheckpoints(reader) {
       reader.find(checkpointCode.localRanges, builder, builder + length) < 0 ||
       reader.roles.get('checkpointXMLText') !== reader.roles.get('replacementXMLText')
     )
-      return false;
+      return null;
   } else {
     const preActorFactory = checkpointCode.actorFactory
       .replace('6854110200', '68 @u(checkpointActorSize) ')
       .replace('8d8128090100', '8d81 @u(checkpointActorTail) ');
-    if (reader.find(preActorFactory) < 0) return false;
+    if (reader.find(preActorFactory) < 0) return null;
     const actorSize = reader.roles.get('checkpointActorSize') ?? 0;
-    if (actorSize < 0x20000 || actorSize > 0x22000) return false;
+    if (actorSize < 0x20000 || actorSize > 0x22000) return null;
     const preLocalRangesNoJmp = checkpointCode.localRanges.replace(
       '8dbec8c1000033f6eb068d9b00000000',
       '8dbec0c0000033f68d9b00000000',
     );
     const preLocalRangesJmp = checkpointCode.localRanges.replace('8dbec8c10000', '8dbec0c00000');
-    if (reader.find(preLocalRangesNoJmp) < 0 && reader.find(preLocalRangesJmp) < 0) return false;
+    if (reader.find(preLocalRangesNoJmp) < 0 && reader.find(preLocalRangesJmp) < 0) return null;
   }
   if (
     ![
@@ -1112,8 +1125,8 @@ function sceneCheckpoints(reader) {
       reader.string(value, reader.inspection.rawFromVA(reader.roles.get(role) ?? 0)),
     )
   )
-    return false;
-  return checkpointMemory(reader);
+    return null;
+  return checkpointMemory(reader) ? { twoArgPrune } : null;
 }
 
 /** @param {ContractReader} reader */
@@ -2280,6 +2293,7 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
       hasPlaneEffect = planeEffect(make()),
       hasRemoveFile = globalFileRemoveFile(make()),
       reservedSlots = reservedNoopMainSlots(make()),
+      sceneCheckpointProof = sceneCheckpoints(make()),
       nativeEmote = driver ? null : nativeEmoteDispatchEvidence(make()),
       emoteProgramHeaderTokens = detectEmoteProgramHeaderTokens(make()),
       extraCommonHeads = extractInlineCommonHeadExtras(make());
@@ -2299,7 +2313,8 @@ export function nativeMidEmoteEvidence(bytes, inspection) {
       ...(headerCGLists(make()) ? { headerCGLists: true } : {}),
       ...(modernHistoryRecords(make()) ? { modernHistoryRecords: true } : {}),
       ...(scriptReplacements(make()) ? { scriptReplacements: true } : {}),
-      ...(sceneCheckpoints(make()) ? { sceneCheckpoints: true } : {}),
+      ...(sceneCheckpointProof ? { sceneCheckpoints: true } : {}),
+      ...(sceneCheckpointProof?.twoArgPrune ? { sceneCheckpointsTwoArgs: true } : {}),
       ...(canonicalHistory(make()) ? { canonicalHistory: true } : {}),
       ...(scenePathSlots.length === 4 ? { canonicalScenePaths: true } : {}),
       ...(scenePathSlots.length ? { canonicalScenePathSlots: scenePathSlots } : {}),

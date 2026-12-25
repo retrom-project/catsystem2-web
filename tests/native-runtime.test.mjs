@@ -81,7 +81,7 @@ test('the native runtime continues guest instructions after a FES request and ac
 test('missing native services and unknown slots preserve exact ABI, arguments and guest PC', async () => {
   for (const [id, status] of [
     [393, 'recovered'],
-    [688, 'unknown'],
+    [690, 'unknown'],
   ]) {
     assert.equal(nativeABI(profile).tables.main.entries[id].status, status);
     const runtime = new NativeRuntime({
@@ -283,7 +283,7 @@ test('unknown admission precedes dispatch and resource services', async () => {
   let releases = 0,
     preparation = 0,
     error;
-  const id = 688,
+  const id = 690,
     runtime = new NativeRuntime({
       profile: 'bokutomo-engine-2.6.1.67',
       read: async () => compiled([[59]]),

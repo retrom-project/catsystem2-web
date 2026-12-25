@@ -1456,6 +1456,7 @@ function deriveEngine67FamilyABI({
   headerCGLists = false,
   modernHistoryRecords = false,
   sceneCheckpoints = false,
+  sceneCheckpointsTwoArgs = false,
   soundFilenameIdentities = false,
   screenEffectExtra = false,
   planeEffect = false,
@@ -1507,6 +1508,19 @@ function deriveEngine67FamilyABI({
       signatures: [
         ...(mainTable.signatures ?? []),
         ...(sceneCheckpoints ? [{ ids: [992], fields: { resultWritten: true } }] : []),
+        ...(sceneCheckpoints && sceneCheckpointsTwoArgs
+          ? [
+              {
+                ids: [994],
+                fields: {
+                  argumentWords: 2,
+                  parameters: structuredClone(
+                    NATIVE_SEMANTICS.main[994].signature.parameters.slice(0, 2),
+                  ),
+                },
+              },
+            ]
+          : []),
         ...(soundFilenameIdentities
           ? [{ ids: [1000, 1001], fields: { resultWritten: true } }]
           : []),
@@ -1538,7 +1552,7 @@ function deriveEngine67FamilyABI({
           },
         }
       : {}),
-    ...(sceneHistory || modernHistoryRecords
+    ...(sceneHistory || modernHistoryRecords || (sceneCheckpoints && sceneCheckpointsTwoArgs)
       ? {
           scene: {
             ...engine67.scene,
@@ -1548,6 +1562,9 @@ function deriveEngine67FamilyABI({
                 }
               : {}),
             ...(modernHistoryRecords ? { legacyHistoryRecords: false } : {}),
+            ...(sceneCheckpoints && sceneCheckpointsTwoArgs
+              ? { pruneCheckpointsTwoArgs: true }
+              : {}),
           },
         }
       : {}),
@@ -3058,6 +3075,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
               headerCGLists: anchors.midEmote?.headerCGLists ?? false,
               modernHistoryRecords: anchors.midEmote?.modernHistoryRecords ?? false,
               sceneCheckpoints: anchors.midEmote?.sceneCheckpoints ?? false,
+              sceneCheckpointsTwoArgs: anchors.midEmote?.sceneCheckpointsTwoArgs ?? false,
               soundFilenameIdentities: anchors.midEmote?.soundFilenameIdentities ?? false,
               screenEffectExtra,
               planeEffect: anchors.midEmote?.planeEffect ?? false,
@@ -3428,6 +3446,16 @@ function validateBehavior(abi) {
     typeof abi.configuration.sceneSkip !== 'boolean'
   )
     throw new Error(`Invalid ABI scene-skip policy ${abi.id}`);
+  if (
+    Object.hasOwn(abi.configuration, 'saveIncludesSoundPreferences') &&
+    typeof abi.configuration.saveIncludesSoundPreferences !== 'boolean'
+  )
+    throw new Error(`Invalid ABI preference sound-save policy ${abi.id}`);
+  if (
+    Object.hasOwn(abi.scene ?? {}, 'pruneCheckpointsTwoArgs') &&
+    typeof abi.scene.pruneCheckpointsTwoArgs !== 'boolean'
+  )
+    throw new Error(`Invalid ABI scene checkpoint prune policy ${abi.id}`);
   if (
     Object.hasOwn(abi.configuration, 'systemVoiceIncludesPreferenceBlocks') &&
     typeof abi.configuration.systemVoiceIncludesPreferenceBlocks !== 'boolean'

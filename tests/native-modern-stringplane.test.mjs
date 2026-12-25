@@ -261,7 +261,7 @@ for (const version of ['74', '76']) {
         );
         assert.equal(nativeABI(profile).tables.main.entries[585].status, 'recovered');
         assert.equal(nativeABI(profile).tables.main.entries[599].status, 'recovered');
-        for (const id of [600, 601, 688]) {
+        for (const id of [600, 601, 690]) {
           assert.equal(nativeABI(profile).tables.main.entries[id].status, 'unknown');
           await assert.rejects(
             async () => w.runtime.native('main', id, [], m, task),

@@ -66,7 +66,7 @@ for (const profile of [
   'amakano-engine-2.6.1.73',
   'nekopara-vol3-engine-2.6.1.76',
 ]) {
-  test(`${profile} handles optional task record (0x240) and tree (0x2b1) hit/miss cases and guards 0x2b0`, async (t) => {
+  test(`${profile} handles optional task record (0x240) and tree read/write (0x2b0/0x2b1) and guards 0x2b2`, async (t) => {
     const world = await dataWorld(profile, { 'opt.kcs': optionalReadProgram });
     t.after(() => world.close({ flushFiles: false }));
 
@@ -142,17 +142,37 @@ for (const profile of [
       /unreviewed CSS task recipient/,
     );
 
-    // Main 0x2b0 (688) remains explicitly unknown/guarded across all profiles.
+    // Main 0x2b0 (688) is recovered as write partner of 689: leaves container unchanged and returns 0
+    // for null/absent/Top/Script targets, and rejects unreviewed live task recipients.
     assert.equal(nativeABI(profile).globalFile.optionalTaskRecords, true);
-    assert.equal(nativeABI(profile).tables.main.entries[0x2b0].status, 'unknown');
-    assert.throws(() => call(0x2b0, [handle, 0x1000, 0]), UnsupportedKCSNative);
+    assert.equal(nativeABI(profile).tables.main.entries[0x2b0].status, 'recovered');
+    assert.deepEqual(await call(0x2b0, [0, 0x1000, world.nativeTaskID(plane)]), {
+      control: 1,
+      value: 0,
+    });
+    for (const target of [
+      0,
+      world.nativeTaskID(world.root),
+      world.nativeTaskID(world.main.id),
+      NATIVE_RESULT_SENTINEL,
+    ]) {
+      assert.deepEqual(await call(0x2b0, [handle, 0x1000, target]), { control: 1, value: 0 });
+      assert.deepEqual(await call(0x2b0, [handle, 0, target]), { control: 1, value: 0 });
+    }
+    assert.throws(
+      () => call(0x2b0, [handle, 0x1000, world.nativeTaskID(plane)]),
+      /unreviewed CSS task recipient/,
+    );
+    // Main 0x2b2 (690) remains desktop-author-or-export unknown/guarded across all profiles.
+    assert.equal(nativeABI(profile).tables.main.entries[0x2b2].status, 'unknown');
+    assert.throws(() => call(0x2b2, [handle, 0x1000, 0]), UnsupportedKCSNative);
 
-    // Neither 0x240 nor 0x2b1 mutates CSS container state.
+    // Neither 0x240, 0x2b0 nor 0x2b1 mutates CSS container state for reviewed Top/Script targets.
     assert.deepEqual(file.snapshot(), snapshotBefore);
   });
 }
 
-test('dynamic 2.6.1.70 profile derived from 2.6.1.74 executes 0x240 and 0x2b1 and keeps 0x2b0 guarded', async (t) => {
+test('dynamic 2.6.1.70 profile derived from 2.6.1.74 executes 0x240, 0x2b0, and 0x2b1 and keeps 0x2b2 guarded', async (t) => {
   let world = null;
   t.after(async () => {
     try {
@@ -182,8 +202,9 @@ test('dynamic 2.6.1.70 profile derived from 2.6.1.74 executes 0x240 and 0x2b1 an
   assert.ok(abi70);
   assert.equal(abi70.globalFile.optionalTaskRecords, true);
   assert.equal(abi70.tables.main.entries[0x240].status, 'recovered');
+  assert.equal(abi70.tables.main.entries[0x2b0].status, 'recovered');
   assert.equal(abi70.tables.main.entries[0x2b1].status, 'recovered');
-  assert.equal(abi70.tables.main.entries[0x2b0].status, 'unknown');
+  assert.equal(abi70.tables.main.entries[0x2b2].status, 'unknown');
 
   world = await dataWorld(abi70.profile, { 'opt.kcs': optionalReadProgram });
 
@@ -192,12 +213,14 @@ test('dynamic 2.6.1.70 profile derived from 2.6.1.74 executes 0x240 and 0x2b1 an
   const call = (id, args) => world.runtime.native('main', id, args, world.main.machine, world.main);
 
   assert.deepEqual(await call(0x240, [handle, 0xd, 0]), { control: 1, value: 0 });
+  assert.deepEqual(await call(0x2b0, [handle, 0x1000, 0]), { control: 1, value: 0 });
   assert.deepEqual(await call(0x2b1, [handle, 0x1000, 0]), { control: 1, value: 0 });
   file.write(0xd, Uint8Array.of(1, 2, 3));
   file.write(0x1000, packTaskTree([{ payload: [7, 8] }]));
   assert.deepEqual(await call(0x240, [handle, 0xd, 0]), { control: 1, value: 1 });
+  assert.deepEqual(await call(0x2b0, [handle, 0x1000, 0]), { control: 1, value: 0 });
   assert.deepEqual(await call(0x2b1, [handle, 0x1000, 0]), { control: 1, value: 1 });
-  assert.throws(() => call(0x2b0, [handle, 0x1000, 0]), UnsupportedKCSNative);
+  assert.throws(() => call(0x2b2, [handle, 0x1000, 0]), UnsupportedKCSNative);
 });
 
 test('2.6.1.74 optional task records round-trip through CSS disk save/load, nested containers, removeEntry, and cold World checkpoints', async (t) => {
@@ -329,7 +352,7 @@ test('nativePersistence enforces arity, profile gating, routing context, and u32
   assert.equal(nativePersistence(0x2b1, [handle, 0xd, 0], null, { handles }), undefined);
 
   // Wrong arity throws explicit argument-count error on profiled calls.
-  for (const id of [0x240, 0x2b1]) {
+  for (const id of [0x240, 0x2b0, 0x2b1]) {
     for (const badArgs of [[], [handle, 0xd], [handle, 0xd, 0, 99]]) {
       assert.throws(
         () => nativePersistence(id, badArgs, null, { handles, profile }),
@@ -338,9 +361,13 @@ test('nativePersistence enforces arity, profile gating, routing context, and u32
     }
   }
 
-  // Missing task routing context fails closed when record exists.
+  // Missing task routing context fails closed when record exists (or on 0x2b0 write).
   assert.throws(
     () => nativePersistence(0x240, [handle, 0xd, 0], null, { handles, profile }),
+    /task routing context/,
+  );
+  assert.throws(
+    () => nativePersistence(0x2b0, [handle, 0xd, 0], null, { handles, profile }),
     /task routing context/,
   );
 
