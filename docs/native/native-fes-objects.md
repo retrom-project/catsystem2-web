@@ -140,7 +140,7 @@ specified in the native FES task protocol.
 
 ## Whole-selection common commands
 
-`FESCommonCommands` coordinates the recovered 24 common commands through explicit
+`FESCommonCommands` coordinates the recovered 25 common commands through explicit
 collection, variable-bank, motion and typed resource services. It evaluates
 authored expressions once before iteration and preserves holes: position and
 stop skip them, size and delete stop, and an interrupted `ismot` does not write

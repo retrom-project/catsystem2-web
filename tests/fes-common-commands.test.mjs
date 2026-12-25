@@ -18,6 +18,7 @@ import { FESObjectCollection } from '../src/native/fes-object-collection.mjs';
 import { createFESTypedObject } from '../src/native/fes-object-factory.mjs';
 import { FESImages, initializeFESImage } from '../src/native/fes-image-driver.mjs';
 import { fesButtonCursorPoint } from '../src/native/fes-button-navigation.mjs';
+import { defaultFESWorld, loadDefaultFES } from './fixtures/default-fes-world.mjs';
 
 function image(index, extra = {}) {
   return {
@@ -495,3 +496,80 @@ test('common byte references preserve raw owners, deferred planes and copies thr
   assert.equal(images.find(freshInstance, restored.copyRequest), fresh.lookup(second, 0));
   assert.deepEqual(fesButtonCursorPoint(freshInstance, restored), [502, 603]);
 });
+
+test('pend evaluates once before traversal, applies motPend across mixed classes, preserves defaults/explicit zero rep, and stops on a hole', async () => {
+  const first = image(0),
+    plane = image(1, { nativeType: 4 }),
+    last = image(2, { nativeType: 6 }),
+    f = fixture([first, plane, last]);
+  await f.command('pend', ['-1', '(#0)++', '90', '-180', '45']);
+  assert.deepEqual(f.evaluations, ['-1', '(#0)++', '90', '-180', '45']);
+  assert.equal(f.bank.get(0), 1);
+  assert.equal(f.specs.length, 3);
+  for (const spec of f.specs) {
+    assert.equal(spec.file, 'motPend');
+    assert.equal(spec.group, 0);
+    assert.deepEqual(spec.registers, [
+      0,
+      0,
+      Math.fround(Math.PI / 2),
+      Math.fround(-Math.PI),
+      Math.fround(Math.PI / 4),
+    ]);
+  }
+  await f.command('pend');
+  assert.equal(f.specs.length, 6);
+  for (const spec of f.specs.slice(3)) {
+    assert.equal(spec.file, 'motPend');
+    assert.equal(spec.group, 0);
+    assert.deepEqual(spec.registers, [30, 1, 0, 0, 0]);
+  }
+  const withHole = fixture([image(0), null, image(2)]);
+  await withHole.command('pend', ['12', '0', '90']);
+  assert.equal(withHole.specs.length, 1);
+  assert.equal(withHole.specs[0].object.key, 'items[0]');
+  assert.deepEqual(withHole.specs[0].registers, [12, 0, Math.fround(Math.PI / 2), 0, 0]);
+});
+
+for (const profile of ['sdk-4.01-engine-2.6.1.74', 'nekopara-vol3-engine-2.6.1.76'])
+  test(`${profile} default FES coordinator dispatches pend on graphical objects through motPend with motionDelay`, async (t) => {
+    const world = await defaultFESWorld(profile, {
+      'screen.fes': new TextEncoder().encode(
+        [
+          '#DEFINE',
+          'IMAGE sprite',
+          'PLANE panel',
+          '#START',
+          'sprite delay 1',
+          'sprite pend 10 2 90 0 0',
+          'panel pend 8 1 0 180 0',
+          'next IDLE',
+          '#IDLE',
+        ].join('\n'),
+      ),
+      'motpend.kcs': kcsProgram([
+        [21, shared(24), shared(156)],
+        [21, shared(28), shared(160)],
+        [43, 38, 0],
+        [59],
+      ]),
+    });
+    t.after(() => world.close());
+    const { instance } = await loadDefaultFES(world);
+    await world.tick();
+    assert.equal(instance.label, 'IDLE');
+    const sprite = instance.byKey.get('sprite'),
+      panel = instance.byKey.get('panel');
+    assert.equal(sprite.nativeType, 2);
+    assert.equal(panel.nativeType, 4);
+    assert.equal(panel.x, 8);
+    assert.equal(panel.y, 1);
+    assert.equal(instance.runtime.motions.busy(panel), false);
+    assert.equal(sprite.x, 0);
+    assert.equal(sprite.y, 0);
+    assert.equal(instance.runtime.motions.busy(sprite), true, 'sprite waits for motionDelay=1');
+    await world.tick();
+    assert.equal(sprite.x, 10);
+    assert.equal(sprite.y, 2);
+    assert.equal(instance.runtime.motions.busy(sprite), false);
+  });

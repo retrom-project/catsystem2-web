@@ -30,7 +30,7 @@ import { buildNativeFESMotion } from './fes-motion.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
 
 export const FES_COMMON_COMMANDS = new Set(
-  'enable disp pri pos getpos getpos2 size getsize pl refparentpl getbase getoffset clip lock exist copy delete delay ismot stop arc mcarc blend baseopt'.split(
+  'enable disp pri pos getpos getpos2 size getsize pl refparentpl getbase getoffset clip lock exist copy delete delay ismot stop arc mcarc pend blend baseopt'.split(
     ' ',
   ),
 );
@@ -203,6 +203,7 @@ export class FESCommonCommands {
     } else if (verb === 'baseopt') text = encodeCP932(args[0] ?? '');
     else if (verb === 'arc' || verb === 'mcarc')
       numbers = [value(0, 30), value(1), value(2), value(3), value(4)];
+    else if (verb === 'pend') numbers = [value(0, 30), value(1, 1), value(2), value(3), value(4)];
     else numbers = [value(0, verb === 'disp' ? 1 : verb === 'blend' ? 255 : 0)];
 
     let skipLogHoles = false,
@@ -210,7 +211,7 @@ export class FESCommonCommands {
     for (let at = start; at < end; at++) {
       const object = lookup(at);
       if (!object) {
-        if (['size', 'pl', 'delay', 'arc', 'mcarc'].includes(verb)) break;
+        if (['size', 'pl', 'delay', 'arc', 'mcarc', 'pend'].includes(verb)) break;
         if ((verb === 'disp' || verb === 'pri') && !skipLogHoles) break;
         continue;
       }
@@ -270,7 +271,8 @@ export class FESCommonCommands {
           object.motionDelay = numbers[0] >>> 0;
           break;
         case 'arc':
-        case 'mcarc': {
+        case 'mcarc':
+        case 'pend': {
           const spec = buildNativeFESMotion(verb, numbers, null, Number);
           await this.motions.add(object, spec.file, spec);
           break;
