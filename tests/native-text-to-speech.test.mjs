@@ -11,8 +11,10 @@ import { NativeConfiguration } from '../src/native/config.mjs';
 import { applyNativePreferences, serializeNativePreferences } from '../src/native/preferences.mjs';
 import { NativeResourceSearch } from '../src/native/resource-search.mjs';
 import { NativeSoundPacket } from '../src/native/sound.mjs';
+import { mapABIMessage } from '../src/native/abi/messages.mjs';
 
 const profile = 'amakano2-engine-2.6.1.90';
+const rawPlayMessage = mapABIMessage(profile, 'sound', 'raw', 182);
 const bytes = (text) => new TextEncoder().encode(text);
 const files = {
   'table.xml': bytes(
@@ -89,7 +91,7 @@ test('ordinary VM text stream is disabled without I/O; enabled UTF-8 text owns e
   assert.equal(device.metadata.sampleFrames, 5);
   assert.equal(device.category, 'voice');
   assert.equal(x.mixer.buffers.size, 0, 'owned speech does not compete with file preloads');
-  await x.soundTask.message([0, 182, 2, 1]);
+  await x.soundTask.message([0, rawPlayMessage, 2, 1]);
   assert.equal(x.world.sound.playing(2), true);
   assert.deepEqual(
     [...x.mixer.channels.get('native:2').buffer.getChannelData(0)],
@@ -116,7 +118,7 @@ test('cold sound restoration regenerates the same source PCM even after the pref
   });
   a.world.fesConfiguration.set('use_jtalk', 1);
   await a.invoke();
-  await a.soundTask.message([0, 182, 2, 1]);
+  await a.soundTask.message([0, rawPlayMessage, 2, 1]);
   const state = a.world.sound.snapshot();
   assert.equal(
     JSON.stringify(state, (_, v) => (typeof v === 'bigint' ? String(v) : v)).includes('pcm16'),
@@ -345,7 +347,7 @@ test('speech option frames use the ordinary PCM prefix and restore its exact sou
   a.world.fesConfiguration.set('use_jtalk', 1);
   assert.equal(await a.invoke(), 2);
   assert.equal(a.world.sound.device[2].nativeDecoderBuffer.prefixBytes, 256);
-  await a.soundTask.message([0, 182, 2, 1]);
+  await a.soundTask.message([0, rawPlayMessage, 2, 1]);
   const buffer = a.mixer.channels.get('native:2').buffer,
     samples = buffer.getChannelData(0);
   assert.equal(buffer.length, 133);

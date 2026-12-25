@@ -39,7 +39,7 @@ function anchorChecks(abi, anchors) {
       abi.particle.taskMessageStart,
       272,
     ],
-    ['controlFirst', anchors?.controlFirst ?? null, shifted(mapped('control', 353, 40), 24), 520],
+    ['controlFirst', anchors?.controlFirst ?? null, mapped('screen', 377), 520],
     ...[570, 571, 572].map((id) => [
       `scriptNotifications.${id}`,
       notification(id),

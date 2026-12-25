@@ -1021,7 +1021,7 @@ export function checkPEAgainstABI(exeBytes, abi, world) {
     ],
     ['sound.firstMessage+2', anchors.soundFirst, abi.sound.firstMessage + 2],
     ['particle.taskMessageStart', anchors.particleTaskMessageStart, abi.particle.taskMessageStart],
-    ['controlFirst', anchors.controlFirst, shifted(mapped('control', 353, 40), 24)],
+    ['controlFirst', anchors.controlFirst, mapped('screen', 377)],
     ['text.cp932First', anchors.textCp932First, abi.text.resourceMessages.first.cp932],
     ['screenMosaicFirst', anchors.screenMosaicFirst, shifted(mapped('screen', 516), -9)],
   ];

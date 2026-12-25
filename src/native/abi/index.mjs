@@ -607,6 +607,9 @@ function deriveModernABI(
     textToSpeech = false,
     windowDirectClose = null,
     messageShift = 0,
+    soundDelta = 0,
+    midDelta = 0,
+    mosaicDelta = 0,
     systemVoiceQueryWordIndex = null,
     compositeWideBase = false,
     utf8MessageBox = false,
@@ -635,6 +638,8 @@ function deriveModernABI(
   delete configuration.memory;
   const layouts = { ...base.layouts };
   delete layouts.configurationQuery;
+  const effectiveSoundDelta = soundDelta || messageShift;
+  const effectiveMidDelta = midDelta || messageShift;
   const messages = { ...base.messages };
   if (windowDirectClose === null) delete messages.windowDirectClose;
   else messages.windowDirectClose = windowDirectClose;
@@ -669,11 +674,65 @@ function deriveModernABI(
         shiftModernCP932Channel(name, ch, messageShift),
       ]),
     );
+  } else if (soundDelta || midDelta || mosaicDelta) {
+    if (soundDelta) {
+      messages.root = {
+        ...base.messages.root,
+        soundReset: base.messages.root.soundReset + soundDelta,
+      };
+    }
+    if (midDelta) {
+      messages.scriptNotifications = {
+        570: 442 + midDelta,
+        571: 445 + midDelta,
+        572: 444 + midDelta,
+      };
+    }
+    const channels = { ...base.messages.channels };
+    if (soundDelta) {
+      channels.sound = {
+        raw: [{ min: 179, max: 223, offset: soundDelta }],
+        canonical: [{ min: 179 + soundDelta, max: 223 + soundDelta, offset: -soundDelta }],
+      };
+      channels.fesSound = {
+        raw: [{ min: 179, max: 223, offset: soundDelta }],
+      };
+      channels.draw = {
+        raw: [{ min: 211, max: 212, offset: soundDelta }],
+      };
+    }
+    if (midDelta) {
+      channels.area = {
+        raw: [{ min: 257, max: 278, offset: midDelta }],
+        canonical: [{ min: 257 + midDelta, max: 278 + midDelta, offset: -midDelta }],
+      };
+      channels.control = {
+        raw: [{ min: 353, max: 376, offset: midDelta, kinds: [40, 41, 42] }],
+        canonical: [
+          { min: 353 + midDelta, max: 376 + midDelta, offset: -midDelta, kinds: [40, 41, 42] },
+        ],
+      };
+    }
+    if (midDelta || mosaicDelta) {
+      channels.screen = {
+        raw: [
+          ...(midDelta ? [{ min: 377, max: 395, offset: midDelta }] : []),
+          ...(mosaicDelta ? [{ min: 516, max: 523, offset: mosaicDelta }] : []),
+        ],
+        canonical: [
+          ...(midDelta ? [{ min: 377 + midDelta, max: 395 + midDelta, offset: -midDelta }] : []),
+          ...(mosaicDelta
+            ? [{ min: 516 + mosaicDelta, max: 523 + mosaicDelta, offset: -mosaicDelta }]
+            : []),
+        ],
+      };
+    }
+    messages.channels = channels;
   }
   const hasUtf8CrBreaksLine =
     utf8CrBreaksLine ?? (base.configuration.extendedPreferences && mainCount >= 1065);
   const hasResourceMessageUpdate =
-    Boolean(messageShift) || (base.configuration.extendedPreferences && mainCount >= 1080);
+    Boolean(effectiveMidDelta) || (base.configuration.extendedPreferences && mainCount >= 1080);
   const text =
     hasResourceMessageUpdate || hasUtf8CrBreaksLine
       ? {
@@ -683,18 +742,18 @@ function deriveModernABI(
             ? {
                 resourceMessages: {
                   ...base.text.resourceMessages,
-                  ...(messageShift
+                  ...(effectiveMidDelta
                     ? {
                         first: {
                           nv:
                             base.text.resourceMessages.first.nv === null
                               ? null
-                              : base.text.resourceMessages.first.nv + messageShift,
-                          cp932: base.text.resourceMessages.first.cp932 + messageShift,
+                              : base.text.resourceMessages.first.nv + effectiveMidDelta,
+                          cp932: base.text.resourceMessages.first.cp932 + effectiveMidDelta,
                           utf8:
                             base.text.resourceMessages.first.utf8 === null
                               ? null
-                              : base.text.resourceMessages.first.utf8 + messageShift,
+                              : base.text.resourceMessages.first.utf8 + effectiveMidDelta,
                         },
                       }
                     : {}),
@@ -707,8 +766,8 @@ function deriveModernABI(
         }
       : base.text;
   const particle =
-    messageShift && typeof base.particle?.taskMessageStart === 'number'
-      ? { ...base.particle, taskMessageStart: base.particle.taskMessageStart + messageShift }
+    effectiveMidDelta && typeof base.particle?.taskMessageStart === 'number'
+      ? { ...base.particle, taskMessageStart: base.particle.taskMessageStart + effectiveMidDelta }
       : base.particle;
   let main = resizeMainTable(base.tables.main, mainCount, extraDeclared);
   if (Array.isArray(emoteMainSlots) && emoteMainSlots.length) {
@@ -770,15 +829,22 @@ function deriveModernABI(
     sound: {
       ...base.sound,
       sameIdAllowsUnconfiguredSoundTree: true,
-      ...(messageShift
+      ...(effectiveSoundDelta
         ? {
-            firstMessage: base.sound.firstMessage + messageShift,
-            lastMessage: base.sound.lastMessage + messageShift,
+            firstMessage: base.sound.firstMessage + effectiveSoundDelta,
+            lastMessage: base.sound.lastMessage + effectiveSoundDelta,
             delegateFrom:
-              base.sound.delegateFrom === null ? null : base.sound.delegateFrom + messageShift,
+              base.sound.delegateFrom === null
+                ? null
+                : base.sound.delegateFrom + effectiveSoundDelta,
           }
         : {}),
-      ...(textToSpeech ? { textToSpeech: true, lastMessage: 227 } : {}),
+      ...(textToSpeech
+        ? {
+            textToSpeech: true,
+            lastMessage: Math.max(227, base.sound.lastMessage + effectiveSoundDelta),
+          }
+        : {}),
     },
     graphics: {
       ...base.graphics,
@@ -1061,6 +1127,9 @@ const engine90 = deriveModernABI(engine76, {
     ...modernUseSceneSkipExtraDeclared,
   ],
   cameraMessages: engine90CameraMessages,
+  soundDelta: 1,
+  midDelta: 6,
+  mosaicDelta: 9,
   textToSpeech: true,
   utf8MessageBox: true,
 });
@@ -1083,6 +1152,9 @@ const engine92 = deriveModernABI(engine76, {
     ...modernDatabaseReloadExtraDeclared,
   ],
   cameraMessages: engine92CameraMessages,
+  soundDelta: 1,
+  midDelta: 6,
+  mosaicDelta: 9,
   textToSpeech: true,
   utf8MessageBox: true,
   emoteProgramHeaderTokens: 3,
@@ -1107,6 +1179,9 @@ const engine92Amakano2Plus = deriveModernABI(engine76, {
     ...modernDatabaseReloadExtraDeclared,
   ],
   cameraMessages: engine92CameraMessages,
+  soundDelta: 1,
+  midDelta: 6,
+  mosaicDelta: 9,
   textToSpeech: true,
   utf8MessageBox: true,
   emoteProgramHeaderTokens: 2,
@@ -2615,6 +2690,53 @@ export function refineVerifiedNativeABI(base, { executableSha256, anchors, struc
   return resolved;
 }
 
+function deriveModernBandDeltas(anchors) {
+  const zero = { soundDelta: 0, midDelta: 0, mosaicDelta: 0 };
+  if (!anchors) return zero;
+  const {
+    soundFirst,
+    drawEnable,
+    particleTaskMessageStart,
+    controlFirst,
+    scriptNotifications,
+    textCp932First,
+    screenMosaicFirst,
+  } = anchors;
+  const midDeltas = [];
+  if (drawEnable !== null) midDeltas.push(drawEnable - 286);
+  if (particleTaskMessageStart !== null) midDeltas.push(particleTaskMessageStart - 314);
+  if (controlFirst !== null) midDeltas.push(controlFirst - 377);
+  if (textCp932First !== null) midDeltas.push(textCp932First - 449);
+  if (scriptNotifications !== null) {
+    if (
+      scriptNotifications[571] !== scriptNotifications[570] + 3 ||
+      scriptNotifications[572] !== scriptNotifications[570] + 2
+    )
+      return zero;
+    midDeltas.push(scriptNotifications[570] - 442);
+  }
+  // Require at least 3 corroborated mid-band anchors agreeing on one exact delta,
+  // so an uncorroborated or conflicting single anchor remains flagged as a conflict.
+  if (midDeltas.length < 3) return zero;
+  const midDelta = midDeltas[0];
+  if (midDelta < 0 || midDelta > 20 || midDeltas.some((d) => d !== midDelta)) return zero;
+
+  let soundDelta = 0;
+  if (soundFirst !== null) {
+    const candidate = soundFirst - 181;
+    if (candidate < 0 || candidate > midDelta) return zero;
+    soundDelta = candidate;
+  }
+
+  let mosaicDelta = 0;
+  if (screenMosaicFirst !== null) {
+    const candidate = screenMosaicFirst - 507;
+    if (candidate >= midDelta && candidate <= midDelta + 16) mosaicDelta = candidate;
+  }
+
+  return { soundDelta, midDelta, mosaicDelta };
+}
+
 /**
  * @param {DeriveRuntimeNativeABIInput} input
  * @returns {NativeABI | null}
@@ -2686,7 +2808,11 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     (textCp932First === null || (textCp932First >= 447 && textCp932First <= 480))
   ) {
     templateProfile = engine76.profile;
+    const { soundDelta, midDelta, mosaicDelta } = deriveModernBandDeltas(anchors);
     candidate = deriveModernABI(engine76, {
+      soundDelta,
+      midDelta,
+      mosaicDelta,
       textToSpeech: anchors.textToSpeech === true,
       compositeWideBase: anchors.wrapperEvidence?.compositeWideBase === true,
       utf8MessageBox: engineVersionAtLeast(engineVersion, '2.6.1.90'),

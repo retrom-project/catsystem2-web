@@ -147,15 +147,15 @@ function syntheticHeaderTokenPE({
   });
 
   if (modernUtf8) {
-    emitPushSlots(156, [181]);
-    emitPushSlots(262, [286]);
-    emitPushSlots(272, [315]);
-    emitPushSlots(520, [377]);
-    emitPushSlots(570, [442]);
-    emitPushSlots(571, [445]);
-    emitPushSlots(572, [444]);
-    emitPushSlots(611, [449]);
-    emitPushSlots(690, [507]);
+    emitPushSlots(156, [182]);
+    emitPushSlots(262, [292]);
+    emitPushSlots(272, [321]);
+    emitPushSlots(520, [383]);
+    emitPushSlots(570, [448]);
+    emitPushSlots(571, [451]);
+    emitPushSlots(572, [450]);
+    emitPushSlots(611, [455]);
+    emitPushSlots(690, [516]);
   } else {
     emitPushSlots(156, [170]);
     emitPushSlots(262, [269]);

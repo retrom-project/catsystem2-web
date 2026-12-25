@@ -7,6 +7,7 @@ import {
   refineVerifiedNativeABI,
   runtimeNativeABIObservation,
 } from './abi/index.mjs';
+import { mapABIMessage } from './abi/messages.mjs';
 import { Binary } from '../binary.mjs';
 import { binaryIdentity } from '../identity.mjs';
 import { readPEHandlerInstructions } from './pe-instructions.mjs';
@@ -832,11 +833,27 @@ async function selectNativeProfileInner(game, explicit) {
         : null;
     const placeholderDowngrade =
       versionABI?.plugins.emoteDriver === 'placeholder' && hasProvedNativeEmote(structuralAnchors);
+    const modernAnchorDrift =
+      versionABI?.capabilities?.utf8Text && structuralAnchors
+        ? (structuralAnchors.soundFirst !== null &&
+            structuralAnchors.soundFirst !== versionABI.sound.firstMessage + 2) ||
+          (structuralAnchors.particleTaskMessageStart !== null &&
+            structuralAnchors.particleTaskMessageStart !== versionABI.particle.taskMessageStart) ||
+          (structuralAnchors.controlFirst !== null &&
+            structuralAnchors.controlFirst !==
+              mapABIMessage(versionABI.profile, 'screen', 'raw', 377)) ||
+          (structuralAnchors.textCp932First !== null &&
+            structuralAnchors.textCp932First !== versionABI.text.resourceMessages.first.cp932) ||
+          (structuralAnchors.screenMosaicFirst !== null &&
+            structuralAnchors.screenMosaicFirst !==
+              (mapABIMessage(versionABI.profile, 'screen', 'raw', 516) ?? 516) - 9)
+        : false;
     if (
       versionABI &&
       verified &&
       verified.mainCount <= versionABI.tables.main.count &&
-      !placeholderDowngrade
+      !placeholderDowngrade &&
+      !modernAnchorDrift
     ) {
       observed.push({ name, version, sha256, reason: 'verified version structure fallback' });
       const anchors = structuralAnchors,
