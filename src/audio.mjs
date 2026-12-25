@@ -668,88 +668,133 @@ export class AudioMixer {
       channel.loopEnd = buffer.duration;
     }
   }
-  startSource(channel) {
-    const source = this.context.createBufferSource(),
-      gain = this.context.createGain(),
+  isStaticHardwareLoop(channel) {
+    return Boolean(
+      channel.nativeBufferPlayback &&
+        channel.sourceMode === 'static' &&
+        channel.loopCount !== 1 &&
+        channel.duration > 0,
+    );
+  }
+  ensureRouting(channel) {
+    if (channel.gain) return;
+    const gain = this.context.createGain(),
       panner = this.context.createChannelSplitter(2),
       panLeft = this.context.createGain(),
       panRight = this.context.createGain(),
       merger = this.context.createChannelMerger(2);
-    const pcm = this.pcmSources.get(channel.buffer),
-      rawQueue = pcm?.prefixOverwrites && channel.nativeStreamQueue;
-    source.buffer = rawQueue ? this.pcmBuffer(pcm, rawQueue.ring) : channel.buffer;
-    source.loop = !!channel.nativeStreamQueue || !!channel.loop;
-    source.loopStart = rawQueue ? 0 : channel.loopStart;
-    source.loopEnd = rawQueue ? source.buffer.duration : channel.loopEnd;
-    source.connect(gain);
     gain.connect(panner);
     panner.connect(panLeft, 0);
     panner.connect(panRight, channel.buffer.numberOfChannels === 1 ? 0 : 1);
     panLeft.connect(merger, 0, 0);
     panRight.connect(merger, 0, 1);
     merger.connect(this.context.destination);
-    Object.assign(channel, {
-      source,
-      gain,
-      panner,
-      panLeft,
-      panRight,
-      merger,
-      playing: true,
-      paused: false,
-      ended: false,
-      scheduled: this.context.currentTime + (channel.remainingDelay || 0) / this.fps,
-    });
-    channel.playbackRate = 1;
-    channel.pcmClock = channel.scheduled;
-    gain.gain.value = this.volume(channel);
-    const remaining = channel.nativeStreamQueue
-      ? null
-      : (channel.remainingDuration ??
-        (!channel.loop
-          ? channel.duration - channel.offset
-          : channel.loopCount
-            ? channel.loopEnd -
-              channel.offset +
-              (channel.loopCount - 1) * (channel.loopEnd - channel.loopStart)
-            : null));
-    channel.remainingDuration = remaining;
-    this.setNativeSpatial(channel.channel, { ...channel.nativeSpatial, pan: channel.pan || 0 });
-    if (rawQueue) {
-      const stride = pcm.channels * (pcm.bitsPerSample >>> 3),
-        position = Math.floor((channel.pcmOrigin + channel.pcmProgress) * pcm.sampleRate) * stride;
-      source.start(
-        channel.scheduled,
-        (position % rawQueue.ring.length) / (pcm.sampleRate * stride),
-      );
-    } else if (channel.nativeStreamQueue) {
-      const pcm = this.pcmSources.get(channel.buffer),
-        bytesPerSecond = pcm.sampleRate * pcm.channels * (pcm.bitsPerSample >>> 3),
-        queue = channel.nativeStreamQueue,
-        elapsed = channel.pcmOrigin + channel.pcmProgress - queue.outputByte / bytesPerSecond,
-        start = queue.outputStart / bytesPerSecond,
-        length = channel.loopEnd - start;
-      source.start(
-        channel.scheduled + Math.max(0, -elapsed) / channel.playbackRate,
-        start + (Math.max(0, elapsed) % length),
-      );
-    } else source.start(channel.scheduled, channel.offset);
-    this.scheduleEnd(channel);
+    Object.assign(channel, { gain, panner, panLeft, panRight, merger });
+  }
+  cancelPendingSource(channel) {
+    const pending = channel.pendingSource;
+    if (!pending) return;
+    channel.pendingSource = null;
+    pending.node.onended = null;
+    try {
+      pending.node.stop();
+    } catch {
+      /* ignore unstarted or already-stopped pending source */
+    }
+    pending.node.disconnect();
+  }
+  promotePendingSource(channel) {
+    const pending = channel.pendingSource;
+    if (!pending) return false;
+    channel.pendingSource = null;
+    const retired = channel.source;
+    if (retired && retired !== pending.node) {
+      retired.onended = null;
+      retired.disconnect();
+    }
+    channel.source = pending.node;
+    channel.sourceStarted = true;
+    channel.sourceStartTime = pending.when;
+    channel.sourceStartOffset = pending.offset;
+    channel.stopScheduled = false;
+    channel.stopScheduledAt = null;
+    pending.node.onended = () => {
+      if (channel.source !== pending.node) return;
+      this.syncNativePCM(channel);
+      this.detach(channel);
+    };
+    return true;
+  }
+  finishStaticLoop(channel, remainingPasses = 0) {
+    if (remainingPasses > 0)
+      channel.completionCount = (channel.completionCount + remainingPasses) >>> 0;
+    if (channel.loopCount > 0) channel.loopCount = 1;
+    channel.staticHardwareLoop = false;
+    this.detach(channel);
+    channel.nativeCompleted = true;
+    channel.offset = 0;
+    channel.remainingDuration = 0;
+    channel.playing = false;
+    channel.ended = true;
+    this.events.push({ channel: channel.channel, reason: 'ended', frame: this.frame });
+  }
+  syncStaticLoop(channel, now = this.context.currentTime) {
+    if (
+      !channel.staticHardwareLoop ||
+      !channel.playing ||
+      channel.loading ||
+      channel.ended ||
+      this.deferPlayback ||
+      !(channel.duration > 0)
+    )
+      return false;
+    const rate = channel.playbackRate ?? 1,
+      elapsed = Math.max(0, now - channel.scheduled) * rate;
+    if (elapsed <= 0) return false;
+    const pos = channel.offset + elapsed;
+    if (pos < channel.duration) return false;
+    let completed = Math.floor(pos / channel.duration);
+    if (channel.loopCount > 0) completed = Math.min(completed, channel.loopCount);
+    if (completed <= 0) return false;
+    if (channel.loopCount > 0 && completed >= channel.loopCount) {
+      this.finishStaticLoop(channel, channel.loopCount);
+      return true;
+    }
+    channel.completionCount = (channel.completionCount + completed) >>> 0;
+    if (channel.loopCount > 0) channel.loopCount -= completed;
+    channel.offset = pos - completed * channel.duration;
+    channel.scheduled = Math.max(channel.scheduled, now);
+    if (channel.remainingDuration !== null && channel.remainingDuration !== undefined)
+      channel.remainingDuration = Math.max(0, channel.remainingDuration - elapsed);
+    return false;
+  }
+  bindSourceOnEnded(channel, source) {
     source.onended = () => {
+      if (channel.source !== source) return;
       if (channel.nativeBufferPlayback && channel.sourceMode === 'stream') {
         this.syncNativePCM(channel);
         this.detach(channel);
         return;
       }
+      if (channel.staticHardwareLoop) {
+        if (this.syncStaticLoop(channel, this.context.currentTime)) return;
+        if (!channel.ended)
+          this.finishStaticLoop(channel, channel.loopCount > 0 ? channel.loopCount : 1);
+        return;
+      }
       source.onended = null;
       source.disconnect();
-      gain.disconnect();
-      panner.disconnect();
-      panLeft.disconnect();
-      panRight.disconnect();
-      merger.disconnect();
+      channel.gain?.disconnect();
+      channel.panner?.disconnect();
+      channel.panLeft?.disconnect();
+      channel.panRight?.disconnect();
+      channel.merger?.disconnect();
       channel.spatialNode?.disconnect();
       channel.spatialNode = null;
+      channel.source = channel.gain = channel.panner = null;
+      channel.sourceStarted = false;
+      channel.stopScheduled = false;
+      channel.stopScheduledAt = null;
       if (channel.nativeBufferPlayback && channel.sourceMode === 'static') {
         channel.completionCount = (channel.completionCount + 1) >>> 0;
         if (channel.loopCount !== 1) {
@@ -771,6 +816,182 @@ export class AudioMixer {
       channel.ended = true;
       this.events.push({ channel: channel.channel, reason: 'ended', frame: this.frame });
     };
+  }
+  swapStaticLoopSource(channel) {
+    const retired = channel.source;
+    if (retired) {
+      retired.onended = null;
+      try {
+        retired.stop();
+      } catch {
+        /* ignore already-stopped node */
+      }
+      retired.disconnect();
+    }
+    const source = this.context.createBufferSource();
+    source.buffer = channel.buffer;
+    source.loop = true;
+    source.loopStart = 0;
+    source.loopEnd = channel.duration;
+    source.playbackRate.setValueAtTime(channel.playbackRate ?? 1, this.context.currentTime);
+    source.connect(channel.gain);
+    source.start(channel.scheduled, channel.offset);
+    channel.source = source;
+    channel.sourceStarted = true;
+    channel.sourceStartTime = channel.scheduled;
+    channel.sourceStartOffset = channel.offset;
+    channel.stopScheduled = false;
+    channel.stopScheduledAt = null;
+    if (channel.playUntil !== null) {
+      source.stop(channel.playUntil);
+      channel.stopScheduled = true;
+      channel.stopScheduledAt = channel.playUntil;
+    }
+    this.bindSourceOnEnded(channel, source);
+  }
+  swapRawQueueSource(channel, pcm, queue, state, stride, previousRefills, now) {
+    const rate = channel.playbackRate ?? 1,
+      buffer = this.pcmBuffer(pcm, queue.ring),
+      ringFrames = queue.ring.length / stride,
+      playedFrames = Math.floor((channel.pcmOrigin + channel.pcmProgress) * pcm.sampleRate),
+      halfFrames = state.halfSecondBytes / stride,
+      immediate =
+        !channel.playing ||
+        channel.pcmRefills - previousRefills >= 8 ||
+        channel.stopScheduled ||
+        !(rate > 0) ||
+        !(halfFrames > 0);
+    this.cancelPendingSource(channel);
+    this.ensureRouting(channel);
+    if (immediate) {
+      const retired = channel.source;
+      if (retired) {
+        retired.onended = null;
+        try {
+          retired.stop();
+        } catch {
+          /* ignore already-stopped node */
+        }
+        retired.disconnect();
+      }
+      const next = this.context.createBufferSource(),
+        startWhen = Math.max(now, channel.scheduled),
+        offset = (channel.pcmOrigin + channel.pcmProgress) % buffer.duration;
+      next.buffer = buffer;
+      next.loop = true;
+      next.loopStart = 0;
+      next.loopEnd = buffer.duration;
+      next.playbackRate.setValueAtTime(rate, now);
+      next.connect(channel.gain);
+      next.start(startWhen, offset);
+      channel.source = next;
+      channel.sourceStarted = true;
+      channel.sourceStartTime = startWhen;
+      channel.sourceStartOffset = offset;
+      channel.stopScheduled = false;
+      channel.stopScheduledAt = null;
+      next.onended = () => {
+        if (channel.source !== next) return;
+        this.syncNativePCM(channel);
+        this.detach(channel);
+      };
+      return;
+    }
+    const handoffFrames = Math.ceil((Math.floor(playedFrames / halfFrames) + 1) * halfFrames),
+      handoffRingFrames = handoffFrames % ringFrames,
+      sourceWhen = channel.sourceStartTime ?? channel.scheduled,
+      sourceOffset = channel.sourceStartOffset ?? 0,
+      sourceFramesNow =
+        (sourceOffset * pcm.sampleRate + Math.max(0, now - sourceWhen) * rate * pcm.sampleRate) %
+        ringFrames;
+    let forwardFrames = handoffRingFrames - sourceFramesNow;
+    if (forwardFrames <= 0) forwardFrames += ringFrames;
+    const handoffTime = now + forwardFrames / (pcm.sampleRate * rate),
+      handoffRingOffset = handoffRingFrames / pcm.sampleRate,
+      next = this.context.createBufferSource();
+    next.buffer = buffer;
+    next.loop = true;
+    next.loopStart = 0;
+    next.loopEnd = buffer.duration;
+    next.playbackRate.setValueAtTime(rate, now);
+    next.connect(channel.gain);
+    const oldSource = channel.source;
+    oldSource.onended = () => {
+      if (channel.source === oldSource && channel.pendingSource?.node === next)
+        this.promotePendingSource(channel);
+    };
+    oldSource.stop(handoffTime);
+    channel.stopScheduled = true;
+    channel.stopScheduledAt = handoffTime;
+    next.start(handoffTime, handoffRingOffset);
+    channel.pendingSource = { node: next, when: handoffTime, offset: handoffRingOffset };
+  }
+  startSource(channel) {
+    this.ensureRouting(channel);
+    const source = this.context.createBufferSource(),
+      pcm = this.pcmSources.get(channel.buffer),
+      rawQueue = pcm?.prefixOverwrites && channel.nativeStreamQueue,
+      staticLoop = this.isStaticHardwareLoop(channel);
+    source.buffer = rawQueue ? this.pcmBuffer(pcm, rawQueue.ring) : channel.buffer;
+    source.loop = !!channel.nativeStreamQueue || !!channel.loop || staticLoop;
+    source.loopStart = rawQueue || staticLoop ? 0 : channel.loopStart;
+    source.loopEnd = rawQueue
+      ? source.buffer.duration
+      : staticLoop
+        ? channel.duration
+        : channel.loopEnd;
+    source.connect(channel.gain);
+    Object.assign(channel, {
+      source,
+      sourceStarted: false,
+      stopScheduled: false,
+      stopScheduledAt: null,
+      staticHardwareLoop: staticLoop,
+      playing: true,
+      paused: false,
+      ended: false,
+      scheduled: this.context.currentTime + (channel.remainingDelay || 0) / this.fps,
+    });
+    channel.playbackRate = 1;
+    channel.pcmClock = channel.scheduled;
+    channel.gain.gain.value = this.volume(channel);
+    const remaining = channel.nativeStreamQueue
+      ? null
+      : (channel.remainingDuration ??
+        (staticLoop
+          ? channel.loopCount
+            ? channel.duration - channel.offset + (channel.loopCount - 1) * channel.duration
+            : null
+          : !channel.loop
+            ? channel.duration - channel.offset
+            : channel.loopCount
+              ? channel.loopEnd -
+                channel.offset +
+                (channel.loopCount - 1) * (channel.loopEnd - channel.loopStart)
+              : null));
+    channel.remainingDuration = remaining;
+    this.setNativeSpatial(channel.channel, { ...channel.nativeSpatial, pan: channel.pan || 0 });
+    let startWhen = channel.scheduled,
+      startOffset = channel.offset;
+    if (rawQueue) {
+      const stride = pcm.channels * (pcm.bitsPerSample >>> 3),
+        ringDuration = rawQueue.ring.length / (pcm.sampleRate * stride);
+      startOffset = (channel.pcmOrigin + channel.pcmProgress) % ringDuration;
+    } else if (channel.nativeStreamQueue) {
+      const bytesPerSecond = pcm.sampleRate * pcm.channels * (pcm.bitsPerSample >>> 3),
+        queue = channel.nativeStreamQueue,
+        elapsed = channel.pcmOrigin + channel.pcmProgress - queue.outputByte / bytesPerSecond,
+        start = queue.outputStart / bytesPerSecond,
+        length = channel.loopEnd - start;
+      startWhen = channel.scheduled + Math.max(0, -elapsed) / channel.playbackRate;
+      startOffset = start + (Math.max(0, elapsed) % length);
+    }
+    source.start(startWhen, startOffset);
+    channel.sourceStarted = true;
+    channel.sourceStartTime = startWhen;
+    channel.sourceStartOffset = startOffset;
+    this.scheduleEnd(channel);
+    this.bindSourceOnEnded(channel, source);
   }
   volume(channel) {
     if (this.configuration?.voiceMuted?.()) return 0;
@@ -839,11 +1060,22 @@ export class AudioMixer {
     }
     const rate = spatial.enabled ? spatialPlaybackRate(spatial, channel.buffer.sampleRate) : 1;
     if (rate !== channel.playbackRate) {
+      const now = this.context.currentTime,
+        previousRate = channel.playbackRate ?? 1;
+      if (channel.sourceStarted && channel.source?.buffer?.duration > 0) {
+        const dur = channel.source.buffer.duration;
+        channel.sourceStartOffset =
+          ((channel.sourceStartOffset ?? 0) +
+            Math.max(0, now - (channel.sourceStartTime ?? channel.scheduled)) * previousRate) %
+          dur;
+        channel.sourceStartTime = Math.max(channel.sourceStartTime ?? channel.scheduled, now);
+      }
+      this.cancelPendingSource(channel);
       channel.offset = position;
       channel.remainingDuration = remaining;
-      channel.scheduled = Math.max(channel.scheduled, this.context.currentTime);
+      channel.scheduled = Math.max(channel.scheduled, now);
       channel.playbackRate = rate;
-      channel.source.playbackRate.setValueAtTime(rate, this.context.currentTime);
+      channel.source.playbackRate.setValueAtTime(rate, now);
       this.scheduleEnd(channel);
     }
   }
@@ -881,8 +1113,24 @@ export class AudioMixer {
       remaining === null || remaining === undefined
         ? null
         : channel.scheduled + remaining / (channel.playbackRate ?? 1);
-    if (channel.loop && channel.source)
-      channel.source.stop(channel.playUntil ?? Number.MAX_SAFE_INTEGER);
+    if (!channel.source || !channel.sourceStarted) return;
+    if (channel.staticHardwareLoop) {
+      if (channel.playUntil !== null) {
+        if (channel.stopScheduled && channel.stopScheduledAt !== channel.playUntil) {
+          this.swapStaticLoopSource(channel);
+        } else if (!channel.stopScheduled) {
+          channel.source.stop(channel.playUntil);
+          channel.stopScheduled = true;
+          channel.stopScheduledAt = channel.playUntil;
+        }
+      }
+    } else if (channel.loop) {
+      if (channel.playUntil !== null) {
+        channel.source.stop(channel.playUntil);
+        channel.stopScheduled = true;
+        channel.stopScheduledAt = channel.playUntil;
+      }
+    }
   }
   setNativeLoop(key, values) {
     const channel = this.channels.get(key);
@@ -992,6 +1240,7 @@ export class AudioMixer {
   position(channel, time = this.context.currentTime) {
     if (channel.nativeBufferPlayback && channel.sourceMode === 'stream')
       this.syncNativePCM(channel, time);
+    else if (channel.staticHardwareLoop) this.syncStaticLoop(channel, time);
     if (channel.nativeDraining) return channel.duration;
     const value =
       channel.paused || channel.loading || channel.ended || this.deferPlayback
@@ -1008,9 +1257,14 @@ export class AudioMixer {
     return value < end ? value : start + ((value - end) % (end - start));
   }
   detach(channel) {
+    this.cancelPendingSource(channel);
     if (!channel.source) return;
     channel.source.onended = null;
-    channel.source.stop();
+    try {
+      channel.source.stop();
+    } catch {
+      /* ignore already-stopped node */
+    }
     channel.source.disconnect();
     channel.gain.disconnect();
     channel.panner.disconnect();
@@ -1020,6 +1274,10 @@ export class AudioMixer {
     channel.spatialNode?.disconnect();
     channel.spatialNode = null;
     channel.source = channel.gain = channel.panner = null;
+    channel.sourceStarted = false;
+    channel.stopScheduled = false;
+    channel.stopScheduledAt = null;
+    channel.staticHardwareLoop = false;
   }
   pause(key) {
     const channel = this.channels.get(key);
@@ -1222,11 +1480,17 @@ export class AudioMixer {
   }
   syncNativePCM(channel, now = this.context.currentTime) {
     if (!channel.pcmWindows || channel.loading) return;
-    if (channel.playing && !this.deferPlayback)
+    if (channel.playing && !this.deferPlayback) {
+      const progressEnd =
+        channel.staticHardwareLoop && channel.playUntil !== null && channel.playUntil !== undefined
+          ? Math.min(now, channel.playUntil)
+          : now;
       channel.pcmProgress +=
-        Math.max(0, now - Math.max(channel.pcmClock, channel.scheduled)) *
+        Math.max(0, progressEnd - Math.max(channel.pcmClock, channel.scheduled)) *
         (channel.playbackRate ?? 1);
+    }
     channel.pcmClock = now;
+    if (channel.staticHardwareLoop) this.syncStaticLoop(channel, now);
     if (channel.sourceMode !== 'stream') return;
     const pcm = this.pcmSources.get(channel.buffer),
       state = channel.pcmWindows,
@@ -1239,6 +1503,8 @@ export class AudioMixer {
     if (channel.nativeStreamQueue) {
       const queue = channel.nativeStreamQueue,
         previousRefills = channel.pcmRefills;
+      if (channel.pendingSource && now >= channel.pendingSource.when)
+        this.promotePendingSource(channel);
       while (channel.pcmRefills < consumed) {
         const next = channel.pcmRefills++,
           cursor =
@@ -1263,12 +1529,10 @@ export class AudioMixer {
         }
       }
       // ADPCM's partial-prefix write can leave a hole containing the previous
-      // locked bytes. Present the actual four-second ring, replacing its source
-      // at refill boundaries rather than mapping that output onto a file offset.
-      if (pcm.prefixOverwrites && previousRefills !== channel.pcmRefills && channel.source) {
-        this.detach(channel);
-        this.startSource(channel);
-      }
+      // locked bytes. Keep the routing graph persistent and hand off the four-
+      // second ring at the upcoming sample-accurate slot boundary.
+      if (pcm.prefixOverwrites && previousRefills !== channel.pcmRefills && channel.source)
+        this.swapRawQueueSource(channel, pcm, queue, state, stride, previousRefills, now);
       return;
     }
     if (!channel.nativeLevelProperty) {
@@ -1364,6 +1628,12 @@ export class AudioMixer {
     if (!channel) return false;
     this.syncNativePCM(channel);
     return channel.playing;
+  }
+  nativeCompletionCount(key) {
+    const channel = this.channels.get(key);
+    if (!channel) return null;
+    this.syncNativePCM(channel);
+    return channel.completionCount;
   }
   resetNativePCM(key) {
     const channel = this.channels.get(key);
