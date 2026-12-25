@@ -123,3 +123,148 @@ test('host movie preparation uses the active source and returns a revocable MP4'
   await assert.rejects(active.movieSource('Opening.WMV', permitsMP4), /verified MP4/);
   assert.equal(releases, 4);
 });
+
+function plainKif(entries) {
+  const headerSize = 8 + entries.length * 72;
+  let offset = headerSize;
+  const total = entries.reduce((sum, [, data]) => sum + data.length, headerSize);
+  const out = new Uint8Array(total);
+  const view = new DataView(out.buffer);
+  out.set([0x4b, 0x49, 0x46, 0x00], 0);
+  view.setUint32(4, entries.length, true);
+  entries.forEach(([name, data], index) => {
+    const base = 8 + index * 72;
+    const encoded = new TextEncoder().encode(name);
+    out.set(encoded.subarray(0, 64), base);
+    view.setUint32(base + 64, offset, true);
+    view.setUint32(base + 68, data.length, true);
+    out.set(data, offset);
+    offset += data.length;
+  });
+  return out;
+}
+
+function rangeOf(bytes) {
+  return new RangeFile(bytes.length, (offset, count) => bytes.slice(offset, offset + count));
+}
+
+test('movieSource follows native resource search precedence for update*.int, loose mounts, and overlay archives', async () => {
+  const startup = new TextEncoder().encode(
+    '<?xml version="1.0" encoding="utf-8"?><document><INT><int00><name>movie</name><int>movie.int</int><dir>movie</dir><ext>mpg</ext></int00></INT></document>',
+  );
+  const baseOp = Uint8Array.of(1, 2, 3, 4);
+  const looseOp = Uint8Array.of(5, 6, 7, 8, 9);
+  const updateOp = Uint8Array.of(10, 11, 12, 13, 14, 15);
+  const updateBonus = Uint8Array.of(20, 21, 22);
+  const overlayOp = Uint8Array.of(30, 31, 32, 33, 34, 35, 36);
+  const permitsMP4 = (mime) => (mime === 'video/mp4' ? 'probably' : '');
+
+  // 1. UPDATE07.int overrides movie.int and supplies update-only videos (both convertedMovie and sidecars)
+  const updateCalls = [];
+  const updateGame = new GameFiles(
+    new Map([
+      ['startup.xml', rangeOf(startup)],
+      ['movie.int', rangeOf(plainKif([['op.mpg', baseOp]]))],
+      [
+        'UPDATE07.int',
+        rangeOf(
+          plainKif([
+            ['op.mpg', updateOp],
+            ['bonus.mpg', updateBonus],
+          ]),
+        ),
+      ],
+    ]),
+    {
+      convertedMovie(path, hit) {
+        updateCalls.push({ path, size: hit?.size ?? null });
+        return {
+          blob: new Blob([Uint8Array.of(1)], { type: 'video/mp4' }),
+          release() {},
+        };
+      },
+    },
+  );
+  await updateGame.open();
+  const opSource = await updateGame.movieSource('movie.int/op.mpg', permitsMP4);
+  opSource?.release?.();
+  const bonusSource = await updateGame.movieSource('movie.int/bonus.mpg', permitsMP4);
+  bonusSource?.release?.();
+  assert.deepEqual(updateCalls, [
+    { path: 'movie.int/op.mpg', size: updateOp.length },
+    { path: 'movie.int/bonus.mpg', size: updateBonus.length },
+  ]);
+
+  // Verify standalone game.media resolves UPDATE07.int sidecar without size mismatch
+  updateGame.convertedMovie = undefined;
+  const identity = await updateGame.fingerprint();
+  updateGame.media = {
+    'movie.int/op.mpg': {
+      sourceIdentity: identity,
+      sourceSize: baseOp.length,
+      sourceSha256: 'a'.repeat(64),
+      outputSha256: 'b'.repeat(64),
+      mime: 'video/mp4',
+      url: '/base.mp4',
+    },
+    'update07.int/op.mpg': {
+      sourceIdentity: identity,
+      sourceSize: updateOp.length,
+      sourceSha256: 'c'.repeat(64),
+      outputSha256: 'd'.repeat(64),
+      mime: 'video/mp4',
+      url: '/update07.mp4',
+    },
+  };
+  assert.deepEqual(await updateGame.movieSource('movie.int/op.mpg', permitsMP4), {
+    url: '/update07.mp4',
+  });
+
+  // 2. Loose movie/op.mpg overrides movie.int/op.mpg under mode 3 when no update*.int matches
+  const looseCalls = [];
+  const looseGame = new GameFiles(
+    new Map([
+      ['startup.xml', rangeOf(startup)],
+      ['movie.int', rangeOf(plainKif([['op.mpg', baseOp]]))],
+      ['movie/op.mpg', rangeOf(looseOp)],
+    ]),
+    {
+      convertedMovie(path, hit) {
+        looseCalls.push({ path, size: hit?.size ?? null });
+        return {
+          blob: new Blob([Uint8Array.of(2)], { type: 'video/mp4' }),
+          release() {},
+        };
+      },
+    },
+  );
+  await looseGame.open();
+  const looseSource = await looseGame.movieSource('movie.int/op.mpg', permitsMP4);
+  looseSource?.release?.();
+  assert.deepEqual(looseCalls, [{ path: 'movie.int/op.mpg', size: looseOp.length }]);
+
+  // 3. Overlay archive overrides both UPDATE07.int and movie.int
+  const overlayCalls = [];
+  const overlayGame = new GameFiles(
+    new Map([
+      ['startup.xml', rangeOf(startup)],
+      ['movie.int', rangeOf(plainKif([['op.mpg', baseOp]]))],
+      ['UPDATE07.int', rangeOf(plainKif([['op.mpg', updateOp]]))],
+      ['.retrom/patches/alt-op/patch_movie.int', rangeOf(plainKif([['op.mpg', overlayOp]]))],
+    ]),
+    {
+      overlayRoots: ['.retrom/patches/alt-op'],
+      convertedMovie(path, hit) {
+        overlayCalls.push({ path, size: hit?.size ?? null });
+        return {
+          blob: new Blob([Uint8Array.of(3)], { type: 'video/mp4' }),
+          release() {},
+        };
+      },
+    },
+  );
+  await overlayGame.open();
+  const overlaySource = await overlayGame.movieSource('movie.int/op.mpg', permitsMP4);
+  overlaySource?.release?.();
+  assert.deepEqual(overlayCalls, [{ path: 'movie.int/op.mpg', size: overlayOp.length }]);
+});
