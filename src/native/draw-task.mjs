@@ -628,11 +628,23 @@ export class NativeDrawTask {
       alpha: item.alpha,
     });
   }
+  invalidatedSurfaceTarget() {
+    const device = this.world.graphics?.device,
+      target = this.world.stageRenderer?.surfaceTargets?.get(this.record.id);
+    return target && target.contentValid === false && device?.ready ? target : null;
+  }
   async render(region = null, forceOutput = false) {
     const { renderer, dirty, enabled, offset } = this.state;
-    if (!renderer || !dirty) return;
+    if (!renderer) return;
+    const invalidatedTarget = this.invalidatedSurfaceTarget();
+    if (!dirty && !invalidatedTarget) return;
     if (!offset)
       throw new Error(`Drawing task ${this.record.id} output offset has not been initialized`);
+    if (invalidatedTarget) {
+      this.state.dirty = true;
+      renderer.dirty = true;
+      renderer.dirtyRects = [[0, 0, renderer.width, renderer.height]];
+    }
     const bitmap = this.graphics.images.get(renderer.bitmap),
       areas = region ? [region] : renderer.dirtyRects;
     if (renderer.externalPaint) areas.push([0, 0, renderer.width, renderer.height]);
@@ -654,6 +666,18 @@ export class NativeDrawTask {
       }
     if (!nativeRenderer && enabled && this.state.pending && !areas.length)
       await this.graphics.output(bitmap, offset);
+    if (
+      invalidatedTarget &&
+      invalidatedTarget.contentValid === false &&
+      this.world.stageRenderer?.gpu?.uploadRenderTarget &&
+      invalidatedTarget.width === bitmap.width &&
+      invalidatedTarget.height === bitmap.height
+    )
+      this.world.stageRenderer.gpu.uploadRenderTarget(invalidatedTarget, {
+        width: bitmap.width,
+        height: bitmap.height,
+        rgba: await nativeBitmapPixels(bitmap),
+      });
     if (forceOutput || (enabled && (this.state.pending || areas.length))) this.state.pending = 0;
     renderer.dirty = false;
     renderer.externalPaint = false;
@@ -670,11 +694,13 @@ export class NativeDrawTask {
     this.state = structuredClone(state);
   }
   async drawTick(frame) {
+    const invalidatedTarget = this.invalidatedSurfaceTarget();
     if (
       !this.state.renderer ||
-      (nativeABI(this.world.profile).graphics.drawNativeRasterGate
-        ? !this.state.nativeRasterGate
-        : !this.state.dirty)
+      (!invalidatedTarget &&
+        (nativeABI(this.world.profile).graphics.drawNativeRasterGate
+          ? !this.state.nativeRasterGate
+          : !this.state.dirty))
     )
       return;
     await this.retained()?.update(this, frame);

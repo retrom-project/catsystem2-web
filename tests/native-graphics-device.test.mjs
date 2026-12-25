@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NativeGraphicsDevice } from '../src/native/graphics-device.mjs';
+import { CatSystem2 } from '../src/engine.mjs';
 import { ParticlesGL } from '../src/render/particles-gl.mjs';
 import { StageRenderer } from '../src/render/stage.mjs';
 import { NativeScreenEffectRenderer } from '../src/native/screen-effect-render.mjs';
@@ -448,4 +449,150 @@ test('screen checkpoints restore undefined targets without reading or reviving o
   assert.equal(fresh.target.contentValid, true);
   assert.equal(fresh.calls.filter(([name]) => name === 'texSubImage2D').length, 1);
   assert.deepEqual(fresh.renderer.snapshot(), valid);
+});
+
+test('CL-1: CatSystem2.render skips lost/not-reset/rebuilding frames and catches mid-frame context loss', async () => {
+  const device = new NativeGraphicsDevice();
+  let gate = null;
+  const hostPort = device.attach(attachment({ rebuild: () => gate?.promise }));
+  const diagnostics = [];
+  let renderCalls = 0,
+    presentCalls = 0,
+    completedFrames = 0,
+    loseMidFrame = false;
+
+  const fakeEngine = Object.create(CatSystem2.prototype);
+  fakeEngine.disposed = false;
+  fakeEngine.onState = () => {};
+  fakeEngine.status = () => ({});
+  fakeEngine.host = { nativeDiagnostic: (detail) => diagnostics.push(detail) };
+  fakeEngine.audio = { voiceInfo: () => null };
+  fakeEngine.renderer = {
+    directContext: null,
+    ctx: {},
+    begin() {},
+    present: () => {
+      presentCalls++;
+    },
+  };
+  fakeEngine.world = {
+    movies: { renderGate: false },
+    graphics: { device, stage: {} },
+    particles: { drawItems: () => [] },
+    completeHostFrame: () => {
+      completedFrames++;
+    },
+  };
+  fakeEngine.stageRenderer = {
+    graphicsDevice: device,
+    async render() {
+      renderCalls++;
+      if (loseMidFrame) {
+        loseMidFrame = false;
+        hostPort.lost();
+        throw new Error('Graphics device is lost');
+      }
+      device.requireReady();
+    },
+  };
+
+  // Ready frame renders and presents normally.
+  await fakeEngine.render();
+  assert.equal(renderCalls, 1);
+  assert.equal(presentCalls, 1);
+  assert.equal(completedFrames, 1);
+
+  // Lost, not-reset, and rebuilding skip presentation cleanly without throwing.
+  hostPort.lost();
+  await fakeEngine.render();
+  hostPort.restored();
+  await fakeEngine.render();
+  gate = deferred();
+  const rebuilding = hostPort.rebuild();
+  await Promise.resolve();
+  assert.equal(device.status, 'rebuilding');
+  await fakeEngine.render();
+  assert.equal(renderCalls, 1);
+  assert.equal(presentCalls, 1);
+  assert.equal(completedFrames, 4);
+
+  // Restoring to ready resumes rendering.
+  gate.resolve();
+  await rebuilding;
+  await fakeEngine.render();
+  assert.equal(renderCalls, 2);
+  assert.equal(presentCalls, 2);
+
+  // Context loss arriving mid-async render emits diagnostic and does not crash RAF loop.
+  loseMidFrame = true;
+  await fakeEngine.render();
+  assert.equal(renderCalls, 3);
+  assert.equal(presentCalls, 2);
+  assert.equal(diagnostics.length, 1);
+  assert.equal(diagnostics[0].type, 'graphics-device-lost-mid-frame');
+
+  // Re-restoring resumes cleanly again.
+  hostPort.restored();
+  gate = null;
+  await hostPort.rebuild();
+  await fakeEngine.render();
+  assert.equal(renderCalls, 4);
+  assert.equal(presentCalls, 3);
+});
+
+test('CL-3: NativeDrawTask forces full redraw and re-validates invalidated surfaceTarget after context restore', async () => {
+  const device = new NativeGraphicsDevice();
+  const hostPort = device.attach(attachment());
+  const world = await dataWorld('nekopara-vol3-engine-2.6.1.76');
+  try {
+    world.graphics.device = device;
+    const drawId = await world.objects.create({ kind: 15, parent: world.main.id }),
+      draw = world.objects.objects.get(drawId).implementation,
+      uploads = [],
+      surfaceTarget = { width: 8, height: 8, contentValid: true };
+    world.stageRenderer = {
+      surfaceTargets: new Map([[drawId, surfaceTarget]]),
+      dispose() {},
+      gpu: {
+        uploadRenderTarget(target, frame) {
+          uploads.push({
+            target,
+            width: frame.width,
+            height: frame.height,
+            len: frame.rgba.length,
+          });
+          target.contentValid = true;
+        },
+      },
+    };
+    await draw.message([world.main.id, 279, 8, 8]);
+    draw.state.offset = [0, 0];
+    draw.state.dirty = false;
+    draw.state.renderer.dirty = false;
+    draw.state.renderer.dirtyRects = [];
+    if ('nativeRasterGate' in draw.state) draw.state.nativeRasterGate = 0;
+
+    // Steady ready frame with valid target: no redraw.
+    await draw.drawTick(1);
+    assert.equal(uploads.length, 0);
+
+    // Simulate context loss -> rebuild leaving surfaceTarget.contentValid = false.
+    hostPort.lost();
+    surfaceTarget.contentValid = false;
+    await draw.drawTick(2);
+    assert.equal(uploads.length, 0, 'lost device must not attempt redraw');
+
+    hostPort.restored();
+    await hostPort.rebuild();
+    assert.equal(device.ready, true);
+    assert.equal(surfaceTarget.contentValid, false);
+
+    // First ready tick redraws the surface and restores surfaceTarget.contentValid = true.
+    await draw.drawTick(3);
+    assert.equal(uploads.length, 1);
+    assert.equal(surfaceTarget.contentValid, true);
+    assert.equal(draw.state.renderer.dirty, false);
+  } finally {
+    await world.close();
+  }
 });

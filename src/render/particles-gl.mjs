@@ -1266,6 +1266,7 @@ export class ParticlesGL {
     nativeTexturePorts.set(this, gl);
     this.initializeResources(width, height);
     this.attachGraphicsDevice(device ?? new NativeGraphicsDevice());
+    this.lastRebuildError = null;
     this.contextLost = (event) => {
       event.preventDefault();
       this.noticeLoss();
@@ -1275,7 +1276,18 @@ export class ParticlesGL {
       this.devicePort.restored();
       // The restored event alone does not make resources ready. The shared
       // owner records reconstruction failure and remains not-reset.
-      this.devicePort.rebuild().catch(() => {});
+      this.devicePort.rebuild().then(
+        () => {
+          this.lastRebuildError = null;
+        },
+        (error) => {
+          this.lastRebuildError = error;
+          this.onDiagnostic?.({
+            type: 'graphics-device-rebuild-failed',
+            message: error instanceof Error ? error.message : String(error),
+          });
+        },
+      );
     };
     this.canvas.addEventListener('webglcontextlost', this.contextLost);
     this.canvas.addEventListener('webglcontextrestored', this.contextRestored);

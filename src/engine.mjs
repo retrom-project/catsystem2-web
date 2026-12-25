@@ -1168,6 +1168,12 @@ export class CatSystem2 {
   async render() {
     if (this.disposed) return;
     if (this.world) {
+      const device = this.stageRenderer?.graphicsDevice ?? this.world.graphics?.device;
+      if (device && ['lost', 'not-reset', 'rebuilding'].includes(device.status)) {
+        this.world.completeHostFrame();
+        if (this.onState !== noopState) this.onState(this.status());
+        return;
+      }
       const directContext = this.renderer.directContext ?? null,
         targetContext = directContext ?? this.renderer.ctx;
       if (directContext) this.renderer.setDirect?.(true);
@@ -1181,6 +1187,14 @@ export class CatSystem2 {
             { targetContext },
           );
         this.renderer.present();
+      } catch (error) {
+        if (device && !device.ready && device.status !== 'closed') {
+          this.host?.nativeDiagnostic?.({
+            type: 'graphics-device-lost-mid-frame',
+            status: device.status,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        } else throw error;
       } finally {
         if (directContext) this.renderer.setDirect?.(false);
       }
