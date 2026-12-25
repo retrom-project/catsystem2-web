@@ -239,6 +239,12 @@ const TEXTURE_DITHER_MATRIX = new Uint8Array([
   5, 13, 12, 4, 6, 14, 11, 3, 7, 15, 10, 2, 8, 16, 9, 1,
 ]);
 const NIBBLE_EXPAND_LUT = Uint8Array.from({ length: 256 }, (_, value) => (value >>> 4) * 17);
+const TEXTURE_DITHER_LUTS = Array.from(TEXTURE_DITHER_MATRIX, (threshold) =>
+  Uint8Array.from(
+    { length: 256 },
+    (_, v) => ((v >>> 4) + (v < 240 && (v & 15) >= threshold ? 1 : 0)) * 17,
+  ),
+);
 
 export function convertNativeTexturePixels(rgba, bpp) {
   if (bpp === 32) return rgba;
@@ -426,8 +432,7 @@ export class NativeTexturePages {
         page.y + frame.height <= top
       )
         continue;
-      if (page.bpp !== 32 && (page.bpp !== 16 || textureStorage(this, 'layout').dither))
-        return null;
+      if (page.bpp !== 32 && page.bpp !== 16) return null;
       let identity = this.#pageIdentities.get(page);
       if (!identity) {
         identity = Symbol();
@@ -618,86 +623,107 @@ function uploadSingleTexturePage(
   // The original force call marks the full texture footprint dirty even
   // when the existing page bytes need no further write.
   if (dirtyFlags) dirtyFlags[index] = 1;
-  const left = changed ? Math.max(fullLeft, changed[0]) : fullLeft,
-    top = changed ? Math.max(fullTop, changed[1]) : fullTop,
-    endX = changed ? Math.min(fullRight, changed[2]) : fullRight,
-    endY = changed ? Math.min(fullBottom, changed[3]) : fullBottom;
-  if (left >= endX || top >= endY) return;
+  const rects = !changed
+    ? [[fullLeft, fullTop, fullRight, fullBottom]]
+    : Array.isArray(changed[0])
+      ? changed
+      : [changed];
+  let wrote = false;
   const frameRgba = frame.rgba,
-    bytes = (endX - left) * 4,
     bpp = page.bpp;
-  if (bpp === 32) {
-    if (owned) {
-      const srcBuffer = ownedSource.buffer,
-        srcBase = ownedSource.byteOffset;
-      for (let y = top; y < endY; y++) {
-        const start = (y * inputWidth + left) * 4,
-          at = ((y - pageY) * frameWidth + left - pageX) * 4;
-        copyOwnedBitmapRow(frameRgba, at, srcBuffer, srcBase + start, bytes);
-      }
-    } else {
-      for (let y = top; y < endY; y++) {
-        const start = (y * inputWidth + left) * 4,
-          at = ((y - pageY) * frameWidth + left - pageX) * 4;
-        frameRgba.set(inputRgba.subarray(start, start + bytes), at);
-      }
-    }
-  } else if (bpp === 16) {
-    if (!dither) {
-      for (let y = top; y < endY; y++) {
-        const start = (y * inputWidth + left) * 4,
-          at = ((y - pageY) * frameWidth + left - pageX) * 4;
-        if (owned) {
-          for (let i = 0; i < bytes; i++)
-            frameRgba[at + i] = NIBBLE_EXPAND_LUT[inputRgba[start + i]];
-        } else {
-          const row = inputRgba.subarray(start, start + bytes);
-          for (let i = 0; i < row.length; i++) frameRgba[at + i] = NIBBLE_EXPAND_LUT[row[i]];
+  for (let rIdx = 0; rIdx < rects.length; rIdx++) {
+    const rect = rects[rIdx],
+      left = Math.max(fullLeft, rect[0]),
+      top = Math.max(fullTop, rect[1]),
+      endX = Math.min(fullRight, rect[2]),
+      endY = Math.min(fullBottom, rect[3]);
+    if (left >= endX || top >= endY) continue;
+    wrote = true;
+    const bytes = (endX - left) * 4;
+    if (bpp === 32) {
+      if (owned) {
+        const srcBuffer = ownedSource.buffer,
+          srcBase = ownedSource.byteOffset;
+        for (let y = top; y < endY; y++) {
+          const start = (y * inputWidth + left) * 4,
+            at = ((y - pageY) * frameWidth + left - pageX) * 4;
+          copyOwnedBitmapRow(frameRgba, at, srcBuffer, srcBase + start, bytes);
+        }
+      } else {
+        for (let y = top; y < endY; y++) {
+          const start = (y * inputWidth + left) * 4,
+            at = ((y - pageY) * frameWidth + left - pageX) * 4;
+          frameRgba.set(inputRgba.subarray(start, start + bytes), at);
         }
       }
-    } else {
-      for (let y = top; y < endY; y++) {
-        const start = (y * inputWidth + left) * 4,
-          at = ((y - pageY) * frameWidth + left - pageX) * 4,
-          phaseY = y - top,
-          rowMask = ((phaseY & 2) << 1) | (phaseY & 1),
-          t0 = TEXTURE_DITHER_MATRIX[rowMask],
-          t1 = TEXTURE_DITHER_MATRIX[rowMask | 2],
-          t2 = TEXTURE_DITHER_MATRIX[rowMask | 8],
-          t3 = TEXTURE_DITHER_MATRIX[rowMask | 10];
-        if (owned) {
-          for (let p = 0, i = 0; i < bytes; p++, i += 4) {
-            const m = p & 3,
-              threshold = m === 0 ? t0 : m === 1 ? t1 : m === 2 ? t2 : t3,
-              s = start + i,
-              d = at + i,
-              r = inputRgba[s],
-              g = inputRgba[s + 1],
-              b = inputRgba[s + 2];
-            frameRgba[d] = ((r >>> 4) + (r < 240 && (r & 15) >= threshold ? 1 : 0)) * 17;
-            frameRgba[d + 1] = ((g >>> 4) + (g < 240 && (g & 15) >= threshold ? 1 : 0)) * 17;
-            frameRgba[d + 2] = ((b >>> 4) + (b < 240 && (b & 15) >= threshold ? 1 : 0)) * 17;
-            frameRgba[d + 3] = NIBBLE_EXPAND_LUT[inputRgba[s + 3]];
+    } else if (bpp === 16) {
+      if (!dither) {
+        for (let y = top; y < endY; y++) {
+          const start = (y * inputWidth + left) * 4,
+            at = ((y - pageY) * frameWidth + left - pageX) * 4;
+          if (owned) {
+            for (let i = 0; i < bytes; i++)
+              frameRgba[at + i] = NIBBLE_EXPAND_LUT[inputRgba[start + i]];
+          } else {
+            const row = inputRgba.subarray(start, start + bytes);
+            for (let i = 0; i < row.length; i++) frameRgba[at + i] = NIBBLE_EXPAND_LUT[row[i]];
           }
-        } else {
-          const row = inputRgba.subarray(start, start + bytes),
-            len = row.length;
-          for (let p = 0, i = 0; i < len; p++, i += 4) {
+        }
+      } else {
+        // Keep the Bayer phase anchored to (fullLeft, fullTop) so incremental
+        // band uploads produce bit-exact pixels identical to a full page write.
+        const phaseX0 = (left - fullLeft) & 3;
+        for (let y = top; y < endY; y++) {
+          const start = (y * inputWidth + left) * 4,
+            at = ((y - pageY) * frameWidth + left - pageX) * 4,
+            phaseY = y - fullTop,
+            rowMask = ((phaseY & 2) << 1) | (phaseY & 1),
+            lut0 = TEXTURE_DITHER_LUTS[rowMask],
+            lut1 = TEXTURE_DITHER_LUTS[rowMask | 2],
+            lut2 = TEXTURE_DITHER_LUTS[rowMask | 8],
+            lut3 = TEXTURE_DITHER_LUTS[rowMask | 10],
+            src = owned ? inputRgba : inputRgba.subarray(start, start + bytes),
+            srcBase = owned ? start : 0;
+          let i = 0,
+            p = phaseX0;
+          if (p === 0) {
+            const unrolledEnd = bytes - 15;
+            for (; i < unrolledEnd; i += 16) {
+              const s = srcBase + i,
+                d = at + i;
+              frameRgba[d] = lut0[src[s]];
+              frameRgba[d + 1] = lut0[src[s + 1]];
+              frameRgba[d + 2] = lut0[src[s + 2]];
+              frameRgba[d + 3] = NIBBLE_EXPAND_LUT[src[s + 3]];
+              frameRgba[d + 4] = lut1[src[s + 4]];
+              frameRgba[d + 5] = lut1[src[s + 5]];
+              frameRgba[d + 6] = lut1[src[s + 6]];
+              frameRgba[d + 7] = NIBBLE_EXPAND_LUT[src[s + 7]];
+              frameRgba[d + 8] = lut2[src[s + 8]];
+              frameRgba[d + 9] = lut2[src[s + 9]];
+              frameRgba[d + 10] = lut2[src[s + 10]];
+              frameRgba[d + 11] = NIBBLE_EXPAND_LUT[src[s + 11]];
+              frameRgba[d + 12] = lut3[src[s + 12]];
+              frameRgba[d + 13] = lut3[src[s + 13]];
+              frameRgba[d + 14] = lut3[src[s + 14]];
+              frameRgba[d + 15] = NIBBLE_EXPAND_LUT[src[s + 15]];
+            }
+          }
+          for (; i < bytes; i += 4, p++) {
             const m = p & 3,
-              threshold = m === 0 ? t0 : m === 1 ? t1 : m === 2 ? t2 : t3,
-              d = at + i,
-              r = row[i],
-              g = row[i + 1],
-              b = row[i + 2];
-            frameRgba[d] = ((r >>> 4) + (r < 240 && (r & 15) >= threshold ? 1 : 0)) * 17;
-            frameRgba[d + 1] = ((g >>> 4) + (g < 240 && (g & 15) >= threshold ? 1 : 0)) * 17;
-            frameRgba[d + 2] = ((b >>> 4) + (b < 240 && (b & 15) >= threshold ? 1 : 0)) * 17;
-            frameRgba[d + 3] = NIBBLE_EXPAND_LUT[row[i + 3]];
+              lut = m === 0 ? lut0 : m === 1 ? lut1 : m === 2 ? lut2 : lut3,
+              s = srcBase + i,
+              d = at + i;
+            frameRgba[d] = lut[src[s]];
+            frameRgba[d + 1] = lut[src[s + 1]];
+            frameRgba[d + 2] = lut[src[s + 2]];
+            frameRgba[d + 3] = NIBBLE_EXPAND_LUT[src[s + 3]];
           }
         }
       }
-    }
-  } else throw new Error(`Unsupported native texture depth ${bpp}`);
+    } else throw new Error(`Unsupported native texture depth ${bpp}`);
+  }
+  if (!wrote) return;
   frame.revision += revisionSteps;
   if (page.surface)
     (owned ? page.surfaceObject : nativeStageSurface(stage.surfaces, page.surface)).revision =

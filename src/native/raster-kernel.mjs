@@ -375,13 +375,11 @@ export function rasterizeRetainedBitmap(
     normal = !mask && !useBlend,
     firstOutputRow = (flipDestinationY ? height - area[3] : area[1]) - firstDestinationRow,
     endOutputRow = firstOutputRow + area[3] - area[1],
-    packedBlend =
-      preserveTransparentRGB &&
+    packedWords =
       logicalRows &&
       normal &&
       !copy &&
       littleEndian &&
-      state.bpp === 4 &&
       output instanceof Uint8ClampedArray &&
       output.byteOffset % 4 === 0 &&
       input.byteOffset % 4 === 0 &&
@@ -390,12 +388,16 @@ export function rasterizeRetainedBitmap(
       Number.isInteger(firstOutputRow) &&
       firstOutputRow >= 0 &&
       endOutputRow * width * 4 <= output.byteLength,
-    outputWords = packedBlend
-      ? new Uint32Array(output.buffer, output.byteOffset, output.length / 4)
-      : null,
-    inputWords = packedBlend
-      ? new Uint32Array(input.buffer, input.byteOffset, input.length / 4)
-      : null,
+    packedBlend = preserveTransparentRGB && packedWords && state.bpp === 4,
+    packedBpp3 = packedWords && state.bpp === 3,
+    outputWords =
+      packedBlend || packedBpp3
+        ? new Uint32Array(output.buffer, output.byteOffset, output.length / 4)
+        : null,
+    inputWords =
+      packedBlend || packedBpp3
+        ? new Uint32Array(input.buffer, input.byteOffset, input.length / 4)
+        : null,
     count = area[2] - area[0],
     channel =
       state.bpp === 3
@@ -421,11 +423,16 @@ export function rasterizeRetainedBitmap(
       continue;
     }
     if (normal && state.bpp === 3) {
-      for (let column = 0, s = start, d = at; column < count; column++, s += 4, d += 4) {
-        output[d] = input[s];
-        output[d + 1] = input[s + 1];
-        output[d + 2] = input[s + 2];
-        output[d + 3] = 255;
+      if (packedBpp3) {
+        for (let column = 0, s = start >>> 2, d = at >>> 2; column < count; column++, s++, d++)
+          outputWords[d] = (inputWords[s] | 0xff000000) >>> 0;
+      } else {
+        for (let column = 0, s = start, d = at; column < count; column++, s += 4, d += 4) {
+          output[d] = input[s];
+          output[d + 1] = input[s + 1];
+          output[d + 2] = input[s + 2];
+          output[d + 3] = 255;
+        }
       }
       continue;
     }

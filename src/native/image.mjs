@@ -565,8 +565,13 @@ export class NativeBitmap {
       destBpp = nativeBitmapState(this).bpp ?? 4;
       if (sourceBpp !== 4 || (destBpp !== 3 && destBpp !== 4)) return false;
     }
-    const sr = intersect([sx, sy, sx + width, sy + height], [0, 0, source.width, source.height]);
-    const dr = intersect([dx, dy, dx + width, dy + height], [0, 0, this.width, this.height]);
+    const plainGeom = hasPlainBitmapGeometry(source) && hasPlainBitmapGeometry(this),
+      srcWidth = source.width,
+      srcHeight = source.height,
+      dstWidth = this.width,
+      dstHeight = this.height;
+    const sr = intersect([sx, sy, sx + width, sy + height], [0, 0, srcWidth, srcHeight]);
+    const dr = intersect([dx, dy, dx + width, dy + height], [0, 0, dstWidth, dstHeight]);
     const count = Math.min(sr[2] - sr[0], dr[2] - dr[0]),
       rows = Math.min(sr[3] - sr[1], dr[3] - dr[1]);
     if (!count || !rows) return false;
@@ -583,54 +588,75 @@ export class NativeBitmap {
       (data.buffer !== dest.buffer ||
         data.byteOffset + data.byteLength <= dest.byteOffset ||
         dest.byteOffset + dest.byteLength <= data.byteOffset);
-    for (let y = 0; y < rows; y++) {
-      const sourceY = flipY ? source.height - 1 - (sr[1] + y) : sr[1] + y;
-      const start = (sourceY * source.width + sr[0]) * 4,
-        output = ((dr[1] + y) * this.width + dr[0]) * 4;
-      if (bulkCopy) {
-        copyBitmapRow(dest, output, data, start, count * 4);
-        continue;
-      }
-      if (!copyPixels && !blend && dr[0] > 0 && dest.subarray(output - 4, output).every((v) => !v))
-        dest.set([data[start], data[start + 1], data[start + 2], 0], output - 4);
-      // Check after the live geometry/edge reads. Unknown pixel methods and
-      // aliased or unusual storage keep their existing per-pixel call order.
-      const outputWords =
-          !copyPixels && !blend && typeof alpha === 'number' ? bitmapBlendWords(dest) : null,
-        inputWords = outputWords ? bitmapBlendWords(data) : null,
-        packed = inputWords && outputWords.buffer !== inputWords.buffer && Number.isInteger(count);
-      if (
-        packed &&
-        Number.isInteger(start) &&
-        Number.isInteger(output) &&
-        start % 4 === 0 &&
-        output % 4 === 0 &&
-        start >= 0 &&
-        output >= 0 &&
-        start + count * 4 <= data.length &&
-        output + count * 4 <= dest.length
-      )
-        blendPackedRow(dest, output, data, start, count, outputWords, inputWords, alpha);
-      else
-        for (let x = 0; x < count; x++) {
-          const src = start + x * 4,
-            at = output + x * 4;
-          if (copyPixels) dest.set(data.subarray(src, src + 4), at);
-          else if (blend) {
-            if (destBpp === 3) blendTypeRGBBitmapPixel(dest, at, data, src, alpha, blend);
-            else blendTypePixel(dest, at, data, src, alpha, blend, false);
-          } else blendBitmapPixel(dest, at, data, src, alpha);
+    const rowBytes = count * 4;
+    if (
+      plainGeom &&
+      bulkCopy &&
+      !flipY &&
+      sr[0] === 0 &&
+      dr[0] === 0 &&
+      count === srcWidth &&
+      count === dstWidth
+    ) {
+      copyBitmapRow(dest, dr[1] * rowBytes, data, sr[1] * rowBytes, rows * rowBytes);
+    } else
+      for (let y = 0; y < rows; y++) {
+        const sHeight = plainGeom ? srcHeight : source.height,
+          sWidth = plainGeom ? srcWidth : source.width,
+          dWidth = plainGeom ? dstWidth : this.width;
+        const sourceY = flipY ? sHeight - 1 - (sr[1] + y) : sr[1] + y;
+        const start = (sourceY * sWidth + sr[0]) * 4,
+          output = ((dr[1] + y) * dWidth + dr[0]) * 4;
+        if (bulkCopy) {
+          copyBitmapRow(dest, output, data, start, rowBytes);
+          continue;
         }
-      if (
-        !copyPixels &&
-        !blend &&
-        dr[0] + count < this.width &&
-        dest.subarray(output + count * 4, output + count * 4 + 4).every((v) => !v)
-      ) {
-        const last = start + (count - 1) * 4;
-        dest.set([data[last], data[last + 1], data[last + 2], 0], output + count * 4);
+        if (
+          !copyPixels &&
+          !blend &&
+          dr[0] > 0 &&
+          dest.subarray(output - 4, output).every((v) => !v)
+        )
+          dest.set([data[start], data[start + 1], data[start + 2], 0], output - 4);
+        // Check after the live geometry/edge reads. Unknown pixel methods and
+        // aliased or unusual storage keep their existing per-pixel call order.
+        const outputWords =
+            !copyPixels && !blend && typeof alpha === 'number' ? bitmapBlendWords(dest) : null,
+          inputWords = outputWords ? bitmapBlendWords(data) : null,
+          packed =
+            inputWords && outputWords.buffer !== inputWords.buffer && Number.isInteger(count);
+        if (
+          packed &&
+          Number.isInteger(start) &&
+          Number.isInteger(output) &&
+          start % 4 === 0 &&
+          output % 4 === 0 &&
+          start >= 0 &&
+          output >= 0 &&
+          start + count * 4 <= data.length &&
+          output + count * 4 <= dest.length
+        )
+          blendPackedRow(dest, output, data, start, count, outputWords, inputWords, alpha);
+        else
+          for (let x = 0; x < count; x++) {
+            const src = start + x * 4,
+              at = output + x * 4;
+            if (copyPixels) dest.set(data.subarray(src, src + 4), at);
+            else if (blend) {
+              if (destBpp === 3) blendTypeRGBBitmapPixel(dest, at, data, src, alpha, blend);
+              else blendTypePixel(dest, at, data, src, alpha, blend, false);
+            } else blendBitmapPixel(dest, at, data, src, alpha);
+          }
+        if (
+          !copyPixels &&
+          !blend &&
+          dr[0] + count < this.width &&
+          dest.subarray(output + count * 4, output + count * 4 + 4).every((v) => !v)
+        ) {
+          const last = start + (count - 1) * 4;
+          dest.set([data[last], data[last + 1], data[last + 2], 0], output + count * 4);
+        }
       }
-    }
     nativeBitmapState(this).source = null;
     await (textPublication ? this.changed(revisionSteps) : this.changed());
     return true;
@@ -911,8 +937,38 @@ export function resampleBitmap(
 }
 
 const bitmapStateGetter = Object.getOwnPropertyDescriptor(NativeBitmap.prototype, 'state').get,
+  bitmapWidthGetter = Object.getOwnPropertyDescriptor(NativeBitmap.prototype, 'width').get,
+  bitmapHeightGetter = Object.getOwnPropertyDescriptor(NativeBitmap.prototype, 'height').get,
   bitmapPixelsMethod = NativeBitmap.prototype.pixels,
   bitmapFrameMethod = NativeBitmap.prototype.frame;
+
+function hasPlainBitmapGeometry(obj) {
+  if (obj instanceof NativeBitmap) {
+    if (
+      Object.getPrototypeOf(obj) !== NativeBitmap.prototype ||
+      Object.hasOwn(obj, 'width') ||
+      Object.hasOwn(obj, 'height') ||
+      Object.hasOwn(obj, 'state')
+    )
+      return false;
+    return (
+      Object.getOwnPropertyDescriptor(NativeBitmap.prototype, 'width')?.get === bitmapWidthGetter &&
+      Object.getOwnPropertyDescriptor(NativeBitmap.prototype, 'height')?.get ===
+        bitmapHeightGetter &&
+      Object.getOwnPropertyDescriptor(NativeBitmap.prototype, 'state')?.get === bitmapStateGetter
+    );
+  }
+  const wDesc = Object.getOwnPropertyDescriptor(obj, 'width'),
+    hDesc = Object.getOwnPropertyDescriptor(obj, 'height');
+  return Boolean(
+    wDesc &&
+      Object.hasOwn(wDesc, 'value') &&
+      typeof wDesc.value === 'number' &&
+      hDesc &&
+      Object.hasOwn(hDesc, 'value') &&
+      typeof hDesc.value === 'number',
+  );
+}
 export class NativeImages {
   constructor(world) {
     this.world = world;
