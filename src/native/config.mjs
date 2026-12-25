@@ -174,6 +174,7 @@ export class NativeConfiguration {
     defaults.effect.forEach((v, i) => set(effect, i, v));
     defaults.window.forEach((v, i) => set(window, i, v));
     this.applyStartup(startup);
+    this.defaultFontBytes = this.fields.fontBytes();
     if (gamedef) this.applyPreferences(gamedef);
     if (preferences) this.applyUserPreferences(preferences);
     this.deriveVolumes();

@@ -295,6 +295,17 @@ export class NativeConfigurationFields {
       this.data.subarray(offset, end),
     );
   }
+  fontBytes() {
+    const width = this.abi.text.settingsCharacterBytes;
+    if (width === 1) {
+      const limit = this.layout.fontBytes;
+      let end = 0;
+      for (; end < limit; end++) if (this.data[end] === 0) break;
+      if (end >= limit) throw new RangeError('Native text configuration font has no terminator');
+      return new Uint8Array(this.data.subarray(0, end));
+    }
+    return new Uint8Array(encodeCP932(this.readText(0)));
+  }
   writeText(offset, value) {
     const bytes = this.encode(value),
       width = this.abi.text.settingsCharacterBytes;
