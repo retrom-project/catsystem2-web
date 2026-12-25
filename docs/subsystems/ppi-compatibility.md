@@ -1,13 +1,20 @@
 # Particle and plugin compatibility
 
+<!-- GENERATED:PPI-COVERAGE-SUMMARY:START -->
+
 Product PPI execution is JavaScript. [Particles](../../src/particles.mjs) owns
 banks and clocks; [JSPluginRuntime](../../src/ppi/js-runtime.mjs) owns module statics,
-private particle state, RNG and lifecycle. The twelve reviewed algorithms live
-under [src/ppi/plugins](../../src/ppi/plugins). StageRenderer owns textures, geometry
-submission and the common destination/depth target. No DLL is mapped, initialized
-or executed by the product plugin path.
+private particle state, RNG and lifecycle. The 115 implemented plugin
+algorithms (with 11 named compatibility variants) live under
+[src/ppi/plugins](../../src/ppi/plugins), backed by 130 verified DLL
+version records across 115 plugin names in
+[verified-versions.mjs](../../src/ppi/verified-versions.mjs). StageRenderer owns textures,
+geometry submission and the common destination/depth target. No DLL is mapped,
+initialized or executed by the product plugin path.
 
-The [small verified list](../../src/ppi/verified-versions.mjs) records name, PPI version
+<!-- GENERATED:PPI-COVERAGE-SUMMARY:END -->
+
+The [verified version list](../../src/ppi/verified-versions.mjs) records name, PPI version
 and SHA-256. A recognized name with another version or digest warns once with
 identity and implementation, then continues with the same JS algorithm.
 Names without an implementation fail explicitly. This is not a game-specific
@@ -25,7 +32,7 @@ evidence rather than a product behavior contract.
 
 Authored [frozen DLL differentials](../../tests/differential/ppi-js-plugins.test.mjs)
 require exact records, control/frame flags, graphics states and RNG. They cover
-all twelve builds plus nondegenerate paths, attachments, restart, compacting
+the reviewed reference DLL builds plus nondegenerate paths, attachments, restart, compacting
 emitters and fresh checkpoint continuation. Exec reuses instance buffers and
 is tested with TypedArray construction prohibited. The reviewed DLL hosts and
 mapper now live only in oracle/ and are excluded by development-server and

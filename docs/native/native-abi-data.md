@@ -1,35 +1,57 @@
 # Native semantic catalog and engine registrations
 
+<!-- GENERATED:NATIVE-ABI-DATA:START -->
+
 Native meanings live once in
 [semantics.mjs](../../src/native/abi/semantics.mjs), indexed by table namespace and
 numeric ID. Main, generic/MOT and the two particle namespaces remain separate.
-The catalog contains 933 reviewed main meanings and 45/44/51 auxiliary meanings.
+The catalog contains 980 reviewed main meanings and 45/44/51 auxiliary meanings.
 These are the union of the registered engines' recovered declarations, not a
 list of functions enabled in every engine. Project descriptive names do not
 claim to recover the compiler's original symbols.
 
-The engine modules [2.6.1.23.mjs](../../src/native/abi/2.6.1.23.mjs),
+The dedicated engine modules [2.6.1.23.mjs](../../src/native/abi/2.6.1.23.mjs),
 [2.6.1.63.mjs](../../src/native/abi/2.6.1.63.mjs),
 [2.6.1.67.mjs](../../src/native/abi/2.6.1.67.mjs),
 [2.6.1.74.mjs](../../src/native/abi/2.6.1.74.mjs) and
-[2.6.1.76.mjs](../../src/native/abi/2.6.1.76.mjs) explicitly register their own slots,
-signature differences, observations and evidence. They also own their existing
-service behavior, capability, message, encoding and layout records. No engine is
-selected or enabled by proximity to another version number.
+[2.6.1.76.mjs](../../src/native/abi/2.6.1.76.mjs), together with the profile
+registrations in [index.mjs](../../src/native/abi/index.mjs), register
+16 explicit profiles across 14 engine versions
+(`2.5.3.19`, `2.6.1.23`, `2.6.1.37`, `2.6.1.39`, `2.6.1.58`, `2.6.1.63`, `2.6.1.67`, `2.6.1.68`, `2.6.1.73`, `2.6.1.74`, `2.6.1.76`, `2.6.1.80`, `2.6.1.90`, `2.6.1.92`). Unregistered `2.5.x`/`2.6.x` unpacked
+executables may additionally derive a runtime ABI through PE static anchor
+analysis (`deriveRuntimeNativeABI`) while preserving fail-closed guards on
+unproved slots.
 
-| Engine   | Main slots | Recovered | Reserved noop | Constant zero | Unknown | Generic / particle v1 / v2 |
-| -------- | ---------- | --------- | ------------- | ------------- | ------- | -------------------------- |
-| 2.6.1.23 | 869        | 770       | 57            | 17            | 25      | 45 / 44 / 51               |
-| 2.6.1.63 | 938        | 801       | 80            | 19            | 38      | 45 / 44 / 51               |
-| 2.6.1.67 | 938        | 800       | 80            | 19            | 39      | 45 / 44 / 51               |
-| 2.6.1.74 | 1009       | 864       | 82            | 19            | 44      | 45 / 44 / 51               |
-| 2.6.1.76 | 1055       | 926       | 58            | 17            | 54      | 45 / 44 / 51               |
+| Version  | Profile                           | Main slots | Recovered | Declared | Reserved | Constant zero | Unknown | Generic / particle v1 / v2 |
+| -------- | --------------------------------- | ---------: | --------: | -------: | -------: | ------------: | ------: | -------------------------- |
+| 2.5.3.19 | `utatemeguri-engine-2.5.3.19`     |        704 |       617 |        7 |        7 |             3 |      70 | 45 / 44 / 51               |
+| 2.6.1.23 | `grisaia-jp-engine-2.6.1.23`      |        869 |       771 |        7 |       57 |            17 |      17 | 45 / 44 / 51               |
+| 2.6.1.37 | `grisaia2-jp-engine-2.6.1.37`     |        882 |       775 |        7 |       54 |            17 |      29 | 45 / 44 / 51               |
+| 2.6.1.39 | `futsuuno-engine-2.6.1.39`        |        884 |       777 |        7 |       54 |            17 |      29 | 45 / 44 / 51               |
+| 2.6.1.58 | `grisaia3-jp-engine-2.6.1.58`     |        935 |       800 |        7 |       80 |            19 |      29 | 45 / 44 / 51               |
+| 2.6.1.63 | `rebellions-jp-engine-2.6.1.63`   |        938 |       803 |        7 |       80 |            19 |      29 | 45 / 44 / 51               |
+| 2.6.1.67 | `bokutomo-engine-2.6.1.67`        |        938 |       811 |        7 |       80 |            19 |      21 | 45 / 44 / 51               |
+| 2.6.1.68 | `harukaze-engine-2.6.1.68`        |        972 |       811 |       66 |       57 |            17 |      21 | 45 / 44 / 51               |
+| 2.6.1.73 | `amakano-engine-2.6.1.73`         |       1003 |       863 |       37 |       57 |            17 |      29 | 45 / 44 / 51               |
+| 2.6.1.74 | `amakano-ss-plus-engine-2.6.1.74` |       1024 |       863 |       45 |       58 |            17 |      41 | 45 / 44 / 51               |
+| 2.6.1.74 | `sdk-4.01-engine-2.6.1.74`        |       1009 |       867 |        7 |       82 |            19 |      34 | 45 / 44 / 51               |
+| 2.6.1.76 | `nekopara-vol3-engine-2.6.1.76`   |       1055 |       927 |       11 |       58 |            17 |      42 | 45 / 44 / 51               |
+| 2.6.1.80 | `island-engine-2.6.1.80`          |       1065 |       927 |       21 |       58 |            17 |      42 | 45 / 44 / 51               |
+| 2.6.1.90 | `amakano2-engine-2.6.1.90`        |       1080 |       927 |       34 |       58 |            17 |      44 | 45 / 44 / 51               |
+| 2.6.1.92 | `amakano2-plus-engine-2.6.1.92`   |       1087 |       927 |       41 |       58 |            17 |      44 | 45 / 44 / 51               |
+| 2.6.1.92 | `witchgarden-engine-2.6.1.92`     |       1087 |       927 |       41 |       58 |            17 |      44 | 45 / 44 / 51               |
 
-The registry represents 5,509 slots, including 2,344 SDK74/Game76 slots.
-The older auxiliary tables now register all entries, including their nine own-PE
+The static registry represents 17,772 slots across 16 profiles,
+including 2,344 SDK74/Game76 baseline slots.
+This block is synchronized by `node scripts/native-abi-docs.mjs --write` and
+verified in CI by `node scripts/native-abi-docs.mjs --check`.
+
+<!-- GENERATED:NATIVE-ABI-DATA:END -->
+
+The older auxiliary tables register all entries, including their nine own-PE
 logger bridges. Unadmitted stub observations and unresolved ordinary shapes remain
 separate. The counts reflect classified slots, not complete SDK acceptance.
-All five builds classify their auxiliary entries as `recovered`; unresolved
+All registered builds classify their auxiliary entries as `recovered`; unresolved
 resource, renderer and capacity shapes remain separately recorded.
 
 These registration counts do not count SDK acceptance. Every table entry also
