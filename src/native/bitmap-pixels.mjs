@@ -295,59 +295,267 @@ export async function bitmapBlur(bitmap, radiusX, radiusY, { updateBase = true }
   function pass(source, radius, vertical) {
     if (!radius) return source.slice();
     const output = new Uint8ClampedArray(source.length),
-      reciprocal = Math.trunc((s.bpp === 4 ? 65536 : 256) / (radius + 1));
-    const weights = Array.from({ length: radius * 2 + 1 }, (_, i) =>
-      Math.trunc(((radius + 1 - Math.abs(i - radius)) * 256 + (radius >> 1)) / (radius + 1)),
-    );
-    for (let y = 0; y < height; y++)
-      for (let x = 0; x < width; x++) {
-        const samples = [];
-        for (let d = -radius; d <= radius; d++) {
-          const sx = vertical ? x : Math.max(0, Math.min(width - 1, x + d)),
-            sy = vertical ? Math.max(0, Math.min(height - 1, y + d)) : y;
-          samples.push((sy * width + sx) * 4);
-        }
-        const means = [0, 0, 0];
-        let nonzero = 0;
-        for (const at of samples)
-          if (source[at + 3]) {
-            nonzero++;
-            for (let c = 0; c < 3; c++) means[c] += source[at + c];
-          }
-        if (nonzero) for (let c = 0; c < 3; c++) means[c] = Math.trunc(means[c] / nonzero);
-        if (s.bpp === 4 && !nonzero) continue;
-        for (let c = 0; c < (s.bpp === 4 ? 4 : 3); c++) {
-          let sum = 0;
-          for (let i = 0; i < samples.length; i++) {
-            const at = samples[i],
-              a = source[at + 3];
-            const v =
-              s.bpp === 3 || c === 3 || a === 255
-                ? source[at + c]
-                : a
-                  ? (means[c] * (255 - a) + a * source[at + c]) >>> 8
-                  : means[c];
-            sum = (sum + weights[i] * v) | 0;
-          }
-          const product = Math.imul(reciprocal, sum) >>> 0;
-          const value =
-            s.bpp === 4
-              ? (product >>> 24) +
-                Number((product & 0x800000) /* bit 23 is the integer blur rounding bit  */ !== 0)
-              : product >>> 16;
-          // The 24-bit horizontal helper writes only its B result to consecutive
-          // bytes. Unwritten temporary storage is explicitly zero-initialized.
-          if (s.bpp === 3 && !vertical) {
-            if (c === 2) {
-              const raw = y * width * 3 + x;
-              const pixel = Math.trunc(raw / 3),
-                channel = 2 - (raw % 3);
-              output[pixel * 4 + channel] = value;
+      bpp = s.bpp,
+      reciprocal = Math.trunc((bpp === 4 ? 65536 : 256) / (radius + 1)),
+      span = radius * 2 + 1,
+      weights = new Int32Array(span);
+    let weightSum = 0;
+    for (let i = 0; i < span; i++) {
+      const w = Math.trunc(
+        ((radius + 1 - Math.abs(i - radius)) * 256 + (radius >> 1)) / (radius + 1),
+      );
+      weights[i] = w;
+      weightSum = (weightSum + w) | 0;
+    }
+    if (bpp === 3) {
+      if (!vertical) {
+        const w3 = width * 3;
+        for (let y = 0; y < height; y++) {
+          const rowBase = y * width * 4,
+            rawRow = y * w3;
+          for (let x = 0; x < width; x++) {
+            let sumB = 0;
+            for (let i = 0; i < span; i++) {
+              let sx = x + i - radius;
+              if (sx < 0) sx = 0;
+              else if (sx >= width) sx = width - 1;
+              sumB = (sumB + weights[i] * source[rowBase + sx * 4 + 2]) | 0;
             }
-          } else output[(y * width + x) * 4 + c] = value;
+            const value = (Math.imul(reciprocal, sumB) >>> 0) >>> 16,
+              raw = rawRow + x,
+              pixel = Math.trunc(raw / 3),
+              channel = 2 - (raw % 3);
+            output[pixel * 4 + channel] = value;
+            output[rowBase + x * 4 + 3] = 255;
+          }
         }
-        if (s.bpp === 3) output[(y * width + x) * 4 + 3] = 255;
+      } else {
+        for (let y = 0; y < height; y++) {
+          const rowBase = y * width * 4;
+          for (let x = 0; x < width; x++) {
+            let sum0 = 0,
+              sum1 = 0,
+              sum2 = 0;
+            for (let i = 0; i < span; i++) {
+              let sy = y + i - radius;
+              if (sy < 0) sy = 0;
+              else if (sy >= height) sy = height - 1;
+              const at = (sy * width + x) * 4,
+                w = weights[i];
+              sum0 = (sum0 + w * source[at]) | 0;
+              sum1 = (sum1 + w * source[at + 1]) | 0;
+              sum2 = (sum2 + w * source[at + 2]) | 0;
+            }
+            const dst = rowBase + x * 4;
+            output[dst] = (Math.imul(reciprocal, sum0) >>> 0) >>> 16;
+            output[dst + 1] = (Math.imul(reciprocal, sum1) >>> 0) >>> 16;
+            output[dst + 2] = (Math.imul(reciprocal, sum2) >>> 0) >>> 16;
+            output[dst + 3] = 255;
+          }
+        }
       }
+      return output;
+    }
+    // bpp === 4: detect fully opaque images once to skip per-pixel mean blending.
+    let allOpaque = true;
+    for (let i = 3; i < source.length; i += 4) {
+      if (source[i] !== 255) {
+        allOpaque = false;
+        break;
+      }
+    }
+    const opaqueAlphaProduct = Math.imul(reciprocal, Math.imul(weightSum, 255) | 0) >>> 0,
+      opaqueAlpha = (opaqueAlphaProduct >>> 24) + ((opaqueAlphaProduct >>> 23) & 1);
+    if (allOpaque) {
+      if (!vertical) {
+        const innerStart = Math.min(radius, width),
+          innerEnd = Math.max(innerStart, width - radius);
+        for (let y = 0; y < height; y++) {
+          const rowBase = y * width * 4;
+          for (let x = 0; x < innerStart; x++) {
+            let s0 = 0,
+              s1 = 0,
+              s2 = 0;
+            for (let i = 0; i < span; i++) {
+              let sx = x + i - radius;
+              if (sx < 0) sx = 0;
+              else if (sx >= width) sx = width - 1;
+              const at = rowBase + sx * 4,
+                w = weights[i];
+              s0 = (s0 + w * source[at]) | 0;
+              s1 = (s1 + w * source[at + 1]) | 0;
+              s2 = (s2 + w * source[at + 2]) | 0;
+            }
+            const dst = rowBase + x * 4,
+              p0 = Math.imul(reciprocal, s0) >>> 0,
+              p1 = Math.imul(reciprocal, s1) >>> 0,
+              p2 = Math.imul(reciprocal, s2) >>> 0;
+            output[dst] = (p0 >>> 24) + ((p0 >>> 23) & 1);
+            output[dst + 1] = (p1 >>> 24) + ((p1 >>> 23) & 1);
+            output[dst + 2] = (p2 >>> 24) + ((p2 >>> 23) & 1);
+            output[dst + 3] = opaqueAlpha;
+          }
+          for (let x = innerStart; x < innerEnd; x++) {
+            let s0 = 0,
+              s1 = 0,
+              s2 = 0,
+              at = rowBase + (x - radius) * 4;
+            for (let i = 0; i < span; i++, at += 4) {
+              const w = weights[i];
+              s0 = (s0 + w * source[at]) | 0;
+              s1 = (s1 + w * source[at + 1]) | 0;
+              s2 = (s2 + w * source[at + 2]) | 0;
+            }
+            const dst = rowBase + x * 4,
+              p0 = Math.imul(reciprocal, s0) >>> 0,
+              p1 = Math.imul(reciprocal, s1) >>> 0,
+              p2 = Math.imul(reciprocal, s2) >>> 0;
+            output[dst] = (p0 >>> 24) + ((p0 >>> 23) & 1);
+            output[dst + 1] = (p1 >>> 24) + ((p1 >>> 23) & 1);
+            output[dst + 2] = (p2 >>> 24) + ((p2 >>> 23) & 1);
+            output[dst + 3] = opaqueAlpha;
+          }
+          for (let x = innerEnd; x < width; x++) {
+            let s0 = 0,
+              s1 = 0,
+              s2 = 0;
+            for (let i = 0; i < span; i++) {
+              let sx = x + i - radius;
+              if (sx < 0) sx = 0;
+              else if (sx >= width) sx = width - 1;
+              const at = rowBase + sx * 4,
+                w = weights[i];
+              s0 = (s0 + w * source[at]) | 0;
+              s1 = (s1 + w * source[at + 1]) | 0;
+              s2 = (s2 + w * source[at + 2]) | 0;
+            }
+            const dst = rowBase + x * 4,
+              p0 = Math.imul(reciprocal, s0) >>> 0,
+              p1 = Math.imul(reciprocal, s1) >>> 0,
+              p2 = Math.imul(reciprocal, s2) >>> 0;
+            output[dst] = (p0 >>> 24) + ((p0 >>> 23) & 1);
+            output[dst + 1] = (p1 >>> 24) + ((p1 >>> 23) & 1);
+            output[dst + 2] = (p2 >>> 24) + ((p2 >>> 23) & 1);
+            output[dst + 3] = opaqueAlpha;
+          }
+        }
+      } else {
+        const stride = width * 4,
+          rowStarts = new Int32Array(span);
+        for (let y = 0; y < height; y++) {
+          for (let i = 0; i < span; i++) {
+            let sy = y + i - radius;
+            if (sy < 0) sy = 0;
+            else if (sy >= height) sy = height - 1;
+            rowStarts[i] = sy * stride;
+          }
+          const dstRow = y * stride;
+          for (let x = 0, off = 0; x < width; x++, off += 4) {
+            let s0 = 0,
+              s1 = 0,
+              s2 = 0;
+            for (let i = 0; i < span; i++) {
+              const at = rowStarts[i] + off,
+                w = weights[i];
+              s0 = (s0 + w * source[at]) | 0;
+              s1 = (s1 + w * source[at + 1]) | 0;
+              s2 = (s2 + w * source[at + 2]) | 0;
+            }
+            const dst = dstRow + off,
+              p0 = Math.imul(reciprocal, s0) >>> 0,
+              p1 = Math.imul(reciprocal, s1) >>> 0,
+              p2 = Math.imul(reciprocal, s2) >>> 0;
+            output[dst] = (p0 >>> 24) + ((p0 >>> 23) & 1);
+            output[dst + 1] = (p1 >>> 24) + ((p1 >>> 23) & 1);
+            output[dst + 2] = (p2 >>> 24) + ((p2 >>> 23) & 1);
+            output[dst + 3] = opaqueAlpha;
+          }
+        }
+      }
+      return output;
+    }
+    const offsets = new Int32Array(span);
+    for (let y = 0; y < height; y++) {
+      const rowBase = y * width * 4;
+      for (let x = 0; x < width; x++) {
+        let nonzero = 0,
+          opaque = 0,
+          m0 = 0,
+          m1 = 0,
+          m2 = 0;
+        for (let i = 0; i < span; i++) {
+          const d = i - radius,
+            sx = vertical ? x : x + d < 0 ? 0 : x + d >= width ? width - 1 : x + d,
+            sy = vertical ? (y + d < 0 ? 0 : y + d >= height ? height - 1 : y + d) : y,
+            at = (sy * width + sx) * 4;
+          offsets[i] = at;
+          const a = source[at + 3];
+          if (a) {
+            nonzero++;
+            if (a === 255) opaque++;
+            m0 += source[at];
+            m1 += source[at + 1];
+            m2 += source[at + 2];
+          }
+        }
+        if (!nonzero) continue;
+        let s0 = 0,
+          s1 = 0,
+          s2 = 0,
+          s3 = 0;
+        if (opaque === span) {
+          for (let i = 0; i < span; i++) {
+            const at = offsets[i],
+              w = weights[i];
+            s0 = (s0 + w * source[at]) | 0;
+            s1 = (s1 + w * source[at + 1]) | 0;
+            s2 = (s2 + w * source[at + 2]) | 0;
+          }
+          const dst = rowBase + x * 4,
+            p0 = Math.imul(reciprocal, s0) >>> 0,
+            p1 = Math.imul(reciprocal, s1) >>> 0,
+            p2 = Math.imul(reciprocal, s2) >>> 0;
+          output[dst] = (p0 >>> 24) + ((p0 >>> 23) & 1);
+          output[dst + 1] = (p1 >>> 24) + ((p1 >>> 23) & 1);
+          output[dst + 2] = (p2 >>> 24) + ((p2 >>> 23) & 1);
+          output[dst + 3] = opaqueAlpha;
+          continue;
+        }
+        const mean0 = Math.trunc(m0 / nonzero),
+          mean1 = Math.trunc(m1 / nonzero),
+          mean2 = Math.trunc(m2 / nonzero);
+        for (let i = 0; i < span; i++) {
+          const at = offsets[i],
+            w = weights[i],
+            a = source[at + 3];
+          if (a === 255) {
+            s0 = (s0 + w * source[at]) | 0;
+            s1 = (s1 + w * source[at + 1]) | 0;
+            s2 = (s2 + w * source[at + 2]) | 0;
+            s3 = (s3 + w * 255) | 0;
+          } else if (a) {
+            const inv = 255 - a;
+            s0 = (s0 + w * ((mean0 * inv + a * source[at]) >>> 8)) | 0;
+            s1 = (s1 + w * ((mean1 * inv + a * source[at + 1]) >>> 8)) | 0;
+            s2 = (s2 + w * ((mean2 * inv + a * source[at + 2]) >>> 8)) | 0;
+            s3 = (s3 + w * a) | 0;
+          } else {
+            s0 = (s0 + w * mean0) | 0;
+            s1 = (s1 + w * mean1) | 0;
+            s2 = (s2 + w * mean2) | 0;
+          }
+        }
+        const dst = rowBase + x * 4,
+          p0 = Math.imul(reciprocal, s0) >>> 0,
+          p1 = Math.imul(reciprocal, s1) >>> 0,
+          p2 = Math.imul(reciprocal, s2) >>> 0,
+          p3 = Math.imul(reciprocal, s3) >>> 0;
+        output[dst] = (p0 >>> 24) + ((p0 >>> 23) & 1);
+        output[dst + 1] = (p1 >>> 24) + ((p1 >>> 23) & 1);
+        output[dst + 2] = (p2 >>> 24) + ((p2 >>> 23) & 1);
+        output[dst + 3] = (p3 >>> 24) + ((p3 >>> 23) & 1);
+      }
+    }
     return output;
   }
   const rgba = pass(pass(input, rx, false), ry, true);
@@ -373,16 +581,20 @@ export async function bitmapExpand(bitmap, left, right, bottom, top) {
   const old = await bitmap.pixels(),
     rgba = new Uint8ClampedArray(width * height * 4);
   if (s.bpp === 3) for (let at = 3; at < rgba.length; at += 4) rgba[at] = 255;
-  for (let y = 0; y < s.height; y++)
-    for (let x = 0; x < s.width; x++) {
-      const dx = x + left,
-        dy = y + top;
-      if (dx >= 0 && dy >= 0 && dx < width && dy < height)
-        rgba.set(
-          old.subarray((y * s.width + x) * 4, (y * s.width + x) * 4 + 4),
-          (dy * width + dx) * 4,
-        );
+  const srcW = s.width,
+    srcH = s.height,
+    copyStartX = Math.max(0, -left),
+    copyEndX = Math.min(srcW, width - left),
+    copyStartY = Math.max(0, -top),
+    copyEndY = Math.min(srcH, height - top);
+  if (copyStartX < copyEndX && copyStartY < copyEndY) {
+    const copyBytes = (copyEndX - copyStartX) * 4;
+    for (let y = copyStartY; y < copyEndY; y++) {
+      const srcOffset = (y * srcW + copyStartX) * 4,
+        dstOffset = ((y + top) * width + (copyStartX + left)) * 4;
+      rgba.set(old.subarray(srcOffset, srcOffset + copyBytes), dstOffset);
     }
+  }
   Object.assign(s, {
     width,
     height,

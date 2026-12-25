@@ -96,7 +96,7 @@ export class HG3 {
         image.close();
         rgba = context.getImageData(0, 0, width, height).data;
       } else {
-        const decoded = decodeNativeJPEG(b.range(jpg.at, jpg.size));
+        const decoded = decodeNativeJPEG(b.range(jpg.at, jpg.size), { swapRB: false });
         if (decoded.width !== width || decoded.height !== height)
           throw new Error('HG3 JPEG dimensions disagree with frame');
         rgba = decoded.data;
@@ -120,14 +120,11 @@ export class HG3 {
         }
         if (values) for (let i = 0; i < length; i++) rgba[i * 4 + 3] = values[i];
       }
-      // Both img_jpg and img_wbp decode raw scanlines into native bottom-up DIB
-      // storage, so both must be flipped vertically to logical top-down rows.
-      // Native CImage interprets imageMode === 0 as BGR and imageMode === 1 as RGB:
-      // - decodeNativeJPEG() already swaps R<->B for standalone BGR DIB loads, so
-      //   swap back to true RGB when imageMode === 1 (standard RGB JPEG in HG3).
-      // - WebP decodes raw RGBA without swapping, so swap R<->B when imageMode === 0
-      //   (BGR DIB pixels encoded directly as WebP RGBA).
-      const swapRB = webp ? frame.imageMode === 0 : frame.imageMode === 1;
+      // Both img_jpg and img_wbp decode raw RGB/RGBA scanlines into native
+      // bottom-up DIB storage, so both flip vertically to logical top-down rows.
+      // Native CImage interprets imageMode === 0 as BGR and imageMode === 1 as RGB,
+      // so swap R<->B once during the flip pass only when imageMode === 0.
+      const swapRB = frame.imageMode === 0;
       frame.rgba = new Uint8ClampedArray(rgba.length);
       for (let y = 0; y < height; y++) {
         const srcRow = y * width * 4,

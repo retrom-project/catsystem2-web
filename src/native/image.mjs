@@ -898,41 +898,62 @@ export function resampleBitmap(
     return output;
   }
   const stepX = Math.trunc((regionWidth << 15) / nextWidth),
-    stepY = Math.trunc((regionHeight << 15) / nextHeight);
-  for (let y = 0; y < nextHeight; y++)
+    stepY = Math.trunc((regionHeight << 15) / nextHeight),
+    rxOff = region?.x ?? 0,
+    ryOff = region?.y ?? 0,
+    boundedSource = Boolean(region?.boundedSource);
+  for (let y = 0; y < nextHeight; y++) {
+    const fy = Math.imul(y, stepY) + ryOff,
+      sy = fy >> 15;
+    if (sy >= height || (boundedSource && sy < 0)) continue;
+    const ty = fy & 32767,
+      ity = 32768 - ty,
+      hasNextY = sy < height - 1,
+      rowBase = sy * width,
+      dstRow = (outputOffset + y * outputWidth) * 4;
     for (let x = 0; x < nextWidth; x++) {
-      const fx = Math.imul(x, stepX) + (region?.x ?? 0),
-        fy = Math.imul(y, stepY) + (region?.y ?? 0),
-        sx = fx >> 15,
-        sy = fy >> 15;
-      if (sx >= width || sy >= height || (region?.boundedSource && (sx < 0 || sy < 0))) continue;
-      const a = (sy * width + sx) * 4,
-        b = sx < width - 1 ? a + 4 : a;
-      const c = sy < height - 1 ? a + width * 4 : a,
-        d = sx < width - 1 && sy < height - 1 ? c + 4 : a;
-      if (!(source[a + 3] + source[b + 3] + source[c + 3] + source[d + 3])) continue;
+      const fx = Math.imul(x, stepX) + rxOff,
+        sx = fx >> 15;
+      if (sx >= width || (boundedSource && sx < 0)) continue;
+      const a = (rowBase + sx) * 4,
+        hasNextX = sx < width - 1,
+        b = hasNextX ? a + 4 : a,
+        c = hasNextY ? a + width * 4 : a,
+        d = hasNextX && hasNextY ? c + 4 : a,
+        a3 = source[a + 3],
+        b3 = source[b + 3],
+        c3 = source[c + 3],
+        d3 = source[d + 3],
+        sumA = a3 + b3 + c3 + d3;
+      if (!sumA) continue;
       const tx = fx & 32767,
-        ty = fy & 32767;
-      const weights = [
-        Math.imul(32768 - tx, 32768 - ty) >> 15,
-        Math.imul(tx, 32768 - ty) >> 15,
-        Math.imul(ty, 32768 - tx) >> 15,
-        Math.imul(tx, ty) >> 15,
-      ];
-      for (let channel = 0; channel < 4; channel++) {
-        const value =
-          channel === 3 && source[a + 3] + source[b + 3] + source[c + 3] + source[d + 3] === 1020
-            ? 255
-            : (weights[0] * source[a + channel] +
-                weights[1] * source[b + channel] +
-                weights[2] * source[c + channel] +
-                weights[3] * source[d + channel]) >>>
-              15;
-        output[(outputOffset + y * outputWidth + x) * 4 + channel] = packed
-          ? (value >>> 4) * 17
-          : value;
+        itx = 32768 - tx,
+        w0 = Math.imul(itx, ity) >> 15,
+        w1 = Math.imul(tx, ity) >> 15,
+        w2 = Math.imul(ty, itx) >> 15,
+        w3 = Math.imul(tx, ty) >> 15,
+        dst = dstRow + x * 4,
+        v0 = (w0 * source[a] + w1 * source[b] + w2 * source[c] + w3 * source[d]) >>> 15,
+        v1 =
+          (w0 * source[a + 1] + w1 * source[b + 1] + w2 * source[c + 1] + w3 * source[d + 1]) >>>
+          15,
+        v2 =
+          (w0 * source[a + 2] + w1 * source[b + 2] + w2 * source[c + 2] + w3 * source[d + 2]) >>>
+          15,
+        v3 = sumA === 1020 ? 255 : (w0 * a3 + w1 * b3 + w2 * c3 + w3 * d3) >>> 15;
+      if (packed) {
+        output[dst] = (v0 >>> 4) * 17;
+        output[dst + 1] = (v1 >>> 4) * 17;
+        output[dst + 2] = (v2 >>> 4) * 17;
+        output[dst + 3] = (v3 >>> 4) * 17;
+      } else {
+        output[dst] = v0;
+        output[dst + 1] = v1;
+        output[dst + 2] = v2;
+        output[dst + 3] = v3;
       }
     }
+  }
   return output;
 }
 
