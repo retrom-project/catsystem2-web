@@ -62,10 +62,12 @@ export class FESImageCache {
   async decode(pointer, selector = 0) {
     // Borrow a descriptor for this decode; the caller retains its own reference.
     if (!pointer) return 0;
-    const decoded = await this.buffers.decodeImage(pointer, selector);
-    if (!decoded) return 0;
     const images = this.world.graphics.images,
-      handle = images.addDecoded(decoded.image, decoded.frame);
+      decoded = await this.buffers.decodeImage(pointer, selector, {
+        decodeHG3: (image, frame) => images.scenePreparation?.decodeHG3?.(image, frame),
+      });
+    if (!decoded) return 0;
+    const handle = images.addDecoded(decoded.image, decoded.frame);
     images.get(handle).owner = this.owner;
     return handle;
   }

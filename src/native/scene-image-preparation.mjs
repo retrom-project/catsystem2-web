@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 import { hasMountedRangeBacking } from '../files.mjs';
 import { HG3 } from '../formats/hg3.mjs';
-import { nativeABI } from './abi/index.mjs';
 import { NativeFileStorage } from './storage.mjs';
 import { acquireSceneWorker, canPrepareSceneWorker } from './scene-workers.mjs';
 
 const decoder = new TextDecoder('shift_jis');
-const MAX_PACKED = 8 * 1024 * 1024;
-const MAX_RGBA = 24 * 1024 * 1024;
+const MAX_PACKED = 16 * 1024 * 1024;
+const MAX_RGBA = 48 * 1024 * 1024;
+const MAX_ON_DEMAND_RGBA = 16 * 1024 * 1024;
+const MIN_ON_DEMAND_HG3_RGBA = 256 * 1024;
 
 function sameMount(a, b) {
   return a.file === b.file && a.offset === b.offset && a.size === b.size;
@@ -103,7 +104,6 @@ export class SceneImagePreparation {
       world.closed ||
       world.disposalRequested ||
       world.transitionalExe ||
-      nativeABI(world.profile).engineVersion !== '2.6.1.76' ||
       typeof world.game.nativeCandidates !== 'function' ||
       !reader.body ||
       this.#loaded.get(scene) !== reader.body ||
@@ -228,6 +228,49 @@ export class SceneImagePreparation {
       return false;
     frame.rgba = ready.rgba;
     return true;
+  }
+
+  async decodeHG3(image, frame) {
+    const world = this.images.world;
+    if (
+      !(image instanceof HG3) ||
+      frame.rgba ||
+      world.closed ||
+      world.disposalRequested ||
+      world.transitionalExe ||
+      !world.sceneWorkers?.enabled('image')
+    )
+      return false;
+    const rgbaBytes = frame.width * frame.height * 4;
+    if (
+      rgbaBytes > MAX_ON_DEMAND_RGBA ||
+      (!frame.sections.has('img_jpg') && rgbaBytes < MIN_ON_DEMAND_HG3_RGBA)
+    )
+      return false;
+    const worker = acquireSceneWorker(world, 'image');
+    if (!worker) return false;
+    try {
+      const copy = image.binary.bytes.slice(),
+        result = await worker.send(
+          { bytes: copy, remaining: MAX_ON_DEMAND_RGBA, selector: frame.id },
+          [copy.buffer],
+        );
+      if (
+        !frame.rgba &&
+        result?.rgba instanceof Uint8ClampedArray &&
+        result.width === frame.width &&
+        result.height === frame.height &&
+        result.rgba.length === rgbaBytes
+      ) {
+        frame.rgba = result.rgba;
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      worker.release();
+    }
   }
 
   discard(scene) {

@@ -207,7 +207,7 @@ export class NativeDataBuffers {
   async decode(pointer, selector = 0) {
     return (await this.decodeImage(pointer, selector))?.frame ?? null;
   }
-  async decodeImage(pointer, selector = 0) {
+  async decodeImage(pointer, selector = 0, { decodeHG3 = null } = {}) {
     this.require(pointer);
     const [address, size, , , borrowed] = this.words(pointer);
     if (!size) return null;
@@ -217,6 +217,7 @@ export class NativeDataBuffers {
       this.#decodedImages.set(pointer, cached);
       const frame = cached.image.frame(cached.jpeg ? 0 : selector >>> 0);
       if (!frame) return null;
+      if (!frame.rgba && decodeHG3) await decodeHG3(cached.image, frame);
       return { image: cached.image, frame: await cached.image.decode(frame) };
     }
     const bytes = this.process.read(address, size);
@@ -232,6 +233,7 @@ export class NativeDataBuffers {
     }
     const frame = image.frame(jpeg ? 0 : selector >>> 0);
     if (!frame) return null;
+    if (!frame.rgba && decodeHG3) await decodeHG3(image, frame);
     return { image, frame: await image.decode(frame) };
   }
   async fileMetadata(name, initial = null, options = {}) {

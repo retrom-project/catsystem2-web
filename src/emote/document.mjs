@@ -172,6 +172,11 @@ const readyAtlases = new WeakMap();
 
 function holdPreparedAtlas(document, atlas) {
   if (!atlas) return;
+  const list = Array.isArray(atlas) ? atlas : [atlas];
+  if (!list.length) return;
+  const entries = new Map();
+  for (const entry of list) if (entry?.name) entries.set(entry.name, entry);
+  if (!entries.size) return;
   let psb = document.psb;
   const release = () => {
     readyAtlases.delete(document);
@@ -198,7 +203,7 @@ function holdPreparedAtlas(document, atlas) {
     enumerable: true,
     configurable: true,
   });
-  readyAtlases.set(document, { atlas, read, consume: release });
+  readyAtlases.set(document, { entries, read, consume: release });
 }
 
 function dropPreparedAtlas(document) {
@@ -209,17 +214,25 @@ function dropPreparedAtlas(document) {
     return null;
   }
   held.consume();
-  return held.atlas;
+  return held.entries;
 }
 
 function preparedTexture(document, source, data) {
-  const atlas = dropPreparedAtlas(document);
+  const held = readyAtlases.get(document);
+  if (!held) return null;
+  if (Object.getOwnPropertyDescriptor(document, 'psb')?.get !== held.read) {
+    readyAtlases.delete(document);
+    return null;
+  }
+  const atlas = held.entries.get(source);
+  if (!atlas) return null;
+  held.entries.delete(source);
+  if (held.entries.size === 0) held.consume();
   if (
-    !atlas ||
     atlas.name !== source ||
     atlas.resource !== data.pixel?.resource ||
     data.type !== 'RGBA8' ||
-    data.compress ||
+    (data.compress ?? null) !== (atlas.compress ?? null) ||
     data.width !== atlas.storedWidth ||
     data.height !== atlas.storedHeight ||
     (data.truncated_width ?? data.width) !== atlas.texture.width ||

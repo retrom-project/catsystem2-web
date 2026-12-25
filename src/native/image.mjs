@@ -1152,6 +1152,7 @@ export class NativeImages {
             );
           source = new PSD(image.bytes, { rleChannels: psd.rleChannels }).decode();
         } else {
+          if (!frame.rgba) await this.scenePreparation.decodeHG3(image, frame);
           await image.decode(frame);
           source = frame.rgba;
         }

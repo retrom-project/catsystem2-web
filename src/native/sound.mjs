@@ -224,7 +224,6 @@ export class NativeSound {
     );
     this.sceneVoicePreparation =
       !world.transitionalExe &&
-      this.abi.engineVersion === '2.6.1.76' &&
       typeof requestIdleCallback === 'function' &&
       typeof cancelIdleCallback === 'function' &&
       typeof OfflineAudioContext === 'function' &&

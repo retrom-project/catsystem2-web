@@ -126,13 +126,14 @@ export class M2Owner {
       record.promise = (async () => {
         const prepared = this.scenePreparation.take(model);
         if (prepared) {
+          const preparedAtlas = prepared.atlases ?? prepared.atlas;
           const document = await EmoteDocument.open(prepared.packed, {
             name: model,
             expandedPSB: prepared.expanded,
-            preparedAtlas: prepared.atlas,
+            preparedAtlas,
             psbKey: this.psbKey ?? null,
           });
-          if (prepared.atlas) this.scenePreparation.keepAtlas(document, prepared.scene);
+          if (preparedAtlas) this.scenePreparation.keepAtlas(document, prepared.scene);
           return (record.document = document);
         }
         const game = this.world.game,
