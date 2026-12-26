@@ -2,6 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NativeConfiguration } from '../src/native/config.mjs';
+import { EngineHost } from '../src/host.mjs';
+import { encodeCP932 } from '../src/kcs/strings.mjs';
+import { parseXML } from '../src/xml.mjs';
 import { NativeConfigurationMemory } from '../oracle/config-memory.mjs';
 import { nativeABI } from '../src/native/abi/index.mjs';
 import { installOriginalWorldRuntime } from '../oracle/native-world-runtime.mjs';
@@ -119,5 +122,33 @@ test('World accepts one explicit synchronous byte provider, owns Buffer data and
     assert.equal(world.nativeEngine, undefined);
   } finally {
     await world.close();
+  }
+});
+
+test('EngineHost.nativeDefaultFontBytes returns immutable startup default CP932 bytes across 1-byte and 2-byte ABIs', async () => {
+  for (const profile of ['sdk-4.01-engine-2.6.1.74', 'amakano2-plus-engine-2.6.1.92']) {
+    const fallbackConfig = new NativeConfiguration({ profile }),
+      fallbackHost = new EngineHost({ world: { configuration: fallbackConfig }, steam: null });
+    assert.deepEqual(fallbackHost.nativeDefaultFontBytes(), encodeCP932('ＭＳ ゴシック'));
+
+    const startup = parseXML(
+        '<document><FONT><face><f00>StartupFont</f00></face></FONT></document>',
+      ),
+      config = new NativeConfiguration({
+        profile,
+        startup,
+        fontAvailability: (name) => name === 'StartupFont',
+      });
+    config.font.name = 'UserChangedFont';
+    const host = new EngineHost({ world: { configuration: config }, steam: null });
+    const bytes = host.nativeDefaultFontBytes();
+    assert.equal(Object.getPrototypeOf(bytes), Uint8Array.prototype);
+    assert.deepEqual(bytes, encodeCP932('StartupFont'));
+    bytes.fill(0);
+    assert.deepEqual(
+      host.nativeDefaultFontBytes(),
+      encodeCP932('StartupFont'),
+      'returned bytes are owned copies immune to caller mutation',
+    );
   }
 });

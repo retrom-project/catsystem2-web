@@ -53,7 +53,12 @@ export class FESMotionDriver {
   }
   subcommand(object, definition, args, evaluate) {
     const target = this.prepare(object),
-      registers = motionRegisters(definition, args, target.manager.base, evaluate);
+      registers = motionRegisters(
+        definition,
+        args,
+        target.state() ?? target.manager.base,
+        evaluate,
+      );
     return target.add(
       definition.file,
       { registers, group: 0, delay: object.motionDelay >>> 0 },

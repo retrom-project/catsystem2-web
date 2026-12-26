@@ -34,9 +34,10 @@ Normal requests beyond 320,000 VB bytes follow the original clear/no-submit
 branch first; fitting requests needing more than 12,000 indices raise an explicit
 unsupported/unsafe-domain error. This deliberate policy does not infer portable
 out-of-storage behavior from a driver's success code. The component only permits
-settled-boundary cursor snapshots, with no temporary vertex history. It is not yet
-connected to World or the typed GPU adapter; 2,000-quad GPU/60-fps integration is
-a separate obligation.
+settled-boundary cursor snapshots, with no temporary vertex history. World and
+shared GPU submission connect `standard-batch.mjs` through `mesh-batch.mjs` and
+`EffekseerTaskGPU` (see below); 2,000-quad GPU/60-fps performance acceptance
+remains a separate obligation.
 
 `ring-current-state.mjs` owns the complete persistent 16-word Ring matrix for
 one renderer. It initializes once to identity, replaces only the 12 Matrix43

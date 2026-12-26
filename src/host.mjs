@@ -93,6 +93,12 @@ export class EngineHost {
   nativeDebugOutput(bytes) {
     this.nativeLog(new TextDecoder('shift_jis').decode(bytes));
   }
+  nativeDefaultFontBytes(world = this.engine.world) {
+    const bytes = world?.configuration?.defaultFontBytes;
+    if (!(bytes instanceof Uint8Array))
+      throw new TypeError('Default font provider requires initialized native configuration');
+    return bytes.slice();
+  }
   get log() {
     return this.engine.story?.log || [];
   }

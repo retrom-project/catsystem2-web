@@ -526,3 +526,81 @@ test('fixed 2.6.1.74 original control-one stubs consume any declared stack span 
     );
   }
 });
+
+for (const modernProfile of ['sdk-4.01-engine-2.6.1.74', 'nekopara-vol3-engine-2.6.1.76']) {
+  test(`${modernProfile} promoted Main428/648 handle WEBP/BMP/PNG/JPEG/PSD/KCF and Main663 resizes Draw renderer`, async (t) => {
+    const abi = nativeABI(modernProfile);
+    for (const id of [361, 428, 533, 648, 663, 669, 688]) {
+      assert.equal(abi.tables.main.entries[id].status, 'recovered', `slot ${id}`);
+      assert.equal(abi.tables.main.entries[id].signature.review, 'reviewed', `slot ${id}`);
+    }
+    assert.deepEqual(abi.graphics.bitmapOrdinalRejectedFormats, [
+      'BMP',
+      'PSD',
+      'KCF',
+      'PNG',
+      'JPEG',
+      'WEBP',
+    ]);
+    assert.deepEqual(abi.graphics.ninePieceEmptyFormats, [
+      'BMP',
+      'PSD',
+      'KCF',
+      'PNG',
+      'JPEG',
+      'WEBP',
+    ]);
+    assert.equal(abi.graphics.ninePieceTransparentEdges, true);
+
+    const world = await dataWorld(modernProfile, {});
+    t.after(() => world.close({ flushFiles: false }));
+    const task = world.main,
+      m = task.machine,
+      call = (id, args) => world.runtime.native('main', id, args, m, task);
+
+    // WEBP header rejected cleanly by Main428 (returns 0, leaves frameID out-word untouched)
+    // and produces a valid empty bitmap handle in Main648.
+    const webpHeader = Uint8Array.from([
+      0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38,
+      0x20,
+    ]);
+    const imageDataHandle = world.runtime.imageDataBuffers.handle(
+      world.runtime.imageDataBuffers.createPointer(webpHeader),
+    );
+    m.store(256, 0xdeadbeef);
+    assert.deepEqual(await call(428, [imageDataHandle, 0, 256]), { control: 1, value: 0 });
+    assert.equal(m.load(256), 0xdeadbeef);
+    const ninePatch = await call(648, [imageDataHandle, 16, 16]);
+    assert.equal(ninePatch.control, 1);
+    assert.ok(ninePatch.value > 0);
+    const emptyBmp = world.graphics.images.get(ninePatch.value);
+    assert.equal(emptyBmp.state, null);
+    assert.equal(emptyBmp.owner, task.id);
+
+    // Main663 resizes a live Draw task renderer and preserves control 2.
+    const drawId = await world.objects.create({ kind: 15, parent: world.main.id });
+    const draw = world.graphics.drawTasks.get(drawId);
+    await call(256, [world.nativeTaskID(drawId), 32, 24]);
+    assert.deepEqual(await call(663, [world.nativeTaskID(drawId), 64, 48]), { control: 2 });
+    assert.equal(draw.state.renderer.width, 64);
+    assert.equal(draw.state.renderer.height, 48);
+    assert.equal(draw.state.renderer.dirty, true);
+  });
+}
+
+test('all 21 desktop-author-or-export slots stay guarded unknown with explicit clean-room scope evidence', () => {
+  const abi74 = nativeABI('sdk-4.01-engine-2.6.1.74'),
+    abi76 = nativeABI('nekopara-vol3-engine-2.6.1.76'),
+    sharedDesktop = [600, 601, 690, 691, 692, 837, 838, 839, 840, 841, 842, 843, 1007, 1008],
+    extra76Desktop = [1009, 1018, 1019, 1020, 1021, 1022, 1023];
+  for (const id of sharedDesktop) {
+    for (const abi of [abi74, abi76]) {
+      assert.equal(abi.tables.main.entries[id].status, 'unknown', `${abi.profile}/${id}`);
+      assert.match(abi.tables.main.entries[id].evidence ?? '', /desktop-author-or-export/);
+    }
+  }
+  for (const id of extra76Desktop) {
+    assert.equal(abi76.tables.main.entries[id].status, 'unknown', `76/${id}`);
+    assert.match(abi76.tables.main.entries[id].evidence ?? '', /desktop-author-or-export/);
+  }
+});

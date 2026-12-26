@@ -553,3 +553,79 @@ test('freshWorld refuses changedEffect and unmatchedlogical refs ratherthanrepla
     await w.close({ flushFiles: false });
   }
 });
+
+test('CL-2: EffekseerTask guards rebuilding, waits for ready on pendingReset, and detects fast-restore generation jump', async () => {
+  const w = await setup({ logical: false });
+  try {
+    const task = await create(w),
+      seen = [],
+      device = w.graphics.device;
+    let rebuildGate = null;
+    const host = device.attach({
+      kind: 'logical',
+      validate: () => true,
+      rebuild: () => rebuildGate?.promise,
+    });
+    const update = task.manager.update.bind(task.manager),
+      lost = task.onLostDevice.bind(task),
+      reset = task.onResetDevice.bind(task);
+    task.manager.update = (...args) => {
+      seen.push('update');
+      return update(...args);
+    };
+    task.onLostDevice = () => {
+      seen.push('lost');
+      lost();
+    };
+    task.onResetDevice = () => {
+      seen.push('reset');
+      reset();
+    };
+    const draw = () =>
+      w.withExecutor(w.effekseer.frameExecutor, (entry) =>
+        w.objects.drawTick(3, { executorEntry: entry }),
+      );
+
+    // 1. Rebuilding state while pendingReset=false must not throw.
+    rebuildGate = Promise.withResolvers();
+    host.lost();
+    host.restored();
+    const rebuilding = host.rebuild();
+    await Promise.resolve();
+    assert.equal(device.status, 'rebuilding');
+    await draw();
+    assert.deepEqual(seen.splice(0), []);
+    rebuildGate.resolve();
+    await rebuilding;
+    assert.equal(device.status, 'ready');
+    // Generation jumped across fast restore while beforeDrawChildren saw only rebuilding -> ready.
+    await draw();
+    assert.deepEqual(seen.splice(0), ['lost', 'reset', 'update']);
+
+    // 2. pendingReset=true must wait until status === 'ready' (not fire during not-reset/rebuilding/lost).
+    rebuildGate = Promise.withResolvers();
+    host.lost();
+    host.restored();
+    await draw();
+    assert.deepEqual(seen.splice(0), ['lost']);
+    assert.equal(task.pendingReset, true);
+    await draw(); // still not-reset
+    assert.deepEqual(seen.splice(0), []);
+    assert.equal(task.pendingReset, true);
+    const rebuilding2 = host.rebuild();
+    await Promise.resolve();
+    assert.equal(device.status, 'rebuilding');
+    await draw(); // rebuilding
+    assert.deepEqual(seen.splice(0), []);
+    assert.equal(task.pendingReset, true);
+    rebuildGate.resolve();
+    await rebuilding2;
+    await draw(); // now ready
+    assert.deepEqual(seen.splice(0), ['reset']);
+    assert.equal(task.pendingReset, false);
+    await draw(); // next tick updates normally
+    assert.deepEqual(seen.splice(0), ['update']);
+  } finally {
+    await w.close({ flushFiles: false });
+  }
+});

@@ -7,6 +7,7 @@ import { NativeHandles } from '../src/native/handles.mjs';
 import { NativeVariableBank } from '../src/native/bank.mjs';
 import { NativeStringBank } from '../src/native/string-bank.mjs';
 import { NativeRuntime, UnsupportedKCSNative } from '../src/native/runtime.mjs';
+import { nativeABI } from '../src/native/abi/index.mjs';
 import {
   NativeGlobalFile,
   createGlobalEntries,
@@ -155,7 +156,15 @@ async function verifyOptionalTaskRecords(t, profile) {
   assert.throws(() => call(689, [handle, 11, 0]), /Malformed CSS task tree/);
   assert.throws(() => call(576, [handle, 0, 0]), /unwritten CSS record zero/);
   assert.throws(() => call(689, [handle, 0, 0]), /unwritten CSS record zero/);
-  assert.throws(() => call(688, [handle, 13, 0]), UnsupportedKCSNative);
+  if (nativeABI(profile).tables.main.entries[688].status === 'recovered') {
+    assert.deepEqual(await call(688, [0, 13, 0]), word(0));
+    for (const owner of [0, world.nativeTaskID(world.main.id), NATIVE_RESULT_SENTINEL])
+      assert.deepEqual(await call(688, [handle, 13, owner]), word(0));
+    assert.throws(() => call(688, [handle, 13, world.nativeTaskID(plane)]), /unreviewed CSS task/);
+  } else {
+    assert.throws(() => call(688, [handle, 13, 0]), UnsupportedKCSNative);
+  }
+  assert.throws(() => call(690, [handle, 13, 0]), UnsupportedKCSNative);
   assert.deepEqual(file.snapshot(), before);
 }
 

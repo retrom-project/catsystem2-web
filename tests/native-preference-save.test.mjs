@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { dataWorld } from './fixtures/data-world.mjs';
 import { serializeNativePreferences } from '../src/native/preferences.mjs';
+import { serializeNativeSoundPreferences } from '../src/native/sound-config.mjs';
 import { parseNativeXML, findNativeXML } from '../src/native/xml.mjs';
 import { nativeABI, validateABI } from '../src/native/abi/index.mjs';
 import { NativeFileStorage } from '../src/native/storage.mjs';
@@ -93,5 +94,47 @@ for (const profile of profiles) {
     assert.equal(world.configurationDirty, false);
     world.storage = {};
     await assert.rejects(() => call(world), /requires its file service/);
+  });
+}
+
+for (const profile of ['sdk-4.01-engine-2.6.1.74', 'nekopara-vol3-engine-2.6.1.76']) {
+  test(`${profile} Main361 saves main preferences and loaded sound preferences XML`, async (t) => {
+    const writes = [],
+      storage = { read: async () => null, write: async (...args) => (writes.push(args), true) },
+      world = await dataWorld(profile, {}, { storage });
+    t.after(() => world.close({ flushFiles: false }));
+    assert.equal(nativeABI(profile).tables.main.entries[361].status, 'recovered');
+    assert.equal(nativeABI(profile).configuration.saveIncludesSoundPreferences, true);
+
+    // Without loaded sound configuration, only main preferences XML is written.
+    assert.equal((await call(world)).control, 2);
+    assert.deepEqual(
+      writes.map(([name]) => name),
+      [world.preferencesName],
+    );
+    assert.deepEqual(writes[0][1], serializeNativePreferences(world.configuration));
+
+    // When sound configuration is loaded with a filename, both XML files are written.
+    writes.length = 0;
+    const soundDoc = parseNativeXML(
+      new TextEncoder().encode(
+        `<?xml version="1.0" encoding="${nativeABI(profile).xmlEncoding}"?><document><MASTER><volume>80</volume></MASTER></document>`,
+      ),
+      nativeABI(profile).xmlEncoding,
+    );
+    world.soundConfiguration.load(soundDoc);
+    world.soundConfiguration.loaded = true;
+    world.soundConfiguration.filename = 'SoundConfiguration.xml';
+    world.soundConfiguration.dirty = true;
+    assert.equal((await call(world)).control, 2);
+    assert.deepEqual(
+      writes.map(([name]) => name),
+      [world.preferencesName, 'SoundConfiguration.xml'],
+    );
+    assert.deepEqual(writes[0][1], serializeNativePreferences(world.configuration));
+    assert.deepEqual(writes[1][1], serializeNativeSoundPreferences(world.soundConfiguration));
+    assert.equal(world.configurationDirty, false);
+    assert.equal(world.soundConfiguration.dirty, true);
+    await assert.rejects(() => call(world, [0]), /expects no arguments/);
   });
 }

@@ -134,6 +134,8 @@ const narrowEncoders = new Map();
 let utf8StrictDecoder = null;
 /** @type {TextDecoder | null} */
 let cp932StrictDecoder = null;
+/** @type {TextDecoder | null} */
+let gbkStrictDecoder = null;
 
 /**
  * @param {string | null | undefined} [encoding]
@@ -423,6 +425,153 @@ export function detectNarrowEncodingFromBytes(bytes) {
     } else i++;
   }
   if (gbkHanzi >= sjisKana * 4 && sjisHalfwidth >= 20) return 'gbk';
+  return 'cp932';
+}
+
+const GBK_COMMON_PUNCT = new Set([0xa1a3, 0xa3ac, 0xa3a1, 0xa3bf, 0xa1b0, 0xa1b1, 0xa1b8, 0xa1b9]);
+
+/**
+ * Classify CatScene (`0x20` dialogue / `0x21` speaker) raw byte slices into
+ * `'utf8'`, `'gbk'`, or `'cp932'`.
+ * @param {readonly Uint8Array[]} chunks
+ * @returns {SceneTextEncoding}
+ */
+export function detectSceneTextEncodingFromChunks(chunks) {
+  if (!Array.isArray(chunks) || !chunks.length) return 'cp932';
+  /** @type {Uint8Array[]} */
+  const nonAscii = [];
+  let totalBytes = 0;
+  for (const chunk of chunks) {
+    if (!(chunk instanceof Uint8Array) || !chunk.length) continue;
+    let hasHigh = false;
+    for (let i = 0; i < chunk.length; i++) {
+      if (chunk[i] >= 0x80) {
+        hasHigh = true;
+        break;
+      }
+    }
+    if (hasHigh) {
+      nonAscii.push(chunk);
+      totalBytes += chunk.length;
+    }
+  }
+  if (!nonAscii.length) return 'cp932';
+
+  utf8StrictDecoder ??= new TextDecoder('utf-8', { fatal: true });
+  cp932StrictDecoder ??= new TextDecoder('shift_jis', { fatal: true });
+  gbkStrictDecoder ??= new TextDecoder('gbk', { fatal: true });
+
+  let allValidUtf8 = true,
+    utf8Multibyte = 0,
+    utf8Cjk3Byte = 0,
+    sjisInvalidSlices = 0,
+    gbkInvalidSlices = 0,
+    gbkHanzi = 0,
+    gbkPunct = 0,
+    gbkTotalPairs = 0,
+    sjisKana = 0,
+    sjisHalfwidth = 0;
+
+  const sample = new Uint8Array(totalBytes);
+  let sampleOffset = 0;
+  for (const slice of nonAscii) {
+    sample.set(slice, sampleOffset);
+    sampleOffset += slice.length;
+
+    if (allValidUtf8) {
+      try {
+        utf8StrictDecoder.decode(slice);
+        for (let i = 0; i < slice.length; ) {
+          const b0 = slice[i];
+          if (b0 < 0x80) {
+            i++;
+          } else if (b0 >= 0xc2 && b0 <= 0xdf) {
+            utf8Multibyte++;
+            i += 2;
+          } else if (b0 >= 0xe0 && b0 <= 0xef) {
+            utf8Multibyte++;
+            if (b0 >= 0xe3 && b0 <= 0xe9) utf8Cjk3Byte++;
+            i += 3;
+          } else if (b0 >= 0xf0 && b0 <= 0xf4) {
+            utf8Multibyte++;
+            i += 4;
+          } else {
+            i++;
+          }
+        }
+      } catch {
+        allValidUtf8 = false;
+      }
+    }
+
+    try {
+      cp932StrictDecoder.decode(slice);
+    } catch {
+      sjisInvalidSlices++;
+    }
+    try {
+      gbkStrictDecoder.decode(slice);
+    } catch {
+      gbkInvalidSlices++;
+    }
+
+    for (let i = 0; i < slice.length; ) {
+      const a = slice[i];
+      if (a < 0x80) {
+        i++;
+        continue;
+      }
+      const b = slice[i + 1];
+      if (a >= 0x81 && a <= 0xfe && b >= 0x40 && b <= 0xfe && b !== 0x7f) {
+        gbkTotalPairs++;
+        const code = (a << 8) | b;
+        if (a >= 0xb0 && a <= 0xf7 && b >= 0xa1 && b <= 0xfe) gbkHanzi++;
+        else if (GBK_COMMON_PUNCT.has(code)) gbkPunct++;
+        i += 2;
+      } else {
+        i++;
+      }
+    }
+    for (let i = 0; i < slice.length; ) {
+      const a = slice[i];
+      if (a < 0x80) {
+        i++;
+        continue;
+      }
+      if (a >= 0xa1 && a <= 0xdf) {
+        sjisHalfwidth++;
+        i++;
+        continue;
+      }
+      if (nativeDataPair(slice, i, 'standard')) {
+        const code = (a << 8) | slice[i + 1];
+        if ((code >= 0x829f && code <= 0x82f1) || (code >= 0x8340 && code <= 0x8396)) sjisKana++;
+        i += 2;
+      } else i++;
+    }
+  }
+
+  if (
+    allValidUtf8 &&
+    utf8Multibyte >= 16 &&
+    (utf8Cjk3Byte > 0 || (sjisInvalidSlices >= 1 && gbkInvalidSlices > 0))
+  )
+    return 'utf8';
+
+  const gbkValidRatio = (nonAscii.length - gbkInvalidSlices) / nonAscii.length;
+  if (gbkValidRatio >= 0.98) {
+    if (detectNarrowEncodingFromBytes(sample) === 'gbk') return 'gbk';
+    if (sjisInvalidSlices >= 2 && gbkHanzi >= 20 && gbkHanzi >= sjisKana * 4) return 'gbk';
+    if (
+      gbkTotalPairs > 0 &&
+      sjisKana * 50 < gbkTotalPairs &&
+      gbkHanzi >= 40 &&
+      gbkPunct >= 8 &&
+      sjisHalfwidth > gbkHanzi * 0.5
+    )
+      return 'gbk';
+  }
+
   return 'cp932';
 }
 /**
@@ -835,6 +984,60 @@ export function nativeDataTSV(bytes) {
     rows.push(fields);
     const newline = bytes[at++];
     if (newline === 13 && bytes[at] === 10) at++;
+  }
+  return rows;
+}
+/**
+ * Parse RFC-style comma-separated rows from raw byte data, preserving raw byte
+ * cells and stopping at an embedded NUL terminator.
+ * @param {Uint8Array} bytes
+ * @returns {Uint8Array<ArrayBuffer>[][]}
+ */
+export function nativeDataCSV(bytes) {
+  const view = nativeDataString(bytes);
+  /** @type {Uint8Array<ArrayBuffer>[][]} */
+  const rows = [];
+  let at = 0;
+  while (at < view.length) {
+    /** @type {Uint8Array<ArrayBuffer>[]} */
+    const fields = [];
+    while (at < view.length && view[at] !== 13 && view[at] !== 10) {
+      /** @type {number[]} */
+      const field = [],
+        quoted = view[at] === 34;
+      if (quoted) at++;
+      let end = false;
+      while (at < view.length && !end) {
+        const byte = view[at];
+        if (!quoted && (byte === 44 || byte === 13 || byte === 10)) break;
+        if (quoted && byte === 34) {
+          if (view[at + 1] === 34) {
+            field.push(34);
+            at += 2;
+          } else {
+            at++;
+            end = true;
+          }
+        } else if (quoted && (byte === 13 || byte === 10)) {
+          at++;
+          if (view[at] === (byte === 13 ? 10 : 13)) at++;
+        } else {
+          field.push(byte);
+          at++;
+        }
+      }
+      while (at < view.length && view[at] !== 44 && view[at] !== 13 && view[at] !== 10) at++;
+      const hadComma = view[at] === 44;
+      if (hadComma) at++;
+      fields.push(Uint8Array.from(field));
+      if (hadComma && (at >= view.length || view[at] === 13 || view[at] === 10))
+        fields.push(new Uint8Array());
+    }
+    rows.push(fields);
+    if (at < view.length) {
+      const newline = view[at++];
+      if (newline === 13 && view[at] === 10) at++;
+    }
   }
   return rows;
 }

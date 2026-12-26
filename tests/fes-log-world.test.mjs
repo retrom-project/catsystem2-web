@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { realFixture, profiles, append } from './fixtures/fes-log-model.mjs';
 import { nativeABI } from '../src/native/abi/index.mjs';
+import { NativeBitmap } from '../src/native/image.mjs';
 
 for (const profile of profiles)
   for (const type of nativeABI(profile).capabilities.utf8Text ? [24, 38] : [24])
@@ -350,3 +351,87 @@ for (const profile of profiles)
       }
     });
   }
+
+test('LOGSTRING8 unused secondary slots do not clear adjacent VRAM until secondary display is enabled', async () => {
+  const f = await realFixture(profiles[1], 38);
+  try {
+    // Seed nonzero marker pixels inside the secondary slot VRAM region (x = width..width*2, y = 0..height),
+    // mirroring a single-language game placing adjacent STRING8 speaker names beside a LOGSTRING8.
+    const w = f.object.width,
+      h = f.object.height,
+      marker = [0xff, 0x71, 0x71, 0xff],
+      rgba = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < rgba.length; i += 4) rgba.set(marker, i);
+    const markerBitmap = new NativeBitmap(f.world.graphics.images, {
+      width: w,
+      height: h,
+      rgba,
+      bpp: 4,
+      canvasWidth: w,
+      canvasHeight: h,
+      offsetX: 0,
+      offsetY: 0,
+      baseX: 0,
+      baseY: 0,
+      clip: [0, 0, w, h],
+      source: null,
+      attributes: [],
+    });
+    await f.world.graphics.output(markerBitmap, [w, 0]);
+    const countMarker = async () => {
+      const vram = f.world.graphics.images.get(f.world.graphics.vramHandle),
+        pixels = await vram.pixels(),
+        stride = vram.width * 4;
+      let n = 0;
+      for (let y = 0; y < h; y++)
+        for (let x = w; x < w * 2; x++) {
+          const at = y * stride + x * 4;
+          if (pixels[at] === marker[0] && pixels[at + 3] === marker[3]) n++;
+        }
+      return n;
+    };
+
+    const expectedPixels = w * h;
+    assert.equal(await countMarker(), expectedPixels);
+
+    // Drive single-language open + display + scroll without enabling secondary language.
+    await f.model.display(1);
+    await f.frame(0);
+    await f.model.next(1);
+    await f.frame(1);
+    await f.model.rev(-1);
+    await f.frame(2);
+    assert.equal(
+      await countMarker(),
+      expectedPixels,
+      'disabled secondary LOGSTRING8 slots must not overwrite adjacent VRAM pixels',
+    );
+    const secondaryPlanes = () =>
+      f.object.slots.map((slot) => {
+        const child = f.graph.get(slot.secondary);
+        return f.world.graphics.get(child.nativeTaskID).plane;
+      });
+    assert.ok(secondaryPlanes().length > 0);
+    for (const plane of secondaryPlanes())
+      assert.equal(
+        plane.state.shown,
+        false,
+        'disabled secondary LOGSTRING8 planes must remain hidden with no ghost blit at (0,0)',
+      );
+
+    // Once bilingual mode is enabled via remake + display, secondary output activates normally.
+    await f.model.remake('ja', 'en');
+    await f.model.display(1);
+    await f.frame(3);
+    assert.ok(
+      secondaryPlanes().some((plane) => plane.state.shown),
+      'enabled secondary LOGSTRING8 slots show their graphics planes',
+    );
+    assert.ok(
+      (await countMarker()) < expectedPixels,
+      'enabled secondary LOGSTRING8 slots write their rendered output to VRAM',
+    );
+  } finally {
+    await f.close();
+  }
+});

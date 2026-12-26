@@ -283,13 +283,14 @@ const counts = new Map([
   [0x185, 1],
   [0x186, 1],
   [576, 3],
+  [688, 3],
   [689, 3],
   [0x3de, 1],
   [0x407, 2],
 ]);
 export function nativePersistence(id, args, machine, services = {}) {
   if (!counts.has(id)) return undefined;
-  const optionalRecord = id === 576 || id === 689;
+  const optionalRecord = id === 576 || id === 688 || id === 689;
   if (optionalRecord) {
     const abi = services.profile ? nativeABI(services.profile) : null;
     const entry = abi?.tables.main.entries[id];
@@ -396,13 +397,22 @@ export function nativePersistence(id, args, machine, services = {}) {
   if (!args[0]) return result(0);
   const container = file(args[0]);
   if (optionalRecord) {
-    const [, entry, target] = args,
-      record = container.read(entry);
+    const [, entry, target] = args;
+    const world = services.world;
+    if (id === 688) {
+      if (!world) throw new Error('Native CSS task records require a task routing context');
+      const owner = world.resolveTaskID(target, services.owner);
+      if (owner !== null && ![1, 12].includes(world.objects.objects.get(owner)?.kind))
+        throw new Error('Native CSS write reached an unreviewed CSS task recipient');
+      // Reviewed Top and Script tasks return no tree handle to raw write queries,
+      // leaving the CSS container unchanged and returning 0.
+      return result(0);
+    }
+    const record = container.read(entry);
     if (record === null) {
       if (!(entry >>> 0)) throw new Error('Unreviewed lookup of unwritten CSS record zero');
       return result(0);
     }
-    const world = services.world;
     if (!world) throw new Error('Native CSS task records require a task routing context');
     const owner = world.resolveTaskID(target, services.owner);
     if (owner !== null && ![1, 12].includes(world.objects.objects.get(owner)?.kind))

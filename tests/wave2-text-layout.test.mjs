@@ -568,3 +568,103 @@ test('Bug 4 end-to-end FES STRING8 & NVSTRING8: str layout profmode 1 wraps Engl
     }
   }
 });
+
+test('UTF-8 layoutText and kinsoku match Unicode U+3000 instead of CP932 0x8140', () => {
+  const glyphs = makeGlyphs(14, 28);
+  const withIndent = (profile, opts = {}) => {
+    const cfg = makeParserConfig(profile, 'utf8', {
+      width: 1000,
+      height: 300,
+      size: 28,
+      margin: [0, 13, 60, 0],
+      move: [0, 13],
+      profEnable: 1,
+      profmode: 0,
+      ...opts,
+    });
+    new DataView(cfg.buffer).setInt32(108, 1, true); // c(30): layout indent = 1
+    return cfg;
+  };
+
+  // 1. 2.6.1.92 (crBreaksLine=true): quoted dialogue with `\n` + U+3000 zeroes leading U+3000 so
+  //    continuation lines align with the first character after `「` instead of double-indenting.
+  const p92Quote = new NativeTextParser({
+    profile: 'amakano2-plus-engine-2.6.1.92',
+    mode: 'utf8',
+    glyphs,
+    config: withIndent('amakano2-plus-engine-2.6.1.92'),
+  });
+  p92Quote.appendText('「嗯，大家都理解了真正的我……\\n\u3000我就不用像以前那样伪装自己了」');
+  p92Quote.parse();
+  const qVis = p92Quote.rows.filter(textVisible);
+  const enChar = qVis.find((r) => p92Quote.character(r) === '嗯');
+  const leadSpace = qVis.find((r) => r[1] === 0x3000);
+  const woChar = qVis.find((r) => p92Quote.character(r) === '我' && r[8] === 1);
+  assert.ok(enChar && leadSpace && woChar);
+  assert.equal(leadSpace[6], 0, 'leading U+3000 under active quote indent must zero width');
+  assert.equal(woChar[4], enChar[4], 'line 2 first character must align directly under 嗯');
+
+  // 2. 2.6.1.92 (crBreaksLine=true): mid-line U+3000 keeps full width, and narration without
+  //    opening quote (indentOffset === 0) preserves explicit `\n` + U+3000 paragraph indentation.
+  const p92Mid = new NativeTextParser({
+    profile: 'amakano2-plus-engine-2.6.1.92',
+    mode: 'utf8',
+    glyphs,
+    config: withIndent('amakano2-plus-engine-2.6.1.92'),
+  });
+  p92Mid.appendText('「你好\u3000世界」');
+  p92Mid.parse();
+  assert.equal(
+    p92Mid.rows.find((r) => r[1] === 0x3000)[6],
+    28,
+    'mid-line U+3000 must retain full glyph width',
+  );
+
+  const p92Narr = new NativeTextParser({
+    profile: 'amakano2-plus-engine-2.6.1.92',
+    mode: 'utf8',
+    glyphs,
+    config: withIndent('amakano2-plus-engine-2.6.1.92'),
+  });
+  p92Narr.appendText('第一行。\\n\u3000第二行。');
+  p92Narr.parse();
+  const nSpace = p92Narr.rows.find((r) => r[1] === 0x3000);
+  const nSecond = p92Narr.rows.find((r) => p92Narr.character(r) === '第' && r[8] === 1);
+  assert.equal(nSpace[6], 28, 'narration without quote indent keeps explicit U+3000 width');
+  assert.equal(nSecond[4], 28, 'narration line 2 keeps single U+3000 indent');
+
+  // 3. 2.6.1.76 (crBreaksLine=false): UTF-8 leading U+3000 on line 2 zeroes width.
+  const p76 = new NativeTextParser({
+    profile: 'nekopara-vol3-engine-2.6.1.76',
+    mode: 'utf8',
+    glyphs,
+    config: withIndent('nekopara-vol3-engine-2.6.1.76'),
+  });
+  p76.appendText('「第一行\\n\u3000第二行」');
+  p76.parse();
+  const v76 = p76.rows.filter(textVisible);
+  const first76 = v76.find((r) => p76.character(r) === '第' && r[8] === 0);
+  const second76 = v76.find((r) => p76.character(r) === '第' && r[8] === 1);
+  assert.equal(v76.find((r) => r[1] === 0x3000)[6], 0);
+  assert.equal(second76[4], first76[4]);
+
+  // 4. UTF-8 kinsoku recognizes U+3000 as a hanging space rather than pulling back the prior char.
+  const pKinsoku = new NativeTextParser({
+    profile: 'amakano2-plus-engine-2.6.1.92',
+    mode: 'utf8',
+    glyphs,
+    config: makeParserConfig('amakano2-plus-engine-2.6.1.92', 'utf8', {
+      width: 140,
+      height: 300,
+      size: 28,
+      margin: [0, 0, 28, 0], // usable width = 112px = exactly 4 fullwidth chars; remaining budget = 28px
+      move: [0, 6],
+      profEnable: 1,
+      profmode: 0,
+    }),
+  });
+  pKinsoku.appendText('あいうえ\u3000かきくけ');
+  const kLines = extractLines(pKinsoku);
+  assert.equal(kLines[0], 'あいうえ\u3000', 'trailing U+3000 hangs on line 0 without pulling え');
+  assert.equal(kLines[1], 'かきくけ');
+});

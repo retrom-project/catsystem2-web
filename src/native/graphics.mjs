@@ -33,6 +33,7 @@ import {
 } from '../render/native-geometry.mjs';
 import {
   isNativeTexturedModel,
+  isPureNativeTexturedTriangles,
   nativeTexturedGeometry,
 } from '../render/native-textured-geometry.mjs';
 import {
@@ -348,31 +349,62 @@ export class NativeGraphics {
       vram = textPublication
         ? await this.ensureVRAM(...dimensions, { textPublication })
         : await this.ensureVRAM(...dimensions);
-    await vram.blit(bitmap, {
-      dx: x + area[0],
-      dy: y + area[1],
-      sx: area[0],
-      sy: area[1],
-      width: area[2] - area[0],
-      height: area[3] - area[1],
-      copy: true,
-      flipY,
-      ...(textPublication ? { textPublication, revisionSteps } : {}),
-    });
+    const vramState = nativeBitmapState(vram),
+      prevVram = retained?.previous?.vram,
+      sameVram =
+        Boolean(prevVram) &&
+        vram.dataHandle === prevVram.dataHandle &&
+        vramState.revision === prevVram.revision &&
+        prevVram.footprint[0] === x &&
+        prevVram.footprint[1] === y &&
+        prevVram.footprint[2] === x + bitmap.width &&
+        prevVram.footprint[3] === y + bitmap.height,
+      changedRects = !retained?.changed
+        ? null
+        : Array.isArray(retained.changed[0])
+          ? retained.changed
+          : [retained.changed],
+      blitRegions = sameVram && changedRects && !region ? changedRects : [area];
+    for (const r of blitRegions) {
+      await vram.blit(bitmap, {
+        dx: x + r[0],
+        dy: y + r[1],
+        sx: r[0],
+        sy: r[1],
+        width: r[2] - r[0],
+        height: r[3] - r[1],
+        copy: true,
+        flipY,
+        ...(textPublication ? { textPublication, revisionSteps } : {}),
+      });
+    }
     this.initializeTextures();
     if (upload && this.view.active) {
       const translated = ([left, top, right, bottom]) => [x + left, y + top, x + right, y + bottom],
+        translatedChanged = !retained?.changed
+          ? null
+          : Array.isArray(retained.changed[0])
+            ? retained.changed.map(translated)
+            : translated(retained.changed),
         publication = retained && {
           previous: retained.previous,
           footprint: [x, y, x + bitmap.width, y + bitmap.height],
-          changed: retained.changed && translated(retained.changed),
+          changed: translatedChanged,
         };
-      return textPublication
-        ? this.texturePages.upload(vram, translated(area), publication, {
+      const result = textPublication
+        ? await this.texturePages.upload(vram, translated(area), publication, {
             textPublication,
             revisionSteps,
           })
-        : this.texturePages.upload(vram, translated(area), publication);
+        : await this.texturePages.upload(vram, translated(area), publication);
+      if (result) {
+        result.vram = {
+          dataHandle: vram.dataHandle,
+          revision: nativeBitmapState(vram).revision,
+          footprint: [x, y, x + bitmap.width, y + bitmap.height],
+        };
+      }
+      return result;
     }
   }
   async prepareRender() {
@@ -2142,12 +2174,18 @@ export class NativeGraphicTask {
         inputGraph.mesh.some(({ textureID }) => textureID < 0 || !pages.pages.has(textureID))
       )
         throw new Error('Divided mesh draw requires reviewed allocated texture pages');
+      const defaultEffect =
+        inputGraph.vertexEffectID === undefined &&
+        !Object.hasOwn(this.graphics, 'effectVertices') &&
+        this.graphics.effectVertices === NativeGraphics.prototype.effectVertices;
       const triangles = nativeTexturedGeometry(
         inputGraph,
         state,
         this.graphics.projection(state.cameraHandle),
         pages.layout,
-        (graph, vertices, triangle) => this.graphics.effectVertices(graph, vertices, triangle),
+        defaultEffect
+          ? undefined
+          : (graph, vertices, triangle) => this.graphics.effectVertices(graph, vertices, triangle),
       );
       const options = {
         blendMode: state.blendMode,
@@ -2188,17 +2226,18 @@ export class NativeGraphicTask {
               (Object.hasOwn(fields[key], 'value') &&
                 (key === 'vertexEffectID' ? fields[key].value === undefined : !fields[key].value)),
           ) &&
-          triangles.every(
-            (triangle) =>
-              Array.isArray(triangle.vertices) &&
-              triangle.vertices.every(
-                (vertex) =>
-                  ['x', 'y', 'z', 'w', 'u', 'v', 'color'].every(
-                    (key) =>
-                      typeof Object.getOwnPropertyDescriptor(vertex, key)?.value === 'number',
-                  ) && Object.getOwnPropertyDescriptor(vertex, 'diffuse') === undefined,
-              ),
-          );
+          (isPureNativeTexturedTriangles(triangles) ||
+            triangles.every(
+              (triangle) =>
+                Array.isArray(triangle.vertices) &&
+                triangle.vertices.every(
+                  (vertex) =>
+                    ['x', 'y', 'z', 'w', 'u', 'v', 'color'].every(
+                      (key) =>
+                        typeof Object.getOwnPropertyDescriptor(vertex, key)?.value === 'number',
+                    ) && Object.getOwnPropertyDescriptor(vertex, 'diffuse') === undefined,
+                ),
+            ));
         withNativeTextureConsumerScope(gpu, () => {
           const frames = nativeTexturePageFrames(
             this.graphics.texturePages,

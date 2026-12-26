@@ -65,6 +65,7 @@ class EffekseerTask {
     });
     this.gpuBackend = null;
     this.pendingReset = false;
+    this.deviceGeneration = world.graphics.device.generation;
     this.pending = 0;
     this.closed = false;
     this.closing = false;
@@ -186,19 +187,27 @@ class EffekseerTask {
   beforeDrawChildren(_frame, context = {}) {
     this.assertOpen();
     if (this.pending) throw new Error('Effekseer Update requires a settled FILE');
+    const device = this.world.graphics.device,
+      status = device.status;
     if (this.pendingReset) {
+      if (status !== 'ready') return;
       this.onResetDevice();
       this.pendingReset = false;
+      this.deviceGeneration = device.generation;
       return;
     }
-    const status = this.world.graphics.device.status;
     if (status === 'not-reset') {
       this.onLostDevice();
       this.pendingReset = true;
       return;
     }
-    if (status === 'lost') return;
-    this.world.graphics.device.requireReady();
+    if (status === 'lost' || status === 'rebuilding') return;
+    device.requireReady();
+    if (this.deviceGeneration !== device.generation) {
+      this.onLostDevice();
+      this.onResetDevice();
+      this.deviceGeneration = device.generation;
+    }
     this.world.effekseer.update(context.executorEntry, this.manager, 1);
   }
   drawGPU(gpu) {
@@ -284,6 +293,7 @@ class EffekseerTask {
     this.camera.set(saved.camera);
     this.projection.set(saved.projection);
     this.pendingReset = saved.pendingReset;
+    this.deviceGeneration = this.world.graphics.device.generation;
   }
   close() {
     if (this.closed) return Promise.resolve();

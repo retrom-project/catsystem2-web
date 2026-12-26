@@ -1096,6 +1096,23 @@ test('FES debugging emits structured Unicode text and evaluated values without s
   assert.equal(p.root.finished, 0);
 });
 
+test('FES fileexist queries mounted game files and deletebgbutton flushes native low-button cleanup', async () => {
+  const deleted = [];
+  const p = await screen(
+    '#START\nfileexist existing.txt 1\nfileexist dir/existing.txt 2\nfileexist absent.txt 3\ndeletebgbutton\nexit 0\n',
+    { files: { 'existing.txt': 'ok' } },
+  );
+  p.nativeInput = {
+    async deleteLowButton() {
+      deleted.push('low');
+    },
+  };
+  await p.step();
+  assert.deepEqual([p.globals[1], p.globals[2], p.globals[3]], [1, 1, 0]);
+  assert.deepEqual(deleted, ['low']);
+  assert.equal(p.root.finished, 0);
+});
+
 test('FES/CST audit ledger validates and splits production native vs legacy fallback coverage', async () => {
   const { validateRegistry, splitSummary } = await import('../scripts/fes-audit.mjs');
   await validateRegistry();

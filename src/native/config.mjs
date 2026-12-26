@@ -9,6 +9,7 @@ import { NativeConfigurationFields } from './config-fields.mjs';
 import { NativeScriptReplacements } from './script-replacement.mjs';
 import { NATIVE_ABIS, nativeABI, nativeABIBehavior } from './abi/index.mjs';
 import { serializeNativePreferences } from './preferences.mjs';
+import { serializeNativeSoundPreferences } from './sound-config.mjs';
 
 const configurationLayoutsContainer = {};
 for (const profile of Object.keys(NATIVE_ABIS)) {
@@ -174,6 +175,7 @@ export class NativeConfiguration {
     defaults.effect.forEach((v, i) => set(effect, i, v));
     defaults.window.forEach((v, i) => set(window, i, v));
     this.applyStartup(startup);
+    this.defaultFontBytes = this.fields.fontBytes();
     if (gamedef) this.applyPreferences(gamedef);
     if (preferences) this.applyUserPreferences(preferences);
     this.deriveVolumes();
@@ -467,13 +469,22 @@ export function installNativeConfigurationCommands(world) {
       throw new Error('Native preference save requires its file service');
     // This explicit save is unconditional and independent of automatic dirty
     // flushing. The original wrapper does not expose the file writer's result.
-    const bytes = serializeNativePreferences(world.configuration);
-    try {
-      await world.storage.write(world.preferencesName, bytes);
-    } catch (error) {
-      world.host.nativeLog?.(
-        `Native preference save failed: ${world.preferencesName}: ${error?.message ?? error}`,
-      );
+    const writes = [[world.preferencesName, serializeNativePreferences(world.configuration)]];
+    const sound = world.soundConfiguration;
+    if (
+      nativeABI(world.profile).configuration.saveIncludesSoundPreferences &&
+      sound?.loaded &&
+      sound.filename
+    )
+      writes.push([sound.filename, serializeNativeSoundPreferences(sound)]);
+    for (const [name, bytes] of writes) {
+      try {
+        await world.storage.write(name, bytes);
+      } catch (error) {
+        world.host.nativeLog?.(
+          `Native preference save failed: ${name}: ${error?.message ?? error}`,
+        );
+      }
     }
     return nativeReply(2);
   });

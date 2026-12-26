@@ -814,6 +814,11 @@ export class FESCoordinator {
         await this.world.dataFES.loadStringTable(this.instance, object, fields.get('FILE'));
       return true;
     }
+    if (type === 41) {
+      if (fields.has('FILE'))
+        await this.world.dataFES.loadTipsTable(this.instance, object, fields.get('FILE'));
+      return true;
+    }
     if (type === 33) {
       if (!this.world.m2FES) {
         try {
@@ -1424,7 +1429,7 @@ export class FESCoordinator {
       await this.particles.update(instance, object, options);
     else if (type === 40) await this.planes.updateViewport(instance, object);
     else if (effectTypes.has(type)) await this.effects.update(object, options);
-    else if (![0, 34, 35].includes(type))
+    else if (![0, 34, 35, 41].includes(type))
       throw new Error('Unimplemented FES resource driver raw' + type);
   }
   configurationWillChange() {
@@ -1814,7 +1819,7 @@ export class FESCoordinator {
       } else if (type === 36 && verb === 'play') requestFESEffekseerPlay(object);
       else if (type === 33 && FES_M2_VERBS.has(verb))
         await world.m2FES.command(instance, object, verb, args, context);
-      else if (type === 34 || type === 35) {
+      else if (type === 34 || type === 35 || type === 41) {
         await world.dataFES.command(instance, object, verb, args, context);
       } else throw new Error('Unimplemented FES raw' + type + ' command ' + verb);
     }

@@ -116,6 +116,7 @@ export class FESInstance {
       exitCode: -1,
       finished: null,
       suspended: null,
+      callStack: [],
       waitFrames: 0,
       waitMotion: false,
       waitSound: null,
@@ -740,6 +741,7 @@ export class FESInstance {
     if (!labels.length || this.finished !== null) return false;
     if (this.runtime) return this.player.completePublicEvent(this, o, event);
     const saved = this.suspended,
+      savedCallStack = this.callStack.slice(),
       current = this.eventObject;
     this.suspended = null;
     this.eventObject = o;
@@ -749,7 +751,10 @@ export class FESInstance {
       if (jumped || this.finished !== null) break;
     }
     this.eventObject = current;
-    if (!jumped && !this.suspended) this.suspended = saved;
+    if (!jumped && !this.suspended) {
+      this.suspended = saved;
+      this.callStack = savedCallStack;
+    }
     return true;
   }
   async invokeEventLabels(labels, { object, nameBytes, index, current }, settled) {
@@ -760,8 +765,8 @@ export class FESInstance {
     // Script can synchronously notify the FES that sent it a message. The
     // notification must finish its own commands before the send can settle.
     const scope = { pending: new Set(), reply: null },
-      run = (stack, label) =>
-        this.player.withCommandScope(scope, () => this.run(stack, 'event', label)),
+      run = (stack, label, baseDepth) =>
+        this.player.withCommandScope(scope, () => this.run(stack, 'event', label, baseDepth)),
       entry = this.runtime ? { nameBytes: nameBytes.slice(), index, current } : null,
       bindContext = () => {
         if (entry) this.nativeContext = entry;
@@ -801,7 +806,8 @@ export class FESInstance {
         if (!this.program.blocks[label]) continue;
         handled = true;
         bindContext();
-        jumped = run([[label, 0]], label) || jumped;
+        const savedDepth = this.callStack.length;
+        jumped = run([[label, 0]], label, savedDepth) || jumped;
         let flushes = 0;
         while (this.decodePending) {
           if (++flushes > 10000) throw new Error(`${this.name}: FES notification decode budget`);
@@ -822,7 +828,7 @@ export class FESInstance {
           }
           await this.flushNativeRecords();
           bindContext();
-          jumped = run(continuation, label) || jumped;
+          jumped = run(continuation, label, savedDepth) || jumped;
         }
         if (jumped || this.finished !== null) break;
       }
@@ -832,8 +838,10 @@ export class FESInstance {
       throw error;
     } finally {
       this.eventObject = saved.object;
-      if (entry) this.nativeContext = saved.nativeContext;
-      else this.eventIndex = saved.index;
+      if (entry) {
+        if (nativeABI(this.runtime.world.profile).fes.restoreEventContext !== false)
+          this.nativeContext = saved.nativeContext;
+      } else this.eventIndex = saved.index;
       this.executingLabel = saved.executingLabel;
       this.executingLine = saved.executingLine;
       if (!jumped && this.finished === null) {
@@ -921,20 +929,35 @@ export class FESInstance {
     label = labelKey(label);
     if (!this.program.blocks[label]) return false;
     parameters.forEach((v, i) => this.setLocal(i, v));
-    const saved = this.suspended;
+    const saved = this.suspended,
+      savedLabel = this.label,
+      savedCallStack = this.callStack.slice();
     this.suspended = null;
+    this.callStack.length = 0;
     const jumped = this.run([[label, 0]]);
-    if (!jumped && !this.suspended) this.suspended = saved;
+    if (!jumped && !this.suspended) {
+      this.suspended = saved;
+      this.label = savedLabel;
+      this.callStack = savedCallStack;
+    }
     return true;
   }
-  run(stack, mode = 'frame', eventLabel = stack?.[0]?.[0]) {
+  run(
+    stack,
+    mode = 'frame',
+    eventLabel = stack?.[0]?.[0],
+    baseDepth = mode === 'event' ? this.callStack.length : 0,
+  ) {
     if (this.runtime?.closed) return false;
     let budget = 20000;
     let jumped = false;
-    while (stack.length) {
-      const [label, offset] = stack.pop(),
+    let cursor = stack.pop();
+    while (cursor) {
+      const [label, offset] = cursor,
         lines = this.program.blocks[label];
       if (!lines) throw new Error(`${this.name}: no FES block ${label}`);
+      if (mode === 'frame') this.label = label;
+      let nextCursor = null;
       for (let pc = offset; pc < lines.length; ) {
         if (--budget <= 0) throw new Error(`${this.name}#${label}: FES instruction budget`);
         this.executingLabel = label;
@@ -952,16 +975,18 @@ export class FESInstance {
         }
         pc = result.pc ?? pc;
         if (result.action === 'call') {
-          stack.push([label, pc], [result.target, 0]);
+          this.callStack.push([label, pc]);
+          nextCursor = [result.target, 0];
           break;
         }
         if (result.action === 'event-stop') return jumped;
         if (result.action === 'return') break;
         if (result.action === 'next') {
+          this.callStack.length = 0;
           if (this.runtime && mode === 'event') {
             // The event cursor is distinct from the main label/command word.
             // Only a changed formatted label at entry depth transfers the main continuation.
-            if (result.target !== eventLabel && stack.length === 0) {
+            if (result.target !== eventLabel && this.callStack.length === baseDepth) {
               if (!this.program.blocks[result.target])
                 throw new Error(`${this.name}: no FES block ${result.target}`);
               this.label = result.target;
@@ -969,25 +994,33 @@ export class FESInstance {
               this.commandDelayUntil = null;
               return true;
             }
-            stack.push([result.target, 0]);
+            nextCursor = [result.target, 0];
             break;
           }
           jumped = true;
-          stack.length = 0;
-          stack.push([result.target, 0]);
+          if (mode === 'frame') this.label = result.target;
+          nextCursor = [result.target, 0];
           break;
         }
         if (result.action === 'stop') return true;
         if (result.action === 'suspend' || result.action === 'flush') {
           // A native queue yield ends the legacy event cursor. Async work
           // introduced by the JavaScript host still resumes its continuation.
-          if (mode === 'event' && this.nativeYieldEndsEvent(result)) stack.length = 0;
-          else stack.push([label, pc]);
-          this.suspended = stack;
+          if (mode === 'event' && this.nativeYieldEndsEvent(result)) this.suspended = [];
+          else this.suspended = [[label, pc]];
           this.decodePending = result.action === 'flush';
           return jumped;
         }
       }
+      if (nextCursor) {
+        cursor = nextCursor;
+        continue;
+      }
+      if (this.callStack.length > baseDepth) {
+        cursor = this.callStack.pop();
+        continue;
+      }
+      break;
     }
     return jumped;
   }
@@ -1000,10 +1033,35 @@ export class FESInstance {
   }
   skip(lines, pc, stopAtElse) {
     let depth = 0;
+    const hasMacros = this.macros.size > 0;
     for (; pc < lines.length; pc++) {
-      // Scanning only reads rows. Empty dictionaries need no executing copy;
-      // live dictionaries still emit macros on every visit.
-      const bytes = fesSourceBytes(this.macros.size ? this.expandMacros(lines[pc]) : lines[pc]);
+      const raw = fesSourceBytes(lines[pc]);
+      let bytes = raw;
+      if (hasMacros) {
+        if (!raw.length) continue;
+        const b0 = raw[0];
+        if (b0 === 0 || b0 === 0x1a) continue;
+        let mayControl = b0 === 47 || b0 === 92; // '/' comment or '\' continuation
+        if (!mayControl && ((b0 >= 65 && b0 <= 90) || (b0 >= 97 && b0 <= 122) || b0 === 95)) {
+          let end = 1;
+          while (end < raw.length) {
+            const c = raw[end];
+            if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95)
+              end++;
+            else break;
+          }
+          if (end < raw.length && (raw[end] === 47 || raw[end] === 92)) {
+            mayControl = true;
+          } else {
+            let ident = '';
+            for (let i = 0; i < end; i++) ident += String.fromCharCode(raw[i]);
+            mayControl =
+              ident === 'if' || ident === 'endif' || ident === 'else' || this.macros.has(ident);
+          }
+        }
+        if (!mayControl) continue;
+        bytes = fesSourceBytes(this.expandMacros(raw));
+      }
       if (bytes[0] === 105 && bytes[1] === 102) {
         const line = fesByteView(bytes);
         if (/^if *\(/.test(line) && !condition(line)[1]) depth++;

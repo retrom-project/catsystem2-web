@@ -69,7 +69,7 @@ function jitter(instance, particle) {
   for (let axis = 0; axis < 2; axis++)
     particle.pos[axis] = f(f(f(instance.host.frand() * 10) - 5) + particle.pos[axis]);
 }
-function iceDefinition(name, variableAlpha) {
+function iceDefinition(name, variableAlpha, { alwaysAdditive = false } = {}) {
   return {
     name,
     apiVersion: 0x20001,
@@ -78,7 +78,7 @@ function iceDefinition(name, variableAlpha) {
       trailGroups(instance, integer(values[0]) >>> 0);
       for (const node of instance.state.particles) node.direction = [0, 0, 0];
       if (variableAlpha) instance.state.alpha = integer(values[6]);
-      else if (!integer(values[6])) instance.blendMode = 1;
+      else if (alwaysAdditive || !integer(values[6])) instance.blendMode = 1;
       instance.state.active = integer(values[3]) ? instance.state.groups.length >>> 1 : 0;
       for (const group of instance.state.groups) {
         reset(instance, group);
@@ -174,4 +174,7 @@ function iceDefinition(name, variableAlpha) {
   };
 }
 export const ice = iceDefinition('ice-js', false);
+export const ice_always_additive = iceDefinition('ice-always-additive-js', false, {
+  alwaysAdditive: true,
+});
 export const ice2 = iceDefinition('ice2-js', true);

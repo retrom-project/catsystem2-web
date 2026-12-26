@@ -1,8 +1,38 @@
 // SPDX-License-Identifier: MPL-2.0
 // Optional identity diagnostics, not a loader or a condition for JS playback.
-export const VERIFIED_EMOTE_DRIVERS = Object.freeze([
-  '85eb459e94e74ab608f649eb7fb440f2526e90aaa1af7276ed01dc10018903ce',
-]);
+export const VERIFIED_EMOTE_DRIVER_RECORDS = Object.freeze({
+  '85eb459e94e74ab608f649eb7fb440f2526e90aaa1af7276ed01dc10018903ce': Object.freeze({
+    sha256: '85eb459e94e74ab608f649eb7fb440f2526e90aaa1af7276ed01dc10018903ce',
+    buildDate: '2017-02-10',
+    psbKey: 742877301,
+    exports: 12,
+  }),
+  cf6131d9aa3053ec57cb540ea95d7427198870ef3a916329bf478f6f09a6f629: Object.freeze({
+    sha256: 'cf6131d9aa3053ec57cb540ea95d7427198870ef3a916329bf478f6f09a6f629',
+    buildDate: '2020-03-10',
+    psbKey: 413413189,
+    exports: 15,
+  }),
+  bddcac8d0a6a7df2264c0b59ab71eda809bf0f540fed93b4e85970087ad1857f: Object.freeze({
+    sha256: 'bddcac8d0a6a7df2264c0b59ab71eda809bf0f540fed93b4e85970087ad1857f',
+    buildDate: '2015-09-30',
+    psbKey: 413413189,
+    exports: 12,
+  }),
+  '7934a8ec4baa332ce8421c45dcc3e266ece199cb70ac4e0d343fbe6dccbf5e4d': Object.freeze({
+    sha256: '7934a8ec4baa332ce8421c45dcc3e266ece199cb70ac4e0d343fbe6dccbf5e4d',
+    buildDate: '2014-09-08',
+    psbKey: 1151155262,
+    exports: 10,
+  }),
+  d64344cca91eec04c6b960bea2b370e5df6b430691186c9ebdd673bd4df19eb9: Object.freeze({
+    sha256: 'd64344cca91eec04c6b960bea2b370e5df6b430691186c9ebdd673bd4df19eb9',
+    buildDate: '2021-11-24',
+    psbKey: 1151155262,
+    exports: 16,
+  }),
+});
+export const VERIFIED_EMOTE_DRIVERS = Object.freeze(Object.keys(VERIFIED_EMOTE_DRIVER_RECORDS));
 const warned = new Set();
 const XORSHIFT_X1 = 123456789;
 const XORSHIFT_X2 = 362436069;
@@ -120,7 +150,7 @@ export async function describeEmoteDriver(
       );
     }
   }
-  const psbKey = extractEmotePSBKey(bytes);
+  const psbKey = extractEmotePSBKey(bytes) ?? VERIFIED_EMOTE_DRIVER_RECORDS[sha256]?.psbKey ?? null;
   return { name, build, sha256, psbKey, implementation: 'emote-js' };
 }
 export async function diagnoseMountedEmoteDriver(game, options) {

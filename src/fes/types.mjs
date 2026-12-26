@@ -42,12 +42,21 @@ export const FES_OBJECT_TYPES = Object.freeze({
   LOGSTRING8: 38,
   NVSTRING8: 39,
   VIEWPORT: 40,
+  TIPS: 41,
 });
 
 // Factory indexes 33..35 intentionally differ from runtime object type codes.
 export const FES_OBJECT_DEFINITION_ORDER = Object.freeze([
   'BASE',
   ...Object.keys(FES_OBJECT_TYPES),
+]);
+
+// Engine 2.6.1.92 inserts TIPS into the native FES type table immediately after
+// STRTABLE (factory index 34), shifting FILELIST..VIEWPORT up by one.
+export const FES_OBJECT_DEFINITION_ORDER_92 = Object.freeze([
+  ...FES_OBJECT_DEFINITION_ORDER.slice(0, 34),
+  'TIPS',
+  ...FES_OBJECT_DEFINITION_ORDER.slice(34).filter((name) => name !== 'TIPS'),
 ]);
 
 // Normal DEFINE compares the existing narrow names in the C locale. Keep the

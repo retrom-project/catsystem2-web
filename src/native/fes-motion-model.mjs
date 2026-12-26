@@ -12,7 +12,7 @@ import {
 
 const scratch = new WeakMap(),
   alphaOnly = new Set([13, 14, 15, 23]),
-  baseOnly = new Set([0, 7, 8, 24, 26, 27, 30, 31, 32, 34, 35, 38]),
+  baseOnly = new Set([0, 7, 8, 24, 26, 27, 30, 31, 32, 34, 35, 38, 41]),
   imagePosition = ['x', 'y'],
   imageBase = ['baseX', 'baseY'],
   imageScale = ['scaleX', 'scaleY'],

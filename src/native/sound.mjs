@@ -224,7 +224,6 @@ export class NativeSound {
     );
     this.sceneVoicePreparation =
       !world.transitionalExe &&
-      this.abi.engineVersion === '2.6.1.76' &&
       typeof requestIdleCallback === 'function' &&
       typeof cancelIdleCallback === 'function' &&
       typeof OfflineAudioContext === 'function' &&
@@ -342,7 +341,10 @@ export class NativeSound {
   }
   release(bank) {
     const device = this.device[bank];
-    device.completionCount = this.channel(bank)?.completionCount ?? device.completionCount;
+    device.completionCount =
+      this.audio?.nativeCompletionCount?.(this.key(bank)) ??
+      this.channel(bank)?.completionCount ??
+      device.completionCount;
     this.#speechGeneration.set(device, (this.#speechGeneration.get(device) ?? 0) + 1);
     this.audio?.stop(this.key(bank));
     if (device.speech) this.audio?.releaseNativePCM?.(device.file);
@@ -1342,7 +1344,11 @@ export class NativeSoundTask {
       case 200:
         return device.metadata ? nativeSoundDecoderQuery(device.metadata) : 0;
       case 201:
-        return (this.sound.channel(selected[0])?.completionCount ?? device.completionCount) >>> 0;
+        return (
+          (this.sound.audio?.nativeCompletionCount?.(this.sound.key(selected[0])) ??
+            this.sound.channel(selected[0])?.completionCount ??
+            device.completionCount) >>> 0
+        );
       case 202:
         return Number(BigInt.asUintN(32, device.loopStart));
       case 210:

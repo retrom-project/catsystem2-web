@@ -900,3 +900,59 @@ test('proved sound filename identities keep recursive prefix order, defaults and
     /not initialized by a parsed document/,
   );
 });
+
+test('2.6.1.70 two-arg scene checkpoint prune (994) removes trailing path entries without mutating entry extra or value', async (t) => {
+  const abi = deriveRuntimeNativeABI({
+    engineVersion: '2.6.1.70',
+    executableSha256: (++sequence).toString(16).padStart(8, '0') + '7'.repeat(56),
+    anchors: {
+      ...anchors,
+      mainCount: 996,
+      midEmote: {
+        ...proved,
+        driver: false,
+        sceneCheckpoints: true,
+        sceneCheckpointsTwoArgs: true,
+      },
+    },
+  });
+  assert.ok(abi);
+  assert.equal(abi.scene.pruneCheckpointsTwoArgs, true);
+  assert.equal(abi.tables.main.entries[991].status, 'declared');
+  assert.equal(abi.tables.main.entries[992].status, 'declared');
+  assert.equal(abi.tables.main.entries[994].status, 'declared');
+  assert.equal(abi.tables.main.entries[994].signature.argumentWords, 2);
+  assert.equal(abi.tables.main.entries[994].parameters.length, 2);
+
+  const world = await dataWorld(abi.profile, {});
+  t.after(() => world.close({ flushFiles: false }));
+  const task = world.main,
+    machine = task.machine,
+    call = (id, args = []) => world.runtime.native('main', id, args, machine, task);
+  const scene = (await call(323)).value,
+    data = world.runtime.handles.get(scene, 'scene-data');
+  data.history.appendPath('a', 11);
+  data.history.appendPath('b', 22);
+  data.history.appendPath('c', 33);
+  data.history.path[0].extra = Uint8Array.of(1, 2, 3, 4);
+  data.history.path[1].extra = Uint8Array.of(5, 6, 7, 8);
+
+  // Two-arg 994 rejects 3-arg invocation when argumentsReadFrame is absent.
+  await assert.rejects(() => call(994, [scene, 0, 15]), /invalid arguments/);
+
+  // Pruning at index 1 keeps [0, 1] and leaves path[1].value and path[1].extra intact.
+  assert.deepEqual(await call(994, [scene, 1]), { control: 2 });
+  assert.equal(data.history.path.length, 2);
+  assert.equal(data.history.path[1].value, 22);
+  assert.deepEqual(data.history.path[1].extra, Uint8Array.of(5, 6, 7, 8));
+
+  // Out-of-bounds index leaves path intact; negative index behaves as index 0.
+  assert.deepEqual(await call(994, [scene, 9]), { control: 2 });
+  assert.equal(data.history.path.length, 2);
+  assert.deepEqual(await call(994, [scene, 0xffffffff]), { control: 2 });
+  assert.equal(data.history.path.length, 1);
+  assert.equal(data.history.path[0].value, 11);
+  assert.deepEqual(data.history.path[0].extra, Uint8Array.of(1, 2, 3, 4));
+  // Null handle returns control 2 without throwing.
+  assert.deepEqual(await call(994, [0, 0]), { control: 2 });
+});

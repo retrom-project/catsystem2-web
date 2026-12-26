@@ -109,8 +109,8 @@ for (const own of golden.versions) {
     await fresh.runtime.native('main', 147, [owner, 256], ft.machine, ft);
     assert.equal(restored.bounds[0], 99);
     assert.equal(world.input.regions.length, 0);
-    assert.throws(() => fresh.runtime.native('main', 688, [], ft.machine, ft), /Unsupported/);
-    assert.equal(nativeABI(own.profile).tables.main.entries[688].status, 'unknown');
+    assert.throws(() => fresh.runtime.native('main', 690, [], ft.machine, ft), /Unsupported/);
+    assert.equal(nativeABI(own.profile).tables.main.entries[690].status, 'unknown');
   });
   test(`${own.version} own Input text request, pending read, cancel and confirm use exact CP932 bytes`, async (t) => {
     let resolveText,

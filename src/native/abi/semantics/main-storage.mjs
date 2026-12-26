@@ -2175,6 +2175,48 @@ export const MAIN_STORAGE_SEMANTICS = {
       review: 'declared',
     },
   },
+  688: {
+    name: 'globalFile.writeOptionalTaskTree',
+    family: 'globalFile',
+    signature: {
+      argumentWords: 3,
+      controlCodes: [1],
+      parameters: [
+        {
+          description: 'handle globalFile',
+          name: 'globalFile',
+          type: {
+            handleKind: 'global-file',
+            kind: 'handle',
+            ownership: 'borrowed',
+          },
+        },
+        {
+          description: 'u32 record',
+          name: 'record',
+          type: {
+            bits: 32,
+            kind: 'integer',
+            signed: false,
+          },
+        },
+        {
+          description: 'nativeID task',
+          name: 'task',
+          type: {
+            kind: 'object-id',
+            objectKind: 'task',
+          },
+        },
+      ],
+      result: {
+        description: 'bool',
+        kind: 'boolean',
+      },
+      resultWritten: true,
+      review: 'declared',
+    },
+  },
   689: {
     name: 'globalFile.readOptionalTaskTree',
     family: 'globalFile',

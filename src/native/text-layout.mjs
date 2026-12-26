@@ -127,7 +127,7 @@ function kinsoku(
       if (!r) return false;
       const code = r[1];
       if (!utf8 && r[21] === 1) return code === 0x3000 || code === 32;
-      return utf8 ? code === 0x8140 || (crBreaksLine && code === 32) : code === punctuation.space;
+      return utf8 ? code === 0x3000 || (crBreaksLine && code === 32) : code === punctuation.space;
     };
   if (isBreak(rows[end][1])) return { end };
   let next = end + 1,
@@ -275,6 +275,7 @@ export function layoutText(
   } = {},
 ) {
   const punctuation = narrowPunctuation(narrowEncoding),
+    spaceCode = utf8 ? 0x3000 : punctuation.space,
     isBreak = (code) => code === 0 || (crBreaksLine && code === 8);
   let index = 0,
     y = shift[1] + c(20),
@@ -289,7 +290,7 @@ export function layoutText(
     while (at < rows.length && !textVisible(rows[at])) at++;
     return at < rows.length && hasProfile(rows[at], profileIndex, profiles, utf8) ? at : -1;
   };
-  const isFullSpace = (r) => (!utf8 && r[21] === 1 ? r[1] === 0x3000 : r[1] === punctuation.space);
+  const isFullSpace = (r) => (!utf8 && r[21] === 1 ? r[1] === 0x3000 : r[1] === spaceCode);
   const place = (r, x, y) => {
     r[4] = x | 0;
     r[5] = y | 0;
@@ -353,7 +354,8 @@ export function layoutText(
             overflow = true;
             break;
           }
-          if (crBreaksLine || onFirstY || !isFullSpace(r)) probeX += r[6] + c(23);
+          if ((crBreaksLine && !(indent && indentOffset > 0)) || onFirstY || !isFullSpace(r))
+            probeX += r[6] + c(23);
           else r[6] = 0;
           onFirstY = true;
         }

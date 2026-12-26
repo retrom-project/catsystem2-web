@@ -3,11 +3,58 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
+  VERIFIED_EMOTE_DRIVERS,
+  VERIFIED_EMOTE_DRIVER_RECORDS,
   describeEmoteDriver,
   diagnoseMountedEmoteDriver,
   extractEmotePSBKey,
 } from '../src/emote/driver-identity.mjs';
 import { decryptPSBBody } from '../src/formats/psb.mjs';
+test('verified E-mote driver registry includes all five audited builds with valid metadata', () => {
+  const expected = [
+    [
+      '85eb459e94e74ab608f649eb7fb440f2526e90aaa1af7276ed01dc10018903ce',
+      '2017-02-10',
+      742877301,
+      12,
+    ],
+    [
+      'cf6131d9aa3053ec57cb540ea95d7427198870ef3a916329bf478f6f09a6f629',
+      '2020-03-10',
+      413413189,
+      15,
+    ],
+    [
+      'bddcac8d0a6a7df2264c0b59ab71eda809bf0f540fed93b4e85970087ad1857f',
+      '2015-09-30',
+      413413189,
+      12,
+    ],
+    [
+      '7934a8ec4baa332ce8421c45dcc3e266ece199cb70ac4e0d343fbe6dccbf5e4d',
+      '2014-09-08',
+      1151155262,
+      10,
+    ],
+    [
+      'd64344cca91eec04c6b960bea2b370e5df6b430691186c9ebdd673bd4df19eb9',
+      '2021-11-24',
+      1151155262,
+      16,
+    ],
+  ];
+  assert.equal(VERIFIED_EMOTE_DRIVERS.length, expected.length);
+  for (const [sha256, buildDate, psbKey, exports] of expected) {
+    assert.ok(VERIFIED_EMOTE_DRIVERS.includes(sha256), `missing ${sha256}`);
+    assert.deepEqual(VERIFIED_EMOTE_DRIVER_RECORDS[sha256], {
+      sha256,
+      buildDate,
+      psbKey,
+      exports,
+    });
+  }
+});
+
 test('unverified E-mote driver metadata warns once and continues the same JS implementation', async () => {
   const bytes = new Uint8Array([22, 45, 13]),
     warnings = [],

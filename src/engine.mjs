@@ -24,7 +24,7 @@ import { NativeConfiguration } from './native/config.mjs';
 import { NativeFileStorage } from './native/storage.mjs';
 import { parseNativeXML } from './native/xml.mjs';
 import { nativeABI } from './native/abi/index.mjs';
-import { detectNarrowEncodingFromBytes, normalizeNarrowEncoding } from './native/data-text.mjs';
+import { detectSceneTextEncodingFromChunks, normalizeNarrowEncoding } from './native/data-text.mjs';
 import { NativeSceneReader } from './native/scene-data.mjs';
 import { loadNativeFreeType } from './native/font-backend.mjs';
 import { loadNativeZlib } from './native/zlib.mjs';
@@ -92,26 +92,114 @@ export async function prepareBrowserModules({
   if (prepareSceneWorkers) return await prepareSceneWorkerPool(signal);
 }
 
+/** @typedef {{ key: string; size?: number; read: () => Promise<Uint8Array | null> }} SceneSampleCandidate */
+
 /**
+ * Collect prioritized CatScene (`.cst`) candidates in three tiers:
+ * 1. Active overlay layers (`game.overlayGames`, loose then archive overrides/entries)
+ * 2. Base override archives (`update*.int` descending) and base loose `.cst` files
+ * 3. Remaining base `.cst` entries (`game.names('cst')`)
  * @param {GameFiles} game
- * @returns {Promise<NarrowEncoding>}
+ * @returns {SceneSampleCandidate[][]}
  */
-async function detectGameNarrowEncoding(game) {
-  if (typeof game?.names !== 'function') return 'cp932';
-  const csts = game.names('cst');
-  if (!csts.length) return 'cp932';
+function prioritizedSceneSampleTiers(game) {
+  /** @type {Set<string>} */
+  const seen = new Set();
+  /** @param {string} name */
+  const baseKey = (name) => {
+    const normalized = name.replaceAll('\\', '/').toLowerCase(),
+      slash = normalized.lastIndexOf('/');
+    return slash >= 0 ? normalized.slice(slash + 1) : normalized;
+  };
+  /**
+   * @param {SceneSampleCandidate[]} bucket
+   * @param {string} name
+   * @param {import('../types/files.d.ts').FileHit | null | undefined} hit
+   */
+  const pushHit = (bucket, name, hit) => {
+    if (!name.toLowerCase().endsWith('.cst') || !hit) return;
+    const key = baseKey(name);
+    if (seen.has(key)) return;
+    seen.add(key);
+    bucket.push({
+      key,
+      size: hit.size,
+      read: () => hit.file.read(hit.offset, hit.size),
+    });
+  };
+
+  /** @type {SceneSampleCandidate[]} */
+  const overlayTier = [];
+  for (const layer of game.overlayGames ?? []) {
+    if (layer.nativeSearch) {
+      for (const [path, hit] of layer.nativeSearch.loose) pushHit(overlayTier, path, hit);
+      for (const archive of layer.nativeSearch.overrides)
+        for (const [entryName, hit] of archive.entries) pushHit(overlayTier, entryName, hit);
+    }
+    if (typeof layer.names === 'function') {
+      for (const name of layer.names('cst')) {
+        const key = baseKey(name);
+        if (seen.has(key)) continue;
+        const hit = typeof layer.lookup === 'function' ? layer.lookup(name) : null;
+        if (hit) pushHit(overlayTier, name, hit);
+        else {
+          seen.add(key);
+          overlayTier.push({ key, read: () => layer.read(name) });
+        }
+      }
+    }
+  }
+
+  /** @type {SceneSampleCandidate[]} */
+  const patchTier = [];
+  if (game.nativeSearch) {
+    for (const archive of game.nativeSearch.overrides)
+      for (const [entryName, hit] of archive.entries) pushHit(patchTier, entryName, hit);
+    for (const [path, hit] of game.nativeSearch.loose) pushHit(patchTier, path, hit);
+  }
+
+  /** @type {SceneSampleCandidate[]} */
+  const baseTier = [];
+  if (typeof game.names === 'function') {
+    for (const name of game.names('cst')) {
+      const key = baseKey(name);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const hit = typeof game.lookup === 'function' ? game.lookup(name) : null;
+      baseTier.push({
+        key,
+        size: hit?.size,
+        read: () => (game.readNative ? game.readNative(name, 3) : game.read(name)),
+      });
+    }
+  }
+
+  return [overlayTier, patchTier, baseTier];
+}
+
+/**
+ * @param {readonly SceneSampleCandidate[]} candidates
+ * @returns {Promise<{ chunks: Uint8Array[]; nonAsciiBytes: number }>}
+ */
+async function sampleSceneTier(candidates) {
   /** @type {Uint8Array[]} */
   const chunks = [];
-  let total = 0,
-    checked = 0;
-  for (const name of csts) {
-    if (checked >= 8 || total >= 4096) break;
-    const hit = typeof game.lookup === 'function' ? game.lookup(name) : null;
-    if (hit && hit.size < 128) continue;
-    checked++;
+  let nonAsciiBytes = 0,
+    nonAsciiFiles = 0,
+    scanned = 0;
+  for (const candidate of candidates) {
+    if (
+      nonAsciiFiles >= 16 ||
+      nonAsciiBytes >= 65536 ||
+      (nonAsciiFiles >= 4 && nonAsciiBytes >= 8192) ||
+      scanned >= 64
+    )
+      break;
+    if (candidate.size !== undefined && candidate.size < 32) continue;
+    scanned++;
     let bytes = null;
     try {
-      bytes = await (game.readNative ? game.readNative(name, 3) : game.read(name));
+      bytes = await candidate.read();
     } catch {
       continue;
     }
@@ -124,28 +212,57 @@ async function detectGameNarrowEncoding(game) {
       continue;
     }
     if (!loaded) continue;
-    for (let block = 0; block < reader.blockCount && total < 4096; block++) {
+    let fileNonAscii = 0;
+    for (let block = 0; block < reader.blockCount && nonAsciiBytes < 65536; block++) {
       const info = reader.blockInfo(block);
-      for (let line = 0; line < info.count && total < 4096; line++) {
+      for (let line = 0; line < info.count && nonAsciiBytes < 65536; line++) {
         const kind = reader.type(block, line);
         if (kind !== 0x20 && kind !== 0x21) continue;
         const text = reader.text(block, line);
         if (!text?.length) continue;
+        let high = 0;
+        for (let i = 0; i < text.length; i++) if (text[i] >= 0x80) high++;
+        if (!high) continue;
         chunks.push(text);
-        total += text.length;
+        nonAsciiBytes += high;
+        fileNonAscii += high;
       }
     }
+    if (fileNonAscii > 0) nonAsciiFiles++;
   }
-  if (!total) return 'cp932';
-  const sample = new Uint8Array(total);
-  let at = 0;
-  for (const chunk of chunks) {
-    sample.set(chunk, at);
-    at += chunk.length;
-  }
-  return detectNarrowEncodingFromBytes(sample);
+  return { chunks, nonAsciiBytes };
 }
 
+/**
+ * @param {GameFiles} game
+ * @returns {Promise<SceneTextEncoding>}
+ */
+export async function detectGameSceneTextEncoding(game) {
+  if (typeof game?.names !== 'function' && !game?.overlayGames?.length && !game?.nativeSearch)
+    return 'cp932';
+  const [overlayTier, patchTier, baseTier] = prioritizedSceneSampleTiers(game);
+  if (overlayTier.length) {
+    const sample = await sampleSceneTier(overlayTier);
+    if (sample.chunks.length) {
+      const encoding = detectSceneTextEncodingFromChunks(sample.chunks);
+      if (encoding !== 'cp932' || sample.nonAsciiBytes >= 512) return encoding;
+    }
+  }
+  if (patchTier.length) {
+    const sample = await sampleSceneTier(patchTier);
+    if (sample.chunks.length) {
+      const encoding = detectSceneTextEncodingFromChunks(sample.chunks);
+      if (encoding !== 'cp932' || sample.nonAsciiBytes >= 1024) return encoding;
+    }
+  }
+  if (baseTier.length) {
+    const sample = await sampleSceneTier(baseTier);
+    if (sample.chunks.length) return detectSceneTextEncodingFromChunks(sample.chunks);
+  }
+  return 'cp932';
+}
+
+const noopState = () => {};
 export class CatSystem2 {
   /** @type {string | undefined} */
   #storageNamespace;
@@ -172,7 +289,7 @@ export class CatSystem2 {
     sceneWorkers = null,
     transitionalExe = null,
     frameSource = null,
-    onState = () => {},
+    onState = noopState,
     onClosed = () => {},
   }) {
     if (storageNamespace != null && (typeof storageNamespace !== 'string' || !storageNamespace))
@@ -406,14 +523,25 @@ export class CatSystem2 {
       .filter((n) => /^L\d+$/i.test(n.name))
       .map((n) => ({ code: n.value('prefix'), name: n.value('lang') }));
     if (!this.languages.length) this.languages = [{ code: 'jp', name: 'Japanese' }];
+    /** @type {SceneTextEncoding | undefined} */
+    let detectedSceneEncoding;
     if (
       this.requestedTextEncoding === 'auto' &&
       this.narrowEncoding === 'cp932' &&
       !this.game.textCharacterMap &&
       this.languages.length <= 1
-    )
-      this.narrowEncoding = await detectGameNarrowEncoding(this.game);
-    this.sceneTextEncoding = this.requestedTextEncoding === 'utf8' ? 'utf8' : this.narrowEncoding;
+    ) {
+      const detected = await detectGameSceneTextEncoding(this.game);
+      if (detected === 'utf8') {
+        if (abi.layouts.textCores.utf8) detectedSceneEncoding = 'utf8';
+      } else {
+        this.narrowEncoding = detected;
+      }
+    }
+    this.sceneTextEncoding =
+      this.requestedTextEncoding === 'utf8'
+        ? 'utf8'
+        : (detectedSceneEncoding ?? this.narrowEncoding);
     if (this.narrowEncoding !== 'cp932') this.game.applyStartupTitleEncoding?.(this.narrowEncoding);
     this.identity = identity ?? (await this.game.fingerprint());
     const storageNamespace = this.#storageNamespace ?? this.identity;
@@ -442,7 +570,7 @@ export class CatSystem2 {
     this.world = this.createNativeWorld();
     if (checkpoint) {
       await this.restore(checkpoint, { preserveInput: false });
-      this.onState(this.status());
+      if (this.onState !== noopState) this.onState(this.status());
       return;
     }
     this.bindNativeBanks();
@@ -450,7 +578,7 @@ export class CatSystem2 {
     await this.world.initialize(main);
     this.bindNativeBanks();
     this.mode = 'running';
-    this.onState(this.status());
+    if (this.onState !== noopState) this.onState(this.status());
   }
   /** @returns {string[]} */
   textGlyphPriorityFamilies() {
@@ -465,7 +593,7 @@ export class CatSystem2 {
   }
   /** @returns {string[]} */
   textGlyphFallbackFamilies() {
-    if (this.requestedTextEncoding === 'utf8')
+    if (this.sceneTextEncoding === 'utf8' || this.requestedTextEncoding === 'utf8')
       return [
         ...new Set([
           this.renderer?.defaultFont ?? FIXED_TEXT_FAMILY,
@@ -1059,6 +1187,12 @@ export class CatSystem2 {
   async render() {
     if (this.disposed) return;
     if (this.world) {
+      const device = this.stageRenderer?.graphicsDevice ?? this.world.graphics?.device;
+      if (device && ['lost', 'not-reset', 'rebuilding'].includes(device.status)) {
+        this.world.completeHostFrame();
+        if (this.onState !== noopState) this.onState(this.status());
+        return;
+      }
       const directContext = this.renderer.directContext ?? null,
         targetContext = directContext ?? this.renderer.ctx;
       if (directContext) this.renderer.setDirect?.(true);
@@ -1072,11 +1206,19 @@ export class CatSystem2 {
             { targetContext },
           );
         this.renderer.present();
+      } catch (error) {
+        if (device && !device.ready && device.status !== 'closed') {
+          this.host?.nativeDiagnostic?.({
+            type: 'graphics-device-lost-mid-frame',
+            status: device.status,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        } else throw error;
       } finally {
         if (directContext) this.renderer.setDirect?.(false);
       }
       this.world.completeHostFrame();
-      this.onState(this.status());
+      if (this.onState !== noopState) this.onState(this.status());
       return;
     }
     for (const p of [this.titleFES, this.windowFES, this.extraFES, this.modal?.player])
@@ -1096,7 +1238,7 @@ export class CatSystem2 {
         this.transitionState = null;
     }
     this.renderer.present();
-    this.onState(this.status());
+    if (this.onState !== noopState) this.onState(this.status());
   }
   /**
    * @param {number} frames

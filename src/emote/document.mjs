@@ -15,6 +15,8 @@ function textureBytesPerPixel(type) {
   throw new Error(`Unsupported E-mote texture type ${type}`);
 }
 
+const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
 // PSB RGBA8 payloads use the DLL's BGRA byte order; A8/L8/A8L8 expand to
 // equivalent canonical RGBA once per source (A8 -> white RGB + alpha matches
 // D3D9's diffuse-only color stage). StageRenderer owns the resulting upload.
@@ -36,11 +38,29 @@ function decodeTexture(psb, data) {
         length = (repeat ? (marker & 127) + 3 : marker + 1) * bpp;
       if (output + length > count || input + (repeat ? bpp : length) > stored.length)
         throw new Error('E-mote RL texture bounds');
-      for (let i = 0; i < length; i += bpp)
-        pixels.set(
-          stored.subarray(input + (repeat ? 0 : i), input + (repeat ? bpp : i + bpp)),
-          output + i,
-        );
+      if (!repeat) {
+        pixels.set(stored.subarray(input, input + length), output);
+      } else if (bpp === 4) {
+        const b0 = stored[input],
+          b1 = stored[input + 1],
+          b2 = stored[input + 2],
+          b3 = stored[input + 3];
+        for (let o = output, end = output + length; o < end; o += 4) {
+          pixels[o] = b0;
+          pixels[o + 1] = b1;
+          pixels[o + 2] = b2;
+          pixels[o + 3] = b3;
+        }
+      } else if (bpp === 2) {
+        const b0 = stored[input],
+          b1 = stored[input + 1];
+        for (let o = output, end = output + length; o < end; o += 2) {
+          pixels[o] = b0;
+          pixels[o + 1] = b1;
+        }
+      } else {
+        pixels.fill(stored[input], output, output + length);
+      }
       input += repeat ? bpp : length;
       output += length;
     }
@@ -54,16 +74,66 @@ function decodeTexture(psb, data) {
   if (width > data.width || height > data.height)
     throw new Error('E-mote truncated texture exceeds resource dimensions');
   const rgba = new Uint8Array(width * height * 4),
-    sourceView = new DataView(pixels.buffer, pixels.byteOffset, pixels.byteLength),
+    sourceStride = data.width * bpp;
+  if (littleEndian) {
+    const targetWords = new Uint32Array(rgba.buffer);
+    if (data.type === 'RGBA8') {
+      if ((pixels.byteOffset & 3) === 0 && (sourceStride & 3) === 0) {
+        const sourceWords = new Uint32Array(
+            pixels.buffer,
+            pixels.byteOffset,
+            pixels.byteLength >>> 2,
+          ),
+          wordStride = sourceStride >>> 2;
+        for (let y = 0; y < height; y++) {
+          for (let x = 0, s = y * wordStride, t = y * width; x < width; x++, s++, t++) {
+            const bgra = sourceWords[s];
+            targetWords[t] = (bgra & 0xff00ff00) | ((bgra & 0xff) << 16) | ((bgra >>> 16) & 0xff);
+          }
+        }
+      } else {
+        const targetStride = width * 4;
+        for (let y = 0; y < height; y++) {
+          for (
+            let x = 0, s = y * sourceStride, t = y * targetStride;
+            x < width;
+            x++, s += 4, t += 4
+          ) {
+            rgba[t] = pixels[s + 2];
+            rgba[t + 1] = pixels[s + 1];
+            rgba[t + 2] = pixels[s];
+            rgba[t + 3] = pixels[s + 3];
+          }
+        }
+      }
+    } else if (data.type === 'A8') {
+      for (let y = 0; y < height; y++)
+        for (let x = 0, s = y * sourceStride, t = y * width; x < width; x++, s++, t++)
+          targetWords[t] = ((pixels[s] << 24) | 0x00ffffff) >>> 0;
+    } else if (data.type === 'L8') {
+      for (let y = 0; y < height; y++)
+        for (let x = 0, s = y * sourceStride, t = y * width; x < width; x++, s++, t++) {
+          const l = pixels[s];
+          targetWords[t] = (0xff000000 | (l << 16) | (l << 8) | l) >>> 0;
+        }
+    } else {
+      for (let y = 0; y < height; y++)
+        for (let x = 0, s = y * sourceStride, t = y * width; x < width; x++, s += 2, t++) {
+          const l = pixels[s],
+            a = pixels[s + 1];
+          targetWords[t] = ((a << 24) | (l << 16) | (l << 8) | l) >>> 0;
+        }
+    }
+    return { width, height, rgba };
+  }
+  const sourceView = new DataView(pixels.buffer, pixels.byteOffset, pixels.byteLength),
     targetView = new DataView(rgba.buffer),
-    sourceStride = data.width * bpp,
     targetStride = width * 4;
   for (let y = 0; y < height; y++)
     for (let x = 0, source = y * sourceStride, target = y * targetStride; x < width; x++) {
       let packed;
       if (data.type === 'RGBA8') {
         const bgra = sourceView.getUint32(source, true);
-        // Swap the blue and red bytes while retaining green and alpha.
         packed = (bgra & 0xff00ff00) | ((bgra & 0xff) << 16) | ((bgra >>> 16) & 0xff);
       } else if (data.type === 'A8') {
         packed = ((pixels[source] << 24) | 0x00ffffff) >>> 0;
@@ -102,6 +172,11 @@ const readyAtlases = new WeakMap();
 
 function holdPreparedAtlas(document, atlas) {
   if (!atlas) return;
+  const list = Array.isArray(atlas) ? atlas : [atlas];
+  if (!list.length) return;
+  const entries = new Map();
+  for (const entry of list) if (entry?.name) entries.set(entry.name, entry);
+  if (!entries.size) return;
   let psb = document.psb;
   const release = () => {
     readyAtlases.delete(document);
@@ -128,7 +203,7 @@ function holdPreparedAtlas(document, atlas) {
     enumerable: true,
     configurable: true,
   });
-  readyAtlases.set(document, { atlas, read, consume: release });
+  readyAtlases.set(document, { entries, read, consume: release });
 }
 
 function dropPreparedAtlas(document) {
@@ -139,17 +214,25 @@ function dropPreparedAtlas(document) {
     return null;
   }
   held.consume();
-  return held.atlas;
+  return held.entries;
 }
 
 function preparedTexture(document, source, data) {
-  const atlas = dropPreparedAtlas(document);
+  const held = readyAtlases.get(document);
+  if (!held) return null;
+  if (Object.getOwnPropertyDescriptor(document, 'psb')?.get !== held.read) {
+    readyAtlases.delete(document);
+    return null;
+  }
+  const atlas = held.entries.get(source);
+  if (!atlas) return null;
+  held.entries.delete(source);
+  if (held.entries.size === 0) held.consume();
   if (
-    !atlas ||
     atlas.name !== source ||
     atlas.resource !== data.pixel?.resource ||
     data.type !== 'RGBA8' ||
-    data.compress ||
+    (data.compress ?? null) !== (atlas.compress ?? null) ||
     data.width !== atlas.storedWidth ||
     data.height !== atlas.storedHeight ||
     (data.truncated_width ?? data.width) !== atlas.texture.width ||

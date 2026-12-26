@@ -545,7 +545,16 @@ test('restored scene hints prepare one explicit M2 resource from the same mounte
   owner.world.prepareSceneWorkers = true;
   owner.world.profile = 'sdk-4.01-engine-2.6.1.74';
   preparation.resume();
-  assert.deepEqual(reads, []);
+  (await pending.promise)();
+  await new Promise(setImmediate);
+  assert.deepEqual(reads.splice(0), [
+    ['active', 'scene'],
+    ['model', 'm2psb'],
+  ]);
+  assert.equal(preparation.take('model')?.packed, packed);
+  assert.equal(terminated, 1);
+  terminated = 0;
+  pending = Promise.withResolvers();
   owner.world.profile = 'nekopara-vol3-engine-2.6.1.76';
 
   mountedScene = cst([[[0x30, 'mpl 1 different,2,pose']]], false);

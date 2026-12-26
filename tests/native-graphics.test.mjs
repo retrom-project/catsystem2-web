@@ -320,9 +320,9 @@ function rectangleDeclaration(profile) {
   assert.deepEqual(entry.controlCodes, [2]);
   assert.equal(entry.signature.result.kind, 'void');
   assert.equal(entry.signature.resultWritten, false);
-  for (const id of [361, 688])
+  for (const id of [600, 690])
     assert.equal(nativeABI(rectangleProfiles[0]).tables.main.entries[id].status, 'unknown');
-  assert.equal(nativeABI(rectangleProfiles[1]).tables.main.entries[688].status, 'unknown');
+  assert.equal(nativeABI(rectangleProfiles[1]).tables.main.entries[690].status, 'unknown');
 }
 
 function rectangleContinuation(caller) {
@@ -773,9 +773,9 @@ for (const profile of rectangleProfiles)
       assert.equal(entry.signature.parameters[1].type.kind, 'float');
       assert.equal(entry.signature.result.kind, 'void');
       assert.equal(entry.signature.resultWritten, false);
-      for (const id of [361, 688])
+      for (const id of [600, 690])
         assert.equal(nativeABI(rectangleProfiles[0]).tables.main.entries[id].status, 'unknown');
-      assert.equal(nativeABI(rectangleProfiles[1]).tables.main.entries[688].status, 'unknown');
+      assert.equal(nativeABI(rectangleProfiles[1]).tables.main.entries[690].status, 'unknown');
     } finally {
       await scene.close();
     }
@@ -991,9 +991,9 @@ for (const profile of rectangleProfiles)
       assert.equal(entry.signature.parameters[1].type.bits, 32);
       assert.equal(entry.signature.result.kind, 'void');
       assert.equal(entry.signature.resultWritten, false);
-      for (const id of [361, 688])
+      for (const id of [600, 690])
         assert.equal(nativeABI(rectangleProfiles[0]).tables.main.entries[id].status, 'unknown');
-      assert.equal(nativeABI(rectangleProfiles[1]).tables.main.entries[688].status, 'unknown');
+      assert.equal(nativeABI(rectangleProfiles[1]).tables.main.entries[690].status, 'unknown');
     } finally {
       await scene.close();
     }
@@ -1286,9 +1286,9 @@ for (const profile of rectangleProfiles)
       assert.equal(entry.signature.parameters[6].name, 'bindingWord');
       assert.equal(entry.signature.result.kind, 'void');
       assert.equal(entry.signature.resultWritten, false);
-      for (const id of [361, 688])
+      for (const id of [600, 690])
         assert.equal(nativeABI(rectangleProfiles[0]).tables.main.entries[id].status, 'unknown');
-      assert.equal(nativeABI(rectangleProfiles[1]).tables.main.entries[688].status, 'unknown');
+      assert.equal(nativeABI(rectangleProfiles[1]).tables.main.entries[690].status, 'unknown');
     } finally {
       await scene.close();
     }
@@ -1551,7 +1551,7 @@ for (const profile of rectangleProfiles)
       assert.deepEqual(entry.controlCodes, [2]);
       assert.equal(entry.signature.result.kind, 'void');
       assert.equal(entry.signature.resultWritten, false);
-      assert.equal(nativeABI(profile).tables.main.entries[688].status, 'unknown');
+      assert.equal(nativeABI(profile).tables.main.entries[690].status, 'unknown');
       assert.equal(base.state.receiver !== -1, true);
     } finally {
       await fresh?.close();
@@ -1788,7 +1788,7 @@ for (const profile of rectangleProfiles)
       assert.deepEqual(entry.controlCodes, [2]);
       assert.equal(entry.signature.result.kind, 'void');
       assert.equal(entry.signature.resultWritten, false);
-      assert.equal(nativeABI(profile).tables.main.entries[688].status, 'unknown');
+      assert.equal(nativeABI(profile).tables.main.entries[690].status, 'unknown');
     } finally {
       await fresh?.close();
       await scene.close();
@@ -2013,7 +2013,7 @@ for (const profile of rectangleProfiles)
       assert.deepEqual(entry.controlCodes, [2]);
       assert.equal(entry.signature.result.kind, 'void');
       assert.equal(entry.signature.resultWritten, false);
-      assert.equal(nativeABI(profile).tables.main.entries[688].status, 'unknown');
+      assert.equal(nativeABI(profile).tables.main.entries[690].status, 'unknown');
     } finally {
       await missing?.close();
       await fresh?.close();
@@ -2257,7 +2257,7 @@ for (const profile of rectangleProfiles)
       assert.deepEqual(entry.controlCodes, [2]);
       assert.equal(entry.signature.result.kind, 'void');
       assert.equal(entry.signature.resultWritten, false);
-      assert.equal(nativeABI(profile).tables.main.entries[688].status, 'unknown');
+      assert.equal(nativeABI(profile).tables.main.entries[690].status, 'unknown');
     } finally {
       await missing?.close();
       await fresh?.close();
@@ -2477,7 +2477,7 @@ for (const profile of rectangleProfiles)
       assert.deepEqual(entry.controlCodes, [2]);
       assert.equal(entry.signature.result.kind, 'void');
       assert.equal(entry.signature.resultWritten, false);
-      assert.equal(nativeABI(profile).tables.main.entries[688].status, 'unknown');
+      assert.equal(nativeABI(profile).tables.main.entries[690].status, 'unknown');
     } finally {
       await fresh?.close();
       await scene.close();
@@ -2630,8 +2630,8 @@ for (const profile of rectangleProfiles)
       assert.equal(restored.state.changed, 0);
       assert.deepEqual(scene.snapshot(), checkpoint, 'the source owner is isolated');
       assert.equal(nativeABI(profile).tables.main.entries[108].name, 'plane.setInputReturn');
-      assert.equal(nativeABI(rectangleProfiles[0]).tables.main.entries[361].status, 'unknown');
-      assert.equal(nativeABI(profile).tables.main.entries[688].status, 'unknown');
+      assert.equal(nativeABI(rectangleProfiles[0]).tables.main.entries[600].status, 'unknown');
+      assert.equal(nativeABI(profile).tables.main.entries[690].status, 'unknown');
       for (const current of [scene, fresh])
         assert.ok(!current.nativeEngine && !current.nativeEngineLoading);
     } finally {
@@ -2787,7 +2787,7 @@ for (const profile of rectangleProfiles)
       assert.equal(declaration.signature.resultWritten, false);
       for (const field of declaration.signature.parameters.slice(1))
         assert.deepEqual(field.type, { kind: 'float', bits: 32 });
-      for (const unknown of [361, 688])
+      for (const unknown of [600, 690])
         assert.equal(
           nativeABI(rectangleProfiles[0]).tables.main.entries[unknown].status,
           'unknown',
@@ -3015,7 +3015,7 @@ for (const profile of rectangleProfiles)
       assert.equal(declaration.signature.argumentWords, 4);
       assert.deepEqual(declaration.controlCodes, [2]);
       assert.equal(declaration.signature.resultWritten, false);
-      for (const id of [361, 688])
+      for (const id of [600, 690])
         assert.equal(nativeABI(rectangleProfiles[0]).tables.main.entries[id].status, 'unknown');
 
       const saved = scene.snapshot(),
@@ -3333,7 +3333,7 @@ for (const profile of rectangleProfiles)
       assert.equal(declaration.signature.argumentWords, 5);
       assert.deepEqual(declaration.controlCodes, [2]);
       assert.equal(declaration.signature.resultWritten, false);
-      for (const id of [361, 688])
+      for (const id of [600, 690])
         assert.equal(nativeABI(rectangleProfiles[0]).tables.main.entries[id].status, 'unknown');
       const saved = scene.snapshot(),
         decoded = await deserializeCheckpoint(await serializeCheckpoint(saved));
@@ -3561,7 +3561,7 @@ for (const profile of rectangleProfiles)
       assert.equal(entry.signature.argumentWords, 5);
       assert.deepEqual(entry.controlCodes, [2]);
       assert.equal(entry.signature.resultWritten, false);
-      assert.equal(nativeABI(rectangleProfiles[0]).tables.main.entries[688].status, 'unknown');
+      assert.equal(nativeABI(rectangleProfiles[0]).tables.main.entries[690].status, 'unknown');
       const dto = scene.snapshot(),
         decoded = await deserializeCheckpoint(await serializeCheckpoint(dto));
       fresh = await dataWorld(profile, files, { initialize: false });

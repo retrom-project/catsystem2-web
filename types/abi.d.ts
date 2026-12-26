@@ -456,6 +456,7 @@ export interface NativeABIConfiguration {
   readonly windowActive: boolean | null;
   readonly sceneAnimation: boolean | null;
   readonly sceneSkip?: boolean;
+  readonly saveIncludesSoundPreferences?: boolean;
   readonly fontPreferenceLimit?: number | null;
   readonly extendedQueries: boolean | null;
   readonly memory?: Readonly<Record<string, unknown>>;
@@ -677,6 +678,7 @@ export interface RuntimeNativeAnchorFeatures {
   readonly redirectHeads: boolean;
   readonly soundConfigEx?: boolean;
   readonly viewport?: boolean;
+  readonly tips?: boolean;
 }
 
 export interface RuntimeNativeAnchors {
@@ -713,6 +715,7 @@ export interface RuntimeNativeAnchors {
     readonly modernHistoryRecords?: boolean;
     readonly scriptReplacements?: boolean;
     readonly sceneCheckpoints?: boolean;
+    readonly sceneCheckpointsTwoArgs?: boolean;
     readonly canonicalHistory?: boolean;
     readonly canonicalScenePaths?: boolean;
     readonly canonicalScenePathSlots?: readonly number[];

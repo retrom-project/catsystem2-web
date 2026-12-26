@@ -947,7 +947,7 @@ var JpegImage = (function jpegImage() {
   return constructor;
 })();
 
-export function decodeNativeJPEG(bytes) {
+export function decodeNativeJPEG(bytes, { swapRB = true } = {}) {
   const decoder = new JpegImage();
   decoder.opts = { colorTransform: undefined, tolerantDecoding: false };
   JpegImage.resetMaxMemoryUsage(512 * 1024 * 1024);
@@ -958,11 +958,14 @@ export function decodeNativeJPEG(bytes) {
   const frame = { width: decoder.width, height: decoder.height, data: new Uint8Array(size) };
   decoder.copyToImageData(frame, true);
   // The native helper writes libjpeg RGB scanlines directly into a BGR DIB.
-  // Return its physical rows as RGBA, including that script-visible channel order.
-  for (let at = 0; at < frame.data.length; at += 4) {
-    const red = frame.data[at];
-    frame.data[at] = frame.data[at + 2];
-    frame.data[at + 2] = red;
+  // Return its physical rows as RGBA, including that script-visible channel order,
+  // unless the caller handles channel ordering directly in its row pass.
+  if (swapRB) {
+    for (let at = 0; at < frame.data.length; at += 4) {
+      const red = frame.data[at];
+      frame.data[at] = frame.data[at + 2];
+      frame.data[at + 2] = red;
+    }
   }
   return frame;
 }

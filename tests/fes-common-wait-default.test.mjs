@@ -1078,3 +1078,154 @@ for (const profile of profiles) {
     }
   });
 }
+
+test('FES shares a persistent callStack across ExecEvent and ExecFrame and honors fes.restoreEventContext', async (t) => {
+  // Mirrors hist_B.fes: #btn.PUSH_L -> call P_UP/UP/DOWN/P_DOWN -> wait 1 -> increment -> next WAIT.
+  // Event mode exits on wait 1 without unwinding callStack; the next ExecFrame pops btn.PUSH_L
+  // into mainLabel, finishes the block, and re-runs #btn.PUSH_L in frame mode on the following tick.
+  const histSource = waitBytes(
+    [
+      '#DEFINE',
+      'BUTTON btn[4]',
+      '#START',
+      'next WAIT',
+      '#WAIT',
+      'break',
+      '#btn.PUSH_L',
+      'if (@ == 0)',
+      '  call P_UP',
+      'endif',
+      'if (@ == 1)',
+      '  call UP',
+      'endif',
+      'if (@ == 2)',
+      '  call DOWN',
+      'endif',
+      'if (@ == 3)',
+      '  call P_DOWN',
+      'endif',
+      'break',
+      '#P_UP',
+      'wait 1',
+      '$60=++$60',
+      'next WAIT',
+      '#UP',
+      'wait 1',
+      '$61=++$61',
+      'next WAIT',
+      '#DOWN',
+      'wait 1',
+      '$62=++$62',
+      'next WAIT',
+      '#P_DOWN',
+      'wait 1',
+      '$63=++$63',
+      'next WAIT',
+      '',
+    ].join('\n'),
+  );
+
+  // 1. <= 2.6.1.14 / 2.5.x (restoreEventContext === false): preserves nativeContext (@ == 0..3)
+  //    so all four scroll buttons dispatch their respective subroutines across ExecEvent -> ExecFrame.
+  {
+    const profile = 'utatemeguri-engine-2.5.3.19',
+      files = { 'hist_b.fes': histSource },
+      world = await defaultFESWorld(profile, files);
+    let fresh;
+    try {
+      const h = await loadDefaultFES(world, 'hist_b'),
+        root = h.instance,
+        words = world.runtime.variableBank(world.main, false);
+      let frame = 10;
+      await world.objects.tick(frame++);
+      assert.equal(root.label, 'WAIT');
+
+      for (let btnIndex = 0; btnIndex < 4; btnIndex++) {
+        const memory = fesNotificationMemory(waitBytes('PUSH_L'), waitBytes('btn'), btnIndex);
+        await world.sendEngine(h.id, world.main.id, 337, 64, 0, { payload: memory });
+        assert.equal(
+          root.callStack.length,
+          1,
+          `btn[${btnIndex}] wait 1 leaves caller frame on shared callStack`,
+        );
+        assert.equal(root.callStack[0][0], 'btn.PUSH_L');
+        assert.equal(
+          root.nativeContext.index,
+          btnIndex,
+          '2.5.x / <= 2.6.1.14 preserves event nativeContext after early exit',
+        );
+        assert.equal(words.get(60 + btnIndex), 0);
+
+        if (btnIndex === 2) {
+          // Cold snapshot/restore while the leaked call frame sits on callStack.
+          fresh = await restoreWaitWorld(t, profile, world, files);
+          const restoredRoot = fresh.objects.objects.get(h.id).implementation.player.root;
+          assert.deepEqual(restoredRoot.callStack, root.callStack);
+          assert.deepEqual(restoredRoot.nativeContext, root.nativeContext);
+        }
+
+        // Frame +1: #WAIT finishes and pops btn.PUSH_L into root.label, runs remainder, yields.
+        await world.objects.tick(frame++);
+        assert.equal(root.label, 'btn.PUSH_L');
+        assert.equal(root.callStack.length, 0);
+        assert.equal(root.suspended, null);
+
+        // Frame +2: #btn.PUSH_L runs from line 0 in frame mode using preserved @ == btnIndex,
+        // calls matching subroutine, and suspends on wait 1.
+        await world.objects.tick(frame++);
+        assert.notEqual(root.commandDelayUntil, null);
+        assert.equal(words.get(60 + btnIndex), 0);
+
+        // Frame +3: wait 1 expires, increments $(60 + btnIndex), and returns to #WAIT via next WAIT.
+        await world.objects.tick(frame++);
+        assert.equal(
+          words.get(60 + btnIndex),
+          1,
+          `btn[${btnIndex}] must increment $${60 + btnIndex}`,
+        );
+        assert.equal(root.label, 'WAIT');
+        assert.equal(root.callStack.length, 0);
+      }
+      assert.deepEqual(
+        [0, 1, 2, 3].map((i) => words.get(60 + i)),
+        [1, 1, 1, 1],
+      );
+    } finally {
+      await fresh?.close();
+      await world.close();
+    }
+  }
+
+  // 2. >= 2.6.1.18 (e.g. 2.6.1.23 and 2.6.1.74): still shares persistent callStack, while
+  //    restoring nativeContext on event exit (so @ returns to 0 after btn[2].PUSH_L exits).
+  for (const profile of ['grisaia-jp-engine-2.6.1.23', 'sdk-4.01-engine-2.6.1.74']) {
+    const world = await defaultFESWorld(profile, { 'hist_b.fes': histSource });
+    try {
+      const h = await loadDefaultFES(world, 'hist_b'),
+        root = h.instance,
+        words = world.runtime.variableBank(world.main, false);
+      let frame = 20;
+      await world.objects.tick(frame++);
+      assert.equal(root.label, 'WAIT');
+
+      const memory = fesNotificationMemory(waitBytes('PUSH_L'), waitBytes('btn'), 2);
+      await world.sendEngine(h.id, world.main.id, 337, 64, 0, { payload: memory });
+      assert.equal(root.callStack.length, 1, `${profile}: shared callStack retains caller frame`);
+      assert.equal(
+        root.nativeContext.index,
+        0,
+        `${profile}: >= 2.6.1.18 restores event nativeContext on exit`,
+      );
+
+      await world.objects.tick(frame++);
+      assert.equal(root.label, 'btn.PUSH_L');
+      await world.objects.tick(frame++);
+      await world.objects.tick(frame++);
+      assert.equal(words.get(60), 1, `${profile}: frame-mode retry observes restored @ == 0`);
+      assert.equal(words.get(62), 0);
+      assert.equal(root.label, 'WAIT');
+    } finally {
+      await world.close();
+    }
+  }
+});

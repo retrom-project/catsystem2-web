@@ -348,7 +348,7 @@ export class NativeTextTask {
       reply = nativeCP932 ? NATIVE_UNWRITTEN_WORD : 0;
     if (operation < 0 || operation > resourceMessages.maxOperation) {
       if (message === 47) {
-        if (!this.text.output) return 0;
+        if (!this.text.output) return l ? 0 : this.plane.message(words, context);
         const value = await this.plane.message(words, context);
         if (l) {
           const writer = await this.writer();
@@ -717,7 +717,7 @@ export class NativeNVTextTask extends NativeTextTask {
       operation = message - 489;
     if (operation < 0 || operation > 17) {
       if (message === 47) {
-        if (!this.text.output) return 0;
+        if (!this.text.output) return l ? 0 : this.plane.message(words, context);
         const value = await this.plane.message(words, context);
         if (l) await this.output();
         else await this.clearOutput();

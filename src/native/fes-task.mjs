@@ -582,6 +582,7 @@ export function createNativeFESTask(world, record) {
         if (!root.program.blocks[label]) return 0;
         root.label = label;
         root.suspended = null;
+        root.callStack.length = 0;
         return 1;
       }
       if (message === 336) {
@@ -685,6 +686,7 @@ export function createNativeFESTask(world, record) {
         if (size && root?.program.blocks._LOAD_) {
           root.label = '_LOAD_';
           root.suspended = null;
+          root.callStack.length = 0;
         }
         return NATIVE_UNWRITTEN_WORD;
       }

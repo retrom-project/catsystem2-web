@@ -7,6 +7,8 @@ import { dataWorld } from './fixtures/data-world.mjs';
 const request = (world, args = []) =>
   world.runtime.native('main', 533, args, world.main.machine, world.main);
 const profiles = [
+  'nekopara-vol3-engine-2.6.1.76',
+  'sdk-4.01-engine-2.6.1.74',
   'bokutomo-engine-2.6.1.67',
   'rebellions-jp-engine-2.6.1.63',
   'grisaia-jp-engine-2.6.1.23',
@@ -124,9 +126,9 @@ for (const profile of profiles) {
   });
 }
 
-test('unrecovered profiles retain the Main533 guard and cannot restore a pending request', async (t) => {
+test('unrecovered refresh state cannot restore a pending request', async (t) => {
   const world = await dataWorld('sdk-4.01-engine-2.6.1.74');
   t.after(() => world.close({ flushFiles: false }));
-  assert.throws(() => request(world), /Unsupported.*main native/);
+  world.configurationRefresh.available = false;
   assert.throws(() => world.configurationRefresh.restore({ pending: true }), /refresh checkpoint/);
 });

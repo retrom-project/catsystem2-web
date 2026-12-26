@@ -928,6 +928,11 @@ export class FESStringDriver {
       s.dirty = true;
       s.revision = layout.revision;
     }
+    const packetOutput = s.deferVRAMOutput
+      ? 0
+      : layout
+        ? (layout.abi.packetOutput ?? layout.word(layout.abi.flags - 1))
+        : 1;
     const publication =
       !s.first &&
       !s.fontDirty &&
@@ -938,12 +943,13 @@ export class FESStringDriver {
       s.pendingClear &&
       s.fullSource &&
       s.source.length === 0 &&
-      !nv
+      !nv &&
+      packetOutput
         ? this.world.text.beginPublication(
             task,
             layout.config(),
             [Math.trunc(object.vramX), Math.trunc(object.vramY)],
-            layout.abi.packetOutput ?? layout.word(layout.abi.flags - 1),
+            packetOutput,
           )
         : null;
     const send = async (op, w = 0, l = 0, bytes = null, context = null) => {
@@ -963,7 +969,7 @@ export class FESStringDriver {
           layout ? layout.config() : s.nv,
           Math.trunc(object.vramX),
           Math.trunc(object.vramY),
-          layout ? (layout.abi.packetOutput ?? layout.word(layout.abi.flags - 1)) : 1,
+          packetOutput,
         );
     let failure,
       failed = false;

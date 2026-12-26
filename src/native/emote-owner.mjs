@@ -27,7 +27,19 @@ const settingsFields = {
 const escape = (text) =>
   String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
+const MAX_CACHED_EMOTE_DOCUMENTS = 3;
+const MAX_CACHED_EMOTE_BYTES = 192 * 1024 * 1024;
+
+function documentTextureBytes(document) {
+  let total = 0;
+  for (const texture of document.textures.values()) total += texture.rgba?.byteLength ?? 0;
+  return total;
+}
+
 export class M2Owner {
+  #documentCache = new Map();
+  #documentCacheBytes = 0;
+
   constructor(world) {
     this.world = world;
     this.tasks = new Map();
@@ -79,19 +91,49 @@ export class M2Owner {
         .sort((a, b) => b.length - a.length)[0];
     return this.configuration.models.get(key) ?? null;
   }
+  #sourceTag(model) {
+    const { game } = this.world;
+    if (typeof game.resolveCategory !== 'function' || typeof game.nativeCandidates !== 'function')
+      return null;
+    const path = game.resolveCategory(model, 'm2psb');
+    if (path === null) return null;
+    const hit = game.nativeCandidates(path, 3).find((entry) => entry.hit)?.hit;
+    return hit ? { file: hit.file, offset: hit.offset, size: hit.size } : null;
+  }
+  #clearDocumentCache() {
+    this.#documentCache.clear();
+    this.#documentCacheBytes = 0;
+  }
   async document(model) {
     if (!this.documents.has(model)) {
+      const cached = this.#documentCache.get(model);
+      if (cached) {
+        this.#documentCache.delete(model);
+        this.#documentCacheBytes -= cached.bytes;
+        const tag = this.#sourceTag(model);
+        if (
+          tag &&
+          tag.file === cached.tag.file &&
+          tag.offset === cached.tag.offset &&
+          tag.size === cached.tag.size
+        ) {
+          const record = { document: cached.document, promise: Promise.resolve(cached.document) };
+          this.documents.set(model, record);
+          return cached.document;
+        }
+      }
       const record = { document: null };
       record.promise = (async () => {
         const prepared = this.scenePreparation.take(model);
         if (prepared) {
+          const preparedAtlas = prepared.atlases ?? prepared.atlas;
           const document = await EmoteDocument.open(prepared.packed, {
             name: model,
             expandedPSB: prepared.expanded,
-            preparedAtlas: prepared.atlas,
+            preparedAtlas,
             psbKey: this.psbKey ?? null,
           });
-          if (prepared.atlas) this.scenePreparation.keepAtlas(document, prepared.scene);
+          if (preparedAtlas) this.scenePreparation.keepAtlas(document, prepared.scene);
           return (record.document = document);
         }
         const game = this.world.game,
@@ -132,11 +174,35 @@ export class M2Owner {
       )
     )
       return;
-    if (this.documents.get(model.pose.model)?.document === model.document)
-      this.documents.delete(model.pose.model);
+    const modelName = model.pose?.model;
+    if (this.documents.get(modelName)?.document === model.document)
+      this.documents.delete(modelName);
     this.scenePreparation.releaseAtlas(model.document);
+    // Always release GPU texture handles immediately on unload; keep a bounded
+    // CPU LRU of the parsed document & decoded textures for rapid reload reuse.
     for (const texture of model.document.textures.values())
       this.world.stageRenderer.gpu?.releaseTextureFrame(texture);
+    if (modelName && !this.world.closed && !this.world.disposalRequested) {
+      const tag = this.#sourceTag(modelName),
+        bytes = documentTextureBytes(model.document);
+      if (tag && bytes <= MAX_CACHED_EMOTE_BYTES) {
+        const existing = this.#documentCache.get(modelName);
+        if (existing) {
+          this.#documentCache.delete(modelName);
+          this.#documentCacheBytes -= existing.bytes;
+        }
+        this.#documentCache.set(modelName, { document: model.document, bytes, tag });
+        this.#documentCacheBytes += bytes;
+        while (
+          this.#documentCache.size > MAX_CACHED_EMOTE_DOCUMENTS ||
+          this.#documentCacheBytes > MAX_CACHED_EMOTE_BYTES
+        ) {
+          const [oldestKey, oldest] = this.#documentCache.entries().next().value;
+          this.#documentCache.delete(oldestKey);
+          this.#documentCacheBytes -= oldest.bytes;
+        }
+      }
+    }
   }
   async loadSettings() {
     const bytes = await this.world.storage.read('m2setting.xml');
@@ -260,6 +326,7 @@ export class M2Owner {
     };
   }
   async restore(state) {
+    this.#clearDocumentCache();
     if (state.initialized) await this.initialize();
     this.configuration.restore(state.configuration);
     this.hits = structuredClone(state.hits);
@@ -269,6 +336,7 @@ export class M2Owner {
   }
   async close({ flushFiles = true } = {}) {
     this.scenePreparation.discard();
+    this.#clearDocumentCache();
     if (flushFiles && this.initialized) await this.saveSettings();
     this.documents.clear();
     this.tasks.clear();

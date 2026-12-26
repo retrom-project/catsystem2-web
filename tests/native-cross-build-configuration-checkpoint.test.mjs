@@ -125,8 +125,14 @@ for (const f of fixture.cases)
           for (const id of [361, 533])
             assert.equal(
               nativeABI(f.profile).tables.main.entries[id].status,
+              'recovered',
+              'verified modern preference/application slots are recovered',
+            );
+          for (const id of [600, 690])
+            assert.equal(
+              nativeABI(f.profile).tables.main.entries[id].status,
               'unknown',
-              'unproved modern preference/application behavior stays guarded',
+              'unproved desktop-export slots stay guarded',
             );
         }
         assert.deepEqual(sizes, [

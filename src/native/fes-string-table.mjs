@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-// STRTABLE owns byte cells, independent of the remaining FES common prefix.
-import { nativeDataKey, nativeDataTSV } from './data-text.mjs';
+// STRTABLE and TIPS own byte cells, independent of the remaining FES common prefix.
+import { nativeDataCSV, nativeDataKey, nativeDataTSV } from './data-text.mjs';
 import { parseNativeInteger } from './standard.mjs';
 
 export function readFESStringTable(bytes) {
@@ -16,4 +16,20 @@ export function readFESStringTable(bytes) {
 }
 export function fesStringTableCell(rows, row, column) {
   return rows.find(([id]) => id === (row | 0))?.[1][column >>> 0] ?? null;
+}
+
+export function readFESTipsTable(bytes) {
+  const rows = new Map();
+  for (const fields of nativeDataCSV(bytes)) {
+    if (!fields.length) continue;
+    const id = parseNativeInteger(nativeDataKey(fields[0]).trimStart());
+    // Rows with empty or non-numeric column 0 (such as CSV headers) are skipped;
+    // first occurrence wins on duplicate IDs.
+    if (id === null) continue;
+    if (!rows.has(id)) rows.set(id, fields.slice(1));
+  }
+  return [...rows];
+}
+export function fesTipsRow(rows, row) {
+  return rows.find(([id]) => id === (row | 0))?.[1] ?? null;
 }

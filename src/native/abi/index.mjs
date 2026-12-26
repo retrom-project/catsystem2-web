@@ -8,6 +8,7 @@ import { validateNativeSignature, nativeSignatureDifferences } from './signature
 import { NATIVE_SEMANTICS } from './semantics.mjs';
 import { resolveNativeTables } from './tables.mjs';
 import { validateFESCommonHeads, lookupFESCommonHead } from './fes-common-heads.mjs';
+import { FES_OBJECT_DEFINITION_ORDER_92 } from '../../fes/types.mjs';
 
 /** @typedef {import('../../../types/abi.d.ts').DeriveRuntimeNativeABIInput} DeriveRuntimeNativeABIInput */
 /** @typedef {import('../../../types/abi.d.ts').FESCommonHeadLookupResult} FESCommonHeadLookupResult */
@@ -606,6 +607,9 @@ function deriveModernABI(
     textToSpeech = false,
     windowDirectClose = null,
     messageShift = 0,
+    soundDelta = 0,
+    midDelta = 0,
+    mosaicDelta = 0,
     systemVoiceQueryWordIndex = null,
     compositeWideBase = false,
     utf8MessageBox = false,
@@ -622,6 +626,7 @@ function deriveModernABI(
     drawEnablePendingPolicy = null,
     drawPendingCopiesWholeBitmap = null,
     imageCoordModeUsesLocalPosition = null,
+    definitionTypes = null,
   },
 ) {
   const configuration = {
@@ -633,6 +638,8 @@ function deriveModernABI(
   delete configuration.memory;
   const layouts = { ...base.layouts };
   delete layouts.configurationQuery;
+  const effectiveSoundDelta = soundDelta || messageShift;
+  const effectiveMidDelta = midDelta || messageShift;
   const messages = { ...base.messages };
   if (windowDirectClose === null) delete messages.windowDirectClose;
   else messages.windowDirectClose = windowDirectClose;
@@ -667,11 +674,65 @@ function deriveModernABI(
         shiftModernCP932Channel(name, ch, messageShift),
       ]),
     );
+  } else if (soundDelta || midDelta || mosaicDelta) {
+    if (soundDelta) {
+      messages.root = {
+        ...base.messages.root,
+        soundReset: base.messages.root.soundReset + soundDelta,
+      };
+    }
+    if (midDelta) {
+      messages.scriptNotifications = {
+        570: 442 + midDelta,
+        571: 445 + midDelta,
+        572: 444 + midDelta,
+      };
+    }
+    const channels = { ...base.messages.channels };
+    if (soundDelta) {
+      channels.sound = {
+        raw: [{ min: 179, max: 223, offset: soundDelta }],
+        canonical: [{ min: 179 + soundDelta, max: 223 + soundDelta, offset: -soundDelta }],
+      };
+      channels.fesSound = {
+        raw: [{ min: 179, max: 223, offset: soundDelta }],
+      };
+      channels.draw = {
+        raw: [{ min: 211, max: 212, offset: soundDelta }],
+      };
+    }
+    if (midDelta) {
+      channels.area = {
+        raw: [{ min: 257, max: 278, offset: midDelta }],
+        canonical: [{ min: 257 + midDelta, max: 278 + midDelta, offset: -midDelta }],
+      };
+      channels.control = {
+        raw: [{ min: 353, max: 376, offset: midDelta, kinds: [40, 41, 42] }],
+        canonical: [
+          { min: 353 + midDelta, max: 376 + midDelta, offset: -midDelta, kinds: [40, 41, 42] },
+        ],
+      };
+    }
+    if (midDelta || mosaicDelta) {
+      channels.screen = {
+        raw: [
+          ...(midDelta ? [{ min: 377, max: 395, offset: midDelta }] : []),
+          ...(mosaicDelta ? [{ min: 516, max: 523, offset: mosaicDelta }] : []),
+        ],
+        canonical: [
+          ...(midDelta ? [{ min: 377 + midDelta, max: 395 + midDelta, offset: -midDelta }] : []),
+          ...(mosaicDelta
+            ? [{ min: 516 + mosaicDelta, max: 523 + mosaicDelta, offset: -mosaicDelta }]
+            : []),
+        ],
+      };
+    }
+    messages.channels = channels;
   }
   const hasUtf8CrBreaksLine =
     utf8CrBreaksLine ?? (base.configuration.extendedPreferences && mainCount >= 1065);
   const hasResourceMessageUpdate =
-    Boolean(messageShift) || (base.configuration.extendedPreferences && mainCount >= 1080);
+    Boolean(effectiveMidDelta) || (base.configuration.extendedPreferences && mainCount >= 1080);
   const text =
     hasResourceMessageUpdate || hasUtf8CrBreaksLine
       ? {
@@ -681,18 +742,18 @@ function deriveModernABI(
             ? {
                 resourceMessages: {
                   ...base.text.resourceMessages,
-                  ...(messageShift
+                  ...(effectiveMidDelta
                     ? {
                         first: {
                           nv:
                             base.text.resourceMessages.first.nv === null
                               ? null
-                              : base.text.resourceMessages.first.nv + messageShift,
-                          cp932: base.text.resourceMessages.first.cp932 + messageShift,
+                              : base.text.resourceMessages.first.nv + effectiveMidDelta,
+                          cp932: base.text.resourceMessages.first.cp932 + effectiveMidDelta,
                           utf8:
                             base.text.resourceMessages.first.utf8 === null
                               ? null
-                              : base.text.resourceMessages.first.utf8 + messageShift,
+                              : base.text.resourceMessages.first.utf8 + effectiveMidDelta,
                         },
                       }
                     : {}),
@@ -705,8 +766,8 @@ function deriveModernABI(
         }
       : base.text;
   const particle =
-    messageShift && typeof base.particle?.taskMessageStart === 'number'
-      ? { ...base.particle, taskMessageStart: base.particle.taskMessageStart + messageShift }
+    effectiveMidDelta && typeof base.particle?.taskMessageStart === 'number'
+      ? { ...base.particle, taskMessageStart: base.particle.taskMessageStart + effectiveMidDelta }
       : base.particle;
   let main = resizeMainTable(base.tables.main, mainCount, extraDeclared);
   if (Array.isArray(emoteMainSlots) && emoteMainSlots.length) {
@@ -768,15 +829,22 @@ function deriveModernABI(
     sound: {
       ...base.sound,
       sameIdAllowsUnconfiguredSoundTree: true,
-      ...(messageShift
+      ...(effectiveSoundDelta
         ? {
-            firstMessage: base.sound.firstMessage + messageShift,
-            lastMessage: base.sound.lastMessage + messageShift,
+            firstMessage: base.sound.firstMessage + effectiveSoundDelta,
+            lastMessage: base.sound.lastMessage + effectiveSoundDelta,
             delegateFrom:
-              base.sound.delegateFrom === null ? null : base.sound.delegateFrom + messageShift,
+              base.sound.delegateFrom === null
+                ? null
+                : base.sound.delegateFrom + effectiveSoundDelta,
           }
         : {}),
-      ...(textToSpeech ? { textToSpeech: true, lastMessage: 227 } : {}),
+      ...(textToSpeech
+        ? {
+            textToSpeech: true,
+            lastMessage: Math.max(227, base.sound.lastMessage + effectiveSoundDelta),
+          }
+        : {}),
     },
     graphics: {
       ...base.graphics,
@@ -786,7 +854,7 @@ function deriveModernABI(
       ...(cameraMessages ? { cameraMessages } : {}),
     },
     ...(mainCount >= 1083 ? { displayLog: { blockRecordWords: 8 } } : {}),
-    ...(utf8MessageBox || imageCoordModeUsesLocalPosition !== null
+    ...(utf8MessageBox || imageCoordModeUsesLocalPosition !== null || definitionTypes !== null
       ? {
           fes: {
             ...base.fes,
@@ -794,6 +862,7 @@ function deriveModernABI(
             ...(imageCoordModeUsesLocalPosition !== null
               ? { imageCoordModeUsesLocalPosition }
               : {}),
+            ...(definitionTypes !== null ? { definitionTypes: [...definitionTypes] } : {}),
           },
         }
       : {}),
@@ -1035,6 +1104,7 @@ const engine80 = deriveModernABI(engine76, {
   profile: 'island-engine-2.6.1.80',
   executableSha256: '4ccb48ad4bb6bfb5a15a45b8e1f2c2e62072cfad9f1487f869561a473770ed94',
   mainCount: 1065,
+  windowDirectClose: engine76.messages.windowDirectClose,
   extraDeclared: [
     ...modernEmodefExtraDeclared,
     ...modernLanguagePlaceholderExtraDeclared,
@@ -1048,6 +1118,7 @@ const engine90 = deriveModernABI(engine76, {
   profile: 'amakano2-engine-2.6.1.90',
   executableSha256: '8c64af7a27380e088cf6bbaa916eb4c15f5d32e360eb6668f1d5f4a0c61e8fa4',
   mainCount: 1080,
+  windowDirectClose: engine76.messages.windowDirectClose,
   extraDeclared: [
     ...modernEmodefExtraDeclared,
     ...modernLanguagePlaceholderExtraDeclared,
@@ -1058,6 +1129,9 @@ const engine90 = deriveModernABI(engine76, {
     ...modernUseSceneSkipExtraDeclared,
   ],
   cameraMessages: engine90CameraMessages,
+  soundDelta: 1,
+  midDelta: 6,
+  mosaicDelta: 9,
   textToSpeech: true,
   utf8MessageBox: true,
 });
@@ -1067,6 +1141,7 @@ const engine92 = deriveModernABI(engine76, {
   profile: 'witchgarden-engine-2.6.1.92',
   executableSha256: '25e982fc8148c4d9d064b9a3948caad806fba8d4ecab9987211a2426b102efb1',
   mainCount: 1087,
+  windowDirectClose: engine76.messages.windowDirectClose,
   extraDeclared: [
     ...modernEmodefExtraDeclared,
     ...modernLanguagePlaceholderExtraDeclared,
@@ -1080,9 +1155,13 @@ const engine92 = deriveModernABI(engine76, {
     ...modernDatabaseReloadExtraDeclared,
   ],
   cameraMessages: engine92CameraMessages,
+  soundDelta: 1,
+  midDelta: 6,
+  mosaicDelta: 9,
   textToSpeech: true,
   utf8MessageBox: true,
   emoteProgramHeaderTokens: 3,
+  definitionTypes: FES_OBJECT_DEFINITION_ORDER_92,
 });
 
 const engine92Amakano2Plus = deriveModernABI(engine76, {
@@ -1090,6 +1169,7 @@ const engine92Amakano2Plus = deriveModernABI(engine76, {
   profile: 'amakano2-plus-engine-2.6.1.92',
   executableSha256: '69a06b969d65ae2a52e9ca86da2044d441cb9b7e3d394fcf58ca60f21b76e1f1',
   mainCount: 1087,
+  windowDirectClose: engine76.messages.windowDirectClose,
   extraDeclared: [
     ...modernEmodefExtraDeclared,
     ...modernLanguagePlaceholderExtraDeclared,
@@ -1103,9 +1183,13 @@ const engine92Amakano2Plus = deriveModernABI(engine76, {
     ...modernDatabaseReloadExtraDeclared,
   ],
   cameraMessages: engine92CameraMessages,
+  soundDelta: 1,
+  midDelta: 6,
+  mosaicDelta: 9,
   textToSpeech: true,
   utf8MessageBox: true,
   emoteProgramHeaderTokens: 2,
+  definitionTypes: FES_OBJECT_DEFINITION_ORDER_92,
 });
 
 function deriveEngine63FamilyABI({
@@ -1372,6 +1456,7 @@ function deriveEngine67FamilyABI({
   headerCGLists = false,
   modernHistoryRecords = false,
   sceneCheckpoints = false,
+  sceneCheckpointsTwoArgs = false,
   soundFilenameIdentities = false,
   screenEffectExtra = false,
   planeEffect = false,
@@ -1423,6 +1508,19 @@ function deriveEngine67FamilyABI({
       signatures: [
         ...(mainTable.signatures ?? []),
         ...(sceneCheckpoints ? [{ ids: [992], fields: { resultWritten: true } }] : []),
+        ...(sceneCheckpoints && sceneCheckpointsTwoArgs
+          ? [
+              {
+                ids: [994],
+                fields: {
+                  argumentWords: 2,
+                  parameters: structuredClone(
+                    NATIVE_SEMANTICS.main[994].signature.parameters.slice(0, 2),
+                  ),
+                },
+              },
+            ]
+          : []),
         ...(soundFilenameIdentities
           ? [{ ids: [1000, 1001], fields: { resultWritten: true } }]
           : []),
@@ -1454,7 +1552,7 @@ function deriveEngine67FamilyABI({
           },
         }
       : {}),
-    ...(sceneHistory || modernHistoryRecords
+    ...(sceneHistory || modernHistoryRecords || (sceneCheckpoints && sceneCheckpointsTwoArgs)
       ? {
           scene: {
             ...engine67.scene,
@@ -1464,6 +1562,9 @@ function deriveEngine67FamilyABI({
                 }
               : {}),
             ...(modernHistoryRecords ? { legacyHistoryRecords: false } : {}),
+            ...(sceneCheckpoints && sceneCheckpointsTwoArgs
+              ? { pruneCheckpointsTwoArgs: true }
+              : {}),
           },
         }
       : {}),
@@ -1939,6 +2040,14 @@ function deriveEngine23FamilyABI({
       lastMessage: soundLastMessage,
       delegateFrom: soundLastMessage + 1,
     },
+    ...(!engineVersionAtLeast(engineVersion, '2.6.1.18')
+      ? {
+          fes: {
+            ...engine23.fes,
+            restoreEventContext: false,
+          },
+        }
+      : {}),
     messages: {
       ...engine23.messages,
       root: {
@@ -2286,6 +2395,7 @@ function deriveEngine19ABI({
     },
     fes: {
       ...engine23.fes,
+      restoreEventContext: false,
       controlResources: {
         ...engine23.fes.controlResources,
         kinds: [40, 42],
@@ -2610,6 +2720,53 @@ export function refineVerifiedNativeABI(base, { executableSha256, anchors, struc
   return resolved;
 }
 
+function deriveModernBandDeltas(anchors) {
+  const zero = { soundDelta: 0, midDelta: 0, mosaicDelta: 0 };
+  if (!anchors) return zero;
+  const {
+    soundFirst,
+    drawEnable,
+    particleTaskMessageStart,
+    controlFirst,
+    scriptNotifications,
+    textCp932First,
+    screenMosaicFirst,
+  } = anchors;
+  const midDeltas = [];
+  if (drawEnable != null) midDeltas.push(drawEnable - 286);
+  if (particleTaskMessageStart != null) midDeltas.push(particleTaskMessageStart - 314);
+  if (controlFirst != null) midDeltas.push(controlFirst - 377);
+  if (textCp932First != null) midDeltas.push(textCp932First - 449);
+  if (scriptNotifications != null) {
+    if (
+      scriptNotifications[571] !== scriptNotifications[570] + 3 ||
+      scriptNotifications[572] !== scriptNotifications[570] + 2
+    )
+      return zero;
+    midDeltas.push(scriptNotifications[570] - 442);
+  }
+  // Require at least 3 corroborated mid-band anchors agreeing on one exact delta,
+  // so an uncorroborated or conflicting single anchor remains flagged as a conflict.
+  if (midDeltas.length < 3) return zero;
+  const midDelta = midDeltas[0];
+  if (midDelta < 0 || midDelta > 20 || midDeltas.some((d) => d !== midDelta)) return zero;
+
+  let soundDelta = 0;
+  if (soundFirst != null) {
+    const candidate = soundFirst - 181;
+    if (candidate < 0 || candidate > midDelta) return zero;
+    soundDelta = candidate;
+  }
+
+  let mosaicDelta = 0;
+  if (screenMosaicFirst != null) {
+    const candidate = screenMosaicFirst - 507;
+    if (candidate >= midDelta && candidate <= midDelta + 16) mosaicDelta = candidate;
+  }
+
+  return { soundDelta, midDelta, mosaicDelta };
+}
+
 /**
  * @param {DeriveRuntimeNativeABIInput} input
  * @returns {NativeABI | null}
@@ -2681,12 +2838,19 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     (textCp932First === null || (textCp932First >= 447 && textCp932First <= 480))
   ) {
     templateProfile = engine76.profile;
+    const { soundDelta, midDelta, mosaicDelta } = deriveModernBandDeltas(anchors);
     candidate = deriveModernABI(engine76, {
+      soundDelta,
+      midDelta,
+      mosaicDelta,
       textToSpeech: anchors.textToSpeech === true,
       compositeWideBase: anchors.wrapperEvidence?.compositeWideBase === true,
       utf8MessageBox: engineVersionAtLeast(engineVersion, '2.6.1.90'),
       utf8CrBreaksLine: mainCount >= 1065 || engineVersionAtLeast(engineVersion, '2.6.1.80'),
       emoteProgramHeaderTokens: anchors.midEmote?.emoteProgramHeaderTokens ?? null,
+      ...(mainCount >= 1083 || features.tips
+        ? { definitionTypes: FES_OBJECT_DEFINITION_ORDER_92 }
+        : {}),
       engineVersion,
       profile,
       executableSha256,
@@ -2911,6 +3075,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
               headerCGLists: anchors.midEmote?.headerCGLists ?? false,
               modernHistoryRecords: anchors.midEmote?.modernHistoryRecords ?? false,
               sceneCheckpoints: anchors.midEmote?.sceneCheckpoints ?? false,
+              sceneCheckpointsTwoArgs: anchors.midEmote?.sceneCheckpointsTwoArgs ?? false,
               soundFilenameIdentities: anchors.midEmote?.soundFilenameIdentities ?? false,
               screenEffectExtra,
               planeEffect: anchors.midEmote?.planeEffect ?? false,
@@ -3282,6 +3447,16 @@ function validateBehavior(abi) {
   )
     throw new Error(`Invalid ABI scene-skip policy ${abi.id}`);
   if (
+    Object.hasOwn(abi.configuration, 'saveIncludesSoundPreferences') &&
+    typeof abi.configuration.saveIncludesSoundPreferences !== 'boolean'
+  )
+    throw new Error(`Invalid ABI preference sound-save policy ${abi.id}`);
+  if (
+    Object.hasOwn(abi.scene ?? {}, 'pruneCheckpointsTwoArgs') &&
+    typeof abi.scene.pruneCheckpointsTwoArgs !== 'boolean'
+  )
+    throw new Error(`Invalid ABI scene checkpoint prune policy ${abi.id}`);
+  if (
     Object.hasOwn(abi.configuration, 'systemVoiceIncludesPreferenceBlocks') &&
     typeof abi.configuration.systemVoiceIncludesPreferenceBlocks !== 'boolean'
   )
@@ -3325,6 +3500,11 @@ function validateBehavior(abi) {
     throw new Error(`Invalid ABI FES image coordinate-mode positioning policy ${abi.id}`);
   if (Object.hasOwn(abi.fes ?? {}, 'utf8MessageBox') && typeof abi.fes.utf8MessageBox !== 'boolean')
     throw new Error(`Invalid ABI FES UTF-8 message box policy ${abi.id}`);
+  if (
+    Object.hasOwn(abi.fes ?? {}, 'restoreEventContext') &&
+    typeof abi.fes.restoreEventContext !== 'boolean'
+  )
+    throw new Error(`Invalid ABI FES event context restore policy ${abi.id}`);
   if (
     Object.hasOwn(abi.text ?? {}, 'utf8CrBreaksLine') &&
     typeof abi.text.utf8CrBreaksLine !== 'boolean'

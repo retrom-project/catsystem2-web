@@ -15,7 +15,8 @@ Original driver binaries are not playback dependencies. If a mounted driver
 is available, its bytes may be read once for optional identity diagnostics only;
 an unverified build warns with name, build metadata, SHA-256 and emote-js, then
 continues. No image is mapped or executed. An absent DLL does not block JS
-playback. The single verified driver digest is deliberately a small list.
+playback. The verified driver digest list stays deliberately small and
+explicitly audited.
 
 The old wrapper and DLL device live under `oracle/` and are selected explicitly
 by `M2OracleWorld`. [Original oracle evidence](emote-oracle.md) documents that

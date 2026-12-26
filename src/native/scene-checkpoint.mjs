@@ -135,6 +135,11 @@ export function pruneSceneCheckpoints(history, index, position) {
   if (next !== 0xffffffff) history.path.splice(Math.max(0, next | 0));
 }
 
+export function pruneSceneCheckpointsAfter(history, index) {
+  if (!history.path.length) return;
+  history.path.splice(Math.max(0, index | 0) + 1);
+}
+
 export class NativeSceneCheckpoints {
   constructor(world) {
     this.world = world;
@@ -166,10 +171,13 @@ export class NativeSceneCheckpoints {
     return { strings, variables };
   }
   async apply(id, args, machine, task) {
-    const readFrame = nativeABI(this.world.profile).scene?.argumentsReadFrame,
+    const sceneAbi = nativeABI(this.world.profile).scene,
+      readFrame = sceneAbi?.argumentsReadFrame,
+      pruneTwoArgs = sceneAbi?.pruneCheckpointsTwoArgs === true,
+      expectedArgs = id === 0x3e0 ? 4 : id === 0x3e2 && pruneTwoArgs ? 2 : 3,
       argument = (index) =>
         index < args.length ? args[index] : readFrame ? machine.nativeArgument(index) : args[index];
-    if (!readFrame && args.length !== (id === 0x3e0 ? 4 : 3))
+    if (!readFrame && args.length !== expectedArgs)
       throw new Error(`Native scene checkpoint 0x${id.toString(16)} has invalid arguments`);
     // 3E0 translates both VM destinations before testing its scene handle.
     const region = (address) => {
@@ -189,6 +197,10 @@ export class NativeSceneCheckpoints {
     const scene = argument(0) ? this.world.runtime.handles.get(argument(0), 'scene-data') : null;
     if (!scene) return nativeReply(id === 0x3e0 ? 1 : 2, id === 0x3e0 ? 0 : undefined);
     if (id === 0x3e2) {
+      if (pruneTwoArgs) {
+        pruneSceneCheckpointsAfter(scene.history, argument(1));
+        return nativeReply(2);
+      }
       await this.selection(null);
       pruneSceneCheckpoints(scene.history, argument(1), argument(2));
       return nativeReply(2);

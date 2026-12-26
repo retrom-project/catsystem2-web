@@ -5,14 +5,23 @@ The authoritative public catalog is [src/native/catalog.mjs](../../src/native/ca
 constant-zero handlers and unresolved contracts. Descriptive names are project
 names; the main compiler's original symbol table has not been recovered.
 
+<!-- GENERATED:NATIVE-COMPATIBILITY-SUMMARY:START -->
+
 Reviewed table/ID meanings and signatures live once in
-`src/native/abi/semantics.mjs`. The engine modules `2.6.1.74.mjs` and
-`2.6.1.76.mjs` explicitly register slot states, signature differences, observed
-argument counts and evidence, alongside their own encodings and service behavior.
-The ABI loader resolves complete main, generic and particle tables and freezes
-all data. Unknown slots and stubs never inherit another engine's meaning. See
-[the registration contract](native-abi-data.md). Canonical ABI
-IDs use the engine version. Existing profile keys identify the remaining
+`src/native/abi/semantics.mjs` (981 main meanings and
+45/44/51 auxiliary meanings).
+The engine modules (`2.6.1.23.mjs`, `2.6.1.63.mjs`, `2.6.1.67.mjs`, `2.6.1.74.mjs`,
+`2.6.1.76.mjs`) and `src/native/abi/index.mjs` explicitly register 16
+profiles across 14 engine versions (17,772 total slots),
+with PE-anchor dynamic ABI derivation (`deriveRuntimeNativeABI`) available for
+unregistered unpacked `2.5.x`/`2.6.x` executables. The ABI loader resolves
+complete main, generic and particle tables and freezes all data. Unknown slots
+and stubs never inherit another engine's meaning. See
+[the registration contract](native-abi-data.md).
+
+<!-- GENERATED:NATIVE-COMPATIBILITY-SUMMARY:END -->
+
+Canonical ABI IDs use the engine version. Existing profile keys identify the remaining
 transition layouts. EXE table locations remain in the catalog's transition
 metadata while the owning domains migrate.
 
@@ -31,14 +40,15 @@ ranges. These records contain JSON-serializable data and are deeply frozen.
 `NATIVE_EXE_PROFILES` identifies the catalog's remaining EXE fingerprints and
 table locations. Runtime declarations use `NATIVE_ABIS` and `nativeABI`.
 
-Production automatic selection requires one executable whose actual bytes have a
-reviewed SHA-256 in the private build registry in `src/native/profile.mjs`. The
-version resource must agree with that registration. A same-version executable
-with different bytes cannot enable a profile or its four tables. An explicit
-profile with mounted executables undergoes the same check. Missing, ambiguous,
-unreviewed and mismatched inputs report filename, actual version, fingerprint
-and reason through the ordinary initialization error path. A utility with an
-unrelated version can coexist with the single reviewed engine.
+Production automatic selection inspects the mounted executable's PE version
+resource, SHA-256 fingerprint, and static PE anchors in `src/native/profile.mjs`.
+Reviewed builds match their registered SHA-256 and version resource directly;
+for unregistered unpacked `2.5.x`/`2.6.x` executables, `deriveRuntimeNativeABI`
+derives a bounded runtime ABI from static PE anchors while preserving fail-closed
+guards on unproved slots. Missing, ambiguous, packed/unparseable and mismatched
+inputs report filename, actual version, fingerprint and reason through the
+ordinary initialization error path. A utility with an unrelated version can
+coexist with the single engine executable.
 
 Selection owns a temporary copy of those exact PE bytes. Startup resource
 verification consumes this copy, so a second same-version executable cannot
@@ -60,9 +70,9 @@ override from content metadata. Synthetic resource fixtures exercise that
 low-level boundary and never enter the production fingerprint registry.
 
 Unresolved semantic names retain their explicit review state. Registration
-preserves every existing declaration and does not infer a contract from another
-ABI's slot. Only explicitly registered engines are available; the shared catalog
-does not enable unregistered versions.
+preserves every existing declaration and does not infer an unproved slot from
+another ABI's index; dynamic derivation only binds slots proved by PE static
+anchors and retains fail-closed guards on all unproved slots.
 
 The domain-4 SDK review recovers 65 names and signatures from its own native
 pointer table and wrapper bodies. Five game name-pair entries retain explicit
@@ -371,10 +381,14 @@ buffer so the line loader does not scan it again for each line. Against the
 unmodified x86 loader, the English fixture matched every lookup across 934
 unique keys, including fallback results.
 
-| Main table      | Slots | Recovered declarations | Original no-op | Original constant zero | Unresolved declarations |
-| --------------- | ----: | ---------------------: | -------------: | ---------------------: | ----------------------: |
-| SDK / 2.6.1.74  | 1,009 |                    694 |             82 |                     19 |                     214 |
-| Game / 2.6.1.76 | 1,055 |                    917 |             58 |                     17 |                      63 |
+<!-- GENERATED:NATIVE-COMPATIBILITY-BASELINE-TABLE:START -->
+
+| Main table      | Slots | Recovered | Declared | Original no-op | Original constant zero | Unknown |
+| --------------- | ----: | --------: | -------: | -------------: | ---------------------: | ------: |
+| SDK / 2.6.1.74  | 1,009 |       874 |        7 |             82 |                     19 |      27 |
+| Game / 2.6.1.76 | 1,055 |       934 |       11 |             58 |                     17 |      35 |
+
+<!-- GENERATED:NATIVE-COMPATIBILITY-BASELINE-TABLE:END -->
 
 Both generic/MOT tables contain 45 recovered declarations. The separate PTCL
 tables contain 44 slots for version 1 and 51 for version 2; their declarations

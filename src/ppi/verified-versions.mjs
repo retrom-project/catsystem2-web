@@ -664,4 +664,144 @@ export const VERIFIED_PPI_VERSIONS = Object.freeze([
     version: 131074,
     sha256: '734ab4e40be8d972cce301f614c203cbe7cdab23ba00d76d9100261f353564f3',
   },
+  {
+    name: 'rotbg',
+    version: 0x20002,
+    sha256: '037f059afeac87a0974ebdacd023df7b96591f6567fbb93b28c1da22db58491c',
+  },
+  {
+    name: 'fall',
+    version: 0x20002,
+    sha256: 'fe8881db32deb4d0ccda007cdecbafb01b7c9df3fcbae2cea49ab3201358492a',
+  },
+  {
+    name: 'invisi',
+    version: 0x20001,
+    sha256: 'd2c40530d72c1cbdb152582af6c353bb8f129b57b9f9a3e4000edae1f881005e',
+  },
+  {
+    name: 'bubble',
+    version: 0x20002,
+    sha256: '1844f74fc147efc8a6ba37232cbfc65bca35f66fe8564ba8f6e19720233ce11f',
+  },
+  {
+    name: 'heart',
+    version: 0x20002,
+    sha256: '29daedaadbd055e3242c985a1e784a2fb07bd345f4a593de4816e29c14711af6',
+  },
+  {
+    name: 'firebase3',
+    version: 0x20001,
+    sha256: '3c9e37cf4d806a7f72c1bd839bce9f41646519d8796449485d1049849ced1a88',
+  },
+  {
+    name: 'firebase4',
+    version: 0x20001,
+    sha256: '999020d2a82d9271333f62579b9588b8138e8857f6607f49d00c1acfdc8be3eb',
+  },
+  {
+    name: 'message',
+    version: 0x20001,
+    sha256: '16f22f4b6c79b5e9ad9c170de44706838946403f770e5fcb8544119bc85fd5a3',
+  },
+  {
+    name: 'arrow',
+    version: 0x20002,
+    sha256: '4ee128491413bd59e21d91ccede4674bc2380d7a5a616c0e377a69534d4cc9b4',
+  },
+  {
+    name: 'text01',
+    version: 0x20002,
+    sha256: '4ac0ed356b4bf5be68191d3d66b78bffb39df4454d13fa3070395ceb74668cfe',
+  },
+  {
+    name: 'wc_rotbg',
+    version: 0x20002,
+    sha256: '037f059afeac87a0974ebdacd023df7b96591f6567fbb93b28c1da22db58491c',
+  },
+  {
+    name: 'wc_fall',
+    version: 0x20002,
+    sha256: 'fe8881db32deb4d0ccda007cdecbafb01b7c9df3fcbae2cea49ab3201358492a',
+  },
+  {
+    name: 'wc_invisi',
+    version: 0x20001,
+    sha256: 'd2c40530d72c1cbdb152582af6c353bb8f129b57b9f9a3e4000edae1f881005e',
+  },
+  {
+    name: 'wc_bubble',
+    version: 0x20002,
+    sha256: '1844f74fc147efc8a6ba37232cbfc65bca35f66fe8564ba8f6e19720233ce11f',
+  },
+  {
+    name: 'wc_heart',
+    version: 0x20002,
+    sha256: '29daedaadbd055e3242c985a1e784a2fb07bd345f4a593de4816e29c14711af6',
+  },
+  {
+    name: 'wc_firebase3',
+    version: 0x20001,
+    sha256: '3c9e37cf4d806a7f72c1bd839bce9f41646519d8796449485d1049849ced1a88',
+  },
+  {
+    name: 'wc_firebase4',
+    version: 0x20001,
+    sha256: '999020d2a82d9271333f62579b9588b8138e8857f6607f49d00c1acfdc8be3eb',
+  },
+  {
+    name: 'wc_message',
+    version: 0x20001,
+    sha256: '16f22f4b6c79b5e9ad9c170de44706838946403f770e5fcb8544119bc85fd5a3',
+  },
+  {
+    name: 'wc_arrow',
+    version: 0x20002,
+    sha256: '4ee128491413bd59e21d91ccede4674bc2380d7a5a616c0e377a69534d4cc9b4',
+  },
+  {
+    name: 'wc_text01',
+    version: 0x20002,
+    sha256: '4ac0ed356b4bf5be68191d3d66b78bffb39df4454d13fa3070395ceb74668cfe',
+  },
+  {
+    name: 'a_photon',
+    version: 0x20001,
+    sha256: '6178d2dc4deff9517253d4bc0fcc7eb477d6b8051e0b9bb3576dc85bd5f04cc9',
+    variant: 'photon-oneshot',
+  },
+  {
+    name: 'ice',
+    version: 0x20001,
+    sha256: '4544d0f5ed4128712b60d3148010b6a427fbdfe25b61dc2db18c3911a69c270a',
+    variant: 'ice-always-additive',
+  },
+  {
+    name: 's_080103',
+    version: 0x20001,
+    sha256: '7a453868fcda12e698390904746f0acf223df75eaa44ed26768970b0ed3578ff',
+    variant: 's-080103-inset-uv',
+  },
+  {
+    name: 'rain',
+    version: 0x20000,
+    sha256: '2c85d6fcdbe2ff46b96579dd20d90b90321b51bdd2816d92e076ca6bf5772321',
+    variant: 'rain-v2.0',
+  },
+  {
+    name: 'rain',
+    version: 0x20000,
+    sha256: '85cd9abde12a2a580051cbc2c008fb62933f61e1571b1ba8a510af90017aba0f',
+    variant: 'rain-v2.0',
+  },
+  {
+    name: 'steam',
+    version: 0x20001,
+    sha256: 'dea3f0313a42e371485676033102aa37c3caeae97bd3300c62bee151ec49064a',
+  },
+  {
+    name: 'steam',
+    version: 0x20001,
+    sha256: 'ad564d7eb6ed6ac271dd5f8dfd0bbf1e0ada699a87f54c671cd9194fde6faedc',
+  },
 ]);

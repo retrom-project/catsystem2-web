@@ -1,27 +1,36 @@
 // SPDX-License-Identifier: MPL-2.0
 import { Binary } from '../binary.mjs';
 import { hasMountedRangeBacking } from '../files.mjs';
-import { nativeABI } from './abi/index.mjs';
 import { NativeSceneReader } from './scene-data.mjs';
 import { acquireSceneWorker, canPrepareSceneWorker } from './scene-workers.mjs';
 
 const MAX_SCENE_FILE = 512 * 1024;
 const MAX_SCENE_BODY = 2 * 1024 * 1024;
-const MAX_PACKED_MODEL = 8 * 1024 * 1024;
-const MAX_MODEL = 64 * 1024 * 1024;
+const MAX_PACKED_MODEL = 16 * 1024 * 1024;
+const MIN_EXPANDED_MODEL = 1 * 1024 * 1024;
+const MAX_MODEL = 128 * 1024 * 1024;
 const decoder = new TextDecoder('shift_jis');
 
-function modelDeclarations(reader, block) {
+function modelDeclarations(reader, block, profiles) {
   const { count } = reader.blockInfo(block),
     declarations = [];
   for (let line = 0; line < Math.min(count, 64); line++) {
     if (reader.type(block, line) !== 0x30) continue;
     const bytes = reader.text(block, line);
     if (!bytes) continue;
-    const match = /^\s*mpl\s+\d+\s+([a-z0-9_]+)\s*,\s*([a-z0-9_-]+)(?=,|:|\s|$)/i.exec(
-      decoder.decode(bytes),
-    );
-    if (match) declarations.push([match[1], match[2]]);
+    const text = decoder.decode(bytes);
+    const match = /^\s*mpl\s+\d+\s+([a-z0-9_]+)\s*,\s*([a-z0-9_-]+)(?=,|:|\s|$)/i.exec(text);
+    if (match) {
+      declarations.push([match[1], match[2]]);
+      continue;
+    }
+    const varMatch = /^\s*mpl\s+\d+\s+([a-z0-9_]+)\s*,\s*\$[a-z0-9_]+(?=,|:|\s|$)/i.exec(text);
+    if (varMatch && profiles && Object.hasOwn(profiles.profileFiles, varMatch[1].toLowerCase())) {
+      const bodies = profiles.profile(varMatch[1]).bodies,
+        entries = Object.entries(bodies),
+        uniqueModels = new Set(entries.map(([, model]) => model));
+      if (uniqueModels.size === 1) declarations.push([varMatch[1], entries[0][0]]);
+    }
   }
   return declarations;
 }
@@ -113,7 +122,7 @@ export class M2ScenePreparation {
       !profiles ||
       world.closed ||
       world.disposalRequested ||
-      nativeABI(world.profile).engineVersion !== '2.6.1.76' ||
+      world.transitionalExe ||
       this.#activeScene() !== scene ||
       !Number.isInteger(block) ||
       block < 0 ||
@@ -155,7 +164,7 @@ export class M2ScenePreparation {
     const { world, profiles, documents } = this.owner;
     const { game } = world;
     if (job.body.bytes.length > MAX_SCENE_BODY) return;
-    const declarations = modelDeclarations(job.scene.reader, job.block);
+    const declarations = modelDeclarations(job.scene.reader, job.block, profiles);
     if (!declarations.length) return;
     const sceneFile = this.#mount(job.name, 'scene');
     if (!sceneFile || sceneFile.size > MAX_SCENE_FILE) return;
@@ -184,7 +193,7 @@ export class M2ScenePreparation {
     const container = new Binary(packed, 'PSZ');
     if (!container.magic('PSZ\0')) return;
     const length = container.u32(8);
-    if (length < MAX_PACKED_MODEL || length > MAX_MODEL) return;
+    if (length < MIN_EXPANDED_MODEL || length > MAX_MODEL) return;
     const result = await expandInWorker(
       world,
       container.range(16, container.u32(4)),

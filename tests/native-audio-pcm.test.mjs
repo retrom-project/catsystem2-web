@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { NativePCMWindows, sourcePCM } from '../src/native/audio-pcm.mjs';
 import { AudioMixer } from '../src/audio.mjs';
 import { readVorbisBoundary } from '../src/native/audio-source.mjs';
@@ -478,5 +479,253 @@ test('a fresh Vorbis prefix owner restores native length and waveform without re
     assert.equal(right.sourceBuffer, cold.buffer);
     await warm.mixer.dispose();
     await cold.mixer.dispose();
+  }
+});
+
+test('static native loops use WebAudio hardware looping without source churn and preserve checkpoints', async () => {
+  const { mixer, context, buffer } = await browserVorbis(2, 4000, 0),
+    duration = buffer.duration;
+  // Infinite static loop: single source node across multiple seams.
+  const infinite = await mixer.play({
+    channel: 'native:inf',
+    file: 'owned.ogg',
+    group: 'native',
+    sourceMode: 'static',
+    nativeBufferPlayback: true,
+    loopCount: 0,
+  });
+  const infSource = infinite.source;
+  assert.equal(infSource.loop, true);
+  assert.equal(infSource.loopStart, 0);
+  assert.equal(infSource.loopEnd, duration);
+  assert.equal(infSource.stopWhen, undefined);
+  assert.equal(infinite.loop, false, 'checkpoint loop flag stays false for static sources');
+  context.advance(duration * 2.5);
+  assert.equal(mixer.nativeCompletionCount('native:inf'), 2);
+  assert.equal(context.sources.length, 1, 'crossing loop seams does not recreate source nodes');
+  assert.equal(infinite.source, infSource);
+  assert.ok(Math.abs(mixer.position(infinite) - duration * 0.5) < 1e-9);
+  assert.equal(
+    mixer.pcmCursors(infinite)[0],
+    Math.floor(duration * 0.5 * 8000 * 4),
+    'PCM activity cursor tracks wrapped phase across hardware loop seams',
+  );
+  mixer.stop('native:inf');
+
+  // Finite static loop: checkpoint round-trip mid-loop and 1-ULP-early onended completion.
+  const warm = await browserVorbis(2, 4000, 0),
+    cold = await browserVorbis(2, 4000, 0);
+  const finite = await warm.mixer.play({
+    channel: 'native:fin',
+    file: 'owned.ogg',
+    group: 'native',
+    sourceMode: 'static',
+    nativeBufferPlayback: true,
+    loopCount: 3,
+  });
+  assert.equal(finite.source.loop, true);
+  assert.equal(finite.source.stopWhen, duration * 3);
+  warm.context.advance(duration * 1.5);
+  const saved = structuredClone(warm.mixer.snapshot());
+  assert.equal(saved.channels[0].loop, false);
+  assert.equal(saved.channels[0].completionCount, 1);
+  assert.equal(saved.channels[0].loopCount, 2);
+  assert.ok(Math.abs(saved.channels[0].offset - duration * 0.5) < 1e-9);
+  assert.ok(Math.abs(saved.channels[0].remainingDuration - duration * 1.5) < 1e-9);
+  await cold.mixer.restore(saved);
+  const restored = cold.mixer.channels.get('native:fin');
+  assert.equal(restored.source.loop, true);
+  assert.ok(Math.abs(restored.source.stopWhen - duration * 1.5) < 1e-9);
+  // Simulate audio thread firing onended 1 ULP early before exact floating boundary.
+  cold.context.currentTime = duration * 1.5 - 1e-12;
+  restored.source.stopped = true;
+  restored.source.onended();
+  assert.equal(restored.ended, true);
+  assert.equal(restored.nativeCompleted, true);
+  assert.equal(restored.completionCount, 3);
+  assert.equal(restored.loopCount, 1);
+
+  await mixer.dispose();
+  await warm.mixer.dispose();
+  await cold.mixer.dispose();
+});
+
+test('static hardware loop rate change swaps source once without calling stop twice on a node', async () => {
+  const { mixer, context, buffer } = await browserVorbis(1, 4000, 0),
+    duration = buffer.duration,
+    origCreate = context.createBufferSource.bind(context);
+  context.createBufferSource = () => {
+    const node = origCreate();
+    let stopCalls = 0;
+    const origStop = node.stop.bind(node);
+    node.stop = (when) => {
+      stopCalls++;
+      if (stopCalls > 1 && when !== undefined)
+        throw new Error('Must not reschedule stop(when) twice on the same AudioBufferSourceNode');
+      return origStop(when);
+    };
+    return node;
+  };
+  const channel = await mixer.play({
+    channel: 'native:rate',
+    file: 'owned.ogg',
+    group: 'native',
+    sourceMode: 'static',
+    nativeBufferPlayback: true,
+    loopCount: 3,
+  });
+  const firstSource = channel.source;
+  assert.equal(firstSource.stopWhen, duration * 3);
+  context.advance(duration * 0.5);
+  mixer.setNativeSpatial('native:rate', {
+    enabled: true,
+    position: [1, 0, 0],
+    velocity: [-171.65, 0, 0],
+    minimumDistance: 1,
+    maximumDistance: 100,
+    dopplerFactor: 1,
+    speedOfSound: 343.3,
+  });
+  assert.notEqual(
+    channel.source,
+    firstSource,
+    'finite static loop swaps source on playUntil change',
+  );
+  assert.equal(firstSource.stopped, true);
+  assert.equal(channel.source.loop, true);
+  assert.equal(channel.source.playbackRate.value, 2);
+  // Remaining audio duration is 1.25s at 2x rate => 0.625s wall time from t=0.25 => 0.875s.
+  assert.ok(Math.abs(channel.source.stopWhen - (duration * 0.5 + (duration * 2.5) / 2)) < 1e-9);
+  context.advance((duration * 2.5) / 2 + 1e-8);
+  assert.equal(channel.ended, true);
+  assert.equal(channel.nativeCompleted, true);
+  assert.equal(channel.completionCount, 3);
+  assert.equal(channel.loopCount, 1);
+  await mixer.dispose();
+});
+
+test('MS ADPCM refills reuse persistent routing nodes, hand off at slot boundaries, and cancel pending sources cleanly', async () => {
+  const golden = JSON.parse(
+      await readFile(new URL('./fixtures/native-ms-adpcm-io-golden.json', import.meta.url)),
+    ),
+    suite = golden.cases.find((entry) => entry.name === 'stereo11025'),
+    wavBytes = Uint8Array.from(Buffer.from(suite.wav, 'base64'));
+  const createStream = async () => {
+    const { mixer, context } = audioFixture();
+    mixer.configureNativeCodecs({ msADPCM: true });
+    context.decodeAudioData = async () => {
+      throw new Error('MS ADPCM path must not call decodeAudioData');
+    };
+    mixer.game.require = async () => wavBytes;
+    const state = await mixer.prepareNativeDecoderBuffer('native:adpcm', 'adpcm.wav', 'stream', 0);
+    const channel = await mixer.play({
+      channel: 'native:adpcm',
+      file: 'adpcm.wav',
+      group: 'native',
+      sourceMode: 'stream',
+      nativeBufferPlayback: true,
+      nativeDecoderBuffer: state,
+      loopCount: 0,
+    });
+    return { mixer, context, channel };
+  };
+
+  const { mixer, context, channel } = await createStream();
+  const initialRouting = {
+    gain: channel.gain,
+    panner: channel.panner,
+    panLeft: channel.panLeft,
+    panRight: channel.panRight,
+    merger: channel.merger,
+  };
+  const firstSource = channel.source;
+  // Advance past first 0.5s refill boundary.
+  context.advance(0.501);
+  mixer.syncNativePCM(channel);
+  assert.equal(channel.gain, initialRouting.gain, 'routing gain node stays persistent');
+  assert.equal(channel.panner, initialRouting.panner);
+  assert.equal(channel.panLeft, initialRouting.panLeft);
+  assert.equal(channel.panRight, initialRouting.panRight);
+  assert.equal(channel.merger, initialRouting.merger);
+  assert.equal(channel.source, firstSource, 'old source stays live until exact slot boundary');
+  assert.ok(channel.pendingSource, 'next ring source is pre-scheduled at upcoming slot boundary');
+  const pendingNode = channel.pendingSource.node,
+    handoffWhen = channel.pendingSource.when;
+  assert.equal(firstSource.stopWhen, handoffWhen);
+  assert.equal(pendingNode.when, handoffWhen);
+  assert.ok(handoffWhen > context.currentTime);
+
+  // Advance across handoff boundary: oldSource ends and promotes pendingNode seamlessly.
+  context.advance(handoffWhen - context.currentTime + 1e-6);
+  assert.equal(firstSource.stopped, true);
+  assert.equal(channel.source, pendingNode);
+  assert.equal(channel.pendingSource, null);
+  assert.equal(channel.gain, initialRouting.gain, 'routing graph survives boundary promotion');
+
+  // Verify pause cancels a queued pendingSource.
+  context.advance(0.501);
+  mixer.syncNativePCM(channel);
+  assert.ok(channel.pendingSource);
+  const canceledOnPause = channel.pendingSource.node;
+  mixer.pause('native:adpcm');
+  assert.equal(channel.pendingSource, null);
+  assert.equal(canceledOnPause.stopped, true);
+  await mixer.dispose();
+
+  // Verify seek and spatial rate change also cancel queued pendingSource cleanly.
+  for (const action of ['seek', 'rate', 'stop']) {
+    const run = await createStream();
+    run.context.advance(0.501);
+    run.mixer.syncNativePCM(run.channel);
+    assert.ok(run.channel.pendingSource, action);
+    const queued = run.channel.pendingSource.node;
+    if (action === 'seek') await run.mixer.seek('native:adpcm', 0.25);
+    else if (action === 'rate')
+      run.mixer.setNativeSpatial('native:adpcm', {
+        enabled: true,
+        position: [1, 0, 0],
+        velocity: [-171.65, 0, 0],
+        minimumDistance: 1,
+        maximumDistance: 100,
+        dopplerFactor: 1,
+        speedOfSound: 343.3,
+      });
+    else run.mixer.stop('native:adpcm');
+    assert.equal(run.channel.pendingSource, null, action);
+    assert.equal(queued.stopped, true, action);
+    await run.mixer.dispose();
+  }
+});
+
+test('natural source completion retains channel.source metadata while disconnecting routing cleanly', async () => {
+  for (const loopCount of [1, 2]) {
+    const { mixer, context, buffer } = await browserVorbis(1, 4000, 0),
+      channel = await mixer.play({
+        channel: 'native:ended',
+        file: 'owned.ogg',
+        group: 'native',
+        sourceMode: 'static',
+        nativeBufferPlayback: true,
+        loopCount,
+        nativeSpatial: {
+          enabled: true,
+          position: [1, 0, 0],
+          velocity: [-171.65, 0, 0],
+          minimumDistance: 1,
+          maximumDistance: 100,
+          dopplerFactor: 1,
+          speedOfSound: 343.3,
+        },
+      });
+    context.advance(buffer.duration * loopCount + 0.01);
+    assert.equal(channel.ended, true);
+    assert.ok(channel.source, 'ended channel retains source reference for post-render inspection');
+    assert.equal(channel.source.playbackRate.value, 2);
+    assert.equal(channel.gain, null, 'disconnected routing nodes are cleared after onended');
+    // Subsequent spatial updates, stop, and dispose must not throw on cleared routing.
+    mixer.setNativeSpatial('native:ended', { enabled: false, pan: 25 });
+    mixer.stop('native:ended');
+    assert.equal(channel.source, null, 'explicit detach clears retained source reference');
+    await mixer.dispose();
   }
 });

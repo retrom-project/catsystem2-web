@@ -1444,7 +1444,11 @@ export class GameFiles {
    * @returns {Promise<MovieSource | null>}
    */
   async movieSource(name, canPlayType, stream = null) {
-    const hit = stream ? null : (this.lookup(name) ?? null);
+    const candidate =
+      !stream && this.nativeSearch && typeof name === 'string' && !name.includes('\0')
+        ? (this.nativeCandidates(name, 3).find((entry) => entry.hit) ?? null)
+        : null;
+    const hit = stream ? null : (candidate?.hit ?? this.lookup(name) ?? null);
     if (!stream && !hit) return null;
     const path = resourcePath(name);
     if (this.convertedMovie) {
@@ -1470,7 +1474,12 @@ export class GameFiles {
         }
       }
     }
-    const named = this.media?.[path];
+    const resolvedPath = candidate
+      ? candidate.kind === 'archive'
+        ? `${candidate.archive}/${candidate.path}`
+        : candidate.path
+      : path;
+    const named = this.media?.[resolvedPath] ?? this.media?.[path];
     /** @param {HTTPMediaRecord | undefined} record */
     const matches = (record) =>
       Boolean(

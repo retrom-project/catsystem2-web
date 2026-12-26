@@ -10,7 +10,31 @@ import {
   nativeBitmapStorageOwned,
 } from './image.mjs';
 import { RetainedAnimation } from './retained-animation.mjs';
-import { rasterizeRetainedBitmap, flipBitmapRows } from './raster-kernel.mjs';
+import { rasterizeRetainedBitmap } from './raster-kernel.mjs';
+
+function mergeVerticalDirtyRects(areas, width, height) {
+  const clipped = [];
+  for (const a of areas) {
+    const x0 = Math.max(0, a[0]),
+      y0 = Math.max(0, a[1]),
+      x1 = Math.min(width, a[2]),
+      y1 = Math.min(height, a[3]);
+    if (x0 < x1 && y0 < y1) clipped.push([x0, y0, x1, y1]);
+  }
+  if (clipped.length <= 1) return clipped;
+  clipped.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  const merged = [clipped[0]];
+  for (let i = 1; i < clipped.length; i++) {
+    const cur = merged[merged.length - 1],
+      next = clipped[i];
+    if (next[1] <= cur[3] + 16) {
+      cur[0] = Math.min(cur[0], next[0]);
+      cur[2] = Math.max(cur[2], next[2]);
+      cur[3] = Math.max(cur[3], next[3]);
+    } else merged.push(next);
+  }
+  return merged;
+}
 
 const MAX_FORCE_SOURCE_BYTES = 2 * 1024 * 1024;
 
@@ -86,7 +110,7 @@ function forceRasterSources(layers, height) {
       clip = state.clip ?? [0, 0, width, sourceHeight];
     if (
       item.mode !== 0 ||
-      state.bpp !== 4 ||
+      (state.bpp !== 4 && state.bpp !== 3) ||
       state.mask ||
       state.blendType ||
       !Number.isSafeInteger(width) ||
@@ -125,6 +149,7 @@ function forceRasterSources(layers, height) {
       shape: [
         item.layer,
         item.alpha,
+        state.bpp,
         state.alphaHint,
         width,
         sourceHeight,
@@ -623,8 +648,7 @@ export class NativeRetainedDraw {
     const output = images.get(outputHandle),
       outputState = nativeBitmapState(output);
     output.commitCanvas();
-    const pixels = flipBitmapRows(await nativeBitmapPixels(output), output.width, output.height);
-    pixels.fill(0);
+    const pixels = new Uint8ClampedArray(output.width * output.height * 4);
     for (const child of this.children(source)) {
       const input = this.sources.get(child),
         bitmap = this.sources.bitmap(child);
@@ -656,10 +680,13 @@ export class NativeRetainedDraw {
         state,
         { ...attrs, clip: input.clip ?? [0, 0, output.width, output.height] },
         [0, 0, output.width, output.height],
-        { preserveTransparentRGB: !nativeABI(this.world.profile).graphics.retainedScalarRows },
+        {
+          flipDestinationY: true,
+          preserveTransparentRGB: !nativeABI(this.world.profile).graphics.retainedScalarRows,
+        },
       );
     }
-    outputState.rgba = flipBitmapRows(pixels, output.width, output.height);
+    outputState.rgba = pixels;
     outputState.source = null;
     await output.changed();
     source.groupDirty = false;
@@ -782,17 +809,33 @@ export class NativeRetainedDraw {
         bitmap.retainedBacking() === previous &&
         forceRasterBand(remembered, forceSources, renderer);
     if (band) area = band;
-    const ready = band
+    const mergedAreas =
+        !forceOutput && !draw.state.pending && areas.length > 1
+          ? mergeVerticalDirtyRects(areas, renderer.width, renderer.height)
+          : null,
+      multiHeight =
+        mergedAreas && mergedAreas.length > 1
+          ? mergedAreas.reduce((sum, r) => sum + (r[3] - r[1]), 0)
+          : 0,
+      multiDirty =
+        multiHeight > 0 &&
+        plainBacking &&
+        previous &&
+        bitmap.retainedBacking() === previous &&
+        multiHeight * 2 < renderer.height &&
+        mergedAreas.every((r) => r.every(Number.isInteger)),
+      ready = band
         ? forceLayers
         : hasArea &&
           plainBacking &&
           !forceOutput &&
           !draw.state.pending &&
-          (area[3] - area[1]) * 2 < renderer.height &&
+          (multiDirty || (area[3] - area[1]) * 2 < renderer.height) &&
           area.every(Number.isInteger) &&
           readyRasterSources(graphics, bitmap, bitmapPixels, items),
-      reuse = ready && previous && bitmap.retainedBacking() === previous,
-      firstRow = reuse ? renderer.height - area[3] : 0,
+      reuse = Boolean(ready && previous && bitmap.retainedBacking() === previous),
+      useMultiReuse = Boolean(reuse && multiDirty),
+      firstRow = reuse && !useMultiReuse ? renderer.height - area[3] : 0,
       rowBytes = renderer.width * 4,
       start = firstRow * rowBytes,
       replaceRows =
@@ -806,7 +849,8 @@ export class NativeRetainedDraw {
         bitmapPixels.buffer instanceof ArrayBuffer;
     let reusedSpare = false,
       rows;
-    if (band) rows = new Uint8ClampedArray((area[3] - area[1]) * rowBytes);
+    if (useMultiReuse) rows = null;
+    else if (band) rows = new Uint8ClampedArray((area[3] - area[1]) * rowBytes);
     else if (reuse) rows = bitmapPixels.slice(start, start + (area[3] - area[1]) * rowBytes);
     else if (
       replaceRows &&
@@ -854,96 +898,144 @@ export class NativeRetainedDraw {
       texturePublication;
     try {
       if (hasArea) {
-        if (!renderer.externalPaint && (!(replaceRows || band) || renderer.clearColor !== 0)) {
+        if (useMultiReuse) {
           const color = renderer.clearColor,
-            rgba = Uint8Array.of(
-              (color >>> 16) & 255,
-              (color >>> 8) & 255,
-              color & 255,
-              color >>> 24,
-            ),
-            clearWord = new Uint32Array(rgba.buffer)[0],
-            words = new Uint32Array(rows.buffer);
-          for (let y = area[1]; y < area[3]; y++) {
-            const row = (renderer.height - 1 - y - firstRow) * renderer.width;
-            words.fill(clearWord, row + area[0], row + area[2]);
-          }
-        }
-        // A cleared region can use its ready normal sources in one
-        // synchronous pass. The rasterizer records each clipped write area.
-        if (reuse || cleared || forceSources) {
-          for (const { item, state, rgba } of reuse
-            ? ready
-            : cleared
-              ? clearSources
-              : forceLayers) {
-            if (nativeABI(this.world.profile).graphics.retainedRasterCachesAlphaHint)
-              await cacheRasterAlpha(images.get(item.image), state, item, area);
-            rasterizeRetainedBitmap(
-              rows,
-              renderer.width,
-              renderer.height,
-              rgba,
-              state,
-              item,
-              area,
-              options,
-            );
-          }
-        } else {
-          for (const item of items) {
-            const source = images.get(item.image);
-            source.commitCanvas();
-            const pixels = await nativeBitmapPixels(source),
-              state = nativeBitmapState(source),
-              geometry = item.rasterGeometry;
-            if (nativeABI(this.world.profile).graphics.retainedRasterCachesAlphaHint)
-              await cacheRasterAlpha(source, state, item, area);
-            const packetState = geometry
-              ? {
-                  ...state,
-                  ...geometry,
-                  clip: [
-                    state.clip[0],
-                    state.clip[1],
-                    Math.min(state.clip[2], geometry.width),
-                    Math.min(state.clip[3], geometry.height),
-                  ],
-                }
-              : state;
-            if (
-              item.mode &&
-              geometry &&
-              (geometry.width > state.width || geometry.height > state.height)
-            )
-              throw new Error(
-                'The affine source geometry beyond its bitmap storage has no reviewed ABI binding',
+            clearWord =
+              !renderer.externalPaint && color !== 0
+                ? new Uint32Array(
+                    Uint8Array.of(
+                      (color >>> 16) & 255,
+                      (color >>> 8) & 255,
+                      color & 255,
+                      color >>> 24,
+                    ).buffer,
+                  )[0]
+                : 0;
+          for (let m = 0; m < mergedAreas.length; m++) {
+            const sub = mergedAreas[m],
+              subFirstRow = renderer.height - sub[3],
+              subStart = subFirstRow * rowBytes,
+              subRows = bitmapPixels.slice(subStart, subStart + (sub[3] - sub[1]) * rowBytes),
+              subOptions = {
+                ...options,
+                firstDestinationRow: subFirstRow,
+              };
+            if (!renderer.externalPaint) {
+              const words = new Uint32Array(subRows.buffer);
+              for (let y = sub[1]; y < sub[3]; y++) {
+                const row = (renderer.height - 1 - y - subFirstRow) * renderer.width;
+                words.fill(clearWord, row + sub[0], row + sub[2]);
+              }
+            }
+            for (const { item, state, rgba } of ready) {
+              if (nativeABI(this.world.profile).graphics.retainedRasterCachesAlphaHint)
+                await cacheRasterAlpha(images.get(item.image), state, item, sub);
+              rasterizeRetainedBitmap(
+                subRows,
+                renderer.width,
+                renderer.height,
+                rgba,
+                state,
+                item,
+                sub,
+                subOptions,
               );
-            rasterizeRetainedBitmap(
-              rows,
-              renderer.width,
-              renderer.height,
-              pixels,
-              packetState,
-              item,
-              area,
-              geometry
-                ? { ...options, storageWidth: state.width, storageHeight: state.height }
-                : options,
-            );
+            }
+            bitmapPixels.set(subRows, subStart);
           }
-        }
-        if (forceSources)
-          for (const source of forceSources.values())
-            if (!source.owned) source.pixels = source.snapshot ?? source.pixels.slice();
-        if (reuse) {
-          // The copied rows include the adjacent pixels that receive zero-alpha RGB.
-          bitmapPixels.set(rows, start);
           publication = previous;
-        } else if (ready || replaceRows) {
-          // A full-width replacement also gives Draw its own new allocation.
-          publication = bitmap.publishRetainedBacking(rows);
-        } else bitmap.state.rgba = rows;
+        } else {
+          if (!renderer.externalPaint && (!(replaceRows || band) || renderer.clearColor !== 0)) {
+            const color = renderer.clearColor,
+              rgba = Uint8Array.of(
+                (color >>> 16) & 255,
+                (color >>> 8) & 255,
+                color & 255,
+                color >>> 24,
+              ),
+              clearWord = new Uint32Array(rgba.buffer)[0],
+              words = new Uint32Array(rows.buffer);
+            for (let y = area[1]; y < area[3]; y++) {
+              const row = (renderer.height - 1 - y - firstRow) * renderer.width;
+              words.fill(clearWord, row + area[0], row + area[2]);
+            }
+          }
+          // A cleared region can use its ready normal sources in one
+          // synchronous pass. The rasterizer records each clipped write area.
+          if (reuse || cleared || forceSources) {
+            for (const { item, state, rgba } of reuse
+              ? ready
+              : cleared
+                ? clearSources
+                : forceLayers) {
+              if (nativeABI(this.world.profile).graphics.retainedRasterCachesAlphaHint)
+                await cacheRasterAlpha(images.get(item.image), state, item, area);
+              rasterizeRetainedBitmap(
+                rows,
+                renderer.width,
+                renderer.height,
+                rgba,
+                state,
+                item,
+                area,
+                options,
+              );
+            }
+          } else {
+            for (const item of items) {
+              const source = images.get(item.image);
+              source.commitCanvas();
+              const pixels = await nativeBitmapPixels(source),
+                state = nativeBitmapState(source),
+                geometry = item.rasterGeometry;
+              if (nativeABI(this.world.profile).graphics.retainedRasterCachesAlphaHint)
+                await cacheRasterAlpha(source, state, item, area);
+              const packetState = geometry
+                ? {
+                    ...state,
+                    ...geometry,
+                    clip: [
+                      state.clip[0],
+                      state.clip[1],
+                      Math.min(state.clip[2], geometry.width),
+                      Math.min(state.clip[3], geometry.height),
+                    ],
+                  }
+                : state;
+              if (
+                item.mode &&
+                geometry &&
+                (geometry.width > state.width || geometry.height > state.height)
+              )
+                throw new Error(
+                  'The affine source geometry beyond its bitmap storage has no reviewed ABI binding',
+                );
+              rasterizeRetainedBitmap(
+                rows,
+                renderer.width,
+                renderer.height,
+                pixels,
+                packetState,
+                item,
+                area,
+                geometry
+                  ? { ...options, storageWidth: state.width, storageHeight: state.height }
+                  : options,
+              );
+            }
+          }
+          if (forceSources)
+            for (const source of forceSources.values())
+              if (!source.owned) source.pixels = source.snapshot ?? source.pixels.slice();
+          if (reuse) {
+            // The copied rows include the adjacent pixels that receive zero-alpha RGB.
+            bitmapPixels.set(rows, start);
+            publication = previous;
+          } else if (ready || replaceRows) {
+            // A full-width replacement also gives Draw its own new allocation.
+            publication = bitmap.publishRetainedBacking(rows);
+          } else bitmap.state.rgba = rows;
+        }
         // Native output reads this exact allocation asynchronously. Until it
         // returns, a nested Draw must take the full-copy path.
         if (publication) publication.publishing = true;
@@ -959,7 +1051,8 @@ export class NativeRetainedDraw {
           ? outputState(bitmap.state, pixels)
           : { ...bitmap.state, rgba: pixels };
         const tracksTexture =
-          forceSources || (prior && reuse && !forceOutput && remembered.texturePublication);
+            forceSources || (prior && reuse && !forceOutput && remembered.texturePublication),
+          useFullForMulti = Boolean(useMultiReuse && tracksTexture);
         texturePublication = await graphics.output(
           {
             state: frame,
@@ -970,6 +1063,7 @@ export class NativeRetainedDraw {
           },
           draw.state.offset,
           forceOutput ||
+            useFullForMulti ||
             (draw.state.pending &&
               (!areas.length ||
                 nativeABI(this.world.profile).graphics.drawPendingCopiesWholeBitmap))
@@ -978,7 +1072,10 @@ export class NativeRetainedDraw {
           {
             flipY: true,
             retained: tracksTexture
-              ? { previous: prior ? remembered.texturePublication : null, changed: band }
+              ? {
+                  previous: prior ? remembered.texturePublication : null,
+                  changed: useFullForMulti ? mergedAreas : band,
+                }
               : null,
           },
         );

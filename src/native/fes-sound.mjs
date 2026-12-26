@@ -337,10 +337,7 @@ export class NativeFESSound {
       target = this.targets.get(object),
       soundABI = nativeABI(this.world.profile).sound,
       playbackUpdates = soundABI.fesPlaybackUpdates !== false;
-    if (target) {
-      if (advanceMotion) target.update(this.world.frame);
-      state.state.motion = target.snapshot();
-    }
+    if (target && advanceMotion) target.update(this.world.frame);
     let bank = state.get('bank'),
       loaded = false;
     const send = (id, w = bank, l = 0, payload) => this.send(instance, id, w, l, payload);

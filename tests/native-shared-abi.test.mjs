@@ -15,16 +15,16 @@ const sdk = nativeABI(sdkRegistration.profile),
   earlierDrawProfile = 'bokutomo-engine-2.6.1.67';
 
 test('shared semantics do not name or enable explicitly unknown profile slots', () => {
-  const earlierDraw = nativeABI(earlierDrawProfile).tables.main.entries[688];
+  const earlierDraw = nativeABI(earlierDrawProfile).tables.main.entries[690];
   assert.equal(NATIVE_SEMANTICS.main[0x108].name, 'draw.countEntries');
   assert.equal(earlierDraw.name, null);
   assert.equal(earlierDraw.status, 'unknown');
   assert.equal(sdk.tables.main.entries[0x108].name, 'draw.countEntries');
   assert.equal(game.tables.main.entries[0x108].name, 'draw.countEntries');
   assert.equal(NATIVE_SEMANTICS.main[0x52].name, 'plane.loadColoredKX2');
-  assert.equal(sdk.tables.main.entries[688].status, 'unknown');
-  assert.equal(sdk.tables.main.entries[688].name, null);
-  assert.deepEqual(sdk.tables.main.entries[688].controlCodes, []);
+  assert.equal(sdk.tables.main.entries[690].status, 'unknown');
+  assert.equal(sdk.tables.main.entries[690].name, null);
+  assert.deepEqual(sdk.tables.main.entries[690].controlCodes, []);
   assert.deepEqual(game.tables.main.entries[0x52].controlCodes, [2]);
   assert.throws(() => nativeABI('unregistered'), /Unregistered/);
   for (const version of ['2.6.1.38', '2.6.1.59', '2.6.1.75', '2.6.1.99'])
@@ -75,16 +75,16 @@ for (const registration of [sdkRegistration, gameRegistration]) {
       const noop = registration === sdkRegistration ? 0x38a : 0x3ce;
       assert.deepEqual(invoke(noop), { control: 2 });
       assert.throws(
-        () => invoke(688),
+        () => invoke(690),
         (error) =>
           error.name === 'UnsupportedKCSNative' &&
-          error.details.id === 688 &&
+          error.details.id === 690 &&
           error.details.profile === registration.profile &&
           error.details.task === task.id,
       );
       assert.throws(() => invoke(registration.tables.main.count), /outside/);
       const catalog = nativeCatalog(registration.profile);
-      assert.equal(catalog[688].name, null);
+      assert.equal(catalog[690].name, null);
       assert.equal(catalog[noop].status, 'reserved');
       assert.equal(catalog[0x181].argumentWords, 5);
     } finally {
@@ -123,7 +123,7 @@ test('SDK main447 explicitly binds its existing two-word unwritten FES contract'
   assert.deepEqual(entry.observedArgumentWords, [2]);
   assert.match(entry.evidence, /SDK-2\.6\.1\.74-main447-full-wrapper/);
   assert.notEqual(entry.evidence, gameEntry.evidence);
-  for (const id of [361, 688]) {
+  for (const id of [600, 690]) {
     assert.equal(sdk.tables.main.entries[id].status, 'unknown');
     assert.equal(sdk.tables.main.entries[id].name, null);
   }
@@ -272,7 +272,7 @@ for (const registration of [sdkRegistration, gameRegistration]) {
   });
 }
 
-test('unknown Main688 blocks an installed handler without side effects', async () => {
+test('unknown Main690 blocks an installed handler without side effects', async () => {
   const world = await dataWorld(earlierDrawProfile, { 'case.kcs': kcsProgram([[59]]) });
   try {
     const task = world.main,
@@ -291,23 +291,23 @@ test('unknown Main688 blocks an installed handler without side effects', async (
       calls: [...runtime.calls],
       imageBuffers: runtime.imageDataBuffers.snapshot(),
     });
-    runtime.register('main', 688, () => {
+    runtime.register('main', 690, () => {
       sends.push('unreachable');
       return { control: 2 };
     });
     const before = capture();
     assert.throws(
-      () => runtime.native('main', 688, args, task.machine, task, runtime.scheduler),
+      () => runtime.native('main', 690, args, task.machine, task, runtime.scheduler),
       (error) => {
         assert.ok(error instanceof UnsupportedKCSNative);
         assert.equal(
           error.message,
-          `Unsupported ${earlierDrawProfile}/main native 0x2b0 in ${task.name} at 0x${task.machine.pc.toString(16)}`,
+          `Unsupported ${earlierDrawProfile}/main native 0x2b2 in ${task.name} at 0x${task.machine.pc.toString(16)}`,
         );
         assert.deepEqual(error.details, {
           profile: earlierDrawProfile,
           table: 'main',
-          id: 688,
+          id: 690,
           task: task.id,
           script: task.name,
           pc: task.machine.pc,
@@ -317,11 +317,11 @@ test('unknown Main688 blocks an installed handler without side effects', async (
         return true;
       },
     );
-    assert.equal(runtime.handlers.has('main:688'), true);
-    assert.equal(runtime.tables.get('main')[688].status, 'unknown');
-    assert.equal(runtime.tables.get('main')[688].name, null);
-    assert.equal(runtime.tables.get('main')[688].argumentWords, null);
-    assert.deepEqual(runtime.tables.get('main')[688].controlCodes, []);
+    assert.equal(runtime.handlers.has('main:690'), true);
+    assert.equal(runtime.tables.get('main')[690].status, 'unknown');
+    assert.equal(runtime.tables.get('main')[690].name, null);
+    assert.equal(runtime.tables.get('main')[690].argumentWords, null);
+    assert.deepEqual(runtime.tables.get('main')[690].controlCodes, []);
     assert.deepEqual(sends, []);
     assert.deepEqual(capture(), before);
   } finally {

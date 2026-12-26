@@ -144,13 +144,55 @@ test('the new external loader remains protected in other SDKs and for unreviewed
   );
   assert.equal(
     nativeABI('nekopara-vol3-engine-2.6.1.76').tables.main.entries[669].status,
-    'unknown',
+    'recovered',
   );
+  assert.equal(nativeABI('sdk-4.01-engine-2.6.1.74').tables.main.entries[669].status, 'recovered');
   assert.equal(
     nativeABI('rebellions-jp-engine-2.6.1.63').tables.main.entries[669].status,
     'unknown',
   );
+  assert.equal(nativeABI('bokutomo-engine-2.6.1.67').tables.main.entries[669].status, 'unknown');
 });
+
+for (const modernProfile of ['sdk-4.01-engine-2.6.1.74', 'nekopara-vol3-engine-2.6.1.76']) {
+  test(`${modernProfile} Main669 copies all 32 register words raw without x87 NaN quieting`, async (t) => {
+    const w = await dataWorld(modernProfile, {
+      'ptcl.int/probe.kcs': Buffer.from(golden.programBase64, 'base64'),
+    });
+    t.after(() => w.close({ flushFiles: false }));
+    w.game.nativeResources = new NativeResources(parseNativeXML(startup, 'Shift_JIS'));
+    w.graphics.createLogicalDevice();
+    const task = w.main,
+      m = task.machine,
+      particleTask = await w.objects.create({ kind: 16, parent: w.main.id }),
+      drawTask = await w.objects.create({ kind: 15, parent: w.main.id });
+    m.writeString('probe', 320);
+    m.writeString('resource-image', 384);
+    m.writeString('external-raw', 448);
+    // Include signaling NaNs in words where word % 8 !== 0 to verify raw DWORD copy.
+    const rawWords = Array.from({ length: 32 }, (_, i) => (i % 8 === 1 ? 0x7fa00001 + i : i * 17));
+    rawWords.forEach((word, i) => m.store(1024 + i * 4, word));
+    await assert.rejects(
+      w.runtime.native('main', 669, [w.nativeTaskID(drawTask), 320, 384, 0, 1024, 448], m, task),
+      /receiver kind/,
+    );
+    const reply = await w.runtime.native(
+      'main',
+      669,
+      [w.nativeTaskID(particleTask), 320, 384, 0, 1024, 448],
+      m,
+      task,
+    );
+    assert.deepEqual(reply, { control: 1, value: 1 });
+    const bank = w.particles.get(particleTask)?.bank;
+    assert.ok(bank);
+    assert.equal(bank.extraName, 'external-raw');
+    assert.deepEqual(
+      [...new Uint32Array(bank.registers.buffer, bank.registers.byteOffset, 32)],
+      rawWords,
+    );
+  });
+}
 
 test('external packet names retain their defined bytes beyond the filename fields through cold restore', async (t) => {
   const name = 'x'.repeat(192),
