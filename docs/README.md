@@ -29,7 +29,7 @@ docs/
 
 | 文档                                         | 适用场景                                                                                                 |
 | :------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
-| [status-and-design.md](status-and-design.md) | 了解 `v0.2.0` 当前真实进展、已验证范围、已完成的关键优化，以及哪些历史余项明确不做与原因                 |
+| [status-and-design.md](status-and-design.md) | 了解 `v0.14.x` 当前真实进展、已验证范围、已完成的关键优化，以及哪些历史余项明确不做与原因                |
 | [architecture.md](architecture.md)           | 理解运行时 / oracle 严格隔离、模块职责、`RangeFile`/`GameFiles`/`CatSystem2` 宿主接口与 checkpoint 语义  |
 | [testing.md](testing.md)                     | 运行 `npm run check`、`test:js`、`test:oracle`、`test:differential`、Playwright 专项配置与私有游戏回归   |
 | [debugging.md](debugging.md)                 | 复现与定位崩溃、画面异常、脚本/FES 时序差异、x86 差分与帧耗时采样                                        |
@@ -38,6 +38,6 @@ docs/
 
 ## 子目录索引
 
-- [subsystems/README.md](subsystems/README.md)：KCS VM、FES/CST、共享图形设备、E-mote、PPI/PTCL 与 Effekseer 专题文档（17 篇）。
+- [subsystems/README.md](subsystems/README.md)：KCS VM、FES/CST、外部 TextHook（`RTXTTHK1`）、共享图形设备、E-mote、PPI/PTCL 与 Effekseer 专题文档（18 篇）。
 - [native/README.md](native/README.md)：按领域分组的 Native ABI 与行为契约参考（86 篇）。
 - [archive/README.md](archive/README.md)：早期分阶段实施总结（Phase 5–9）及 2026-11-28 `v0.1.0` 发布前 PFB 交接归档。

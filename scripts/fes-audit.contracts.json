@@ -2939,7 +2939,7 @@
       "source": "https://cs2.suki.jp/manual/fes/code/object.html",
       "implementation": "src/fes/types.mjs",
       "evidence": [],
-      "note": "Manual-index alias not present in native FES_OBJECT_TYPES (0..40); gallery tables use BGTABLE/BGTABLE2 and CHTABLE/CHTABLE2/CHTABLE3.",
+      "note": "Manual-index alias not present in native FES_OBJECT_TYPES (0..41); gallery tables use BGTABLE/BGTABLE2 and CHTABLE/CHTABLE2/CHTABLE3.",
       "signatures": []
     },
     {
