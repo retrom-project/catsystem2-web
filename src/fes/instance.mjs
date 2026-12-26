@@ -17,6 +17,7 @@ import {
   encodeNarrowBytes,
   sliceDisplayTextSpans,
 } from '../native/data-text.mjs';
+import { sliceTextSourceSpans } from '../native/text-provenance.mjs';
 import { replaceFESMacrosDisplay, fesRawTail } from './source.mjs';
 import {
   tokenizeFESByteLine,
@@ -309,12 +310,13 @@ export class FESInstance {
   expandMacros(line) {
     return this.expandDisplayMacros(line).bytes;
   }
-  expandDisplayMacros(line, displaySpans = []) {
+  expandDisplayMacros(line, displaySpans = [], textSourceSpans = []) {
     return replaceFESMacrosDisplay(
       line,
       this.macros,
       displaySpans,
       this.macros.size ? this.player.host.fesMacroLiterals?.() : undefined,
+      textSourceSpans,
     );
   }
   operandValue(bytes) {
@@ -1091,6 +1093,7 @@ export class FESInstance {
     let bytes = fesSourceBytes(line);
     if (!execution) {
       let displaySpans = [];
+      let textSourceSpans = [];
       if (this.runtime) {
         const display = this.player.host.nativeFESDisplayStringBytes?.(bytes, this),
           expanded = display ? display.bytes : this.player.host.nativeFESStringBytes(bytes, this);
@@ -1098,10 +1101,16 @@ export class FESInstance {
           throw new Error('FES native row service must return bytes synchronously');
         bytes = fesSourceBytes(expanded).slice();
         displaySpans = display?.spans ?? [];
+        textSourceSpans = display?.textSourceSpans ?? [];
       }
-      const expanded = this.expandDisplayMacros(bytes, displaySpans);
+      const expanded = this.expandDisplayMacros(bytes, displaySpans, textSourceSpans);
       bytes = expanded.bytes;
-      execution = { bytes, offset: 0, displaySpans: expanded.spans };
+      execution = {
+        bytes,
+        offset: 0,
+        displaySpans: expanded.spans,
+        textSourceSpans: expanded.textSourceSpans ?? [],
+      };
     }
     line = fesByteView(bytes);
     const words = this.tokens(bytes);
@@ -1125,6 +1134,7 @@ export class FESInstance {
                 bytes: execution.bytes,
                 offset: execution.offset + line.length - rest.length,
                 displaySpans: execution.displaySpans,
+                textSourceSpans: execution.textSourceSpans,
               },
               mode,
             )
@@ -2038,6 +2048,7 @@ export class FESInstance {
             index,
             rawTail: fesRawTail(bytes, 2),
             rawTailDisplaySpans: this.displayTailSpans(bytes, execution),
+            rawTailTextSourceSpans: this.displayTailTextSourceSpans(bytes, execution),
           }),
         );
         if (results.some((result) => result && typeof result.then === 'function')) {
@@ -2082,6 +2093,7 @@ export class FESInstance {
         commandBytes: bytes,
         rawTail: fesRawTail(bytes, 2),
         rawTailDisplaySpans: this.displayTailSpans(bytes, execution),
+        rawTailTextSourceSpans: this.displayTailTextSourceSpans(bytes, execution),
       }),
     );
     return { action: 'flush' };
@@ -2122,10 +2134,16 @@ export class FESInstance {
       execution.offset + bytes.length,
     );
   }
-  argumentDisplayBytes(a, sourceSpans = []) {
+  displayTailTextSourceSpans(bytes, execution) {
+    const spans = execution.textSourceSpans;
+    if (!spans?.length) return [];
+    const start = bytes.length - fesRawTail(bytes, 2).length;
+    return sliceTextSourceSpans(spans, execution.offset + start, execution.offset + bytes.length);
+  }
+  argumentDisplayBytes(a, sourceSpans = [], sourceTextSpans = []) {
     const read = this.player.host.nativeFESDisplayArgumentBytes;
     return typeof read === 'function'
-      ? read(a, sourceSpans, this)
-      : { bytes: this.argumentBytes(a), spans: sourceSpans };
+      ? read(a, sourceSpans, this, sourceTextSpans)
+      : { bytes: this.argumentBytes(a), spans: sourceSpans, textSourceSpans: sourceTextSpans };
   }
 }

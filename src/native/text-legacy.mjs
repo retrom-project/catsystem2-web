@@ -16,6 +16,7 @@ import { rasterTextGlyph, compositeTextGlyph } from './text-raster.mjs';
 import { MOTION_ABI, setMotionVector } from '../motion/abi.mjs';
 import { nativeABI } from './abi/index.mjs';
 import { nativeEngineWord } from './engine-message.mjs';
+import { lookupMachineTextSource } from './text-provenance.mjs';
 export const NATIVE_LEGACY_TEXT_IDS = Object.freeze([
   ...Array.from({ length: 17 }, (_, i) => 0x7b + i),
   0x187,
@@ -85,6 +86,7 @@ export class NativeLegacyTextRuntime {
     const text = world.profile && nativeABI(world.profile).text;
     this.narrowEncoding = normalizeNarrowEncoding(world.narrowEncoding);
     this.textCharacterMap = world.textCharacterMap;
+    this.textHook = world.textHook ?? null;
     this.configurationBytes = text?.legacyConfigurationBytes ?? 1116;
     this.clearPublishes = text?.legacyClearPublishes;
     this.characterPairs = narrowPairPolicy(this.narrowEncoding, text?.characterLengthPairs);
@@ -104,6 +106,7 @@ export class NativeLegacyTextRuntime {
     return task;
   }
   async apply(id, args, machine, task) {
+    const sourceMachine = machine;
     machine = vmMemory(machine);
     const checkedInitializer =
         this.initializerBitmapBpp !== undefined && this.initializerSlots.includes(id),
@@ -132,16 +135,13 @@ export class NativeLegacyTextRuntime {
     }
     const arg = (i) => nativeDataArgument(args, machine, i),
       target = arg(0),
-      send = (message, w = 0, l = 0, bytes = null) =>
-        this.world.sendNativeEngine
-          ? this.world.sendNativeEngine(
-              target,
-              task.id,
-              message,
-              w,
-              l,
-              bytes ? { payload: payload(bytes) } : {},
-            )
+      send = (message, w = 0, l = 0, bytes = null, extraContext = null) => {
+        const ctx =
+          bytes || extraContext
+            ? { ...(bytes ? { payload: payload(bytes) } : {}), ...extraContext }
+            : {};
+        return this.world.sendNativeEngine
+          ? this.world.sendNativeEngine(target, task.id, message, w, l, ctx)
           : this.world.sendEngine
             ? this.world.sendEngine(
                 this.world.resolveTaskID ? this.world.resolveTaskID(target, task.id) : target,
@@ -149,11 +149,10 @@ export class NativeLegacyTextRuntime {
                 message,
                 w,
                 l,
-                bytes ? { payload: payload(bytes) } : {},
+                ctx,
               )
-            : this.world.graphics
-                .get(target)
-                ?.message([task.id, message, w, l], bytes ? { payload: payload(bytes) } : {});
+            : this.world.graphics.get(target)?.message([task.id, message, w, l], ctx);
+      };
     if (id === 0x7b || id === 0x1a2) {
       const bytes = new Uint8Array(this.configurationBytes),
         v = new DataView(bytes.buffer);
@@ -184,10 +183,16 @@ export class NativeLegacyTextRuntime {
     }
     if (id === 0x7c) {
       const service = this.world.runtime.services,
+        address = arg(1),
         bytes = service?.formatBytes
-          ? service.formatBytes(arg(1), machine)
-          : nativeDataCString(machine, arg(1));
-      if (!absentOwner) await send(103, 0, 0, Uint8Array.from([...bytes, 0]));
+          ? service.formatBytes(address, machine)
+          : nativeDataCString(machine, address),
+        textSource =
+          this.textHook?.byId?.size > 0
+            ? lookupMachineTextSource(sourceMachine, address, bytes)
+            : null;
+      if (!absentOwner)
+        await send(103, 0, 0, Uint8Array.from([...bytes, 0]), textSource ? { textSource } : null);
       return nativeReply(2);
     }
     if (id === 0x86) {
@@ -325,6 +330,7 @@ export class NativeLegacyTextTask {
     for (let i = 0; i < Math.min(count >>> 0, t.rows.length); i++) {
       const r = t.rows[i];
       if (!r[0] || r[0] === 65535 || r[9]) continue;
+      const isUnicode = Boolean(t.rowUnicode?.[i]);
       const row = new Int32Array(22);
       row[1] = r[0];
       row[2] = r[1];
@@ -333,13 +339,18 @@ export class NativeLegacyTextTask {
       row[7] = r[5] - 2;
       row[13] = t.w(466);
       row[14] = t.w(467);
+      row[21] = isUnicode ? 1 : 0;
       const parser = {
         glyphs: runtime.glyphs,
         narrowEncoding: this.owner.narrowEncoding,
+        textHook: this.owner.textHook,
         character: (record) =>
-          decodeNarrowUnit(record[1], this.owner.narrowEncoding, this.owner.textCharacterMap),
+          record[21]
+            ? String.fromCharCode(record[1])
+            : decodeNarrowUnit(record[1], this.owner.narrowEncoding, this.owner.textCharacterMap),
         font: () => ({
           face: this.font ?? this.world.configuration?.fields?.font?.name ?? '',
+          ...(isUnicode ? { unicode: true } : {}),
           height: -row[7],
           weight: r[6] ? 700 : 400,
           fixed: 0,
@@ -347,7 +358,7 @@ export class NativeLegacyTextTask {
           orientation: 0,
         }),
       };
-      const rect = this.glyphMap.get(r[0]),
+      const rect = !isUnicode ? this.glyphMap.get(r[0]) : undefined,
         image = rect && this.imageFont?.bpp === 4 ? this.imageFont : null;
       if (rect && !image) row[1] = narrowPunctuation(this.owner.narrowEncoding).space;
       const shape = rasterTextGlyph(parser, row, {
@@ -408,13 +419,36 @@ export class NativeLegacyTextTask {
           if (new DataView(bytes.buffer).getUint32(60, true)) await this.configure(bytes);
         }
         return 0;
-      case 103:
+      case 103: {
         if (!this.bitmap) return 0;
-        if (t.append(this.read(m, l), this.owner.characterPairs) && t.w(194) !== 1) {
+        const raw = this.read(m, l),
+          hook = this.owner.textHook;
+        let appended = 0;
+        if (hook?.hasTextRules && raw.length) {
+          const decoded = decodeNarrowBytes(
+            raw,
+            this.owner.narrowEncoding,
+            this.owner.textCharacterMap,
+          );
+          const textSource =
+            context.textSource ?? (hook.byId.size > 0 ? lookupMachineTextSource(m, l, raw) : null);
+          const translated =
+            textSource?.kind === 0x21
+              ? hook.resolveSpeaker(decoded, textSource)
+              : hook.resolveText(decoded, textSource);
+          appended =
+            translated !== null
+              ? t.appendUnicode(translated)
+              : t.append(raw, this.owner.characterPairs);
+        } else {
+          appended = t.append(raw, this.owner.characterPairs);
+        }
+        if (appended && t.w(194) !== 1) {
           await this.raster(0xffffffff);
           await this.output();
         }
         return 0;
+      }
       case 104:
         if (this.bitmap) {
           const b = this.world.graphics.images.get(this.bitmap);

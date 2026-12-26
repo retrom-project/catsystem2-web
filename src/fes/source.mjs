@@ -3,6 +3,7 @@
 // runtime parameter tokenization and raw command-tail extraction.
 import { tokenizeFESByteLine, fesByteView, fesViewBytes, fesSourceBytes } from './tokens.mjs';
 import { copyDisplayTextSpans, sliceDisplayTextSpans } from '../native/data-text.mjs';
+import { copyTextSourceSpans, sliceTextSourceSpans } from '../native/text-provenance.mjs';
 
 export function splitFESLines(source) {
   return fesByteView(source)
@@ -82,13 +83,29 @@ const digit = (code) => code >= 48 && code <= 57;
 export function replaceFESMacros(source, macros, literals = rawLiterals) {
   return emitFESMacros(source, macros, literals).bytes;
 }
-export function replaceFESMacrosDisplay(source, macros, displaySpans, literals = rawLiterals) {
-  return emitFESMacros(source, macros, literals, displaySpans);
+export function replaceFESMacrosDisplay(
+  source,
+  macros,
+  displaySpans,
+  literals = rawLiterals,
+  textSourceSpans = [],
+) {
+  return emitFESMacros(source, macros, literals, displaySpans, textSourceSpans);
 }
-function emitFESMacros(source, macros, literals = rawLiterals, displaySpans = []) {
-  const provenance = copyDisplayTextSpans(displaySpans, fesSourceBytes(source).length);
+function emitFESMacros(
+  source,
+  macros,
+  literals = rawLiterals,
+  displaySpans = [],
+  textSourceSpans = [],
+) {
+  const rawBytes = fesSourceBytes(source);
+  const provenance = copyDisplayTextSpans(displaySpans, rawBytes.length);
+  const textProvenance = copyTextSourceSpans(textSourceSpans, rawBytes.length);
   if (macros instanceof Map && !macros.size)
-    return { bytes: fesSourceBytes(source).slice(), spans: provenance };
+    return textProvenance.length
+      ? { bytes: rawBytes.slice(), spans: provenance, textSourceSpans: textProvenance }
+      : { bytes: rawBytes.slice(), spans: provenance };
   const line = fesByteView(source);
   if (!(macros instanceof Map)) throw new TypeError('FES macro dictionary must be a Map');
   if (
@@ -99,9 +116,12 @@ function emitFESMacros(source, macros, literals = rawLiterals, displaySpans = []
   let output = '',
     at = 0;
   const spans = [];
+  const textSpans = [];
   const retain = (start, end) => {
     for (const span of sliceDisplayTextSpans(provenance, start, end))
       spans.push({ ...span, offset: output.length + span.offset });
+    for (const span of sliceTextSourceSpans(textProvenance, start, end))
+      textSpans.push({ ...span, offset: output.length + span.offset });
     output += line.slice(start, end);
   };
   const pair = (index) => {
@@ -136,9 +156,12 @@ function emitFESMacros(source, macros, literals = rawLiterals, displaySpans = []
       at++;
       let value = '';
       const valueSpans = [];
+      const valueTextSpans = [];
       const retainValue = (start, end) => {
         for (const span of sliceDisplayTextSpans(provenance, start, end))
           valueSpans.push({ ...span, offset: value.length + span.offset });
+        for (const span of sliceTextSourceSpans(textProvenance, start, end))
+          valueTextSpans.push({ ...span, offset: value.length + span.offset });
         value += line.slice(start, end);
       };
       while (at < line.length && line[at] !== '"') {
@@ -155,6 +178,9 @@ function emitFESMacros(source, macros, literals = rawLiterals, displaySpans = []
       if (literals.string === 'unescape-quote') {
         spans.push(
           ...valueSpans.map((span) => ({ ...span, offset: output.length + 1 + span.offset })),
+        );
+        textSpans.push(
+          ...valueTextSpans.map((span) => ({ ...span, offset: output.length + 1 + span.offset })),
         );
         output += '"' + value + '"';
       } else retain(start, at);
@@ -196,5 +222,15 @@ function emitFESMacros(source, macros, literals = rawLiterals, displaySpans = []
       at += count;
     }
   }
-  return { bytes: fesViewBytes(output), spans: copyDisplayTextSpans(spans, output.length) };
+  const normalizedTextSpans = copyTextSourceSpans(textSpans, output.length);
+  return normalizedTextSpans.length
+    ? {
+        bytes: fesViewBytes(output),
+        spans: copyDisplayTextSpans(spans, output.length),
+        textSourceSpans: normalizedTextSpans,
+      }
+    : {
+        bytes: fesViewBytes(output),
+        spans: copyDisplayTextSpans(spans, output.length),
+      };
 }

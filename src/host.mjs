@@ -61,6 +61,7 @@ export class EngineHost {
   nativeTextGlyphs() {
     return new CanvasTextGlyphs({
       family: (name) => this.engine.renderer.fonts.get(name.toLowerCase()),
+      priorityFamilies: () => this.engine.textGlyphPriorityFamilies?.() ?? [],
       fallbackFamilies: () => this.engine.textGlyphFallbackFamilies?.() ?? [],
       ensureFamily: (name) => this.engine.renderer.ensureFontLoaded?.(name),
     });

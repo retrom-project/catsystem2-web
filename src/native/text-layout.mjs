@@ -1,6 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 // Integer placement of the engine's 88-byte text records.
 import { narrowPunctuation } from './data-text.mjs';
+import { utf8FullTextProfiles } from './text-profile-data.mjs';
+const unicodeProfiles = utf8FullTextProfiles.map((values) => new Set(values));
+function hasProfile(r, index, profiles, utf8) {
+  if (!r) return false;
+  const code = r[1];
+  if (!utf8 && r[21] === 1) {
+    if (index === 3 || index === 4) {
+      return unicodeProfiles[index].has(code) || code === 0x300c || code === 0x201c;
+    }
+    return unicodeProfiles[index]?.has(code) ?? false;
+  }
+  const set = index === 4 ? (profiles[4] ?? profiles[3]) : profiles[index];
+  return set?.has(code) ?? false;
+}
 export const textVisible = (r) => r[1] > 9 && r[1] !== 65535;
 export function textControl(code = 0) {
   const r = new Int32Array(22);
@@ -101,15 +115,23 @@ function kinsoku(
   { utf8 = false, profmode = 0, crBreaksLine = false } = {},
 ) {
   const initialBudget = budget,
-    forbidden = profiles[0],
-    repeated = profiles[2],
+    isForbidden = (r) => hasProfile(r, 0, profiles, utf8),
+    isRepeated = (r) => hasProfile(r, 2, profiles, utf8),
     isBreak = (code) => code === 0 || (crBreaksLine && code === 8),
-    isPeriod = (code) => (utf8 ? code === 46 || code === 12290 : code === punctuation.period),
-    isSpace = (code) =>
-      utf8 ? code === 0x3000 || (crBreaksLine && code === 32) : code === punctuation.space;
+    isPeriod = (r) => {
+      if (!r) return false;
+      const code = r[1];
+      return utf8 || r[21] === 1 ? code === 46 || code === 0x3002 : code === punctuation.period;
+    },
+    isSpace = (r) => {
+      if (!r) return false;
+      const code = r[1];
+      if (!utf8 && r[21] === 1) return code === 0x3000 || code === 32;
+      return utf8 ? code === 0x3000 || (crBreaksLine && code === 32) : code === punctuation.space;
+    };
   if (isBreak(rows[end][1])) return { end };
   let next = end + 1,
-    previous = 65535,
+    previousRow = null,
     runRepeat = true;
   while (next < rows.length) {
     const r = rows[next],
@@ -118,16 +140,16 @@ function kinsoku(
       end++;
       return { end };
     }
-    if (!forbidden.has(code) && textVisible(r)) break;
+    if (!isForbidden(r) && textVisible(r)) break;
     let space = false;
-    if (isPeriod(previous) && !isPeriod(code)) {
+    if (isPeriod(previousRow) && !isPeriod(r)) {
       if (!(utf8 && crBreaksLine && code === 12301)) {
         while (next < rows.length && (isBreak(rows[next][1]) || rows[next][1] === 65535))
           end = next++;
         runRepeat = false;
         break;
       }
-    } else space = isSpace(code);
+    } else space = isSpace(r);
     if (r[6] >= budget && !space) {
       const saved = end;
       let count = 0;
@@ -136,7 +158,7 @@ function kinsoku(
           end = saved;
           break;
         }
-        if (!forbidden.has(rows[end][1]) && textVisible(rows[end])) {
+        if (!isForbidden(rows[end]) && textVisible(rows[end])) {
           end--;
           break;
         }
@@ -148,7 +170,7 @@ function kinsoku(
     next++;
     end++;
     budget -= spacing + r[6];
-    previous = code;
+    previousRow = r;
   }
   if (profmode) {
     if (!runRepeat && !crBreaksLine) return { end };
@@ -177,7 +199,7 @@ function kinsoku(
       if (!textVisible(r)) {
         if (isBreak(r[1])) end = at;
       } else {
-        if (!forbidden.has(r[1])) break;
+        if (!isForbidden(r)) break;
         if (r[6] > remaining) {
           for (let back = at; back > 0; back--) if (rows[back][1] === 32) return { end: back };
           return { end };
@@ -197,7 +219,7 @@ function kinsoku(
   while (cursor > start) {
     const r = rows[cursor];
     if (textVisible(r)) {
-      if (!repeated.has(r[1])) {
+      if (!isRepeated(r)) {
         if (r[10] === -1) break;
         if (group === -1) group = r[10];
         else if (group !== r[10]) break;
@@ -231,7 +253,7 @@ function kinsoku(
     if (!textVisible(r)) {
       if (isBreak(r[1])) end = at;
     } else {
-      if (!forbidden.has(r[1])) break;
+      if (!isForbidden(r)) break;
       if (r[6] > remaining) return { end: rollback };
       end = at;
       remaining -= r[6];
@@ -263,13 +285,12 @@ export function layoutText(
     lineID = 0,
     indentOffset = 0,
     highest = 0;
-  const visibleIndex = (at, set) => {
+  const visibleIndex = (at, profileIndex) => {
     if (!c(30)) return -1;
     while (at < rows.length && !textVisible(rows[at])) at++;
-    return at < rows.length && set?.has(rows[at][1]) ? at : -1;
+    return at < rows.length && hasProfile(rows[at], profileIndex, profiles, utf8) ? at : -1;
   };
-  const opening = profiles[3] ?? new Set(),
-    indentSet = profiles[4] ?? opening;
+  const isFullSpace = (r) => (!utf8 && r[21] === 1 ? r[1] === 0x3000 : r[1] === spaceCode);
   const place = (r, x, y) => {
     r[4] = x | 0;
     r[5] = y | 0;
@@ -283,7 +304,7 @@ export function layoutText(
   while (index < rows.length) {
     if (++budget > rows.length * 4 + 32) throw new Error('Native text placement cannot advance');
     const paragraphStart = index,
-      head = visibleIndex(index, opening);
+      head = visibleIndex(index, 3);
     let indent = false,
       align = 0,
       paragraphEnd = false;
@@ -298,12 +319,12 @@ export function layoutText(
         end = index;
       if (seen) {
         firstParagraph = false;
-        if (visibleIndex(index, opening) === -1) {
-          if (visibleIndex(index, indentSet) === -1) indent = true;
+        if (visibleIndex(index, 3) === -1) {
+          if (visibleIndex(index, 4) === -1) indent = true;
         } else indent = false;
       } else if (!firstParagraph) {
-        if (visibleIndex(index, opening) === -1) {
-          if (visibleIndex(index, indentSet) === -1) indent = true;
+        if (visibleIndex(index, 3) === -1) {
+          if (visibleIndex(index, 4) === -1) indent = true;
         } else indent = false;
       }
       if (indent) probeX += indentOffset;
@@ -333,7 +354,7 @@ export function layoutText(
             overflow = true;
             break;
           }
-          if ((crBreaksLine && !(indent && indentOffset > 0)) || onFirstY || r[1] !== spaceCode)
+          if ((crBreaksLine && !(indent && indentOffset > 0)) || onFirstY || !isFullSpace(r))
             probeX += r[6] + c(23);
           else r[6] = 0;
           onFirstY = true;
@@ -341,7 +362,7 @@ export function layoutText(
         end = index++;
       }
       if (c(29)) {
-        while (end > begin && profiles[1]?.has(rows[end][1])) end--;
+        while (end > begin && hasProfile(rows[end], 1, profiles, utf8)) end--;
         const adjusted = kinsoku(rows, begin, end, c(4) - probeX, c(23), profiles, punctuation, {
           utf8,
           profmode,

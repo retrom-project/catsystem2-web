@@ -17,6 +17,11 @@ import { NativeGraphicsPacket } from './graphics-task.mjs';
 import { floatBits } from '../kcs.mjs';
 import { truncateFloat32 } from '../ppi/numeric.mjs';
 import { copyDisplayTextSpans, sliceDisplayTextSpans } from './data-text.mjs';
+import {
+  copyTextSourceSpans,
+  singleSpanTextSource,
+  sliceTextSourceSpans,
+} from './text-provenance.mjs';
 import { decodeNativeCP932 } from './cp932.mjs';
 const f = Math.fround;
 export const FES_TEXT_VERBS = new Set(
@@ -138,6 +143,8 @@ function createTextState(object, profile, configuration) {
 export class FESStringDriver {
   constructor(world, { cacheFor, lookup, imageDataFor } = {}) {
     this.displayInputs = new WeakMap();
+    this.textSourceInputs = new WeakMap();
+    this.objectTextSources = new WeakMap();
     if (
       typeof cacheFor !== 'function' ||
       typeof lookup !== 'function' ||
@@ -287,6 +294,17 @@ export class FESStringDriver {
     await this.initialize(instance, object);
     await this.drive(instance, object, options);
   }
+  textSourceState(object) {
+    let state = this.objectTextSources.get(object);
+    if (!state) {
+      state = { sourceSpans: [], secondarySpans: [] };
+      this.objectTextSources.set(object, state);
+    }
+    return state;
+  }
+  clearTextSources(object) {
+    this.objectTextSources.delete(object);
+  }
   input(instance, _object, args, context) {
     if (context.inputBytes instanceof Uint8Array) {
       const bytes = context.inputBytes.slice();
@@ -294,14 +312,26 @@ export class FESStringDriver {
         bytes,
         copyDisplayTextSpans(this.displayInputs.get(context.inputBytes) ?? [], bytes.length),
       );
+      const textSpans = this.textSourceInputs.get(context.inputBytes);
+      if (textSpans?.length)
+        this.textSourceInputs.set(bytes, copyTextSourceSpans(textSpans, bytes.length));
       return bytes;
     }
     const source = fesSourceBytes(context.rawTail ?? args.map(fesNarrowText).join(' '));
     if (!source.length) return new Uint8Array();
     if (typeof instance.argumentDisplayBytes === 'function') {
-      const display = instance.argumentDisplayBytes(source, context.rawTailDisplaySpans ?? []),
+      const display = instance.argumentDisplayBytes(
+          source,
+          context.rawTailDisplaySpans ?? [],
+          context.rawTailTextSourceSpans ?? [],
+        ),
         bytes = display.bytes.slice();
       this.displayInputs.set(bytes, copyDisplayTextSpans(display.spans, bytes.length));
+      if (display.textSourceSpans?.length)
+        this.textSourceInputs.set(
+          bytes,
+          copyTextSourceSpans(display.textSourceSpans, bytes.length),
+        );
       return bytes;
     }
     if (typeof instance.argumentBytes === 'function') return instance.argumentBytes(source).slice();
@@ -349,24 +379,44 @@ export class FESStringDriver {
           this.displayInputs.get(s.source) ?? [],
           s.source.length,
         );
-        s.pendingClear = s.fullSource = true;
-        s.oldLength = 0;
-        s.remaining = -1;
-        break;
-      case 'strsj':
-        s.source = new TextEncoder().encode(
-          decodeNativeCP932(this.input(instance, target, args, context)),
+        this.textSourceState(target).sourceSpans = copyTextSourceSpans(
+          this.textSourceInputs.get(s.source) ?? [],
+          s.source.length,
         );
-        s.sourceDisplaySpans = [];
+        delete s.sourceUtf8;
+        delete s.sourceTranslated;
         s.pendingClear = s.fullSource = true;
         s.oldLength = 0;
         s.remaining = -1;
         break;
+      case 'strsj': {
+        const rawInput = this.input(instance, target, args, context);
+        const rawSource = singleSpanTextSource(
+          this.textSourceInputs.get(rawInput) ?? [],
+          rawInput.length,
+        );
+        s.source = new TextEncoder().encode(decodeNativeCP932(rawInput));
+        s.sourceDisplaySpans = [];
+        this.textSourceState(target).sourceSpans =
+          rawSource && s.source.length
+            ? [{ offset: 0, length: s.source.length, source: rawSource }]
+            : [];
+        delete s.sourceUtf8;
+        delete s.sourceTranslated;
+        s.pendingClear = s.fullSource = true;
+        s.oldLength = 0;
+        s.remaining = -1;
+        break;
+      }
       case 'name':
         if (isNVType(target.nativeType)) {
           s.secondary = this.input(instance, target, args, context);
           s.secondaryDisplaySpans = copyDisplayTextSpans(
             this.displayInputs.get(s.secondary) ?? [],
+            s.secondary.length,
+          );
+          this.textSourceState(target).secondarySpans = copyTextSourceSpans(
+            this.textSourceInputs.get(s.secondary) ?? [],
             s.secondary.length,
           );
           s.secondaryPending = true;
@@ -375,17 +425,33 @@ export class FESStringDriver {
       case 'apend':
         if (args.length || context.rawTail?.length) {
           const input = this.input(instance, target, args, context);
-          const nextLength = s.source.length + input.length;
+          const prevLength = s.source.length;
+          const nextLength = prevLength + input.length;
           s.sourceDisplaySpans = copyDisplayTextSpans(
             [
               ...s.sourceDisplaySpans,
               ...(this.displayInputs.get(input) ?? []).map((span) => ({
                 ...span,
-                offset: s.source.length + span.offset,
+                offset: prevLength + span.offset,
               })),
             ],
             nextLength,
           );
+          const inputTextSpans = this.textSourceInputs.get(input) ?? [];
+          const existingTextState = this.objectTextSources.get(target);
+          if (inputTextSpans.length || existingTextState?.sourceSpans.length) {
+            const ts = this.textSourceState(target);
+            ts.sourceSpans = copyTextSourceSpans(
+              [
+                ...ts.sourceSpans,
+                ...inputTextSpans.map((span) => ({
+                  ...span,
+                  offset: prevLength + span.offset,
+                })),
+              ],
+              nextLength,
+            );
+          }
           s.source = join(s.source, input);
           s.remaining = -1;
         }
@@ -393,6 +459,9 @@ export class FESStringDriver {
       case 'clear':
         s.source = new Uint8Array();
         s.sourceDisplaySpans = [];
+        if (this.objectTextSources.has(target)) this.objectTextSources.get(target).sourceSpans = [];
+        delete s.sourceUtf8;
+        delete s.sourceTranslated;
         s.pendingClear = s.fullSource = true;
         s.oldLength = 0;
         s.remaining = -1;
@@ -995,24 +1064,62 @@ export class FESStringDriver {
       }
       if (nv && s.secondaryPending) {
         s.secondaryPending = false;
-        if (s.secondary.length)
+        if (s.secondary.length) {
+          const secSpans = copyTextSourceSpans(
+            this.objectTextSources.get(object)?.secondarySpans ?? [],
+            s.secondary.length,
+          );
+          const secSource = singleSpanTextSource(secSpans, s.secondary.length);
           await send(4, 0, 0, join(s.secondary, Uint8Array.of(0)), {
             displaySpans: s.secondaryDisplaySpans,
+            ...(secSource
+              ? { textSource: secSource }
+              : secSpans.length
+                ? { textSourceSpans: secSpans }
+                : {}),
           });
+        }
         s.oldSecondaryLength = s.secondary.length;
       }
       if (s.fullSource) {
         await send(nv ? 5 : 4);
-        if (s.source.length)
+        if (s.source.length) {
+          const srcSpans = copyTextSourceSpans(
+            this.objectTextSources.get(object)?.sourceSpans ?? [],
+            s.source.length,
+          );
+          const srcSource = singleSpanTextSource(srcSpans, s.source.length);
           await send(3, 0, 0, join(s.source, Uint8Array.of(0)), {
             displaySpans: s.sourceDisplaySpans,
+            ...(s.sourceUtf8 ? { utf8Bytes: true } : {}),
+            ...(s.sourceTranslated ? { translated: true } : {}),
+            ...(srcSource
+              ? { textSource: srcSource }
+              : srcSpans.length
+                ? { textSourceSpans: srcSpans }
+                : {}),
           });
+        }
         s.oldLength = s.source.length;
         s.fullSource = false;
         if (!nv && messages.maxOperation >= 14) s.line = await send(14);
       } else if (s.oldLength !== s.source.length) {
+        const chunkLength = s.source.length - s.oldLength;
+        const srcSpans = sliceTextSourceSpans(
+          this.objectTextSources.get(object)?.sourceSpans ?? [],
+          s.oldLength,
+          s.source.length,
+        );
+        const srcSource = singleSpanTextSource(srcSpans, chunkLength);
         await send(3, 0, 0, join(s.source.subarray(s.oldLength), Uint8Array.of(0)), {
           displaySpans: sliceDisplayTextSpans(s.sourceDisplaySpans, s.oldLength, s.source.length),
+          ...(s.sourceUtf8 ? { utf8Bytes: true } : {}),
+          ...(s.sourceTranslated ? { translated: true } : {}),
+          ...(srcSource
+            ? { textSource: srcSource }
+            : srcSpans.length
+              ? { textSourceSpans: srcSpans }
+              : {}),
         });
         s.oldLength = s.source.length;
         if (!nv && messages.maxOperation >= 14) s.line = await send(14);
@@ -1131,6 +1238,7 @@ export class FESStringDriver {
     }
   }
   async close(object) {
+    this.objectTextSources.delete(object);
     if (object.nativeTaskID != null) {
       if (this.world.objects.objects.has(object.nativeTaskID))
         await this.world.objects.destroy(object.nativeTaskID);
