@@ -61,6 +61,36 @@ survey alone is insufficient. Choosing the correct particle table does not prove
 its individual functions or every resource and renderer shape. Functional cases,
 original stub behavior and guarded shapes are recorded separately.
 
+## Slot status contract: `declared` vs `recovered`
+
+Every table slot in a registered profile carries one of five statuses:
+`recovered`, `declared`, `reserved`, `constant-zero`, or `unknown`. The boundary
+between `declared` and `recovered` is strictly engineering-driven:
+
+- **Evidence level**: `declared` records a slot whose semantic identity,
+  argument count, and control code are known from static table/callsite survey or
+  cross-version alignment with `NATIVE_SEMANTICS`, without yet having complete
+  per-build wrapper and receiver proof. `recovered` requires direct per-profile
+  wrapper and receiver evidence (argument width, control code, null/zero-target
+  behavior, unwritten-word behavior, and receiver state transitions proved
+  against that executable's own binary or a verified equivalence bridge).
+- **Runtime dispatch behavior**: Unlike `unknown` (which fails closed immediately
+  before handler lookup), both `declared` and `recovered` resolve through
+  `NativeRuntime.dispatchNative()` using `canonicalID ?? id` and validate control
+  codes against `entry.controlCodes`. Both remain strictly fail-closed with
+  `UnsupportedKCSNative` if no registered or built-in handler returns a reply
+  (so unimplemented `declared` slots such as AuthorMode-dependent `279`/`281`
+  cannot silently succeed). When ABI observation is active, dispatches against
+  `declared` slots remain explicitly flagged as unpromoted.
+- **Promotion test bar (`declared` → `recovered`)**: Promoting a slot on a
+  profile requires (1) confirming the profile's own wrapper and receiver match
+  the handler's exact ABI contract without unverified cross-version assumptions,
+  (2) ensuring any profile-specific flags or semantics live in pure JS with zero
+  EXE addresses or `oracle/` imports, (3) adding targeted automated tests
+  covering normal execution, zero/missing targets, error boundaries, and settled
+  checkpoint round-trips, and (4) running `node scripts/native-abi-docs.mjs --write`
+  so generated counts and prose anti-drift checks stay synchronized.
+
 ## 2.6.1.23 startup and title
 
 The fixed `.23` Main table points 57 slots to `0x479660`, which returns control
@@ -371,8 +401,13 @@ recipient or a neutral Top or Script, a present record returns one and
 leaves the CSS and tasks unchanged. Main 689 accepts the verified packed
 tree layout with relative child and sibling offsets and requires a whole
 record. Other live recipients and malformed trees remain protected.
-Main 688 stays guarded because a missing reply can cause the native serializer
-to interpret the GCALL argument area as a tree.
+Main 688 (`globalFile.writeOptionalTaskTree`) is recovered as the write partner
+of Main 689 on verified profiles (`2.6.1.67`, `2.6.1.74`, `2.6.1.76`, and
+derived `2.6.1.70`): a null CSS handle returns zero, a task routing context is
+required, and reviewed Top (`kind 1`) and Script (`kind 12`) recipients return
+no serializable task tree, leaving the CSS container unchanged and returning
+zero. Any unreviewed live task recipient fails closed rather than letting an
+unproved serializer interpret guest memory or a missing reply as a task tree.
 
 Main 433 sends raw 42. With a live mode-1 device it reserves an empty
 parent graph and creates its child planes in row-major order. An already
@@ -1748,9 +1783,11 @@ It does not change the existing Game clear behavior or receiver lifecycle.
 True dual ABI GCALL checks cover raw selectors, real child models and bitmap
 pixels, missing/zero routes, VM stack canaries and complete settled checkpoint
 restoration before any warm tick. Restored commands and RNG are not replayed,
-and owners remain isolated through close. AuthorMode-dependent279/281 and the
-unproved688 receiver remain unknown; no conditional CFG census item enables a
-slot or another engine version.
+and owners remain isolated through close. AuthorMode-dependent 279/281 remain
+unpromoted (`declared`), while Main 688 (`globalFile.writeOptionalTaskTree`) is
+recovered for reviewed Top/Script recipients with unreviewed live recipients
+kept fail-closed; no conditional CFG census item enables a slot or another
+engine version.
 
 The normal task router requires the registered ABI's Root protocol: the first
 message number, caption encoding and Sound reset message. These fields are
