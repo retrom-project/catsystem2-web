@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseProgram } from '../src/fes/program.mjs';
 import { evaluate, assign } from '../src/fes/expression.mjs';
+import { evaluateNativeExpression } from '../src/native/expression.mjs';
 import { FESPlayer } from '../src/fes/player.mjs';
 import { NativeVariableBank } from '../src/native/bank.mjs';
 import { memoryGame, u32 } from './helpers.mjs';
@@ -1125,4 +1126,47 @@ test('FES/CST audit ledger validates and splits production native vs legacy fall
     split.native['cst-command'].partial < split.legacy['cst-command'].partial,
     'production native CST partials must be narrower than legacy fallback partials',
   );
+});
+
+test('FES and native integer expressions share signed int32 overflow, shift-mask, and division-trap semantics', () => {
+  const bank = new NativeVariableBank();
+  bank.initialize(16);
+  const globals = Object.create(null);
+  const locals = Object.create(null);
+  const fesCtx = {
+    global: (i) => globals[i] ?? 0,
+    setGlobal: (i, v) => (globals[i] = v | 0),
+    local: (i) => locals[i] ?? 0,
+    setLocal: (i, v) => (locals[i] = v | 0),
+    system: () => undefined,
+  };
+  const nativeEval = (expr) => evaluateNativeExpression(expr, bank, {});
+  const cases = [
+    ['0x7fffffff + 1', -2147483648],
+    ['-2147483648 - 1', 2147483647],
+    ['0x10000 * 0x10000', 0],
+    ['-(-2147483648)', -2147483648],
+    ['1 << 32', 1],
+    ['1 << 33', 2],
+    ['-16 >> 33', -8],
+    ['-7 / 2', -3],
+    ['-6 % 3', 0],
+    ['-7 % 4', -3],
+  ];
+  for (const [expr, expected] of cases) {
+    assert.equal(evaluate(expr, fesCtx), expected, `fes evaluate(${expr})`);
+    assert.equal(nativeEval(expr), expected, `native evaluate(${expr})`);
+  }
+  assert.ok(Object.is(evaluate('-6 % 3', fesCtx), 0), 'remainder zero must not be -0');
+  assert.throws(() => evaluate('10 / 0', fesCtx), RangeError);
+  assert.throws(() => evaluate('10 % 0', fesCtx), RangeError);
+  assert.throws(() => evaluate('-2147483648 / -1', fesCtx), RangeError);
+  assert.throws(() => evaluate('-2147483648 % -1', fesCtx), RangeError);
+  // Native kcInterpriter returns 0 for binary /0 and %0, while trapping /= 0, %= 0, and INT32_MIN/-1.
+  assert.equal(nativeEval('10 / 0'), 0);
+  assert.equal(nativeEval('10 % 0'), 0);
+  assert.throws(() => nativeEval('$0 /= 0'), RangeError);
+  assert.throws(() => nativeEval('$0 %= 0'), RangeError);
+  assert.throws(() => nativeEval('-2147483648 / -1'), RangeError);
+  assert.throws(() => nativeEval('-2147483648 % -1'), RangeError);
 });

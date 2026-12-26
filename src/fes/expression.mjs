@@ -19,11 +19,13 @@ const operations = {
   '*': Math.imul,
   '/': (a, b) => {
     if (!b) throw new RangeError('FES division by zero');
-    return (a / b) | 0;
+    if (a === -2147483648 && b === -1) throw new RangeError('FES division overflow');
+    return Math.trunc(a / b) | 0;
   },
   '%': (a, b) => {
     if (!b) throw new RangeError('FES remainder by zero');
-    return a % b;
+    if (a === -2147483648 && b === -1) throw new RangeError('FES remainder overflow');
+    return a % b | 0;
   },
 };
 const assignments = new Set(['=', '+=', '-=', '*=', '/=', '%=', '|=', '&=', '^=', '<<=', '>>=']);
