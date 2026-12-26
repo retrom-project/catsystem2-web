@@ -24,7 +24,7 @@ unproved slots.
 
 | Version  | Profile                           | Main slots | Recovered | Declared | Reserved | Constant zero | Unknown | Generic / particle v1 / v2 |
 | -------- | --------------------------------- | ---------: | --------: | -------: | -------: | ------------: | ------: | -------------------------- |
-| 2.5.3.19 | `utatemeguri-engine-2.5.3.19`     |        704 |       620 |        7 |        7 |             3 |      67 | 45 / 44 / 51               |
+| 2.5.3.19 | `utatemeguri-engine-2.5.3.19`     |        704 |       620 |        7 |       16 |             3 |      58 | 45 / 44 / 51               |
 | 2.6.1.23 | `grisaia-jp-engine-2.6.1.23`      |        869 |       774 |        7 |       57 |            17 |      14 | 45 / 44 / 51               |
 | 2.6.1.37 | `grisaia2-jp-engine-2.6.1.37`     |        882 |       790 |        7 |       54 |            17 |      14 | 45 / 44 / 51               |
 | 2.6.1.39 | `futsuuno-engine-2.6.1.39`        |        884 |       792 |        7 |       54 |            17 |      14 | 45 / 44 / 51               |
@@ -2529,3 +2529,29 @@ Shared-bound callers, nonempty zero capacity, resource exhaustion, foreign
 pointers and unproven frame shapes remain outside this acceptance. The ordinary
 empty row preserves output bytes. This group does not establish Gallery tables
 or complete SDK acceptance.
+
+## 2.5.3.19 legacy slot accounting
+
+Unlike `2.6.1.23+` (where `kcTaskNetwork` and `kcTask3DView` were removed and
+replaced with empty stubs), the exact-SHA `utatemeguri-engine-2.5.3.19` binary
+still ships live WinSock networking and D3D9 3D scene handlers across its 704
+main slots. Its audited accounting therefore keeps every live unimplemented
+subsystem fail-closed (`unknown`) while admitting only binary-verified pure-JS
+handlers and provably dead void wrappers:
+
+- **Recovered (`620`, including `208`, `588`, `688`)**: `Main 208` routes
+  `task.dumpTree` through raw Root `33` (`root.start + 4`, with sound task base
+  messages `15`/`16` mapped for tree dumps); `Main 588` routes
+  `sound.readLoopStartUndefinedResult` through raw sound `186` (canonical `202`);
+  `Main 688` routes `globalFile.writeOptionalTaskTree` for reviewed Top/Script
+  recipients while failing closed on unreviewed task kinds.
+- **Reserved (`16`, including 9 dead `kcTask3DView` wrappers)**: exact-SHA
+  disassembly proves `544, 545, 546, 553, 559, 562, 563, 573, 574` are void
+  wrappers (control `2`) whose sole sent message jumps directly to a pure `0`/`1`
+  stub. Unreviewed dynamic `2.5.x` derivations (such as `2.5.3.15`) do not inherit
+  these exact-SHA `reserved` promotions and keep all 37 3DView slots `unknown`.
+- **Fail-closed `unknown` (`58`)**: `23` live WinSock `kcTaskNetwork` slots
+  (`169..191`), `28` live D3D9 `kcTask3DView` scene/camera/model/bone slots
+  (`543, 547, 548, 550..552, 554..556, 560, 561, 578..581, 642..644, 652, 656,
+660, 661, 670..673, 686, 687`), `5` desktop wallpaper/export slots
+  (`600, 601, 690..692`), and `2` Win32/archive-flag slots (`457, 682`).

@@ -2214,6 +2214,7 @@ function deriveEngine19ABI({
   scriptNotifications = { 570: 383, 571: 386, 572: 385 },
   textCp932First = 390,
   cp932RemainingIsComplete = false,
+  dead3DViewReservedSlots = [],
 } = {}) {
   const toMessage = (min, offset = 0) => ({ min, max: min, offset });
   const controlOffset = screenPrimaryOffset + 12;
@@ -2268,8 +2269,10 @@ function deriveEngine19ABI({
     543, 544, 545, 546, 547, 548, 550, 551, 552, 553, 554, 555, 556, 559, 560, 561, 562, 563, 573,
     574, 578, 579, 580, 581, 642, 643, 644, 652, 656, 660, 661, 670, 671, 672, 673, 686, 687,
   ];
+  const legacy19Dead3DViewSlots = dead3DViewReservedSlots.filter((id) => id < mainCount);
+  const dead3DViewSet = new Set(legacy19Dead3DViewSlots);
   const legacy19UnknownRealSlots = [...legacy19NetworkSlots, ...legacy193DViewSlots].filter(
-    (id) => id < mainCount,
+    (id) => id < mainCount && !dead3DViewSet.has(id),
   );
   const legacy19AffineDrawSlots = [626, 627].filter((id) => id < mainCount);
   let mainTable = resizeMainTable(engine23.tables.main, mainCount);
@@ -2279,6 +2282,38 @@ function deriveEngine19ABI({
       preserveObservedArgumentWords: true,
     });
   }
+  if (legacy19Dead3DViewSlots.length) {
+    mainTable = promoteMainSlots(
+      mainTable,
+      legacy19Dead3DViewSlots,
+      `Exact-SHA PE-verified ${engineVersion} dead kcTask3DView void wrappers returning control 2 whose sole message jumps to a pure no-op stub.`,
+      {
+        status: 'reserved',
+        preserveObservedArgumentWords: true,
+      },
+    );
+  }
+  mainTable = {
+    ...mainTable,
+    evidence: [
+      ...(mainTable.evidence ?? []).flatMap((group) => {
+        const ids = group.ids.filter((id) => id !== 208 && id !== 588 && id !== 688);
+        return ids.length ? [{ ...group, ids }] : [];
+      }),
+      {
+        ids: [208],
+        value: `Binary-verified ${engineVersion} Main208 formats the CP932 filename, packs header version words, sends raw Root message 33 (operation 4), and writes 0 (control 1).`,
+      },
+      {
+        ids: [588],
+        value: `Binary-verified ${engineVersion} Main588 routes sound loop-start query via raw sound message ${soundFirstMessage + 23} (canonical 202) and pushes the uninitialized local result word (control 1).`,
+      },
+      {
+        ids: [688],
+        value: `Binary-verified ${engineVersion} Main688 queries optional task tree for globalFile persistence, returning 0 without mutating globalFile for Top/Script and failing closed on unreviewed task kinds (control 1).`,
+      },
+    ],
+  };
   if (legacy19AffineDrawSlots.length) {
     const affineAliases = Object.fromEntries(
       legacy19AffineDrawSlots.map((id) => [id, id === 626 ? 257 : 259]),
@@ -2472,6 +2507,7 @@ function deriveEngine19ABI({
     },
     messages: {
       ...engine23.messages,
+      taskDumpWrapper: 33,
       legacyTailSlots: true,
       scriptNotifications,
       root: {
@@ -2581,12 +2617,12 @@ function deriveEngine19ABI({
           canonical: [
             toMessage(19),
             toMessage(20, 1),
-            ...[1, 2, 3].map((id) => toMessage(id)),
+            ...[1, 2, 3, 15, 16].map((id) => toMessage(id)),
             toMessage(21, 1),
             ...soundMessages.map((id) => toMessage(id, soundShift)),
           ],
           raw: [
-            ...[1, 2, 3].map((id) => toMessage(id)),
+            ...[1, 2, 3, 15, 16].map((id) => toMessage(id)),
             toMessage(22, -1),
             ...soundMessages.map(toSound),
           ],
@@ -2640,7 +2676,11 @@ const rawABISpecs = [
   [
     'utatemeguri-engine-2.5.3.19',
     '2.5.3.19',
-    () => deriveEngine19ABI({ cp932RemainingIsComplete: true }),
+    () =>
+      deriveEngine19ABI({
+        cp932RemainingIsComplete: true,
+        dead3DViewReservedSlots: [544, 545, 546, 553, 559, 562, 563, 573, 574],
+      }),
   ],
 ];
 
