@@ -469,7 +469,7 @@ test('2.6.1.73 and 2.6.1.74 commercial E-mote ABIs enable native M2 while SDK 4.
   assert.equal(abi73.capabilities.emoteFes, true);
   assert.equal(abi73.capabilities.embeddedJavaScript, false);
   for (const id of [...Array.from({ length: 28 }, (_, i) => 906 + i), 965, 966])
-    assert.equal(abi73.tables.main.entries[id].status, 'declared', `2.6.1.73 slot ${id}`);
+    assert.equal(abi73.tables.main.entries[id].status, 'recovered', `2.6.1.73 slot ${id}`);
   for (const id of [974, 975, 976])
     assert.equal(abi73.tables.main.entries[id].status, 'reserved', `2.6.1.73 JS slot ${id}`);
 
@@ -498,7 +498,7 @@ test('2.6.1.73 and 2.6.1.74 commercial E-mote ABIs enable native M2 while SDK 4.
   ])
     assert.equal(
       abi74Commercial.tables.main.entries[id].status,
-      'declared',
+      'recovered',
       `2.6.1.74 commercial slot ${id}`,
     );
   for (const id of [974, 975, 976, 1006])

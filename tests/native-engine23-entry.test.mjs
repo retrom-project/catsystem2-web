@@ -356,7 +356,7 @@ test('2.6.1.23 authored Core selects loose startup and drives KCS, Draw and FES'
     assert.equal(world.runtime.calls.get('main:447'), 1);
     assert.equal(world.runtime.calls.get('main:448'), 1);
     assert.equal(world.soundConfiguration.loaded, false);
-    assert.throws(() => world.runtime.native('main', 688, [], machine, main), UnsupportedKCSNative);
+    assert.throws(() => world.runtime.native('main', 682, [], machine, main), UnsupportedKCSNative);
     assert.throws(() => nativeABIBehavior(profile, 'sound.completionFrame'), /Unreviewed ABI/);
 
     await core.step(4);

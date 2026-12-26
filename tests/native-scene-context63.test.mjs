@@ -331,7 +331,8 @@ test('63 own Scene context wrappers execute real GCALLs and round-trip native GA
   assert.equal(cold.machine.string(640), golden.fileMarker.name);
   const abi = nativeABI(profile);
   for (const id of golden.entries) assert.equal(abi.tables.main.entries[id].status, 'recovered');
-  assert.equal(abi.tables.main.entries[688].status, 'unknown');
+  assert.equal(abi.tables.main.entries[688].status, 'recovered');
+  assert.equal(abi.tables.main.entries[682].status, 'unknown');
 });
 
 test('63 imported opaque history tails survive native file reads, Script copies and cold restore', async (t) => {

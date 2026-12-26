@@ -120,5 +120,5 @@ test('63 real FES bank CSS passes through native GAME_SAVE and an independent fr
   assert.equal(implementation.player.root.label, '_LOAD_');
   assert.equal(caller.machine.pop(), marker);
   assert.equal(nativeABI(golden.profile).tables.main.entries[650].status, 'recovered');
-  assert.throws(() => fresh.runtime.native('main', 688, [], caller.machine, caller), /Unsupported/);
+  assert.throws(() => fresh.runtime.native('main', 682, [], caller.machine, caller), /Unsupported/);
 });

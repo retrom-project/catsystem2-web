@@ -377,13 +377,13 @@ function deriveLegacy63ABI({
         screen: {
           unmapped: 'reject',
           raw: [
-            { min: 377, max: 388, offset: screenPrimaryOffset },
+            { min: 377, max: 389, offset: screenPrimaryOffset },
             { min: 516, max: 523, offset: screenMosaicOffset },
           ],
           canonical: [
             {
               min: 377 + screenPrimaryOffset,
-              max: 388 + screenPrimaryOffset,
+              max: 389 + screenPrimaryOffset,
               offset: -screenPrimaryOffset,
             },
             {
@@ -1377,13 +1377,13 @@ function deriveEngine63FamilyABI({
         screen: {
           unmapped: 'reject',
           raw: [
-            { min: 377, max: 388, offset: screenPrimaryOffset },
+            { min: 377, max: 389, offset: screenPrimaryOffset },
             { min: 516, max: 523, offset: screenMosaicOffset },
           ],
           canonical: [
             {
               min: 377 + screenPrimaryOffset,
-              max: 388 + screenPrimaryOffset,
+              max: 389 + screenPrimaryOffset,
               offset: -screenPrimaryOffset,
             },
             {
@@ -1806,14 +1806,14 @@ function deriveEngine67FamilyABI({
         screen: {
           unmapped: 'reject',
           raw: [
-            { min: 377, max: 388, offset: screenPrimaryOffset },
+            { min: 377, max: 389, offset: screenPrimaryOffset },
             ...(screenEffectExtra ? [{ min: 390, max: 395, offset: screenPrimaryOffset }] : []),
             { min: 516, max: 523, offset: screenMosaicOffset },
           ],
           canonical: [
             {
               min: 377 + screenPrimaryOffset,
-              max: 388 + screenPrimaryOffset,
+              max: 389 + screenPrimaryOffset,
               offset: -screenPrimaryOffset,
             },
             ...(screenEffectExtra
@@ -1967,7 +1967,7 @@ function deriveEngine23FamilyABI({
   const soundShift = 179 - soundFirstMessage;
   const soundLastMessage = soundFirstMessage + 31;
   const soundMessages = Array.from({ length: 32 }, (_, i) => soundFirstMessage + i).filter(
-    (id) => id !== soundFirstMessage + 20 && id !== soundFirstMessage + 23,
+    (id) => id !== soundFirstMessage + 20,
   );
   const toMessage = (min, offset = 0) => ({ min, max: min, offset });
   const toSound = (id) => toMessage(id + soundShift, -soundShift);
@@ -2220,7 +2220,7 @@ function deriveEngine19ABI({
   const soundShift = 179 - soundFirstMessage;
   const soundLastMessage = soundFirstMessage + 31;
   const soundMessages = Array.from({ length: 32 }, (_, i) => soundFirstMessage + i).filter(
-    (id) => id !== soundFirstMessage + 20 && id !== soundFirstMessage + 23,
+    (id) => id !== soundFirstMessage + 20,
   );
   const toSound = (id) => toMessage(id + soundShift, -soundShift);
   const fesSoundOffsets = [0, 2, 3, 4, 5, 6, 7, 10, 21, 26, 30, 31];

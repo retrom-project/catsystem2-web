@@ -394,11 +394,12 @@ test('2.6.1.67 KCS initializes both mask transitions and retains the clock on st
     [366, 377],
     [376, 387],
     [377, 388],
+    [378, 389],
   ]) {
     assert.equal(mapABIMessage(profile, 'screen', 'raw', canonical), raw);
     assert.equal(mapABIMessage(profile, 'screen', 'canonical', raw), canonical);
   }
-  assert.throws(() => mapABIMessage(profile, 'screen', 'canonical', 378), /Unreviewed ABI message/);
+  assert.throws(() => mapABIMessage(profile, 'screen', 'canonical', 379), /Unreviewed ABI message/);
   world.graphics.view.configure({
     clientWidth: 2,
     clientHeight: 1,

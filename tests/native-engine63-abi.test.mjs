@@ -2400,7 +2400,7 @@ test('2.6.1.63 KCS reads optional task records without changing the CSS or neutr
   assert.deepEqual(record.snapshot(), before);
   await write(4097, plain);
   await assert.rejects(executeMain(world, 689, [css, 4097, script]), /Malformed CSS task tree/);
-  assert.equal(nativeABI(profile).tables.main.entries[688].status, 'unknown');
+  assert.equal(nativeABI(profile).tables.main.entries[688].status, 'recovered');
 });
 
 test('2.6.1.63 KCS loads an ordinary MPEG Plane and borrows its registered movie', async (t) => {
