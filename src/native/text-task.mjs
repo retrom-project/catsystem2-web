@@ -16,7 +16,13 @@ import { MOTION_ABI, setMotionVector } from '../motion/abi.mjs';
 import { nativeReply } from '../kcs.mjs';
 import { nativeEngineWord, NATIVE_UNWRITTEN_WORD } from './engine-message.mjs';
 import { nativeDataMapped, decodeNarrowBytes, copyDisplayTextSpans } from './data-text.mjs';
-import { copyTextSourceSpans, lookupMachineTextSource } from './text-provenance.mjs';
+import {
+  cloneTextSource,
+  copyTextSourceSpans,
+  lookupMachineTextSource,
+  restoreTextSourceSpans,
+  snapshotTextSourceSpans,
+} from './text-provenance.mjs';
 import { installNativeLegacyText } from './text-legacy.mjs';
 import { installNativeDisplayLogs } from './text-log.mjs';
 const copyTextFrame = NativeTextWriter.prototype.frame;
@@ -54,6 +60,47 @@ export class NativeTextService {
   async runtime() {
     await (this.ready ??= this.core.ready());
     return this.core;
+  }
+  snapshotTextProvenance() {
+    const entries = [];
+    for (let index = 0; index < this.text.sourceEvents.length; index++) {
+      const event = this.text.sourceEvents[index];
+      const provenance = sourceEventProvenance.get(event);
+      if (!provenance || event?.kind !== 'append') continue;
+      const textSource = cloneTextSource(provenance.textSource);
+      const textSourceSpans = snapshotTextSourceSpans(
+        provenance.textSourceSpans,
+        event.bytes?.length ?? 0,
+      );
+      if (textSource || textSourceSpans.length) {
+        entries.push([
+          index,
+          {
+            ...(textSource ? { textSource } : {}),
+            ...(textSourceSpans.length ? { textSourceSpans } : {}),
+          },
+        ]);
+      }
+    }
+    return entries;
+  }
+  restoreTextProvenance(entries) {
+    if (!Array.isArray(entries)) return;
+    for (const pair of entries) {
+      if (!Array.isArray(pair) || pair.length !== 2) continue;
+      const [index, saved] = pair;
+      if (!Number.isInteger(index) || index < 0 || index >= this.text.sourceEvents.length) continue;
+      const event = this.text.sourceEvents[index];
+      if (!event || event.kind !== 'append' || !(event.bytes instanceof Uint8Array)) continue;
+      const textSource = cloneTextSource(saved?.textSource);
+      const textSourceSpans = restoreTextSourceSpans(saved?.textSourceSpans, event.bytes.length);
+      if (textSource || textSourceSpans.length) {
+        sourceEventProvenance.set(event, {
+          ...(textSource ? { textSource } : {}),
+          ...(textSourceSpans.length ? { textSourceSpans } : {}),
+        });
+      }
+    }
   }
   snapshot() {
     if (this.publications.size || this.flushingPublication)
@@ -614,6 +661,47 @@ export class NativeTextTask {
         throw new Error(
           `Native text task ${this.record.id} engine message ${message} has no recovered resource adapter`,
         );
+    }
+  }
+  snapshotTextProvenance() {
+    const entries = [];
+    for (let index = 0; index < this.text.sourceEvents.length; index++) {
+      const event = this.text.sourceEvents[index];
+      const provenance = sourceEventProvenance.get(event);
+      if (!provenance || event?.kind !== 'append') continue;
+      const textSource = cloneTextSource(provenance.textSource);
+      const textSourceSpans = snapshotTextSourceSpans(
+        provenance.textSourceSpans,
+        event.bytes?.length ?? 0,
+      );
+      if (textSource || textSourceSpans.length) {
+        entries.push([
+          index,
+          {
+            ...(textSource ? { textSource } : {}),
+            ...(textSourceSpans.length ? { textSourceSpans } : {}),
+          },
+        ]);
+      }
+    }
+    return entries;
+  }
+  restoreTextProvenance(entries) {
+    if (!Array.isArray(entries)) return;
+    for (const pair of entries) {
+      if (!Array.isArray(pair) || pair.length !== 2) continue;
+      const [index, saved] = pair;
+      if (!Number.isInteger(index) || index < 0 || index >= this.text.sourceEvents.length) continue;
+      const event = this.text.sourceEvents[index];
+      if (!event || event.kind !== 'append' || !(event.bytes instanceof Uint8Array)) continue;
+      const textSource = cloneTextSource(saved?.textSource);
+      const textSourceSpans = restoreTextSourceSpans(saved?.textSourceSpans, event.bytes.length);
+      if (textSource || textSourceSpans.length) {
+        sourceEventProvenance.set(event, {
+          ...(textSource ? { textSource } : {}),
+          ...(textSourceSpans.length ? { textSourceSpans } : {}),
+        });
+      }
     }
   }
   snapshot() {

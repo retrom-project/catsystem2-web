@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // @ts-check
-// Transient, non-serialized CST display-record provenance for RTXTTHK1 `byId` lookup.
+// CST display-record provenance for RTXTTHK1 `byId` lookup.
+// Kept out of guest memory and component wire state, with optional portable
+// checkpoint snapshot/hydration at the NativeWorld boundary.
 
 const MAX_RECENT_MACHINE_SOURCES = 32;
 
@@ -211,4 +213,183 @@ export function singleSpanTextSource(spans, length) {
     return spans[0].source;
   }
   return null;
+}
+
+/**
+ * Validate and clone a plain `TextSource` record for portable checkpoint storage or hydration.
+ *
+ * @param {unknown} raw
+ * @returns {TextSource | null}
+ */
+export function cloneTextSource(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = /** @type {Record<string, unknown>} */ (raw);
+  if (typeof candidate.script !== 'string') return null;
+  const fileMarker = typeof candidate.fileMarker === 'string' ? candidate.fileMarker : '';
+  /** @param {unknown} value @returns {number | null} */
+  const optionalInt = (value) =>
+    value == null ? null : typeof value === 'number' && Number.isSafeInteger(value) ? value : NaN;
+  const block = optionalInt(candidate.block);
+  const line = optionalInt(candidate.line);
+  const entry = optionalInt(candidate.entry);
+  const kind = optionalInt(candidate.kind);
+  if (Number.isNaN(block) || Number.isNaN(line) || Number.isNaN(entry) || Number.isNaN(kind)) {
+    return null;
+  }
+  return {
+    script: candidate.script,
+    fileMarker,
+    block,
+    line,
+    entry,
+    kind,
+    singleDialogueInBlock: Boolean(candidate.singleDialogueInBlock),
+  };
+}
+
+/**
+ * Snapshot normalized text-source spans as plain portable records.
+ *
+ * @param {readonly TextSourceSpan[] | null | undefined} spans
+ * @param {number} length
+ * @returns {TextSourceSpan[]}
+ */
+export function snapshotTextSourceSpans(spans, length) {
+  const normalized = copyTextSourceSpans(spans, length);
+  /** @type {TextSourceSpan[]} */
+  const out = [];
+  for (const span of normalized) {
+    const source = cloneTextSource(span.source);
+    if (source) out.push({ offset: span.offset, length: span.length, source });
+  }
+  return out;
+}
+
+/**
+ * Validate and hydrate text-source spans from a portable checkpoint.
+ *
+ * @param {unknown} saved
+ * @param {number} length
+ * @returns {TextSourceSpan[]}
+ */
+export function restoreTextSourceSpans(saved, length) {
+  if (!Array.isArray(saved) || length <= 0) return [];
+  /** @type {TextSourceSpan[]} */
+  const valid = [];
+  for (const raw of saved) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = /** @type {Record<string, unknown>} */ (raw);
+    if (
+      typeof item.offset !== 'number' ||
+      !Number.isSafeInteger(item.offset) ||
+      typeof item.length !== 'number' ||
+      !Number.isSafeInteger(item.length) ||
+      item.offset < 0 ||
+      item.length <= 0
+    ) {
+      continue;
+    }
+    const source = cloneTextSource(item.source);
+    if (source) valid.push({ offset: item.offset, length: item.length, source });
+  }
+  return copyTextSourceSpans(valid, length);
+}
+
+/**
+ * @typedef {{
+ *   byAddress: [number, MachineSourceRecord][];
+ *   recent: MachineSourceRecord[];
+ * }} MachineTextSourcesSnapshot
+ */
+
+/**
+ * Snapshot a KCS machine's transient CST provenance table, or `null` when empty.
+ *
+ * @param {unknown} machine
+ * @returns {MachineTextSourcesSnapshot | null}
+ */
+export function snapshotMachineTextSources(machine) {
+  if (!machine || typeof machine !== 'object') return null;
+  const state = machineTextSources.get(machine);
+  if (!state || (!state.byAddress.size && !state.recent.length)) return null;
+  /** @type {[number, MachineSourceRecord][]} */
+  const byAddress = [];
+  for (const [address, record] of state.byAddress) {
+    const raw = cstringSlice(record.bytes);
+    const source = cloneTextSource(record.source);
+    if (raw.length && source) {
+      byAddress.push([address >>> 0, { bytes: raw.slice(), source }]);
+    }
+  }
+  /** @type {MachineSourceRecord[]} */
+  const recent = [];
+  for (const record of state.recent) {
+    const raw = cstringSlice(record.bytes);
+    const source = cloneTextSource(record.source);
+    if (raw.length && source) {
+      recent.push({ bytes: raw.slice(), source });
+    }
+  }
+  return byAddress.length || recent.length ? { byAddress, recent } : null;
+}
+
+/**
+ * Hydrate a KCS machine's CST provenance table from a portable checkpoint snapshot.
+ *
+ * @param {unknown} machine
+ * @param {unknown} saved
+ */
+export function restoreMachineTextSources(machine, saved) {
+  if (!machine || typeof machine !== 'object') return;
+  if (!saved || typeof saved !== 'object') {
+    machineTextSources.delete(machine);
+    return;
+  }
+  const input = /** @type {Record<string, unknown>} */ (saved);
+  /** @type {Map<number, MachineSourceRecord>} */
+  const byAddress = new Map();
+  if (Array.isArray(input.byAddress)) {
+    for (const pair of input.byAddress) {
+      if (!Array.isArray(pair) || pair.length !== 2) continue;
+      const [address, rawRec] = pair;
+      if (
+        typeof address !== 'number' ||
+        !Number.isSafeInteger(address) ||
+        address < 0 ||
+        address > 0xffffffff ||
+        !rawRec ||
+        typeof rawRec !== 'object'
+      ) {
+        continue;
+      }
+      const rec = /** @type {Record<string, unknown>} */ (rawRec);
+      if (!(rec.bytes instanceof Uint8Array)) continue;
+      const raw = cstringSlice(rec.bytes);
+      const source = cloneTextSource(rec.source);
+      if (raw.length && source) {
+        byAddress.set(address >>> 0, { bytes: raw.slice(), source });
+      }
+    }
+  }
+  /** @type {MachineSourceRecord[]} */
+  const recent = [];
+  if (Array.isArray(input.recent)) {
+    const start = Math.max(0, input.recent.length - MAX_RECENT_MACHINE_SOURCES);
+    for (let i = start; i < input.recent.length; i++) {
+      const rawRec = input.recent[i];
+      if (!rawRec || typeof rawRec !== 'object') continue;
+      const rec = /** @type {Record<string, unknown>} */ (rawRec);
+      if (!(rec.bytes instanceof Uint8Array)) continue;
+      const raw = cstringSlice(rec.bytes);
+      const source = cloneTextSource(rec.source);
+      if (raw.length && source) {
+        recent.push({ bytes: raw.slice(), source });
+      }
+    }
+  }
+  if (byAddress.size || recent.length) {
+    machineTextSources.set(machine, { byAddress, recent });
+  } else {
+    machineTextSources.delete(machine);
+  }
 }

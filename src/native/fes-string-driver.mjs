@@ -19,8 +19,10 @@ import { truncateFloat32 } from '../ppi/numeric.mjs';
 import { copyDisplayTextSpans, sliceDisplayTextSpans } from './data-text.mjs';
 import {
   copyTextSourceSpans,
+  restoreTextSourceSpans,
   singleSpanTextSource,
   sliceTextSourceSpans,
+  snapshotTextSourceSpans,
 } from './text-provenance.mjs';
 import { decodeNativeCP932 } from './cp932.mjs';
 const f = Math.fround;
@@ -304,6 +306,46 @@ export class FESStringDriver {
   }
   clearTextSources(object) {
     this.objectTextSources.delete(object);
+  }
+  snapshotObjectTextSources(instance) {
+    const entries = [];
+    for (const object of instance?.objects ?? []) {
+      if (!this.supports(object) || !object.nativeTextState) continue;
+      const ts = this.objectTextSources.get(object);
+      if (!ts) continue;
+      const s = object.nativeTextState;
+      const sourceSpans = snapshotTextSourceSpans(ts.sourceSpans, s.source?.length ?? 0);
+      const secondarySpans = snapshotTextSourceSpans(ts.secondarySpans, s.secondary?.length ?? 0);
+      if (sourceSpans.length || secondarySpans.length) {
+        entries.push([
+          object.handle,
+          {
+            ...(sourceSpans.length ? { sourceSpans } : {}),
+            ...(secondarySpans.length ? { secondarySpans } : {}),
+          },
+        ]);
+      }
+    }
+    return entries;
+  }
+  restoreObjectTextSources(instance, entries) {
+    if (!instance?.collection?.graph || !Array.isArray(entries)) return;
+    for (const pair of entries) {
+      if (!Array.isArray(pair) || pair.length !== 2) continue;
+      const [handle, saved] = pair;
+      if (!Number.isSafeInteger(handle)) continue;
+      const object = instance.collection.graph.get(handle);
+      if (!object || object.deleted || !this.supports(object) || !object.nativeTextState) continue;
+      const s = object.nativeTextState;
+      const sourceSpans = restoreTextSourceSpans(saved?.sourceSpans, s.source?.length ?? 0);
+      const secondarySpans = restoreTextSourceSpans(
+        saved?.secondarySpans,
+        s.secondary?.length ?? 0,
+      );
+      if (sourceSpans.length || secondarySpans.length) {
+        this.objectTextSources.set(object, { sourceSpans, secondarySpans });
+      }
+    }
   }
   input(instance, _object, args, context) {
     if (context.inputBytes instanceof Uint8Array) {
