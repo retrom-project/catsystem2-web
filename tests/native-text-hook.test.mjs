@@ -10,6 +10,7 @@ import {
   decodeTextHookBinary,
   normalizeTextHookBytes,
 } from '../src/native/text-hook.mjs';
+import { serializeCheckpoint, deserializeCheckpoint } from '../src/checkpoint.mjs';
 import { CatSystem2 } from '../src/engine.mjs';
 import { NativeWorld } from '../src/native/world.mjs';
 import { NativeSceneData } from '../src/native/scene-data.mjs';
@@ -1789,4 +1790,380 @@ test('Static boundary guard rejects unprefixed errors, unguarded TextDecoder.dec
     'hook.resolveText(decoded, source); hook.resolveSpeaker(name, source);',
     'ok-sink.mjs',
   );
+});
+
+test('Portable checkpoint cold-start restore preserves RTXTTHK1 byId provenance across current dialogue, speaker, string bank, VM memory, reconfigure, and Backlog', async () => {
+  // Identical Japanese speakers & lines across different CST blocks/lines — ONLY distinguishable via byId!
+  const cstBytes = scene([
+    [
+      [0x21, 'アリス'],
+      [0x20, 'はい'],
+      [0x02, ''],
+    ],
+    [
+      [0x21, 'アリス'],
+      [0x20, 'はい'],
+      [0x02, ''],
+    ],
+    [
+      [0x20, '一行目'],
+      [0x20, '一行目'],
+      [0x02, ''],
+    ],
+  ]);
+
+  // Pure byId table (empty byText and empty speakers) plus double-translation traps.
+  const hookBytes = encodeTextHook({
+    fontPriority: true,
+    byId: {
+      '01_01.cst\x000:0': '爱丽丝（序章）',
+      '01_01.cst\x000:1': '好的，明白了。',
+      '01_01.cst\x001:0': '爱丽丝（回想）',
+      '01_01.cst\x001:1': '是的，没错。',
+      '01_01.cst\x002:0': '第一行相同原文',
+      '01_01.cst\x002:1': '第二行不同译文',
+    },
+    byText: {
+      '爱丽丝（序章）': 'DOUBLE_TRAP_SPEAKER_0',
+      '爱丽丝（回想）': 'DOUBLE_TRAP_SPEAKER_1',
+      '好的，明白了。': 'DOUBLE_TRAP_LINE_0',
+      '是的，没错。': 'DOUBLE_TRAP_LINE_1',
+    },
+  });
+
+  const fesScript = [
+    '#DEFINE',
+    'PLANE pl',
+    'STRING msg',
+    'STRING namebox',
+    'STRING pending',
+    'NVSTRING nv',
+    'LOGSTRING log',
+    '#OBJECT VRAM POS SIZE PRI DISP PARENT DIV',
+    'msg 0,0 0,0 320,120 100 1 pl',
+    'namebox 0,128 0,128 200,60 100 1 pl',
+    'pending 0,192 0,192 320,60 100 1 pl',
+    'nv 0,260 0,260 320,160 100 1 pl 120',
+    'log 0,420 0,420 320,40 100 0 pl',
+    '#START',
+    'nv insert',
+    'next IDLE',
+    '#IDLE',
+    'break',
+    '#SHOW_CURRENT',
+    'msg str $str1000',
+    'namebox str 【$str1001】',
+    'nv insert',
+    'nv name \\pr$str1001',
+    'nv apend $str1000',
+    'break',
+    '#QUEUE_PENDING',
+    'pending str $str1000',
+    'break',
+  ].join('\n');
+
+  const files = {
+    'screen.fes': encodeCP932(fesScript),
+    '01_01.cst': cstBytes,
+  };
+  const profile = 'sdk-4.01-engine-2.6.1.74';
+
+  const makeWorld = async (initialize = true) => {
+    const glyphs = makeGlyphs(12, 24);
+    const world = await defaultFESWorld(profile, files, {
+      initialize,
+      glyphs,
+      textHook: hookBytes,
+    });
+    const origReadCategory = world.game.readCategory.bind(world.game);
+    world.game.readCategory = (name, category) =>
+      category === 'scene'
+        ? world.game.read(!/\.[^/\\]+$/.test(name) ? name + '.cst' : name)
+        : origReadCategory(name, category);
+    return { world, glyphs };
+  };
+
+  const { world: sourceWorld } = await makeWorld(true);
+  let restoredWorld = null;
+  let legacyWorld = null;
+  let utf8SourceWorld = null;
+  let utf8RestoredWorld = null;
+  try {
+    // Baseline cleanliness: before any CST byId provenance is recorded, snapshot omits textProvenance.
+    const cleanSnap = sourceWorld.snapshot();
+    assert.equal('textProvenance' in cleanSnap, false);
+    assert.equal('textHook' in cleanSnap, false);
+
+    const h = await loadDefaultFES(sourceWorld);
+    const main = sourceWorld.main;
+    const m = main.machine;
+    const call = (world, id, args) =>
+      world.runtime.native(
+        'main',
+        id,
+        args,
+        world.main.machine,
+        world.main,
+        world.runtime.scheduler,
+      );
+    sourceWorld.runtime.stringBank(main, true);
+    sourceWorld.objects.objects.get(h.id).context.stringBank = main.context.stringBank;
+    const sceneHandle = (await call(sourceWorld, 0x143, [])).value;
+    m.writeString('01_01', 256);
+    assert.equal((await call(sourceWorld, 0x145, [sceneHandle, 256])).value, 1);
+
+    // Advance past block 0 (already logged in backlog), then stop mid-dialogue on block 1!
+    const logHandle = sourceWorld.displayLogs.create(main.id);
+    const logModel = sourceWorld.displayLogs.get(logHandle);
+    logModel.config.col = 80;
+    logModel.config.dispName = 1;
+    logModel.config.nameline = 0;
+
+    // Block 0 -> backlog before checkpoint.
+    assert.ok((await call(sourceWorld, 0x147, [sceneHandle, 512, 0, 0])).value > 0);
+    assert.ok((await call(sourceWorld, 0x147, [sceneHandle, 640, 0, 1])).value > 0);
+    await sourceWorld.displayLogs.apply(0x2ba, [logHandle, 256, 0, 512, 640, 0, 0], m, main);
+
+    // Block 1 -> current dialogue & speaker held in VM memory (512/640) AND string bank ($str1000/$str1001).
+    assert.ok((await call(sourceWorld, 0x147, [sceneHandle, 512, 1, 0])).value > 0);
+    assert.ok((await call(sourceWorld, 0x147, [sceneHandle, 640, 1, 1])).value > 0);
+    await call(sourceWorld, 0x114, [1001, 512]); // speaker (1, 0)
+    await call(sourceWorld, 0x114, [1000, 640]); // dialogue (1, 1)
+
+    // Bind LOGSTRING object ahead of checkpoint so we can open backlog after cold-start restore.
+    const logObj = h.instance.byKey.get('log');
+    const fesLog = h.instance.runtime.logs.model(h.instance, logObj);
+    fesLog.setCount(3);
+    fesLog.setSize(320, 40);
+    await fesLog.allocate();
+    await fesLog.setDisplayPosition(0, 0, 0);
+    await fesLog.setDisplayPosition(1, 0, 40);
+    await fesLog.setDisplayPosition(2, 0, 80);
+    fesLog.bind(logHandle);
+
+    const drainTask = async (task, ticks = 8) => {
+      for (let i = 0; i < ticks; i++) await task.tick();
+    };
+    await drainTask(h.task, 2);
+    h.instance.invoke('SHOW_CURRENT');
+    await drainTask(h.task, 8);
+
+    // Also queue a pending FES STRING command (`pending str $str1000`) WITHOUT driving yet!
+    const pendingObj = h.instance.byKey.get('pending');
+    await sourceWorld.text.fes.command(h.instance, pendingObj, 'str', ['$str1000'], {
+      rawTail: '$str1000',
+    });
+
+    // Export portable compressed checkpoint bytes and deserialize cold.
+    const worldSnap = sourceWorld.snapshot();
+    assert.equal('textHook' in worldSnap, false);
+    assert.ok(worldSnap.textProvenance, 'active byId provenance captured in portable sidecar');
+    const portableBytes = await serializeCheckpoint(worldSnap);
+    const decodedSnap = await deserializeCheckpoint(portableBytes);
+
+    // Cold-start restore into a brand-new NativeWorld + fresh NativeTextHook!
+    const restoredBundle = await makeWorld(false);
+    restoredWorld = restoredBundle.world;
+    await restoredWorld.restore(decodedSnap);
+
+    const restoredFESRecord = restoredWorld.objects.objects.get(h.id);
+    const restoredFESTask = restoredFESRecord.implementation;
+    const restoredInstance = restoredFESTask.player.instances[0];
+    const restoredMsgObj = restoredInstance.byKey.get('msg');
+    const restoredNameObj = restoredInstance.byKey.get('namebox');
+    const restoredPendingObj = restoredInstance.byKey.get('pending');
+    const restoredNVObj = restoredInstance.byKey.get('nv');
+    const restoredLogObj = restoredInstance.byKey.get('log');
+    const restoredMsgTask = restoredWorld.graphics.get(restoredMsgObj.nativeTaskID);
+    const restoredNameTask = restoredWorld.graphics.get(restoredNameObj.nativeTaskID);
+    const restoredPendingTask = restoredWorld.graphics.get(restoredPendingObj.nativeTaskID);
+    const restoredNVTask = restoredWorld.graphics.get(restoredNVObj.nativeTaskID);
+
+    // (a) Currently displayed dialogue & speaker immediately match block 1's byId translations.
+    assert.equal(extractText((await restoredMsgTask.writer()).parser), '是的，没错。');
+    assert.equal(extractText((await restoredNameTask.writer()).parser), '【爱丽丝（回想）】');
+    assert.equal(extractText((await restoredNVTask.writer()).current()), '是的，没错。');
+    assert.equal(extractText((await restoredNVTask.writer()).current(true)), '爱丽丝（回想）');
+
+    // (b) Pending FES STRING (queued before checkpoint, driven post-restore) resolves exact byId!
+    await drainTask(restoredFESTask, 6);
+    assert.equal(
+      extractText((await restoredPendingTask.writer()).parser),
+      '是的，没错。',
+      'pending FES STRING driven after cold restore must keep byId provenance',
+    );
+
+    // (c) Post-restore STRING reconfigure (op=2, e.g. font/layout change) replays sourceEvents with byId!
+    await restoredMsgTask.message(
+      [restoredInstance.runtimeID, restoredMsgTask.firstMessage + 2, 0, 0],
+      { payload: makeMemory(restoredMsgTask.text.config) },
+    );
+    assert.equal(
+      extractText((await restoredMsgTask.writer()).parser),
+      '是的，没错。',
+      'CP932 STRING op=2 reconfigure after cold restore must replay exact byId translation',
+    );
+
+    // (d) Post-restore FES re-render from NativeStringBank ($str1000 / $str1001) keeps exact byId!
+    restoredInstance.invoke('SHOW_CURRENT');
+    await drainTask(restoredFESTask, 8);
+    assert.equal(
+      extractText((await restoredMsgTask.writer()).parser),
+      '是的，没错。',
+      're-rendering dialogue from NativeStringBank post-restore must resolve block 1 byId',
+    );
+    assert.equal(
+      extractText((await restoredNameTask.writer()).parser),
+      '【爱丽丝（回想）】',
+      're-rendering speaker from NativeStringBank post-restore must resolve block 1 byId',
+    );
+
+    // (e) Post-restore KCS VM memory & 0x115 -> 0x2ba appends block 1 to Backlog with exact byId!
+    const rm = restoredWorld.main.machine;
+    const restoredLogModel = restoredWorld.displayLogs.get(logHandle);
+    await restoredWorld.displayLogs.apply(
+      0x2ba,
+      [logHandle, 256, 1, 512, 640, 0, 0],
+      rm,
+      restoredWorld.main,
+    );
+    const allLogRows = restoredLogModel.rows.map((r) => utf8Decoder.decode(r.first));
+    assert.ok(
+      allLogRows[0].includes('爱丽丝（序章）') && allLogRows[0].includes('好的，明白了。'),
+      `pre-checkpoint backlog row 0 must preserve block 0 byId: ${JSON.stringify(allLogRows)}`,
+    );
+    assert.ok(
+      allLogRows[1].includes('爱丽丝（回想）') && allLogRows[1].includes('是的，没错。'),
+      `post-restore 0x2ba backlog row 1 must resolve block 1 byId: ${JSON.stringify(allLogRows)}`,
+    );
+
+    // (f) Opening Backlog (LOGSTRING) post-restore renders BOTH pre-checkpoint and post-restore rows cleanly!
+    const restoredFesLog = restoredInstance.runtime.logs.model(restoredInstance, restoredLogObj);
+    await restoredFesLog.display(1);
+    await drainTask(restoredFESTask, 6);
+    const slot0Child = restoredInstance.runtime.logs.resolveChild(
+      restoredInstance,
+      restoredLogObj.slots[0].main,
+    );
+    const slot1Child = restoredInstance.runtime.logs.resolveChild(
+      restoredInstance,
+      restoredLogObj.slots[1].main,
+    );
+    assert.equal(
+      extractText((await restoredWorld.graphics.get(slot0Child.nativeTaskID).writer()).parser),
+      allLogRows[0],
+      'LOGSTRING slot 0 must render pre-checkpoint block 0 byId row without double translation',
+    );
+    assert.equal(
+      extractText((await restoredWorld.graphics.get(slot1Child.nativeTaskID).writer()).parser),
+      allLogRows[1],
+      'LOGSTRING slot 1 must render post-restore block 1 byId row without double translation',
+    );
+
+    // (g) Post-restore NativeDisplayLogs.rebuild() resolves all blocks (including multi-line block 2) via byId!
+    const restoredSceneData = restoredWorld.runtime.handles.get(sceneHandle, 'scene-data');
+    restoredSceneData.history.appendPath('01_01', 3);
+    await restoredWorld.displayLogs.rebuild(
+      restoredLogModel,
+      restoredSceneData.history,
+      'vo',
+      'p',
+      '',
+      restoredWorld.main,
+      false,
+    );
+    const rebuiltRows = restoredLogModel.rows.map((r) => utf8Decoder.decode(r.first));
+    assert.ok(
+      rebuiltRows.some((r) => r.includes('爱丽丝（序章）') && r.includes('好的，明白了。')),
+    );
+    assert.ok(rebuiltRows.some((r) => r.includes('爱丽丝（回想）') && r.includes('是的，没错。')));
+    assert.ok(rebuiltRows.some((r) => r.includes('第一行相同原文第二行不同译文')));
+
+    // (h) Backward compatibility: importing a legacy checkpoint WITHOUT textProvenance succeeds cleanly
+    //     and NativeDisplayLogs.append() deterministically hydrates (scene, cstBlock) from loaded scene-data!
+    const legacySnap = structuredClone(decodedSnap);
+    delete legacySnap.textProvenance;
+    const legacyBundle = await makeWorld(false);
+    legacyWorld = legacyBundle.world;
+    await legacyWorld.restore(legacySnap);
+    const legacyLog = legacyWorld.displayLogs.get(logHandle);
+    legacyWorld.displayLogs.clear(legacyLog);
+    legacyWorld.displayLogs.append(
+      legacyLog,
+      encodeCP932('01_01'),
+      1,
+      encodeCP932('アリス'),
+      encodeCP932('はい'),
+      false,
+      false,
+    );
+    legacyWorld.displayLogs.append(
+      legacyLog,
+      encodeCP932('01_01'),
+      2,
+      new Uint8Array(),
+      encodeCP932('一行目一行目'),
+      false,
+      false,
+    );
+    const legacyRows = legacyLog.rows.map((r) => utf8Decoder.decode(r.first));
+    assert.ok(
+      legacyRows[0].includes('爱丽丝（回想）') && legacyRows[0].includes('是的，没错。'),
+      `legacy checkpoint displayLogs.append must hydrate block 1 byId: ${JSON.stringify(legacyRows)}`,
+    );
+    assert.equal(
+      legacyRows[1],
+      '第一行相同原文第二行不同译文',
+      'legacy checkpoint displayLogs.append must hydrate multi-line block 2 byId',
+    );
+
+    // (i) STRING8 (kind 63 UTF-8) portable checkpoint + post-restore op=2 reconfigure preserves exact byId!
+    const u8Glyphs1 = makeGlyphs(12, 24);
+    utf8SourceWorld = await dataWorld(
+      'nekopara-vol3-engine-2.6.1.76',
+      { '01_01.cst': cstBytes },
+      { glyphs: u8Glyphs1, textHook: hookBytes },
+    );
+    const u8Main = utf8SourceWorld.main;
+    const u8m = u8Main.machine;
+    const u8Scene = (await call(utf8SourceWorld, 0x143, [])).value;
+    u8m.writeString('01_01.cst', 256);
+    assert.equal((await call(utf8SourceWorld, 0x145, [u8Scene, 256])).value, 1);
+    const u8ID = await utf8SourceWorld.objects.create({
+      kind: 63,
+      parent: u8Main.id,
+      name: 'u8-portable',
+    });
+    const u8Task = utf8SourceWorld.graphics.get(u8ID);
+    const u8Pkt = await (await utf8SourceWorld.text.runtime()).defaultPacket('utf8');
+    u8m.bytes(2048, u8Pkt.length).set(u8Pkt);
+    await u8Task.message([u8Main.id, 470, 0, 2048], { machine: u8m });
+    assert.ok((await call(utf8SourceWorld, 0x40d, [u8Scene, 512, 1, 1])).value > 0);
+    await u8Task.message([u8Main.id, 472, 0, 512], { machine: u8m });
+    assert.equal(extractText((await u8Task.writer()).parser), '是的，没错。');
+
+    const u8Portable = await serializeCheckpoint(utf8SourceWorld.snapshot());
+    const u8Glyphs2 = makeGlyphs(12, 24);
+    utf8RestoredWorld = await dataWorld(
+      'nekopara-vol3-engine-2.6.1.76',
+      { '01_01.cst': cstBytes },
+      { initialize: false, glyphs: u8Glyphs2, textHook: hookBytes },
+    );
+    await utf8RestoredWorld.restore(await deserializeCheckpoint(u8Portable));
+    const u8RestoredTask = utf8RestoredWorld.graphics.get(u8ID);
+    await u8RestoredTask.message([utf8RestoredWorld.main.id, 471, 0, 2048], {
+      machine: utf8RestoredWorld.main.machine,
+    });
+    assert.equal(
+      extractText((await u8RestoredTask.writer()).parser),
+      '是的，没错。',
+      'STRING8 op=2 reconfigure after portable checkpoint cold restore must replay block 1 byId',
+    );
+  } finally {
+    await utf8RestoredWorld?.close({ flushFiles: false });
+    await utf8SourceWorld?.close({ flushFiles: false });
+    await legacyWorld?.close({ flushFiles: false });
+    await restoredWorld?.close({ flushFiles: false });
+    await sourceWorld.close({ flushFiles: false });
+  }
 });

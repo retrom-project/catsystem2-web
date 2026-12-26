@@ -460,7 +460,7 @@ test('Bug #5 ABI semantics: main slot 1062 (0x426) is language.expandPlaceholder
   ]) {
     const abi = nativeABI(profile);
     const entry = abi.tables.main.entries[1062];
-    assert.equal(entry.status, 'declared', profile);
+    assert.equal(entry.status, 'recovered', profile);
     assert.equal(entry.name, 'language.expandPlaceholder', profile);
     assert.equal(entry.family, 'language', profile);
     assert.equal(entry.evidence, 'reviewed-pe-2.6.1.80-92-language-expand-placeholder', profile);

@@ -16,6 +16,7 @@ import { kcsProgram, memoryGame } from './helpers.mjs';
 test('2.6.1.63 story Particle controls route signed alpha and neutral attachment', async () => {
   const world = await dataWorld('rebellions-jp-engine-2.6.1.63');
   try {
+    world.graphics.createLogicalDevice();
     const particle = await world.objects.create({ kind: 16, parent: world.root }),
       target = world.nativeTaskID(particle),
       task = world.main,

@@ -385,7 +385,7 @@ unique keys, including fallback results.
 
 | Main table      | Slots | Recovered | Declared | Original no-op | Original constant zero | Unknown |
 | --------------- | ----: | --------: | -------: | -------------: | ---------------------: | ------: |
-| SDK / 2.6.1.74  | 1,009 |       874 |        7 |             82 |                     19 |      27 |
+| SDK / 2.6.1.74  | 1,009 |       876 |        7 |             83 |                     19 |      24 |
 | Game / 2.6.1.76 | 1,055 |       934 |       11 |             58 |                     17 |      35 |
 
 <!-- GENERATED:NATIVE-COMPATIBILITY-BASELINE-TABLE:END -->

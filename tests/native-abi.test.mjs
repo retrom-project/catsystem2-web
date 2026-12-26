@@ -87,12 +87,12 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
   const abi90 = abiForEngineVersion('2.6.1.90');
   assert.equal(abi90.xmlEncoding, 'UTF-8');
   assert.equal(abi90.tables.main.count, 1080);
-  assert.equal(abi90.tables.main.entries[1055].status, 'declared');
-  assert.equal(abi90.tables.main.entries[1064].status, 'declared');
+  assert.equal(abi90.tables.main.entries[1055].status, 'recovered');
+  assert.equal(abi90.tables.main.entries[1064].status, 'recovered');
   assert.equal(abi90.tables.main.entries[1075].status, 'unknown');
-  assert.equal(abi90.tables.main.entries[1077].status, 'declared');
-  assert.equal(abi90.tables.main.entries[1078].status, 'declared');
-  assert.equal(abi90.tables.main.entries[1079].status, 'declared');
+  assert.equal(abi90.tables.main.entries[1077].status, 'recovered');
+  assert.equal(abi90.tables.main.entries[1078].status, 'recovered');
+  assert.equal(abi90.tables.main.entries[1079].status, 'recovered');
   assert.equal(
     ['2.6.1.74', '2.6.1.76']
       .flatMap((version) => Object.values(abiForEngineVersion(version).tables))
@@ -112,11 +112,11 @@ test('per-version ABI data covers every slot and preserves unresolved facts', ()
     Object.values(base).map(({ count }) => count),
     [869, 45, 44, 51],
   );
-  assert.equal(base.main.entries.filter(({ status }) => status === 'recovered').length, 771);
+  assert.equal(base.main.entries.filter(({ status }) => status === 'recovered').length, 774);
   assert.equal(base.main.entries.filter(({ status }) => status === 'declared').length, 7);
   assert.equal(base.main.entries.filter(({ status }) => status === 'reserved').length, 57);
   assert.equal(base.main.entries.filter(({ status }) => status === 'constant-zero').length, 17);
-  assert.equal(base.main.entries.filter(({ status }) => status === 'unknown').length, 17);
+  assert.equal(base.main.entries.filter(({ status }) => status === 'unknown').length, 14);
   assert.equal(base.main.entries.filter((entry) => entry.observedArgumentWords.length).length, 447);
   assert.deepEqual(base.main.entries[464].observedArgumentWords, []);
   assert.deepEqual(base.main.entries[543].observedArgumentWords, [3]);

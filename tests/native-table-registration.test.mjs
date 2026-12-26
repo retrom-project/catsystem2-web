@@ -201,6 +201,6 @@ test('canonicalAliases bind shifted main slots and allow registering canonical h
   assert.deepEqual(received, [[1, 2, 3, 4, 5, 6, 7, 8]]);
 
   const abi80 = nativeABI('island-engine-2.6.1.80');
-  assert.equal(abi80.tables.main.entries[1062].status, 'declared');
+  assert.equal(abi80.tables.main.entries[1062].status, 'recovered');
   assert.equal(abi80.tables.main.entries[1062].name, 'language.expandPlaceholder');
 });

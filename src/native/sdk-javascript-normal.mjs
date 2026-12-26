@@ -225,6 +225,9 @@ export class NormalSDKJavaScriptTask {
     if (values.some((value) => new TextEncoder().encode(value).byteLength >= 4096))
       throw new RangeError('JavaScript string exceeds the native 4096-byte conversion window');
     const machine = this.machine;
+    const cell = machine.cell(0, name);
+    const fn = cell === -1 ? undefined : machine.state.cells[cell];
+    if (!fn || !machine.state.closures[fn.closure]) return;
     await this.drain(
       machine,
       machine.call(name, [values], (...args) => this.host(...args), { allowExited: true }),
@@ -281,7 +284,12 @@ export class NormalSDKJavaScriptTask {
   async restore(state) {
     this.optionWord = nativeEngineWord(state.optionWord, 'JavaScript option checkpoint');
     if (state.link) {
-      const script = this.world.runtime.scheduler.tasks.get(state.link.script);
+      const script =
+        this.world.runtime.scheduler.tasks.get(state.link.script) ??
+        (() => {
+          const owner = this.world.objects.objects.get(state.link.script);
+          return owner?.kind === 34 ? owner : null;
+        })();
       if (
         !script ||
         script.context.stringBank !== state.link.strings ||

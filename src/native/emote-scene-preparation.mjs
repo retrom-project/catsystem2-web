@@ -67,6 +67,7 @@ export class M2ScenePreparation {
 
   constructor(owner) {
     this.owner = owner;
+    this.offloadCount = 0;
   }
 
   #activeScene() {
@@ -201,8 +202,10 @@ export class M2ScenePreparation {
       job.abort.signal,
       this.owner.psbKey ?? null,
     );
-    if (result && this.#current(job) && !documents.has(model))
+    if (result && this.#current(job) && !documents.has(model)) {
+      this.offloadCount++;
       job.prepared = { packed, ...result, scene: job.scene };
+    }
   }
 
   take(model) {

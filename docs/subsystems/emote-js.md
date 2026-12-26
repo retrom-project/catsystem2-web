@@ -36,11 +36,13 @@ paths. With `CATSYSTEM2_EMOTE_DLL`, the existing DLL host also opens both
 authored container versions and compares every uploaded texture byte with the
 JS canonical pixels. The fixture encoder's default PSB3 output is unchanged.
 
-The second emotedriver build has a different SDK version and three additional
-exports; matching model data remains unavailable. The interface evidence and
-the boundary on unverified reuse are in
-[the motionplayer assessment](../archive/b-phase9-motionplayer.md). This data layer does
-not register the second driver as behaviorally equivalent.
+[driver-identity.mjs](../../src/emote/driver-identity.mjs) records 5 verified
+`emotedriver.dll` builds (the 2017-02-10 baseline plus 4 verified builds spanning
+2014–2021) with their export counts and `psbKey` metadata, and also supports
+dynamic PE `xorshift128` PSB key extraction for mounted drivers without loading
+or executing any DLL. Unverified driver builds warn once with build timestamp
+and SHA-256 and continue on `emote-js`. Earlier single-driver notes remain in
+[the motionplayer assessment](../archive/b-phase9-motionplayer.md).
 
 ## Controller state (9.2)
 
@@ -154,8 +156,10 @@ local storage. The new public fixtures contain only authored data.
 
 The supported layer schema is 0/1/2/3/12. Other layer types, unfamiliar texture
 encodings and unreviewed non-null per-key interpolation curves fail explicitly.
-No such curves occur in the prepared NEKOPARA body PSBs. This does not certify
-the second driver build or all historical motion schemas. The original M2/DLL runtime is an explicitly selected oracle only from 9.4.
+No such curves occur in the prepared NEKOPARA body PSBs. Additional mounted
+`emotedriver.dll` builds are diagnosed via `VERIFIED_EMOTE_DRIVER_RECORDS` and
+dynamic PSB key extraction without executing the DLL. The original M2/DLL
+runtime is an explicitly selected oracle only from 9.4.
 
 ## M2 owner, script integration and checkpoints (9.4)
 
@@ -221,3 +225,24 @@ can start it. A constant nonzero initial envelope and a later changed envelope
 have independent frozen task-oracle coverage. Shared-document release also
 checks cache identity after refresh, so closing an old instance cannot evict a
 new document for the same model name.
+
+## Scene worker preparation and CPU document LRU
+
+Scene-preparation workers are ungated across all engine versions (`2.5.x`–`2.6.x`)
+whenever the host provides a worker pool:
+
+- **Multi-atlas PSZ worker (`src/emote/psz-worker.mjs`)**: inflates compressed
+  PSZ streams and pre-decodes all eligible `RGBA8` (raw or `RL`-compressed)
+  atlases off the main thread within a 128 MiB per-document budget, transferring
+  the expanded buffer and atlas `ArrayBuffer`s back to `EmoteDocument` with zero
+  copies (`src/native/emote-scene-preparation.mjs`).
+- **Image worker offload (`src/native/hg3-prepare-worker.mjs`,
+  `src/native/scene-image-preparation.mjs`)**: pre-decodes scene `img_jpg`
+  assets and 24-bit/32-bit HG3 frames on background workers across all engine
+  versions so scene transitions avoid main-thread decode stalls.
+- **M2 CPU document LRU (`src/native/emote-owner.mjs`)**: released `EmoteDocument`
+  instances are retained in a bounded LRU cache (`MAX_CACHED_EMOTE_DOCUMENTS = 3`,
+  `MAX_CACHED_EMOTE_BYTES = 192 MiB`, keyed by model source tag) so repeated
+  character swaps reuse decoded PSB trees and RGBA textures without re-inflating
+  or re-decoding, while evicting oldest entries deterministically under memory
+  pressure.

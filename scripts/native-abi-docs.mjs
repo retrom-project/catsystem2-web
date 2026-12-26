@@ -12,6 +12,53 @@ import { VERIFIED_PPI_VERSIONS } from '../src/ppi/verified-versions.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const fmtInt = (n) => n.toLocaleString('en-US');
+const REFERENCE_PROFILES = Object.freeze([
+  'sdk-4.01-engine-2.6.1.74',
+  'nekopara-vol3-engine-2.6.1.76',
+]);
+const PROSE_ANTI_DRIFT_DOCS = Object.freeze([
+  'docs/native/native-abi-data.md',
+  'docs/status-and-design.md',
+]);
+const STALE_RECOVERED_PROSE_PATTERNS = Object.freeze([
+  /\bMain\s+(\d+)\s+stays\s+(?:guarded|unknown)\b/gi,
+  /\bMain\s+(\d+)\s+(?:is|remains)\s+(?:still\s+)?(?:guarded|unproved)\b/gi,
+  /\bunproved\s*(\d+)\b/gi,
+  /Main\s*(\d+)[^。\n]*处于\s*guard\s*状态/gi,
+]);
+
+export function referenceRecoveredMainIds() {
+  const recovered = new Set();
+  for (const profile of REFERENCE_PROFILES) {
+    if (!Object.hasOwn(NATIVE_ABIS, profile)) continue;
+    for (const slot of nativeCatalog(profile, 'main')) {
+      if (slot.status === 'recovered') recovered.add(slot.id);
+    }
+  }
+  return recovered;
+}
+
+export function validateProseAntiDrift(
+  content,
+  relPath,
+  recoveredIds = referenceRecoveredMainIds(),
+) {
+  const violations = [];
+  for (const pattern of STALE_RECOVERED_PROSE_PATTERNS) {
+    pattern.lastIndex = 0;
+    for (const match of content.matchAll(pattern)) {
+      const id = Number(match[1]);
+      if (!Number.isInteger(id) || !recoveredIds.has(id)) continue;
+      const line = content.slice(0, match.index).split('\n').length;
+      violations.push(`${relPath}:${line} claims recovered Main ${id} is stale: "${match[0]}"`);
+    }
+  }
+  if (violations.length) {
+    throw new Error(
+      `Stale ABI prose contradicts recovered reference slots:\n${violations.join('\n')}`,
+    );
+  }
+}
 
 function compareVersion(a, b) {
   const pa = a.split('.').map(Number);
@@ -263,6 +310,13 @@ export async function syncNativeABIDocs({ write = false, check = false } = {}) {
     throw new Error(
       `Native ABI / PPI documentation is stale (${stale.join(', ')}); run node scripts/native-abi-docs.mjs --write`,
     );
+  }
+  if (check) {
+    const recoveredIds = referenceRecoveredMainIds();
+    for (const relPath of PROSE_ANTI_DRIFT_DOCS) {
+      const content = await readFile(path.join(root, relPath), 'utf8');
+      validateProseAntiDrift(content, relPath, recoveredIds);
+    }
   }
   return stats;
 }

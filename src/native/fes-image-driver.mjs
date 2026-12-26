@@ -786,12 +786,30 @@ export class FESImages {
       bitmap = r.bitmap ? this.world.graphics.images.get(r.bitmap) : null,
       width = object.width < 0 && bitmap ? bitmap.width : object.width,
       height = object.height < 0 && bitmap ? bitmap.height : object.height;
-    const bounds = s.rectangle;
+    const bounds = s.rectangle,
+      priority = object.fullInput ? 100000 : (object.pri + 100) | 0;
     bounds.set([left, top, (left + width) | 0, (top + height) | 0]);
+    const sendFullInputBounds = async () => {
+      bounds.set([-10000, -10000, 10000, 10000]);
+      bounds.forEach((v, i) => s.area.store(i * 4, v));
+      const topTask = this.world.engineMessages.closestTop(instance.runtimeID),
+        inputID = topTask?.implementation.input;
+      if (inputID == null) throw new Error('FES full-input requires its owning Input task');
+      await this.world.sendEngine(
+        inputID,
+        instance.runtimeID,
+        100,
+        this.world.nativeTaskID(id),
+        0,
+        { payload: s.area },
+      );
+    };
     if (reloaded) {
       [...bounds, (object.pri + 100) | 0, 0].forEach((v, i) => s.area.store(i * 4, v));
       const created = await this.world.graphics.send(id, instance.runtimeID, 89, 0, 0, s.area);
-      if (!created && !object.buttonLock) {
+      if (object.fullInput) {
+        await sendFullInputBounds();
+      } else if (!created && !object.buttonLock) {
         bounds.forEach((v, i) => s.area.store(i * 4, v));
         await this.world.graphics.send(id, instance.runtimeID, 100, 0, 0, s.area);
       }
@@ -799,19 +817,7 @@ export class FESImages {
         await this.world.graphics.send(id, instance.runtimeID, 97, 0, r.bitmap);
     } else if (dirty) {
       if (object.fullInput) {
-        bounds.set([-10000, -10000, 10000, 10000]);
-        bounds.forEach((v, i) => s.area.store(i * 4, v));
-        const top = this.world.engineMessages.closestTop(instance.runtimeID),
-          inputID = top?.implementation.input;
-        if (inputID == null) throw new Error('FES full-input requires its owning Input task');
-        await this.world.sendEngine(
-          inputID,
-          instance.runtimeID,
-          100,
-          this.world.nativeTaskID(id),
-          0,
-          { payload: s.area },
-        );
+        await sendFullInputBounds();
       } else {
         bounds.forEach((v, i) => s.area.store(i * 4, v));
         await this.world.graphics.send(id, instance.runtimeID, 100, 0, 0, s.area);
@@ -825,10 +831,10 @@ export class FESImages {
         0,
         Number(object.enable && !sleeping),
       );
-    if (!reloaded && priorityChanged) {
+    if (priorityChanged || (reloaded && object.fullInput)) {
       const region = this.world.inputFor(instance.runtimeID).get(id);
-      if (region) {
-        region.priority = object.fullInput ? 100000 : (object.pri + 100) | 0;
+      if (region && (priorityChanged || region.priority !== priority)) {
+        region.priority = priority;
         this.world.inputFor(instance.runtimeID).changed = true;
       }
     }

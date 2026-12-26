@@ -412,16 +412,22 @@ export function nativeSoundConfiguration(id, args, machine, services) {
   if (!sound) return undefined;
   const abi = nativeABI(sound.profile);
   const expected = id <= 0x3ae ? 0 : 1;
-  if (args.length !== expected)
+  const allowsDiscardArg =
+    (id === 0x3ad || id === 0x3ae) &&
+    Array.isArray(abi.sound.masterDiscardArgSlots) &&
+    abi.sound.masterDiscardArgSlots.includes(id);
+  if (args.length !== expected && !(allowsDiscardArg && args.length === 1))
     throw new Error(
       `KCS sound configuration native 0x${id.toString(16)} expects ${expected} arguments`,
     );
   if (id === 0x3aa) return nativeReply(1, Number(sound.loaded));
-  if (id <= 0x3ae)
+  if (id <= 0x3ae) {
+    if (args.length === 1 && services.format) services.format(args[0], machine);
     return nativeReply(
       1,
       sound.get(['volume', 'play', 'sysplay', 'mute'][id - 0x3ab], { by: 'master' }) >>> 0,
     );
+  }
   if (!services.format) return undefined;
   const query = services.format(args[0], machine);
   if (id === 0x3c4 || id === 0x3e3)

@@ -350,11 +350,116 @@ export function decodeDisplayLog(bytes, blockWords = 7) {
   }
   return model;
 }
+function normalizeSceneLookupName(name) {
+  if (typeof name !== 'string') return null;
+  const trimmed = name.trim().replace(/\\/g, '/').toLowerCase();
+  if (!trimmed.length) return null;
+  const stem = trimmed.endsWith('.cst') ? trimmed.slice(0, -4) : trimmed;
+  const slash = stem.lastIndexOf('/');
+  const base = slash >= 0 ? stem.slice(slash + 1) : stem;
+  return { stem, base };
+}
+function stripAtSpeakerPrefix(text) {
+  const sep = text.indexOf('\uff20');
+  return sep < 0 ? text : text.slice(sep + 1);
+}
 export class NativeDisplayLogs {
   constructor(world) {
     this.world = world;
     this.textHook = world.textHook ?? null;
     this.blockRecordWords = nativeABI(world.profile).displayLog?.blockRecordWords ?? 7;
+  }
+  findLoadedSceneReader(sceneName) {
+    const target = normalizeSceneLookupName(sceneName);
+    if (!target) return null;
+    let baseMatch = null;
+    for (const record of this.world.runtime.handles.records.values()) {
+      if (record.type !== 'scene-data') continue;
+      const reader = record.value?.reader;
+      if (!reader?.body) continue;
+      for (const candidateName of [reader.sourceName, reader.filename]) {
+        const cand = normalizeSceneLookupName(candidateName);
+        if (!cand) continue;
+        if (cand.stem === target.stem) return reader;
+        if (!baseMatch && cand.base === target.base) baseMatch = reader;
+      }
+    }
+    return baseMatch;
+  }
+  resolveBlockRecordSources(sceneName, cstBlock, rawName, rawText, inputUtf8) {
+    const reader = this.findLoadedSceneReader(sceneName);
+    if (!reader || cstBlock < 0 || cstBlock >= reader.blockCount) return null;
+    const count = reader.type(cstBlock, -1);
+    if (count <= 0) return null;
+    const textEncoding = this.world.sceneTextEncoding ?? this.world.narrowEncoding;
+    const textCharacterMap = this.world.textCharacterMap;
+    const readDecoded = (line) => {
+      const bytes = reader.text(cstBlock, line, {
+        toUTF8: inputUtf8,
+        textEncoding,
+        textCharacterMap,
+      });
+      return bytes ? this.decodeLogBytes(bytes, inputUtf8) : '';
+    };
+    const speakerLines = [];
+    const dialogueLines = [];
+    for (let line = 0; line < count; line++) {
+      const kind = reader.type(cstBlock, line);
+      if (kind === 0x21) speakerLines.push(line);
+      else if (kind === 0x20) dialogueLines.push(line);
+    }
+    let speakerSource = null;
+    if (rawName.length && speakerLines.length) {
+      const want = this.decodeLogBytes(rawName, inputUtf8);
+      const wantStripped = stripAtSpeakerPrefix(want);
+      const matches = [];
+      for (const line of speakerLines) {
+        const decoded = readDecoded(line);
+        if (decoded === want || stripAtSpeakerPrefix(decoded) === wantStripped) {
+          matches.push(line);
+        }
+      }
+      if (matches.length === 1) {
+        speakerSource = reader.recordSource(cstBlock, matches[0]);
+      }
+    }
+    let textSource = null;
+    let textParts = null;
+    if (rawText.length && dialogueLines.length) {
+      const want = this.decodeLogBytes(rawText, inputUtf8);
+      if (dialogueLines.length === 1) {
+        if (readDecoded(dialogueLines[0]) === want) {
+          textSource = reader.recordSource(cstBlock, dialogueLines[0]);
+        }
+      } else {
+        const parts = dialogueLines.map((line) => ({
+          text: readDecoded(line),
+          source: reader.recordSource(cstBlock, line),
+        }));
+        const exactMatches = parts.filter((part) => part.text === want);
+        if (exactMatches.length === 1) {
+          textSource = exactMatches[0].source;
+        } else if (parts.map((part) => part.text).join('') === want) {
+          textParts = parts;
+        }
+      }
+    }
+    return speakerSource || textSource || textParts
+      ? { speakerSource, textSource, textParts }
+      : null;
+  }
+  hydrateRestoredTextHook() {
+    if (!this.textHook?.hasTextRules) return;
+    for (const record of this.world.runtime.handles.records.values()) {
+      if (record.type !== 'display-log') continue;
+      const model = record.value;
+      for (const row of model?.rows ?? []) {
+        if (row.translated && row.first?.length)
+          this.textHook.noteTranslated(utf8Decoder.decode(row.first));
+        if (row.secondTranslated && row.second?.length)
+          this.textHook.noteTranslated(utf8Decoder.decode(row.second));
+      }
+    }
   }
   decodeLogBytes(bytes, utf8Hint = false) {
     const raw = cstring(bytes);
@@ -480,11 +585,20 @@ export class NativeDisplayLogs {
       rawText = cstring(text);
     if (this.textHook?.hasTextRules) {
       const sceneName = this.decodeLogBytes(scene, inputUtf8);
+      const hydrated =
+        this.textHook.byId.size > 0 &&
+        sceneName &&
+        ((rawName.length && !options?.speakerSource && !options?.speakerTranslated) ||
+          (rawText.length && !options?.textSource && !options?.textTranslated))
+          ? this.resolveBlockRecordSources(sceneName, cstBlock >>> 0, rawName, rawText, inputUtf8)
+          : null;
       const speakerSource =
         options?.speakerSource ??
+        hydrated?.speakerSource ??
         (sceneName ? { script: sceneName, block: cstBlock >>> 0, kind: 0x21 } : null);
       const textSource =
         options?.textSource ??
+        hydrated?.textSource ??
         (sceneName ? { script: sceneName, block: cstBlock >>> 0, kind: 0x20 } : null);
       if (rawName.length) {
         decodedName = this.decodeLogBytes(rawName, inputUtf8);
@@ -502,6 +616,37 @@ export class NativeDisplayLogs {
         decodedText = this.decodeLogBytes(rawText, inputUtf8);
         if (options?.textTranslated) {
           textTranslated = true;
+        } else if (!options?.textSource && hydrated?.textParts?.length > 1) {
+          const resolvedParts = [];
+          let anyByIdHit = false;
+          for (const part of hydrated.textParts) {
+            const byIdHit = part.text.length
+              ? this.textHook.resolveById(part.text, part.source, false)
+              : null;
+            if (byIdHit !== null) {
+              anyByIdHit = true;
+              resolvedParts.push({ text: byIdHit, source: part.source, matched: true });
+            } else {
+              resolvedParts.push({ text: part.text, source: part.source, matched: false });
+            }
+          }
+          if (anyByIdHit) {
+            decodedText = resolvedParts
+              .map((part) => {
+                if (part.matched || !part.text.length) return part.text;
+                const fallback = this.textHook.resolveText(part.text, part.source);
+                return fallback !== null ? fallback : part.text;
+              })
+              .join('');
+            this.textHook.noteTranslated(decodedText);
+            textTranslated = true;
+          } else {
+            const resolved = this.textHook.resolveText(decodedText, textSource);
+            if (resolved !== null) {
+              decodedText = resolved;
+              textTranslated = true;
+            }
+          }
         } else {
           const resolved = this.textHook.resolveText(decodedText, textSource);
           if (resolved !== null) {

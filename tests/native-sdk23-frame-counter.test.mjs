@@ -125,15 +125,14 @@ test('real paced KCS reset/query, mode0, inactivity, completion and reload match
   }
 });
 
-test('only SDK23 enables the two controls and unqualified updates never acquire a synthetic raw step', async () => {
-  for (const other of [
-    'rebellions-jp-engine-2.6.1.63',
-    'bokutomo-engine-2.6.1.67',
-    'sdk-4.01-engine-2.6.1.74',
-    'nekopara-vol3-engine-2.6.1.76',
-  ])
-    for (const id of [442, 443])
-      assert.equal(nativeABI(other).tables.main.entries[id].status, 'unknown');
+test('unmatched profiles keep 442/443 guarded and unqualified SDK23 updates never acquire a synthetic raw step', async () => {
+  for (const id of [442, 443]) {
+    assert.equal(
+      nativeABI('nekopara-vol3-engine-2.6.1.76').tables.main.entries[id].status,
+      'unknown',
+    );
+    assert.equal(nativeABI('sdk-4.01-engine-2.6.1.74').tables.main.entries[id].status, 'recovered');
+  }
   const world = await dataWorld(
     profile,
     { 'case.kcs': kcsProgram([[43, 443, 0], [59]]) },

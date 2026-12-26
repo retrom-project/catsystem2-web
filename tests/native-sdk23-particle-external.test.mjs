@@ -149,9 +149,9 @@ test('the new external loader remains protected in other SDKs and for unreviewed
   assert.equal(nativeABI('sdk-4.01-engine-2.6.1.74').tables.main.entries[669].status, 'recovered');
   assert.equal(
     nativeABI('rebellions-jp-engine-2.6.1.63').tables.main.entries[669].status,
-    'unknown',
+    'recovered',
   );
-  assert.equal(nativeABI('bokutomo-engine-2.6.1.67').tables.main.entries[669].status, 'unknown');
+  assert.equal(nativeABI('bokutomo-engine-2.6.1.67').tables.main.entries[669].status, 'recovered');
 });
 
 for (const modernProfile of ['sdk-4.01-engine-2.6.1.74', 'nekopara-vol3-engine-2.6.1.76']) {

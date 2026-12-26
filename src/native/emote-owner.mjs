@@ -54,6 +54,9 @@ export class M2Owner {
     });
     world.fesConfiguration.m2 = this.configuration;
   }
+  documentCacheStats() {
+    return { count: this.#documentCache.size, bytes: this.#documentCacheBytes };
+  }
   async initialize() {
     if (this.initialized) return;
     if (nativeABI(this.world.profile).plugins.emoteDriver === 'placeholder') {

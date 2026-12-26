@@ -9,6 +9,7 @@
 - [FES / CST 契约覆盖矩阵](fes-cst-compatibility.md)（由 `scripts/fes-audit.mjs` 生成与校验）
 - [FES 配置](fes-configuration.md)
 - [普通 FES 平台前端](fes-platform-frontends.md)
+- [外部 TextHook（`RTXTTHK1`）与 CST `byId` 溯源](text-hook.md)
 
 ## 图形与特效
 

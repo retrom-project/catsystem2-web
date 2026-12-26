@@ -17,9 +17,9 @@ export const registry = JSON.parse(
 );
 const statuses = ['implemented', 'partial', 'missing', 'platform-substitution'];
 
-export async function validateRegistry() {
+export async function validateRegistry(target = registry) {
   const ids = new Set();
-  for (const row of registry.contracts) {
+  for (const row of target.contracts) {
     if (ids.has(row.id)) throw new Error(`Duplicate contract ${row.id}`);
     ids.add(row.id);
     if (!statuses.includes(row.status) || !row.names.length || !row.note || !row.implementation)
@@ -39,6 +39,32 @@ export async function validateRegistry() {
       throw new Error(`Contradictory missing status with implemented nativeStatus on ${row.id}`);
     if (row.status === 'missing' && row.evidence.length)
       throw new Error(`Contradictory missing status with evidence on ${row.id}`);
+    if (row.subclauses !== undefined) {
+      if (!Array.isArray(row.subclauses) || !row.subclauses.length)
+        throw new Error(`Invalid subclauses on contract ${row.id}`);
+      const subIds = new Set();
+      for (const sub of row.subclauses) {
+        if (
+          !sub ||
+          typeof sub.id !== 'string' ||
+          !sub.id.trim() ||
+          typeof sub.summary !== 'string' ||
+          !sub.summary.trim() ||
+          !statuses.includes(sub.status)
+        )
+          throw new Error(`Incomplete subclause on contract ${row.id}`);
+        if (subIds.has(sub.id)) throw new Error(`Duplicate subclause ${sub.id} on ${row.id}`);
+        subIds.add(sub.id);
+        if (sub.evidence !== undefined && !Array.isArray(sub.evidence))
+          throw new Error(`Invalid subclause evidence on ${row.id}:${sub.id}`);
+        const subEvidence = sub.evidence ?? [];
+        if (sub.status === 'implemented' && !subEvidence.length)
+          throw new Error(`Implemented subclause without evidence ${row.id}:${sub.id}`);
+        if (sub.status === 'missing' && subEvidence.length)
+          throw new Error(`Contradictory missing subclause with evidence ${row.id}:${sub.id}`);
+        for (const evidence of subEvidence) await readFile(path.join(root, evidence));
+      }
+    }
     for (const impl of row.implementation.split(/[;,]\s*/)) {
       const trimmed = impl.trim();
       if (trimmed.startsWith('src/')) await stat(path.join(root, trimmed));
@@ -118,8 +144,14 @@ export function document() {
         nativeStatus === legacyStatus
           ? nativeStatus
           : `native: ${nativeStatus}<br>legacy: ${legacyStatus}`;
+      const subclauseText = row.subclauses?.length
+        ? `<br>Subclauses (${row.subclauses.filter((s) => s.status === 'implemented').length}/${row.subclauses.length} implemented): ` +
+          row.subclauses
+            .map((s) => `[${s.status}] \`${escape(s.id)}\`: ${escape(s.summary)}`)
+            .join('; ')
+        : '';
       lines.push(
-        `| [${escape(row.names.join(', '))}](${row.source}) | ${signatures} | ${row.status} | ${split} | ${evidence} | ${escape(row.note)} |`,
+        `| [${escape(row.names.join(', '))}](${row.source}) | ${signatures} | ${row.status} | ${split} | ${evidence} | ${escape(row.note)}${subclauseText} |`,
       );
     }
     lines.push('');

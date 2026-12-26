@@ -164,12 +164,12 @@ test('promoted ABI slots and common bindings match binary-verified versions', ()
     const abi = abiForEngineVersion(ver);
     assert.equal(abi.configuration.sceneSkip, true);
     assert.equal(abi.text.resourceMessages.maxOperation, 20);
-    assert.equal(abi.tables.main.entries[1077].status, 'declared');
-    assert.equal(abi.tables.main.entries[1078].status, 'declared');
+    assert.equal(abi.tables.main.entries[1077].status, 'recovered');
+    assert.equal(abi.tables.main.entries[1078].status, 'recovered');
   }
   const abi92 = abiForEngineVersion('2.6.1.92');
   for (const id of [1083, 1084, 1085, 1086])
-    assert.equal(abi92.tables.main.entries[id].status, 'declared');
+    assert.equal(abi92.tables.main.entries[id].status, 'recovered');
   const heads23 = abiForEngineVersion('2.6.1.23').fes.commonHeads;
   assert.equal(
     lookupFESCommonHead(heads23, utf8('resetactive')).entry.dispatchBinding,

@@ -176,7 +176,7 @@ test('2.6.1.63 Main and Particle read the owning Top frame rate after restore', 
   const task = world.particles.get(emitterID);
   world.graphics.createLogicalDevice();
   await task.load({ family: 'script', program: 'rate', count: 1, priority: 0 });
-  await world.sendEngine(emitterID, main.id, 0x141, 0, 1234);
+  await world.sendEngine(emitterID, main.id, 0x135, 0, 1234);
   world.particles.host.start(task.key);
   assert.equal(task.bank.instance.attachPlane, 1234);
   assert.equal(world.graphics.attachment(1234), null);

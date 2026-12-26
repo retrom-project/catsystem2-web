@@ -187,7 +187,7 @@ for (const coldAt of [null, ...f.cold])
       for (const id of target)
         assert.equal(nativeABI(f.profile).tables.main.entries[id].status, 'recovered');
       for (const id of [658, 659])
-        assert.equal(nativeABI(f.profile).tables.main.entries[id].status, 'unknown');
+        assert.equal(nativeABI(f.profile).tables.main.entries[id].status, 'recovered');
     } finally {
       await w.close({ flushFiles: false });
     }

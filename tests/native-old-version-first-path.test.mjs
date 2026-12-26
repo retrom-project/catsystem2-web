@@ -3378,8 +3378,8 @@ test('63 FES sound loads, plays and closes through its own Sound receiver', asyn
     world.sound.device[0].pan >>> 0,
   );
   await assert.rejects(
-    nativeSound.message([main.nativeID, 196, 0, 0]),
-    /Unreviewed ABI message .*\/sound\/canonical\/196/,
+    nativeSound.message([main.nativeID, 207, 0, 0]),
+    /Unreviewed ABI message .*\/sound\/canonical\/207/,
   );
   await world.sendEngine(id, main.id, 3, 0, 0);
   assert.deepEqual(
@@ -3434,6 +3434,7 @@ test('63 title Particle FES runs selected native calls and restores its own bank
 
   const { world } = source,
     main = await world.initialize('empty.kcs');
+  world.graphics.createLogicalDevice();
   world.runtime.variableBank(main).initialize(16);
   const draw = await world.objects.create({ kind: 15, parent: main.id });
   await world.sendEngine(draw, main.id, 279, 4, 3);

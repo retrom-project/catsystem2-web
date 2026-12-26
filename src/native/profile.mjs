@@ -638,6 +638,7 @@ export function extractRuntimeNativeAnchors(bytes) {
       soundConfigEx: hasAsciiMarker(bytes, 'getsndconfex') && hasAsciiMarker(bytes, 'setsndconfex'),
       viewport: hasAsciiMarker(bytes, 'VIEWPORT'),
       tips: hasAsciiMarker(bytes, '\0TIPS\0'),
+      effekseer: hasAsciiMarker(bytes, '.?AVkcTaskEffekseer@@'),
     },
     soundFirst: singleImm(156),
     drawEnable: singleImm(262),

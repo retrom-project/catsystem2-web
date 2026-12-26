@@ -118,7 +118,13 @@ import { nativeCategoryFilename, readNativeResource } from './resource-file.mjs'
 import { installNativeEmotionDefinitions } from './emotion-definition.mjs';
 import { EffekseerWorld, EFFEKSEER_FRAME_EXECUTOR } from '../effekseer/world.mjs';
 import { NativeTextHook, normalizeTextHookBytes } from './text-hook.mjs';
-import { singleSpanTextSource, sliceTextSourceSpans } from './text-provenance.mjs';
+import {
+  cloneTextSource,
+  restoreMachineTextSources,
+  singleSpanTextSource,
+  sliceTextSourceSpans,
+  snapshotMachineTextSources,
+} from './text-provenance.mjs';
 
 const MAX_SOUND_PROBE_BYTES = 256 * 1024;
 const LANGUAGE_PLACEHOLDER_TOKENS = Object.freeze([
@@ -1035,7 +1041,8 @@ export class NativeWorld {
   }
   fesHost(record) {
     const world = this;
-    const hasChild = (owner) => owner.childTaskID != null || owner.kcsTaskID != null;
+    const hasChild = (owner) =>
+      owner.childTaskID != null || owner.kcsTaskID != null || owner.jsTaskID != null;
     let pendingRowDisplay = null;
     let pendingRowClearScheduled = false;
     const schedulePendingRowClear = () => {
@@ -1303,6 +1310,46 @@ export class NativeWorld {
       endFES(id) {
         if (id != null) return world.objects.destroy(id, record.id);
       },
+      async startJS(name, owner) {
+        if (hasChild(owner)) {
+          world.host.nativeDiagnostic?.({
+            type: 'fes-child-active',
+            task: record.id,
+            request: name,
+          });
+          return null;
+        }
+        if (!nativeABI(world.profile).capabilities.embeddedJavaScript)
+          throw new Error('FES execjs requires an embedded JavaScript profile');
+        const id = await world.objects.create({
+          kind: 55,
+          parent: record.id,
+          creator: record.id,
+          name: 'Java Script',
+        });
+        const child = world.objects.objects.get(id);
+        try {
+          await child.implementation.attach(
+            record,
+            world.nativeTaskID(record.implementation.surface ?? record.id),
+          );
+          await child.implementation.load(name);
+          return id;
+        } catch (error) {
+          await world.objects.release(id);
+          throw error;
+        }
+      },
+      endJS(id) {
+        if (id != null) return world.objects.destroy(id, record.id);
+      },
+      async callJS(id, funcName, values) {
+        if (id == null) return;
+        const child = world.objects.objects.get(id);
+        if (!child || child.kind !== 55 || typeof child.implementation?.callFunction !== 'function')
+          return;
+        await child.implementation.callFunction(funcName, values);
+      },
       childExitCode(id) {
         return id == null ? -1 : (world.objects.objects.get(id)?.exitCode ?? -1);
       },
@@ -1499,6 +1546,120 @@ export class NativeWorld {
     }
     await this.flushConfiguration();
   }
+  snapshotTextProvenance() {
+    const machines = [];
+    for (const [taskID, task] of this.runtime.scheduler.tasks) {
+      const saved = snapshotMachineTextSources(task.machine);
+      if (saved) machines.push([taskID, saved]);
+    }
+    const stringBanks = [];
+    for (const [handle, record] of this.runtime.handles.records) {
+      if (record.type !== 'string-bank' || !record.value?.textSources?.size) continue;
+      const bank = record.value;
+      const entries = [];
+      for (const [index, rawSource] of bank.textSources) {
+        if (!bank.entries.get(index)?.length) continue;
+        const source = cloneTextSource(rawSource);
+        if (source) entries.push([index >>> 0, source]);
+      }
+      if (entries.length) stringBanks.push([handle, entries]);
+    }
+    const textTasks = [];
+    for (const [taskID, task] of this.graphics.tasks) {
+      if (typeof task.snapshotTextProvenance !== 'function') continue;
+      const entries = task.snapshotTextProvenance();
+      if (entries.length) textTasks.push([taskID, entries]);
+    }
+    const fesStrings = [];
+    if (this.text?.fes) {
+      const snapshotPlayer = (player) => {
+        const list = [];
+        for (let i = 0; i < (player?.instances?.length ?? 0); i++) {
+          const entries = this.text.fes.snapshotObjectTextSources(player.instances[i]);
+          if (entries.length) list.push([i, entries]);
+        }
+        return list;
+      };
+      for (const [taskID, record] of this.objects.objects) {
+        if (record.kind !== 34) continue;
+        const active = snapshotPlayer(record.implementation?.player);
+        const pending = snapshotPlayer(record.implementation?.pendingPlayer);
+        if (active.length || pending.length) {
+          fesStrings.push([
+            taskID,
+            {
+              ...(active.length ? { active } : {}),
+              ...(pending.length ? { pending } : {}),
+            },
+          ]);
+        }
+      }
+    }
+    if (!machines.length && !stringBanks.length && !textTasks.length && !fesStrings.length)
+      return null;
+    return {
+      ...(machines.length ? { machines } : {}),
+      ...(stringBanks.length ? { stringBanks } : {}),
+      ...(textTasks.length ? { textTasks } : {}),
+      ...(fesStrings.length ? { fesStrings } : {}),
+    };
+  }
+  restoreTextProvenance(saved) {
+    this.displayLogs?.hydrateRestoredTextHook?.();
+    if (!saved || typeof saved !== 'object') return;
+    if (Array.isArray(saved.machines)) {
+      for (const pair of saved.machines) {
+        if (!Array.isArray(pair) || pair.length !== 2) continue;
+        const [taskID, machineState] = pair;
+        const task = this.runtime.scheduler.tasks.get(taskID);
+        if (task?.machine) restoreMachineTextSources(task.machine, machineState);
+      }
+    }
+    if (Array.isArray(saved.stringBanks)) {
+      for (const pair of saved.stringBanks) {
+        if (!Array.isArray(pair) || pair.length !== 2) continue;
+        const [handle, entries] = pair;
+        const record = this.runtime.handles.records.get(handle);
+        if (record?.type !== 'string-bank' || !Array.isArray(entries)) continue;
+        const bank = record.value;
+        for (const item of entries) {
+          if (!Array.isArray(item) || item.length !== 2) continue;
+          const [index, rawSource] = item;
+          if (!Number.isInteger(index) || index < 0 || index > 0xffffffff) continue;
+          const key = index >>> 0;
+          if (!bank.entries.get(key)?.length) continue;
+          const source = cloneTextSource(rawSource);
+          if (source) bank.textSources.set(key, source);
+        }
+      }
+    }
+    if (Array.isArray(saved.textTasks)) {
+      for (const pair of saved.textTasks) {
+        if (!Array.isArray(pair) || pair.length !== 2) continue;
+        const [taskID, entries] = pair;
+        this.graphics.tasks.get(taskID)?.restoreTextProvenance?.(entries);
+      }
+    }
+    if (Array.isArray(saved.fesStrings) && this.text?.fes) {
+      const restorePlayer = (player, list) => {
+        if (!player?.instances || !Array.isArray(list)) return;
+        for (const entry of list) {
+          if (!Array.isArray(entry) || entry.length !== 2) continue;
+          const [instanceIndex, objectEntries] = entry;
+          const instance = player.instances[instanceIndex];
+          if (instance) this.text.fes.restoreObjectTextSources(instance, objectEntries);
+        }
+      };
+      for (const pair of saved.fesStrings) {
+        if (!Array.isArray(pair) || pair.length !== 2) continue;
+        const [taskID, taskState] = pair;
+        const record = this.objects.objects.get(taskID);
+        if (record?.kind !== 34 || !taskState || typeof taskState !== 'object') continue;
+        restorePlayer(record.implementation?.player, taskState.active);
+        restorePlayer(record.implementation?.pendingPlayer, taskState.pending);
+      }
+    }
+  }
   snapshot(audioTime = this.audio?.context?.currentTime) {
     if (this.text.publications.size || this.text.flushingPublication)
       throw new Error('Native world checkpoint requires a settled text publication');
@@ -1507,7 +1668,8 @@ export class NativeWorld {
     if (this.quitRequested || this.disposalRequested) throw new Error('Native world is closing');
     if (this.framePacer?.dispatchPending)
       throw new Error('Native world checkpoint requires its settled pacing presentation');
-    const movies = this.movies.snapshot();
+    const movies = this.movies.snapshot(),
+      textProvenance = this.snapshotTextProvenance();
     return {
       frame: this.frame,
       ...(this.framePacer ? { framePacer: this.framePacer.snapshot() } : {}),
@@ -1545,6 +1707,7 @@ export class NativeWorld {
       imageFiles: this.imageFiles.snapshot(),
       motionSources: this.motionLibrary.snapshot?.() ?? null,
       movies,
+      ...(textProvenance ? { textProvenance } : {}),
     };
   }
   async restore(state) {
@@ -1642,6 +1805,7 @@ export class NativeWorld {
     this.graphics.synchronizeView();
     for (const [handle, key] of bankSelections)
       this.runtime.handles.get(handle, 'variable-bank').selectedContext = key;
+    this.restoreTextProvenance(state.textProvenance);
   }
   async close({ flushFiles = true } = {}) {
     if (this.#closePromise) return this.#closePromise;

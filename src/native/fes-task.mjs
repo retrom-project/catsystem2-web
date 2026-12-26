@@ -33,7 +33,7 @@ export function createNativeFESTask(world, record) {
   Object.assign(implementation, {
     input,
     player: null,
-    childTasks: { kcsTaskID: null, childTaskID: null },
+    childTasks: { kcsTaskID: null, childTaskID: null, jsTaskID: null },
     pendingPlayer: null,
     retainedPlayers: new Map(),
     nextCoreGeneration: 1,
@@ -60,9 +60,9 @@ export function createNativeFESTask(world, record) {
       player.nativeSources = world.fesSources;
       player.nativeOwner = record.id;
       player.runtimeFactory = (instance) => {
-        // Native execkcs/execfes slots belong to the task, not its replaceable
+        // Native execkcs/execfes/execjs slots belong to the task, not its replaceable
         // Core. All callers, including send/end/exit-code, use the same slots.
-        for (const key of ['kcsTaskID', 'childTaskID'])
+        for (const key of ['kcsTaskID', 'childTaskID', 'jsTaskID'])
           Object.defineProperty(instance, key, {
             enumerable: true,
             get: () => this.childTasks[key],
@@ -326,11 +326,18 @@ export function createNativeFESTask(world, record) {
       )
         throw new Error('Invalid FES Core ownership checkpoint');
       this.nextCoreGeneration = state.nextCoreGeneration;
-      for (const key of ['kcsTaskID', 'childTaskID']) {
-        const id = state.childTasks?.[key];
+      for (const key of ['kcsTaskID', 'childTaskID', 'jsTaskID']) {
+        const hasKey = state.childTasks && Object.hasOwn(state.childTasks, key);
+        const id = hasKey ? state.childTasks[key] : key === 'jsTaskID' ? null : undefined;
         if (id !== null && (!Number.isSafeInteger(id) || id < 0))
           throw new Error('Invalid FES task child slot');
-        if (state.player?.root && state.player.root[key] !== id)
+        const rootId =
+          state.player?.root && Object.hasOwn(state.player.root, key)
+            ? state.player.root[key]
+            : key === 'jsTaskID'
+              ? null
+              : undefined;
+        if (state.player?.root && rootId !== id)
           throw new Error('FES Core and task child slots disagree');
         this.childTasks[key] = id;
       }
@@ -358,9 +365,22 @@ export function createNativeFESTask(world, record) {
             saved.bank < 0
           )
             throw new Error('Invalid FES Core ownership record');
-          for (const key of ['kcsTaskID', 'childTaskID'])
-            if (saved.player?.root && saved.player.root[key] !== state.childTasks[key])
+          for (const key of ['kcsTaskID', 'childTaskID', 'jsTaskID']) {
+            const expected =
+              state.childTasks && Object.hasOwn(state.childTasks, key)
+                ? state.childTasks[key]
+                : key === 'jsTaskID'
+                  ? null
+                  : undefined;
+            const actual =
+              saved.player?.root && Object.hasOwn(saved.player.root, key)
+                ? saved.player.root[key]
+                : key === 'jsTaskID'
+                  ? null
+                  : undefined;
+            if (saved.player?.root && actual !== expected)
               throw new Error('FES retained Core and task child slots disagree');
+          }
           generations.add(saved.generation);
           const player = new FESPlayer(
             world.game,

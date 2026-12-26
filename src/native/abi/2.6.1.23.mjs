@@ -1109,6 +1109,21 @@ const mainEvidence = [
     value:
       'Own 2.6.1.23 Area wrappers 0x486780, 0x4869e0, 0x486aa0 and 0x486c10 use the legacy kind dispatch, raw 231/233/235, and the 56-byte kind 26 initializer through raw 248',
   },
+  {
+    ids: [208],
+    value:
+      'Binary-verified 2.6.1.23 Main208 formats the CP932 filename, packs header version words, sends raw Root message 33 (operation 4), and writes 0 (control 1).',
+  },
+  {
+    ids: [588],
+    value:
+      'Binary-verified 2.6.1.23 Main588 routes sound loop-start query via raw sound message 189 (canonical 202) and pushes the uninitialized local result word (control 1).',
+  },
+  {
+    ids: [688],
+    value:
+      'Binary-verified 2.6.1.23 Main688 queries optional task tree for globalFile persistence, returning 0 without mutating globalFile for Top/Script and failing closed on unreviewed task kinds (control 1).',
+  },
 ];
 const auxiliaryLoggerEvidence = {
   ids: [0],
@@ -1261,7 +1276,7 @@ const baseMessages = [1, 2, 3].map((id) => toMessage(id));
 const cursorVisibility = 21;
 const soundMessages = [
   166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184,
-  185, 187, 188, 190, 191, 192, 193, 194, 195, 196, 197,
+  185, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197,
 ];
 const toSound = (id) => toMessage(id + 13, -13);
 const tables = (count, evidence = [], stubs = {}) => {
@@ -1571,7 +1586,7 @@ export default {
     windowBaseAccelerators: null,
     unicodeOutput: false,
     inputNullText: null,
-    taskDumpTopWriter: null,
+    taskDumpTopWriter: true,
     cubeFlipGridHeightProduct: null,
     steam: null,
     windowReturnTitle: null,
@@ -1682,10 +1697,18 @@ export default {
           toMessage(19),
           toMessage(20, 1),
           ...baseMessages,
+          toMessage(15),
+          toMessage(16),
           toMessage(cursorVisibility, 22 - cursorVisibility),
           ...soundMessages.map((id) => toMessage(id, 13)),
         ],
-        raw: [...baseMessages, toMessage(22, cursorVisibility - 22), ...soundMessages.map(toSound)],
+        raw: [
+          ...baseMessages,
+          toMessage(15),
+          toMessage(16),
+          toMessage(22, cursorVisibility - 22),
+          ...soundMessages.map(toSound),
+        ],
       },
       fesSound: {
         unmapped: 'reject',
@@ -1693,6 +1716,7 @@ export default {
       },
     },
     root: { start: 29, captionWide: false, soundReset: 181, declinedTaskKinds: [43] },
+    taskDumpWrapper: 33,
     movieInput: { query: 31, gate: 143 },
     cursorVisibility,
     soundBaseOnly: [21, 22],
@@ -3326,7 +3350,6 @@ export default {
       'plugins.requiredRenderer',
       'capabilities.windowBaseAccelerators',
       'capabilities.inputNullText',
-      'capabilities.taskDumpTopWriter',
       'capabilities.cubeFlipGridHeightProduct',
       'capabilities.steam',
       'capabilities.windowReturnTitle',

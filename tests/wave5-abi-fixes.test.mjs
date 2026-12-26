@@ -629,16 +629,18 @@ test('Gap #4: 2.5.3.19 and dynamic 2.5.3.15 recover affine draw slots 626/627 an
   assert.strictEqual(validateABI(abi15), abi15);
 
   const networkSlots = Array.from({ length: 23 }, (_, i) => 169 + i);
-  const view3DSlots = [
-    543, 544, 545, 546, 547, 548, 550, 551, 552, 553, 554, 555, 556, 559, 560, 561, 562, 563, 573,
-    574, 578, 579, 580, 581, 642, 643, 644, 652, 656, 660, 661, 670, 671, 672, 673, 686, 687,
+  const dead3DViewSlots = [544, 545, 546, 553, 559, 562, 563, 573, 574];
+  const live3DViewSlots = [
+    543, 547, 548, 550, 551, 552, 554, 555, 556, 560, 561, 578, 579, 580, 581, 642, 643, 644, 652,
+    656, 660, 661, 670, 671, 672, 673, 686, 687,
   ];
-  const expectedReserved = [0, 2, 3, 141, 429, 439, 464];
+  const baseReserved = [0, 2, 3, 141, 429, 439, 464];
+  const expectedReserved19 = [...baseReserved, ...dead3DViewSlots].sort((a, b) => a - b);
   const expectedConstZero = [236, 432, 575];
 
-  for (const [label, abi] of [
-    ['2.5.3.19', abi19],
-    ['2.5.3.15', abi15],
+  for (const [label, abi, expectedReserved, expectedUnknown3D] of [
+    ['2.5.3.19', abi19, expectedReserved19, live3DViewSlots],
+    ['2.5.3.15', abi15, baseReserved, [...live3DViewSlots, ...dead3DViewSlots]],
   ]) {
     const entries = abi.tables.main.entries;
     assert.equal(entries[626].status, 'recovered', label);
@@ -653,7 +655,7 @@ test('Gap #4: 2.5.3.19 and dynamic 2.5.3.15 recover affine draw slots 626/627 an
     assert.deepEqual(entries[627].signature.controlCodes, [2], label);
     assert.equal(entries[627].signature.resultWritten, false, label);
 
-    for (const id of [...networkSlots, ...view3DSlots]) {
+    for (const id of [...networkSlots, ...expectedUnknown3D]) {
       assert.equal(entries[id].status, 'unknown', `${label} slot ${id} must be unknown`);
     }
     assert.deepEqual(

@@ -24,22 +24,22 @@ unproved slots.
 
 | Version  | Profile                           | Main slots | Recovered | Declared | Reserved | Constant zero | Unknown | Generic / particle v1 / v2 |
 | -------- | --------------------------------- | ---------: | --------: | -------: | -------: | ------------: | ------: | -------------------------- |
-| 2.5.3.19 | `utatemeguri-engine-2.5.3.19`     |        704 |       617 |        7 |        7 |             3 |      70 | 45 / 44 / 51               |
-| 2.6.1.23 | `grisaia-jp-engine-2.6.1.23`      |        869 |       771 |        7 |       57 |            17 |      17 | 45 / 44 / 51               |
-| 2.6.1.37 | `grisaia2-jp-engine-2.6.1.37`     |        882 |       775 |        7 |       54 |            17 |      29 | 45 / 44 / 51               |
-| 2.6.1.39 | `futsuuno-engine-2.6.1.39`        |        884 |       777 |        7 |       54 |            17 |      29 | 45 / 44 / 51               |
-| 2.6.1.58 | `grisaia3-jp-engine-2.6.1.58`     |        935 |       800 |        7 |       80 |            19 |      29 | 45 / 44 / 51               |
-| 2.6.1.63 | `rebellions-jp-engine-2.6.1.63`   |        938 |       803 |        7 |       80 |            19 |      29 | 45 / 44 / 51               |
-| 2.6.1.67 | `bokutomo-engine-2.6.1.67`        |        938 |       812 |        7 |       80 |            19 |      20 | 45 / 44 / 51               |
-| 2.6.1.68 | `harukaze-engine-2.6.1.68`        |        972 |       812 |       66 |       57 |            17 |      20 | 45 / 44 / 51               |
-| 2.6.1.73 | `amakano-engine-2.6.1.73`         |       1003 |       870 |       37 |       57 |            17 |      22 | 45 / 44 / 51               |
-| 2.6.1.74 | `amakano-ss-plus-engine-2.6.1.74` |       1024 |       870 |       45 |       58 |            17 |      34 | 45 / 44 / 51               |
-| 2.6.1.74 | `sdk-4.01-engine-2.6.1.74`        |       1009 |       874 |        7 |       82 |            19 |      27 | 45 / 44 / 51               |
+| 2.5.3.19 | `utatemeguri-engine-2.5.3.19`     |        704 |       620 |        7 |       16 |             3 |      58 | 45 / 44 / 51               |
+| 2.6.1.23 | `grisaia-jp-engine-2.6.1.23`      |        869 |       774 |        7 |       57 |            17 |      14 | 45 / 44 / 51               |
+| 2.6.1.37 | `grisaia2-jp-engine-2.6.1.37`     |        882 |       790 |        7 |       54 |            17 |      14 | 45 / 44 / 51               |
+| 2.6.1.39 | `futsuuno-engine-2.6.1.39`        |        884 |       792 |        7 |       54 |            17 |      14 | 45 / 44 / 51               |
+| 2.6.1.58 | `grisaia3-jp-engine-2.6.1.58`     |        935 |       815 |        7 |       80 |            19 |      14 | 45 / 44 / 51               |
+| 2.6.1.63 | `rebellions-jp-engine-2.6.1.63`   |        938 |       818 |        7 |       80 |            19 |      14 | 45 / 44 / 51               |
+| 2.6.1.67 | `bokutomo-engine-2.6.1.67`        |        938 |       818 |        7 |       80 |            19 |      14 | 45 / 44 / 51               |
+| 2.6.1.68 | `harukaze-engine-2.6.1.68`        |        972 |       877 |        7 |       57 |            17 |      14 | 45 / 44 / 51               |
+| 2.6.1.73 | `amakano-engine-2.6.1.73`         |       1003 |       902 |        7 |       58 |            17 |      19 | 45 / 44 / 51               |
+| 2.6.1.74 | `amakano-ss-plus-engine-2.6.1.74` |       1024 |       910 |        7 |       59 |            17 |      31 | 45 / 44 / 51               |
+| 2.6.1.74 | `sdk-4.01-engine-2.6.1.74`        |       1009 |       876 |        7 |       83 |            19 |      24 | 45 / 44 / 51               |
 | 2.6.1.76 | `nekopara-vol3-engine-2.6.1.76`   |       1055 |       934 |       11 |       58 |            17 |      35 | 45 / 44 / 51               |
-| 2.6.1.80 | `island-engine-2.6.1.80`          |       1065 |       934 |       21 |       58 |            17 |      35 | 45 / 44 / 51               |
-| 2.6.1.90 | `amakano2-engine-2.6.1.90`        |       1080 |       934 |       34 |       58 |            17 |      37 | 45 / 44 / 51               |
-| 2.6.1.92 | `amakano2-plus-engine-2.6.1.92`   |       1087 |       934 |       41 |       58 |            17 |      37 | 45 / 44 / 51               |
-| 2.6.1.92 | `witchgarden-engine-2.6.1.92`     |       1087 |       934 |       41 |       58 |            17 |      37 | 45 / 44 / 51               |
+| 2.6.1.80 | `island-engine-2.6.1.80`          |       1065 |       950 |        7 |       58 |            17 |      33 | 45 / 44 / 51               |
+| 2.6.1.90 | `amakano2-engine-2.6.1.90`        |       1080 |       963 |        7 |       58 |            17 |      35 | 45 / 44 / 51               |
+| 2.6.1.92 | `amakano2-plus-engine-2.6.1.92`   |       1087 |       970 |        7 |       58 |            17 |      35 | 45 / 44 / 51               |
+| 2.6.1.92 | `witchgarden-engine-2.6.1.92`     |       1087 |       970 |        7 |       58 |            17 |      35 | 45 / 44 / 51               |
 
 The static registry represents 17,772 slots across 16 profiles,
 including 2,344 SDK74/Game76 baseline slots.
@@ -60,6 +60,36 @@ and to an actual test of that behavior. A `recovered` label or static wrapper
 survey alone is insufficient. Choosing the correct particle table does not prove
 its individual functions or every resource and renderer shape. Functional cases,
 original stub behavior and guarded shapes are recorded separately.
+
+## Slot status contract: `declared` vs `recovered`
+
+Every table slot in a registered profile carries one of five statuses:
+`recovered`, `declared`, `reserved`, `constant-zero`, or `unknown`. The boundary
+between `declared` and `recovered` is strictly engineering-driven:
+
+- **Evidence level**: `declared` records a slot whose semantic identity,
+  argument count, and control code are known from static table/callsite survey or
+  cross-version alignment with `NATIVE_SEMANTICS`, without yet having complete
+  per-build wrapper and receiver proof. `recovered` requires direct per-profile
+  wrapper and receiver evidence (argument width, control code, null/zero-target
+  behavior, unwritten-word behavior, and receiver state transitions proved
+  against that executable's own binary or a verified equivalence bridge).
+- **Runtime dispatch behavior**: Unlike `unknown` (which fails closed immediately
+  before handler lookup), both `declared` and `recovered` resolve through
+  `NativeRuntime.dispatchNative()` using `canonicalID ?? id` and validate control
+  codes against `entry.controlCodes`. Both remain strictly fail-closed with
+  `UnsupportedKCSNative` if no registered or built-in handler returns a reply
+  (so unimplemented `declared` slots such as AuthorMode-dependent `279`/`281`
+  cannot silently succeed). When ABI observation is active, dispatches against
+  `declared` slots remain explicitly flagged as unpromoted.
+- **Promotion test bar (`declared` → `recovered`)**: Promoting a slot on a
+  profile requires (1) confirming the profile's own wrapper and receiver match
+  the handler's exact ABI contract without unverified cross-version assumptions,
+  (2) ensuring any profile-specific flags or semantics live in pure JS with zero
+  EXE addresses or `oracle/` imports, (3) adding targeted automated tests
+  covering normal execution, zero/missing targets, error boundaries, and settled
+  checkpoint round-trips, and (4) running `node scripts/native-abi-docs.mjs --write`
+  so generated counts and prose anti-drift checks stay synchronized.
 
 ## 2.6.1.23 startup and title
 
@@ -371,8 +401,13 @@ recipient or a neutral Top or Script, a present record returns one and
 leaves the CSS and tasks unchanged. Main 689 accepts the verified packed
 tree layout with relative child and sibling offsets and requires a whole
 record. Other live recipients and malformed trees remain protected.
-Main 688 stays guarded because a missing reply can cause the native serializer
-to interpret the GCALL argument area as a tree.
+Main 688 (`globalFile.writeOptionalTaskTree`) is recovered as the write partner
+of Main 689 on verified profiles (`2.6.1.67`, `2.6.1.74`, `2.6.1.76`, and
+derived `2.6.1.70`): a null CSS handle returns zero, a task routing context is
+required, and reviewed Top (`kind 1`) and Script (`kind 12`) recipients return
+no serializable task tree, leaving the CSS container unchanged and returning
+zero. Any unreviewed live task recipient fails closed rather than letting an
+unproved serializer interpret guest memory or a missing reply as a task tree.
 
 Main 433 sends raw 42. With a live mode-1 device it reserves an empty
 parent graph and creates its child planes in row-major order. An already
@@ -1748,9 +1783,11 @@ It does not change the existing Game clear behavior or receiver lifecycle.
 True dual ABI GCALL checks cover raw selectors, real child models and bitmap
 pixels, missing/zero routes, VM stack canaries and complete settled checkpoint
 restoration before any warm tick. Restored commands and RNG are not replayed,
-and owners remain isolated through close. AuthorMode-dependent279/281 and the
-unproved688 receiver remain unknown; no conditional CFG census item enables a
-slot or another engine version.
+and owners remain isolated through close. AuthorMode-dependent 279/281 remain
+unpromoted (`declared`), while Main 688 (`globalFile.writeOptionalTaskTree`) is
+recovered for reviewed Top/Script recipients with unreviewed live recipients
+kept fail-closed; no conditional CFG census item enables a slot or another
+engine version.
 
 The normal task router requires the registered ABI's Root protocol: the first
 message number, caption encoding and Sound reset message. These fields are
@@ -2492,3 +2529,29 @@ Shared-bound callers, nonempty zero capacity, resource exhaustion, foreign
 pointers and unproven frame shapes remain outside this acceptance. The ordinary
 empty row preserves output bytes. This group does not establish Gallery tables
 or complete SDK acceptance.
+
+## 2.5.3.19 legacy slot accounting
+
+Unlike `2.6.1.23+` (where `kcTaskNetwork` and `kcTask3DView` were removed and
+replaced with empty stubs), the exact-SHA `utatemeguri-engine-2.5.3.19` binary
+still ships live WinSock networking and D3D9 3D scene handlers across its 704
+main slots. Its audited accounting therefore keeps every live unimplemented
+subsystem fail-closed (`unknown`) while admitting only binary-verified pure-JS
+handlers and provably dead void wrappers:
+
+- **Recovered (`620`, including `208`, `588`, `688`)**: `Main 208` routes
+  `task.dumpTree` through raw Root `33` (`root.start + 4`, with sound task base
+  messages `15`/`16` mapped for tree dumps); `Main 588` routes
+  `sound.readLoopStartUndefinedResult` through raw sound `186` (canonical `202`);
+  `Main 688` routes `globalFile.writeOptionalTaskTree` for reviewed Top/Script
+  recipients while failing closed on unreviewed task kinds.
+- **Reserved (`16`, including 9 dead `kcTask3DView` wrappers)**: exact-SHA
+  disassembly proves `544, 545, 546, 553, 559, 562, 563, 573, 574` are void
+  wrappers (control `2`) whose sole sent message jumps directly to a pure `0`/`1`
+  stub. Unreviewed dynamic `2.5.x` derivations (such as `2.5.3.15`) do not inherit
+  these exact-SHA `reserved` promotions and keep all 37 3DView slots `unknown`.
+- **Fail-closed `unknown` (`58`)**: `23` live WinSock `kcTaskNetwork` slots
+  (`169..191`), `28` live D3D9 `kcTask3DView` scene/camera/model/bone slots
+  (`543, 547, 548, 550..552, 554..556, 560, 561, 578..581, 642..644, 652, 656,
+660, 661, 670..673, 686, 687`), `5` desktop wallpaper/export slots
+  (`600, 601, 690..692`), and `2` Win32/archive-flag slots (`457, 682`).

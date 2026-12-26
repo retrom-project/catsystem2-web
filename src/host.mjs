@@ -219,6 +219,7 @@ export class EngineHost {
         ? { type: detail, ...extra }
         : detail,
     );
+    this.engine.recordDiagnostic?.('native-diagnostic', detail, extra);
   }
   nativeCursorChanged(visible, world = this.engine.world) {
     if (world !== this.engine.world) return;

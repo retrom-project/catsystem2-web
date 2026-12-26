@@ -1,12 +1,12 @@
 # 当前现状与设计取舍
 
-本文档记录 CatSystem2 Web 在 **`v0.12.x`**（基于 `v0.12.1` 及配套 `retrom-runtime`、`retrom` 主线）阶段的真实进展、已验证能力范围以及核心工程取舍，用于替代早期仅针对单样本（解包版 NEKOPARA Vol. 3）与 `v0.1.0` 交接前的阶段性描述。
+本文档记录 CatSystem2 Web 在 **`v0.14.x`**（基于 `v0.14.0` 及配套 `retrom-runtime`、`retrom` 主线）阶段的真实进展、已验证能力范围以及核心工程取舍，用于替代早期仅针对单样本（解包版 NEKOPARA Vol. 3）与 `v0.1.0` 交接前的阶段性描述。
 
 ## 1. 当前版本与上线状态
 
-- **独立核心发布**：已迭代发布不可变版本至 `v0.12.1`，通过确定性构建产出 `catsystem2-web.tar.gz` 与 `catsystem2-web-LICENSE.txt`。
+- **独立核心发布**：已迭代发布不可变版本至 `v0.14.0`，通过确定性构建产出 `catsystem2-web.tar.gz` 与 `catsystem2-web-LICENSE.txt`。
 - **Retrom 集成状态**：已完成 `retrom-runtime` 正式源聚合与 Retrom 平台接入；CatSystem2 平台已在生产环境稳定运行，已上架 38 款跨代 CatSystem2 实机作品（涵盖 `2.5.3.19` 至 `2.6.1.92` 及动态推导版本），覆盖导入、汉化/码表补丁切换、进游、存读档与验收审批。
-- **质量与契约自动化**：`npm run check` 已串联零 EXE 地址门禁、各子系统边界检查、FES/CST 契约台账一致性（`scripts/fes-audit.mjs --check`）与 Native ABI / PPI 统计同步校验（`scripts/native-abi-docs.mjs --check`）。
+- **质量与契约自动化**：`npm run check` 已串联零 EXE 地址门禁、各子系统边界检查（含 `scripts/check-text-hook-boundary.mjs`）、FES/CST 契约台账一致性（`scripts/fes-audit.mjs --check`）与 Native ABI / PPI 统计及正文防漂移校验（`scripts/native-abi-docs.mjs --check`）。
 
 ## 2. 当前支持范围与关键能力
 
@@ -14,21 +14,21 @@
 
 引擎不再局限于最初的 5 个精确 PE 样本，而是形成了“显式登记 + 动态推导”的两层 ABI 机制：
 
-- **16 个显式登记 Profile（覆盖 14 个引擎版本）**：`2.5.3.19`、`2.6.1.23`、`2.6.1.37`、`2.6.1.39`、`2.6.1.58`、`2.6.1.63`、`2.6.1.67`、`2.6.1.68`、`2.6.1.73`、`2.6.1.74`（双 Profile）、`2.6.1.76`、`2.6.1.80`、`2.6.1.90`、`2.6.1.92`（双 Profile），共涵盖 980 个主语义与 17,772 个静态登记槽位（详见 [native-abi-data.md](native/native-abi-data.md)）。
+- **16 个显式登记 Profile（覆盖 14 个引擎版本）**：`2.5.3.19`、`2.6.1.23`、`2.6.1.37`、`2.6.1.39`、`2.6.1.58`、`2.6.1.63`、`2.6.1.67`、`2.6.1.68`、`2.6.1.73`、`2.6.1.74`（双 Profile）、`2.6.1.76`、`2.6.1.80`、`2.6.1.90`、`2.6.1.92`（双 Profile），共涵盖 981 个主语义（含已恢复的 `Main 688` 及 `.74`/`.76` 升格槽位）与 17,772 个静态登记槽位（详见 [native-abi-data.md](native/native-abi-data.md)）。
 - **未登记小版本动态推导**：对未显式登记的 `2.5.x` / `2.6.x` 普通未加壳 EXE，支持通过 PE 静态锚点分析自动推导运行时 ABI 与结构布局，并保留安全校验边界。
 - **补丁与归档读取**：支持已安装的 `.int`、`update*.int` 补丁叠加优先级和松散资源布局，过滤非 KIF 辅助 `.int` 文件，并基于 EXE 中 `V_CODE2` 资源按需解密 KIF。`.FWP` 安装介质须先经原安装器处理，不作为运行资源；缺少对应安装产物时给出安装后导入的启动错误。
 
 ### 2.2 本地化、UI 与子系统完整度
 
-- **多编码文本与字体**：支持 Shift_JIS、GBK、Big5、UTF-8 自动识别与解码（含 `startup.xml`、FES 面板 SSTR、`NVSTRING8`、UIF `text-codepage.bin` 码表映射与 `%LANG%` 元数据），内置 CJK 字体回退链并保持字形基线与外轮廓完整。
-- **E-mote / PPI / Effekseer**：纯 JS 运行时完整承接；PPI 覆盖 135 个插件算法（含 16 个兼容变体、157 份已验 DLL 版本指纹）；E-mote 支持从挂载驱动动态提取 PSB v2 `xorshift128` 密钥；Effekseer 经 `mesh-batch.mjs` / `EffekseerTaskGPU` 接入共享 StageRenderer GPU；支持 `2.6.1.90/92` Camera task（kind 65）与 `getexvar`/`setexvar`。
-- **原生交互与存档闭环**：实现舞台内自绘 5 参数 `input_text` 弹窗（不抢占宿主顶栏退出交互），打通原生存档槽、快速存读档、便携 checkpoint、IndexedDB 配额不足时的自动回收，以及无黑屏的存档缩略图捕获；缺失过渡遮罩或视频素材时按受控降级与诊断路径处理，不污染后续帧或渲染管线。
+- **多编码文本、字体与外部 TextHook**：支持 Shift_JIS、GBK、Big5、UTF-8 自动识别与解码（含 `startup.xml`、FES 面板 SSTR、`NVSTRING8`、UIF `text-codepage.bin` 码表映射、覆盖/更新 CST 优先检测与 `%LANG%` 元数据），内置 CJK 字体回退链并保持字形基线与外轮廓完整；支持 `RTXTTHK1` 零延迟外部翻译挂载、防冲突 CST `byId` 溯源链（含便携 checkpoint 冷启动恢复）、严格 fail-fast UTF-8 校验与 `fontPriority` CJK 字体优先策略（详见 [text-hook.md](subsystems/text-hook.md)）。
+- **E-mote / PPI / Effekseer**：纯 JS 运行时完整承接；PPI 覆盖 135 个插件算法（含 16 个命名兼容变体、157 份已验 DLL 版本指纹）；E-mote 登记 5 份已验 `emotedriver.dll` 构建指纹（含 PR #57 新增 4 份），支持动态提取 PSB v2 `xorshift128` 密钥、多图集 PSZ Worker 解码与 M2 CPU 文档 LRU；Effekseer 经 `mesh-batch.mjs` / `EffekseerTaskGPU` 接入共享 StageRenderer GPU，并完成 WebGL 上下文丢失与重建全链路恢复（`CL-1..CL-4`）；支持 `2.6.1.90/92` Camera task（kind 65）、FES `TIPS`（type 41）与 `getexvar`/`setexvar`。
+- **原生交互与存档闭环**：实现舞台内自绘 5 参数 `input_text` 弹窗（不抢占宿主顶栏退出交互），打通原生存档槽、快速存读档、便携 checkpoint（保留 `RTXTTHK1` `byId` 溯源）、IndexedDB 配额不足时的自动回收，以及无黑屏的存档缩略图捕获；缺失过渡遮罩或视频素材时按受控降级与诊断路径处理，不污染后续帧或渲染管线。
 
 ### 2.3 已完成的关键性能与内存优化
 
-- **启动链路**：延迟加载字体、批量读取 `EmoteProfiles`、并行打开 KIF 归档、O(1) 文件名 MT19937、展开 Blowfish、延迟 ABI 解析与按需分配 `OffscreenCanvas`。
-- **渲染与合成**：优化 WebGL2 纹理上传/所有权检查与同步停顿、拆分极简 2D Shader、直出 Canvas、双缓冲 retained draw、行级内联 32-bit 混合、按 revision 追踪 `>2 MiB` 图层（消除菜单悬停掉帧）。
-- **音频与内存**：惰性 PCM 解码、解析后释放 PSB 原始字节缓冲、清理启动期 EXE 临时缓存。
+- **启动与后台 Worker 卸载**：延迟加载字体、批量读取 `EmoteProfiles`、并行打开 KIF 归档、O(1) 文件名 MT19937、展开 Blowfish、延迟 ABI 解析与按需分配 `OffscreenCanvas`；全引擎版本解除场景 Worker 门控，支持多图集 PSZ、`img_jpg` 与 24-bit HG3 后台预解码，以及 M2 CPU 文档 LRU（上限 3 份 / 192 MiB）。
+- **渲染与合成**：优化 WebGL2 纹理上传/所有权检查与同步停顿、拆分极简 2D Shader、直出 Canvas、双缓冲 retained draw、行级内联 32-bit 混合、16-bit 抖动增量上传、消除像素滤镜逐像素分配、缓存细分网格并跳过空闲快照与按 revision 追踪 `>2 MiB` 图层；完善 WebGL Context Loss/Restore 恢复（`CL-1..CL-4`）。
+- **音频与内存**：静态循环音频切换至 WebAudio 硬件循环（`AudioBufferSourceNode.loop`），MS-ADPCM 流式续填实现采样级精确边界衔接；惰性 PCM 解码、解析后释放 PSB 原始字节缓冲、清理启动期 EXE 临时缓存。
 - **按需 I/O 协同**：在 `retrom-runtime` 侧统一采用 **256 KiB** 分块 `archiveFetchPolicy`（并同步推广至所有 8 个视觉小说核心），兼顾冷启动吞吐与随机跳转延迟。
 
 ## 3. 核心设计取舍与明确非目标
@@ -37,7 +37,7 @@
 
 ### 3.1 从“全槽位穷举逆向证明”转向“真实游戏问题驱动”
 
-早期阶段围绕 5 个精确 PE 建立了数千个消息槽位的逐项逆向台账（见 [历史交接快照](archive/handoff-20261128/remaining-work.md)）。其中仍有大量低频消息（如 `exact23` 少数 active RT、冷门音频/空间/半秒缓冲续填边界 `halfPCM` 路径、完整原生 `App0` 构造析构、原进程物理/序列化任务树 `Main 688`、`plugin693` 等）处于 guard 状态。
+早期阶段围绕 5 个精确 PE 建立了数千个消息槽位的逐项逆向台账（见 [历史交接快照](archive/handoff-20261128/remaining-work.md)）。其中仍有部分低频消息（如 `exact23` 少数 active RT、冷门音频/空间/半秒缓冲续填边界 `halfPCM` 路径、完整原生 `App0` 构造析构、桌面作者/导出类工具槽位及 `plugin693` 等）处于 guard 状态。
 
 - **取舍**：不再为了清空台账中的未证槽位而专门立项补齐冷门实现；**保留未知/未支持消息的 fail-fast 报错边界**（绝不静默返回 0 掩盖缺陷），只有后续新导入的真实游戏实际命中某个 guard 时，再按需补实现与回归测试。
 - **理由**：当前已覆盖 38 款跨代实机作品及 NEKOPARA Vol. 3 / SDK 4.01，继续穷举冷门槽位的边际投入产出比极低。
