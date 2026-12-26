@@ -1041,7 +1041,8 @@ export class NativeWorld {
   }
   fesHost(record) {
     const world = this;
-    const hasChild = (owner) => owner.childTaskID != null || owner.kcsTaskID != null;
+    const hasChild = (owner) =>
+      owner.childTaskID != null || owner.kcsTaskID != null || owner.jsTaskID != null;
     let pendingRowDisplay = null;
     let pendingRowClearScheduled = false;
     const schedulePendingRowClear = () => {
@@ -1308,6 +1309,46 @@ export class NativeWorld {
       },
       endFES(id) {
         if (id != null) return world.objects.destroy(id, record.id);
+      },
+      async startJS(name, owner) {
+        if (hasChild(owner)) {
+          world.host.nativeDiagnostic?.({
+            type: 'fes-child-active',
+            task: record.id,
+            request: name,
+          });
+          return null;
+        }
+        if (!nativeABI(world.profile).capabilities.embeddedJavaScript)
+          throw new Error('FES execjs requires an embedded JavaScript profile');
+        const id = await world.objects.create({
+          kind: 55,
+          parent: record.id,
+          creator: record.id,
+          name: 'Java Script',
+        });
+        const child = world.objects.objects.get(id);
+        try {
+          await child.implementation.attach(
+            record,
+            world.nativeTaskID(record.implementation.surface ?? record.id),
+          );
+          await child.implementation.load(name);
+          return id;
+        } catch (error) {
+          await world.objects.release(id);
+          throw error;
+        }
+      },
+      endJS(id) {
+        if (id != null) return world.objects.destroy(id, record.id);
+      },
+      async callJS(id, funcName, values) {
+        if (id == null) return;
+        const child = world.objects.objects.get(id);
+        if (!child || child.kind !== 55 || typeof child.implementation?.callFunction !== 'function')
+          return;
+        await child.implementation.callFunction(funcName, values);
       },
       childExitCode(id) {
         return id == null ? -1 : (world.objects.objects.get(id)?.exitCode ?? -1);

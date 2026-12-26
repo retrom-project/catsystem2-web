@@ -99,6 +99,7 @@ export async function defaultFESWorld(profile, files = {}, options = {}) {
       ptcl: ['kcs'],
       ptclpi: ['ppi'],
       m2psb: ['psb'],
+      javascript: ['js'],
     };
     const candidates = [
       name,

@@ -537,6 +537,37 @@ export class FESCoordinator {
       this.evaluateBankExpression(row);
       return { binding: null, word: 0 };
     }
+    if (name === 'execjs') {
+      if (args[0] === undefined) return { binding: null, word: 0 };
+      const raw = nativeDataString(this.instance.argumentBytes(args[0]));
+      if (raw.length >= 260)
+        throw new RangeError('FES execjs filename exceeds its 260-byte native buffer');
+      this.instance.exitCode = -1;
+      this.instance.player.requestJS(decoder.decode(raw), this.instance);
+      return { binding: 'child-flush', word: -3 };
+    }
+    if (name === 'endjs') {
+      this.instance.exitCode = -1;
+      this.instance.player.endJS(this.instance);
+      return { binding: 'end-child', word: 1 };
+    }
+    if (name === 'calljs') {
+      if (args[0] === undefined) return { binding: null, word: 0 };
+      const funcBytes = nativeDataString(this.instance.argumentBytes(args[0]));
+      if (funcBytes.length >= 128)
+        throw new RangeError('FES calljs function name exceeds its 128-byte native buffer');
+      const values = [];
+      let totalBytes = 0;
+      for (let i = 1; i < args.length; i++) {
+        const argBytes = nativeDataString(this.instance.argumentBytes(args[i]));
+        totalBytes += argBytes.length + 1;
+        if (totalBytes >= 2048)
+          throw new RangeError('FES calljs arguments exceed their 2048-byte native buffer');
+        values.push(decoder.decode(argBytes));
+      }
+      this.instance.player.callJS(decoder.decode(funcBytes), values, this.instance);
+      return { binding: 'child-flush', word: -3 };
+    }
     if (name === 'baseimg_pri') return { binding: null, word: this.baseImagePriority(args) };
     if (name === 'm2_waiteff') return { binding: 'native-wait', word: this.m2WaitEff(args) };
     if (name === 'm2_resetview') {

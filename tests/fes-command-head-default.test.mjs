@@ -255,15 +255,10 @@ for (const profile of profiles) {
       const calls = following.calls.length;
       following.state.phase = 'common-miss';
       const sdk = profile.startsWith('sdk-');
-      if (sdk)
-        await assert.rejects(
-          notify(fresh, id, 'MISS'),
-          /FES native common handler is pending: calljs/,
-        );
-      else await notify(fresh, id, 'MISS');
+      await notify(fresh, id, 'MISS');
       assert.deepEqual(
         following.getters.filter(({ phase }) => phase === 'common-miss').map(({ token }) => token),
-        ['calljs', 'calljs'],
+        sdk ? ['calljs', 'calljs', '++$24'] : ['calljs', 'calljs'],
       );
       assert.equal(following.calls.length, calls);
       assert.equal(nextWords.get(24), sdk ? 0 : 1);

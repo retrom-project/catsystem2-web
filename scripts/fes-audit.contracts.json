@@ -1977,12 +1977,14 @@
       "id": "fes.reference.cn.endjs",
       "domain": "fes-command",
       "names": ["endjs"],
-      "status": "missing",
+      "status": "implemented",
       "source": "https://cs2.suki.jp/manual/fes/reference/cn/endjs.html",
-      "implementation": "src/fes",
-      "evidence": [],
-      "note": "No complete implementation; execution must retain an explicit diagnostic until implemented.",
-      "signatures": ["endjs"]
+      "implementation": "src/native/fes-coordinator.mjs; src/native/fes-task.mjs; src/native/world.mjs; src/fes/player.mjs",
+      "evidence": ["tests/fes-sdk-javascript.test.mjs"],
+      "note": "SDK-4.01 (2.6.1.74, embeddedJavaScript) destroys the active kind-55 child JavaScript task, resets _EXITCODE_ to -1, and yields one frame (or stops the event handler). Retail profiles without embeddedJavaScript treat endjs as an absent common-head miss.",
+      "signatures": ["endjs"],
+      "nativeStatus": "implemented",
+      "legacyStatus": "missing"
     },
     {
       "id": "fes.reference.cn.endkcs",
@@ -2014,12 +2016,14 @@
       "id": "fes.reference.cn.execjs",
       "domain": "fes-command",
       "names": ["execjs"],
-      "status": "missing",
+      "status": "implemented",
       "source": "https://cs2.suki.jp/manual/fes/reference/cn/execjs.html",
-      "implementation": "src/fes",
-      "evidence": [],
-      "note": "No complete implementation; execution must retain an explicit diagnostic until implemented.",
-      "signatures": ["execjs [filename]"]
+      "implementation": "src/native/fes-coordinator.mjs; src/native/fes-task.mjs; src/native/world.mjs; src/native/sdk-javascript-normal.mjs; src/fes/player.mjs",
+      "evidence": ["tests/fes-sdk-javascript.test.mjs"],
+      "note": "SDK-4.01 (2.6.1.74, embeddedJavaScript) spawns a kind-55 NormalSDKJavaScriptTask linked to the owning FES task/surface with single-child mutual exclusion, calljs dispatch, _EXITCODE_ observation, and cold-World checkpoint persistence. Retail profiles without embeddedJavaScript treat execjs/calljs as absent common-head misses.",
+      "signatures": ["execjs [filename]"],
+      "nativeStatus": "implemented",
+      "legacyStatus": "missing"
     },
     {
       "id": "fes.reference.cn.execkcs",

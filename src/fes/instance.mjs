@@ -109,6 +109,7 @@ export class FESInstance {
       player,
       childTaskID: null,
       kcsTaskID: null,
+      jsTaskID: null,
       objects: [],
       locals: {},
       nativeVariableContextKey,
@@ -706,6 +707,9 @@ export class FESInstance {
     this.run(stack);
   }
   commonCommandReturn({ binding, word }, mode) {
+    if (binding === 'child-flush') return this.nativeCommandReturn(word, { queue: false });
+    if (binding === 'end-child')
+      return mode === 'event' ? { action: 'event-stop' } : this.nativeCommandReturn(word);
     if (binding === 'native-wait') {
       if (mode === 'event') return word ? { action: 'event-stop' } : {};
       const signed = word | 0;

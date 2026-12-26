@@ -355,7 +355,7 @@ export class FESPlayer {
     );
   }
   requestKCS(name, owner) {
-    if (owner.childTaskID !== null || owner.kcsTaskID !== null) {
+    if (owner.childTaskID !== null || owner.kcsTaskID !== null || owner.jsTaskID !== null) {
       this.hints.add('execkcs ignored while a child script exists');
       return;
     }
@@ -381,7 +381,7 @@ export class FESPlayer {
     );
   }
   requestFES(name, owner, parameters) {
-    if (owner.childTaskID !== null || owner.kcsTaskID !== null) {
+    if (owner.childTaskID !== null || owner.kcsTaskID !== null || owner.jsTaskID !== null) {
       this.hints.add('execfes ignored while a child script exists');
       return;
     }
@@ -406,8 +406,40 @@ export class FESPlayer {
       }),
     );
   }
+  requestJS(name, owner) {
+    if (owner.childTaskID !== null || owner.kcsTaskID !== null || owner.jsTaskID !== null) {
+      this.hints.add('execjs ignored while a child script exists');
+      return;
+    }
+    if (typeof this.host.startJS !== 'function')
+      throw new Error('FES execjs requires a JavaScript task host');
+    this.enqueue(
+      Promise.resolve(this.host.startJS(name, owner)).then((id) => {
+        if (id === null) return;
+        if (!Number.isSafeInteger(id) || id < 0)
+          throw new Error('JavaScript task host did not return a handle');
+        owner.jsTaskID = id;
+      }),
+    );
+  }
+  endJS(owner) {
+    if (owner.jsTaskID === null) return;
+    if (typeof this.host.endJS !== 'function')
+      throw new Error('FES endjs requires a JavaScript task host');
+    this.enqueue(
+      Promise.resolve(this.host.endJS(owner.jsTaskID, owner)).then(() => {
+        owner.jsTaskID = null;
+      }),
+    );
+  }
+  callJS(funcName, values, owner) {
+    if (owner.jsTaskID === null) return;
+    if (typeof this.host.callJS !== 'function')
+      throw new Error('FES calljs requires a JavaScript task host');
+    this.enqueue(Promise.resolve(this.host.callJS(owner.jsTaskID, funcName, values, owner)));
+  }
   childExitCode(owner) {
-    const id = owner.childTaskID ?? owner.kcsTaskID;
+    const id = owner.childTaskID ?? owner.kcsTaskID ?? owner.jsTaskID;
     if (id === null) return owner.exitCode;
     if (typeof this.host.childExitCode !== 'function')
       throw new Error('FES child exit-code task query is unavailable');
@@ -1027,6 +1059,7 @@ export class FESPlayer {
             exitCode: s.exitCode,
             childTaskID: s.childTaskID,
             kcsTaskID: s.kcsTaskID,
+            jsTaskID: s.jsTaskID,
             cgGallery: s.cgGallery?.snapshot() ?? null,
             finished: s.finished,
             suspended: s.suspended,
@@ -1157,6 +1190,7 @@ export class FESPlayer {
         'exitCode',
         'kcsTaskID',
         'childTaskID',
+        'jsTaskID',
         'finished',
         'suspended',
         'waitFrames',
@@ -1181,7 +1215,11 @@ export class FESPlayer {
         'decodePending',
         'nativeQueuePending',
       ])
-        if (!(s.runtime && key === 'frameOrigin')) s[key] = structuredClone(saved[key]);
+        if (!(s.runtime && key === 'frameOrigin'))
+          s[key] =
+            key === 'jsTaskID' && !Object.hasOwn(saved, 'jsTaskID')
+              ? null
+              : structuredClone(saved[key]);
       s.callStack = Array.isArray(saved.callStack) ? structuredClone(saved.callStack) : [];
       if (!s.program.blocks[s.label]) throw new Error('Save refers to missing FES block');
       s.cgGallery = saved.cgGallery ? CGGallery.restore(saved.cgGallery) : null;
