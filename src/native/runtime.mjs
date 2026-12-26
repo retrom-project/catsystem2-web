@@ -56,6 +56,8 @@ export class UnsupportedKCSNative extends Error {
 // One runtime owns an ABI profile, handle space, task graph and shared memory.
 // A recovered declaration is not an implementation. Every dispatch must return
 // an explicit control reply or report an unsupported call with its guest state.
+const RECENT_GCALL_LIMIT = 16;
+
 export class NativeRuntime {
   constructor({ profile, read, services = {}, shared, budget, abiObservation }) {
     const abi = nativeABI(profile);
@@ -64,6 +66,9 @@ export class NativeRuntime {
     this.handles = this.createHandles();
     this.handlers = new Map();
     this.calls = new Map();
+    this.recentGcalls = new Array(RECENT_GCALL_LIMIT);
+    this.recentGcallHead = 0;
+    this.recentGcallCount = 0;
     this.abiObservations = new NativeABIObservations(
       abi,
       abiObservation ?? runtimeNativeABIObservation(profile),
@@ -360,6 +365,32 @@ export class NativeRuntime {
       // This is context for an existing failure, never a replacement failure.
     }
   }
+  recordRecentGcall(table, id, entry) {
+    const record = {
+      table,
+      id: id >>> 0,
+      name: typeof entry?.name === 'string' ? entry.name : null,
+      status: typeof entry?.status === 'string' ? entry.status : 'unknown',
+      controlCode: null,
+    };
+    if (this.recentGcallCount < RECENT_GCALL_LIMIT) {
+      this.recentGcalls[(this.recentGcallHead + this.recentGcallCount) % RECENT_GCALL_LIMIT] =
+        record;
+      this.recentGcallCount++;
+    } else {
+      this.recentGcalls[this.recentGcallHead] = record;
+      this.recentGcallHead = (this.recentGcallHead + 1) % RECENT_GCALL_LIMIT;
+    }
+    return record;
+  }
+  recentGcallRecords() {
+    const out = [];
+    for (let i = 0; i < this.recentGcallCount; i++) {
+      const record = this.recentGcalls[(this.recentGcallHead + i) % RECENT_GCALL_LIMIT];
+      out.push({ ...record });
+    }
+    return out;
+  }
   dispatchNative(table, id, args, machine, task, scheduler) {
     const entry = this.tables.get(table)?.[id];
     if (!Number.isInteger(id) || id < 0 || !entry)
@@ -375,12 +406,16 @@ export class NativeRuntime {
         args,
         source: machine.debug,
       });
-    if (entry.status === 'unknown') throw unsupported();
+    if (entry.status === 'unknown') {
+      this.recordRecentGcall(table, id, entry);
+      throw unsupported();
+    }
     // A reentrant native observer must see all earlier owned text writes.
     if (this.textPublicationBarrier)
       return this.textPublicationBarrier().then(() =>
         this.dispatchNative(table, id, args, machine, task, scheduler),
       );
+    const recentRecord = this.recordRecentGcall(table, id, entry);
     const key = `${table}:${id}`;
     const dispatchID = entry.canonicalID ?? id;
     const dispatchKey = `${table}:${dispatchID}`;
@@ -510,6 +545,7 @@ export class NativeRuntime {
         throw new Error(
           `Native ${key} control ${checked.control} disagrees with the fixed ABI (${entry.controlCodes.join(',')})`,
         );
+      recentRecord.controlCode = checked.control;
       return checked;
     };
     return reply && typeof reply.then === 'function' ? reply.then(validate) : validate(reply);

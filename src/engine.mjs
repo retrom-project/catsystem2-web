@@ -34,6 +34,7 @@ import { browserWindowsLanguageID } from './native/windows-language-ids.mjs';
 import { NativeSteam } from './native/steam.mjs';
 import { requireCheckpointRestoreOwner } from './native/original-adapter.mjs';
 import { NativeTextHook, normalizeTextHookBytes } from './native/text-hook.mjs';
+import { DiagnosticMessageRing, buildDiagnosticBundle } from './diagnostic-bundle.mjs';
 /** @typedef {import('./files.mjs').GameFiles} GameFiles */
 /** @typedef {import('../types/files.d.ts').MovieSource} MovieSource */
 /** @typedef {import('../types/checkpoint.d.ts').CatSystem2Checkpoint} CatSystem2Checkpoint */
@@ -48,6 +49,8 @@ import { NativeTextHook, normalizeTextHookBytes } from './native/text-hook.mjs';
 /** @typedef {import('../types/engine.d.ts').NativeExecutableBytes} NativeExecutableBytes */
 /** @typedef {import('../types/engine.d.ts').PrepareBrowserModulesOptions} PrepareBrowserModulesOptions */
 /** @typedef {import('../types/engine.d.ts').SceneWorkerPool} SceneWorkerPool */
+/** @typedef {import('../types/engine.d.ts').DiagnosticBundle} DiagnosticBundle */
+/** @typedef {import('../types/engine.d.ts').DiagnosticMessageSource} DiagnosticMessageSource */
 /** @typedef {import('../types/engine.d.ts').CatSystem2Options} CatSystem2Options */
 /** @typedef {import('../types/engine.d.ts').CatSystem2InitializeOptions} CatSystem2InitializeOptions */
 /** @typedef {import('../types/engine.d.ts').CatSystem2RestoreOptions} CatSystem2RestoreOptions */
@@ -270,6 +273,8 @@ export class CatSystem2 {
   #importedGameSaveRevision = null;
   /** @type {{ world: NativeWorld; wait: unknown; lease: FrameWaitLease } | null} */
   #hostFrameWait = null;
+  #diagnosticRing = new DiagnosticMessageRing();
+  #recordedDiagnosticCount = 0;
 
   /** @param {CatSystem2Options} options */
   constructor({
@@ -1651,6 +1656,24 @@ export class CatSystem2 {
       renderer: 'WebGL2 E-mote / Canvas2D stage',
       resources: this.game.index.size,
     };
+  }
+  /**
+   * @param {DiagnosticMessageSource} source
+   * @param {unknown} detail
+   * @param {unknown} [extra]
+   */
+  recordDiagnostic(source, detail, extra = undefined) {
+    this.#diagnosticRing.push(source, detail, extra);
+    if (source === 'native-diagnostic' && Array.isArray(this.nativeDiagnostics)) {
+      this.#recordedDiagnosticCount = this.nativeDiagnostics.length;
+    }
+  }
+  /** @returns {DiagnosticBundle} */
+  exportDiagnosticBundle() {
+    return buildDiagnosticBundle(this, {
+      diagnosticRing: this.#diagnosticRing,
+      recordedDiagnosticCount: this.#recordedDiagnosticCount,
+    });
   }
   cancelHostModal() {
     this.host.cancelHostModal();

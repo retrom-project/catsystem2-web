@@ -222,6 +222,110 @@ export interface CatSystem2Status {
   resources?: number;
 }
 
+export type DiagnosticMatchMode = 'reviewed' | 'structural' | 'dynamic' | 'legacy';
+
+export type DiagnosticMessageSource = 'native-diagnostic' | 'audio-warning' | 'unsupported';
+
+export interface DiagnosticRecentGCALL {
+  table: string;
+  id: number;
+  name: string | null;
+  status: string;
+  controlCode: number | null;
+}
+
+export interface DiagnosticMessageEntry {
+  source: DiagnosticMessageSource;
+  type: string;
+  message: string | null;
+  code: string | number | null;
+}
+
+export interface DiagnosticSceneHandleSummary {
+  handle: number;
+  blockCount: number;
+  currentBlock: number;
+  currentLine: number;
+  historyPathLength: number;
+  historySeenCount: number;
+  hasTranslations: boolean;
+}
+
+export interface DiagnosticScriptTaskSummary {
+  id: number;
+  name: string;
+  status: string;
+  pc: number;
+  steps: number;
+  hasError: boolean;
+}
+
+export interface DiagnosticBundle {
+  schema: 'catsystem2-web.diagnostic-bundle.v1';
+  exportedAt: string;
+  engine: {
+    version: string | null;
+    profile: string | null;
+    matchMode: DiagnosticMatchMode;
+    mode: EngineMode;
+    frame: number;
+    narrowEncoding: NarrowEncoding | null;
+    sceneTextEncoding: SceneTextEncoding | null;
+    textHookActive: boolean;
+    textHookFontPriority: boolean;
+  };
+  scene: {
+    activeSceneCount: number;
+    sceneHandles: DiagnosticSceneHandleSummary[];
+    legacyStackDepth: number;
+  };
+  tasks: {
+    totalCount: number;
+    countsByKind: Record<string, number>;
+    activeScripts: DiagnosticScriptTaskSummary[];
+    fesTaskCount: number;
+    displayLogCount: number;
+  };
+  recentGcalls: DiagnosticRecentGCALL[];
+  diagnostics: {
+    capacity: number;
+    dropped: number;
+    entries: DiagnosticMessageEntry[];
+  };
+  graphics: {
+    status: string;
+    deviceGeneration: number;
+    attachment: string | null;
+    hasRebuildError: boolean;
+    surfaceTargets: {
+      total: number;
+      valid: number;
+      invalid: number;
+    };
+    textures: {
+      cachedCount: number;
+      usedBytes: number;
+      budgetBytes: number;
+    };
+  };
+  workers: {
+    modelWorkerEnabled: boolean;
+    imageWorkerEnabled: boolean;
+    modelOffloads: number;
+    imageOffloads: number;
+    m2DocumentCacheCount: number;
+    m2DocumentCacheBytes: number;
+  };
+  audio: {
+    contextState: string;
+    totalChannels: number;
+    activeChannels: number;
+    hardwareLoopChannels: number;
+    streamChannels: number;
+    warningCount: number;
+  };
+}
+
 export type FrameWaitLease = Readonly<Record<string, never>>;
 
 export interface NativeVMMachine {

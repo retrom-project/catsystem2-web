@@ -75,6 +75,7 @@ export class SceneImagePreparation {
 
   constructor(images) {
     this.images = images;
+    this.offloadCount = 0;
   }
 
   loaded(scene) {
@@ -186,6 +187,7 @@ export class SceneImagePreparation {
           continue;
         const { width, height, rgba } = result;
         if (rgba.length !== width * height * 4 || rgba.length > remaining) continue;
+        this.offloadCount++;
         item.rgba = result;
         remaining -= rgba.length;
       }
@@ -262,6 +264,7 @@ export class SceneImagePreparation {
         result.height === frame.height &&
         result.rgba.length === rgbaBytes
       ) {
+        this.offloadCount++;
         frame.rgba = result.rgba;
         return true;
       }
