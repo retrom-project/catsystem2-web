@@ -50,6 +50,10 @@ export const scriptContextBytes = (record) => {
     : encodeCP932(record.context.contextName || '');
 };
 
+function tracksScriptAccumulator(abi) {
+  return Boolean(abi.framePacing || abi.tables.main.entries[442]?.status === 'recovered');
+}
+
 export function createNativeScriptTask(world, record) {
   const implementation = world.base(record),
     messagePolicy = nativeABI(world.profile).messages;
@@ -70,8 +74,9 @@ export function createNativeScriptTask(world, record) {
   }
   if (typeof record.nativeSaveDirectory !== 'string')
     throw new TypeError('Native Script save directory requires owned text');
-  if (nativeABI(world.profile).framePacing) {
-    if (!world.restoring) {
+  const abi = nativeABI(world.profile);
+  if (tracksScriptAccumulator(abi)) {
+    if (!world.restoring || !abi.framePacing) {
       record.scriptUpdateAccumulator ??= 0;
       record.scriptUpdateAccumulatorKnown ??= true;
     }
@@ -281,11 +286,15 @@ export function createNativeScriptTask(world, record) {
     async tick(_frame, context = {}) {
       const task = this.task,
         scheduler = world.runtime.scheduler;
-      if (nativeABI(world.profile).framePacing && record.scriptEnabled) {
+      const tickABI = nativeABI(world.profile);
+      if (tickABI.framePacing && record.scriptEnabled) {
         const rawStep = world.frameStep(context);
         if (rawStep === undefined) record.scriptUpdateAccumulatorKnown = false;
         else if (record.scriptUpdateAccumulatorKnown)
           record.scriptUpdateAccumulator = (record.scriptUpdateAccumulator + rawStep) >>> 0;
+      } else if (tracksScriptAccumulator(tickABI) && record.scriptEnabled) {
+        if (record.scriptUpdateAccumulatorKnown)
+          record.scriptUpdateAccumulator = (record.scriptUpdateAccumulator + 1) >>> 0;
       }
       if (record.scriptEnabled && !task) record.scriptEnabled = 0;
       if (
@@ -632,7 +641,7 @@ export function createNativeScriptTask(world, record) {
 
 export function installNativeScripts(world) {
   const game = world.game;
-  if (nativeABI(world.profile).framePacing === 'observed-cooperative-wait') {
+  if (tracksScriptAccumulator(nativeABI(world.profile))) {
     for (const id of [442, 443])
       world.runtime.register('main', id, (args, _machine, task) => {
         if (args.length) throw new Error(`Native Script accumulator ${id} expects no arguments`);
