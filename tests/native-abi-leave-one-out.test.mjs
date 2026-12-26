@@ -6,6 +6,7 @@ import {
   clearDynamicABIs,
   deriveRuntimeNativeABI,
   nativeABI,
+  refineVerifiedNativeABI,
   runtimeNativeABIObservation,
   validateABI,
 } from '../src/native/abi/index.mjs';
@@ -647,5 +648,258 @@ test('Leave-One-Out fail-fast gate rejects packed, corrupted, truncated, and anc
       anchors: validAnchors,
     }),
     null,
+  );
+});
+
+test('Family 2 CP932 LOO propagates Effekseer/recordQueues, uniform shift, and pre-71/74 boundaries', (t) => {
+  t.after(() => clearDynamicABIs());
+  const pe74Effekseer = structuredTestPE({
+    version: '2.6.1.74',
+    mainCount: 1024,
+    blockSizes: [5628, 60, 28],
+    scriptNotify570: 437,
+    utf8Marker: false,
+    markers: ['FreeType', '.?AVkcTaskEffekseer@@'],
+    systemVoiceRows: 48,
+    sysplayDisp: 0x2000 + 4493 * 4,
+    queryDisp: 0x2000,
+    slotImmediates: {
+      156: 179,
+      262: 281,
+      272: 310,
+      520: 372,
+      571: 440,
+      572: 439,
+      611: 444,
+      690: 481,
+    },
+  });
+  const anchors74 = extractRuntimeNativeAnchors(pe74Effekseer);
+  assert.ok(anchors74);
+  assert.equal(anchors74.features.effekseer, true);
+  assert.equal(anchors74.systemVoiceQueryWordIndex, -4493);
+
+  const derived74 = deriveRuntimeNativeABI({
+    engineVersion: '2.6.1.74',
+    executableSha256: syntheticSha(110),
+    anchors: {
+      ...anchors74,
+      midEmote: {
+        ...anchors74.midEmote,
+        emoteProgramHeaderTokens: 2,
+        reservedMainSlots: [974, 975, 976, 1006],
+        nativeEmote: {
+          linkage: 'dll',
+          fesM2: true,
+          mainSlots: [...Array.from({ length: 28 }, (_, i) => 906 + i), 965, 966],
+        },
+      },
+    },
+  });
+  assert.ok(derived74);
+  assert.equal(derived74.capabilities.recordQueues, true);
+  assert.equal(derived74.capabilities.effekseerTask, true);
+  assert.equal(derived74.capabilities.embeddedJavaScript, false);
+  assert.equal(derived74.plugins.emoteDriver, 'native');
+  assert.equal(derived74.plugins.emoteProgramHeaderTokens, 2);
+  for (const id of [1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017])
+    assert.equal(derived74.tables.main.entries[id].status, 'declared', `slot ${id}`);
+  for (const id of [974, 975, 976, 1006])
+    assert.equal(derived74.tables.main.entries[id].status, 'reserved', `JS slot ${id}`);
+
+  // Uniform +1 shift on pre-74 (2.6.1.70) sets pre-71/pre-74 version flags and keeps Effekseer off without RTTI.
+  const derived70 = deriveRuntimeNativeABI({
+    engineVersion: '2.6.1.70',
+    executableSha256: syntheticSha(111),
+    anchors: {
+      ...anchors74,
+      mainCount: 1009,
+      features: { ...anchors74.features, effekseer: false },
+      soundFirst: 180,
+      drawEnable: 282,
+      particleTaskMessageStart: 310,
+      controlFirst: 373,
+      scriptNotifications: { 570: 438, 571: 441, 572: 440 },
+      textCp932First: 445,
+      screenMosaicFirst: 482,
+    },
+  });
+  assert.ok(derived70);
+  assert.equal(derived70.capabilities.effekseerTask, false);
+  assert.equal(derived70.graphics.drawEnablePendingPolicy, 'rising-edge');
+  assert.equal(derived70.graphics.drawPendingCopiesWholeBitmap, true);
+  assert.equal(derived70.fes.imageCoordModeUsesLocalPosition, false);
+  assert.equal(mapABIMessage(derived70.profile, 'screen', 'raw', 377), 373);
+});
+
+test('refineVerifiedNativeABI refines only proved scalars and rejects structure mismatches', (t) => {
+  t.after(() => clearDynamicABIs());
+  const base = NATIVE_ABIS['nekopara-vol3-engine-2.6.1.76'];
+  const validStructure = {
+    mainCount: base.tables.main.count,
+    blockSizes: [...base.configuration.blockSizes],
+  };
+
+  const refined = refineVerifiedNativeABI(base, {
+    executableSha256: syntheticSha(120),
+    structure: validStructure,
+    anchors: {
+      wrapperEvidence: {
+        globalFileGrowthBytes: 0x80000,
+        compositeWideBase: false,
+        bitmapBlurPreservesBase: true,
+        drawRasterGate: null,
+        camera: null,
+      },
+      midEmote: { emoteProgramHeaderTokens: 3 },
+    },
+  });
+  assert.notEqual(refined, base);
+  assert.equal(refined.globalFile.growthBytes, 0x80000);
+  assert.equal(refined.graphics.compositeWideBase, false);
+  assert.equal(refined.graphics.bitmapBlurPreservesBase, true);
+  assert.equal(refined.plugins.emoteProgramHeaderTokens, 3);
+  assert.equal(refined.tables, base.tables);
+
+  // Rejects mismatched blockSizes or oversized mainCount by returning base unchanged.
+  assert.equal(
+    refineVerifiedNativeABI(base, {
+      executableSha256: syntheticSha(121),
+      structure: { mainCount: base.tables.main.count + 1, blockSizes: validStructure.blockSizes },
+      anchors: { wrapperEvidence: { globalFileGrowthBytes: 0x80000 } },
+    }),
+    base,
+  );
+  assert.equal(
+    refineVerifiedNativeABI(base, {
+      executableSha256: syntheticSha(122),
+      structure: { mainCount: base.tables.main.count, blockSizes: [5628, 60, 28, 12] },
+      anchors: { wrapperEvidence: { globalFileGrowthBytes: 0x80000 } },
+    }),
+    base,
+  );
+});
+
+test('synthetic PE32 end-to-end wrapperEvidence scanners prove camera, bitmapBlurPreservesBase, and cp932RemainingIsComplete', () => {
+  // 1. Camera sendWrapper (1065..1069) positive + single-byte mutation fail-closed.
+  const camPE = structuredTestPE({
+    version: '2.6.1.90',
+    mainCount: 1080,
+    blockSizes: [5628, 72, 32],
+    scriptNotify570: 448,
+    utf8Marker: true,
+    nativeSendWrappers: {
+      1065: [0x24e, 1],
+      1066: [0x24f, 2],
+      1067: [0x250, 1],
+      1068: [0x24f, 2],
+      1069: [0x250, 1],
+    },
+  });
+  const camAnchors = extractRuntimeNativeAnchors(camPE);
+  assert.ok(camAnchors);
+  assert.deepEqual(camAnchors.wrapperEvidence.camera, {
+    reset: 0x24e,
+    attach: 0x24f,
+    detach: 0x250,
+    contract: 'one-two-one-word-camera-send-group-control2',
+  });
+  // Mutate one byte in slot 1065 handler -> camera evidence fails closed to null.
+  const camView = new DataView(camPE.buffer);
+  const slot1065Raw = camView.getUint32(0xc00 + 1065 * 4, true) - 0x101000 + 0x400;
+  const mutatedCamPE = camPE.slice();
+  mutatedCamPE[slot1065Raw] ^= 0x01;
+  assert.equal(extractRuntimeNativeAnchors(mutatedCamPE).wrapperEvidence.camera, null);
+
+  // 2. nativeBitmapBlurPreservesBase (slot 0x21a): preserves base (true) vs shifts base (false).
+  const makeBlurPE = (shiftsBase) => {
+    const pe = structuredTestPE({
+      version: '2.6.1.74',
+      mainCount: 1009,
+      blockSizes: [5628, 60, 28],
+      scriptNotify570: 437,
+    });
+    const view = new DataView(pe.buffer);
+    const stubRaw = 0x400 + 0x300;
+    const stubVA = 0x101000 + 0x300;
+    view.setUint32(0xc00 + 0x21a * 4, stubVA, true);
+    const code = shiftsBase
+      ? [0x83, 0x78, 0x18, 0x03, 0x83, 0x78, 0x18, 0x04, 0x01, 0x40, 0x30, 0x01, 0x40, 0x34, 0xc3]
+      : [0x83, 0x78, 0x18, 0x03, 0x83, 0x78, 0x18, 0x04, 0xc3];
+    pe.set(code, stubRaw);
+    return pe;
+  };
+  assert.equal(
+    extractRuntimeNativeAnchors(makeBlurPE(false)).wrapperEvidence.bitmapBlurPreservesBase,
+    true,
+  );
+  assert.equal(
+    extractRuntimeNativeAnchors(makeBlurPE(true)).wrapperEvidence.bitmapBlurPreservesBase,
+    false,
+  );
+
+  // 3. nativeCP932RemainingIsComplete (slot 616 + .?AVkcTaskStringPlane2@@ RTTI + vtable[7]).
+  const makeRemainingPE = (negatesToBool) => {
+    const pe = structuredTestPE({
+      version: '2.5.3.19',
+      mainCount: 704,
+      blockSizes: [2856, 52, 28],
+      scriptNotify570: 383,
+    });
+    const view = new DataView(pe.buffer);
+    const putHex = (at, text) =>
+      pe.set(
+        Uint8Array.from(text.match(/../g), (w) => parseInt(w, 16)),
+        at,
+      );
+    const codeVA = (raw) => 0x101000 + (raw - 0x400);
+    const dataVA = (raw) => 0x102000 + (raw - 0xc00);
+
+    // Slot 616 wrapper pushing raw message 395.
+    const w616 = 0x400 + 0x300;
+    view.setUint32(0xc00 + 616 * 4, codeVA(w616), true);
+    const prefix = '8b4c24088b018b40108d542408528b5424108b126a006a006a0068';
+    putHex(w616, prefix);
+    view.setUint32(w616 + prefix.length / 2, 395, true);
+    putHex(w616 + prefix.length / 2 + 4, '528b510452ffd08b4c24108b5424088911b801000000c21000');
+
+    // RTTI TypeDescriptor, CompleteObjectLocator, vtable[0..7] with vtable[7] = receiver.
+    const typeRaw = 0xc00 + 0x1a00;
+    const colRaw = 0xc00 + 0x1a40;
+    const vtableRaw = 0xc00 + 0x1a60;
+    const rtti = '.?AVkcTaskStringPlane2@@\0';
+    for (let i = 0; i < rtti.length; i++) pe[typeRaw + 8 + i] = rtti.charCodeAt(i);
+    view.setUint32(colRaw + 12, dataVA(typeRaw), true);
+    view.setUint32(vtableRaw, dataVA(colRaw), true);
+    const defaultCodeVA = 0x101010;
+    const receiverRaw = 0x400 + 0x400;
+    const jumpTableRaw = 0x400 + 0x500;
+    const branchRaw = 0x400 + 0x580;
+    for (let i = 0; i < 8; i++)
+      view.setUint32(vtableRaw + 4 + i * 4, i === 7 ? codeVA(receiverRaw) : defaultCodeVA, true);
+
+    // Receiver: lea ecx, [eax - 390]; cmp ecx, 18; ja ...; jmp [jumpTable + ecx*4].
+    pe[receiverRaw] = 0x8d;
+    pe[receiverRaw + 1] = 0x88;
+    view.setInt32(receiverRaw + 2, -390, true);
+    putHex(receiverRaw + 6, '83f9120f8700000000ff248d');
+    view.setUint32(receiverRaw + 18, codeVA(jumpTableRaw), true);
+    for (let i = 0; i < 19; i++)
+      view.setUint32(jumpTableRaw + i * 4, i === 5 ? codeVA(branchRaw) : defaultCodeVA, true);
+
+    // Branch for op 5 (395 - 390): mov edx, [esi+0]; push edx; call helper; mov ecx, [ebp+0x1c]; ...
+    putHex(branchRaw, '8b960000000052e8');
+    view.setInt32(branchRaw + 8, (defaultCodeVA - codeVA(branchRaw + 12)) | 0, true);
+    putHex(branchRaw + 12, '8b4d1c');
+    putHex(branchRaw + 15, negatesToBool ? 'f7d81bc040890133c0' : '890133c0');
+    return pe;
+  };
+  assert.equal(
+    extractRuntimeNativeAnchors(makeRemainingPE(true)).wrapperEvidence.cp932RemainingIsComplete,
+    true,
+  );
+  assert.equal(
+    extractRuntimeNativeAnchors(makeRemainingPE(false)).wrapperEvidence.cp932RemainingIsComplete,
+    false,
   );
 });

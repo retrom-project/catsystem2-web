@@ -1114,8 +1114,10 @@ const engine73 = deriveModernABI(engine74, {
   executableSha256: 'd64ab86658427268e892baddc0a1bd14b25aefc209c7b0b0652e37d1f0f1f35d',
   mainCount: 1003,
   windowDirectClose: engine74.messages.windowDirectClose,
+  systemVoiceQueryWordIndex: -4428,
   emoteDriver: 'native',
   requiredRenderer: true,
+  emoteProgramHeaderTokens: 2,
   emoteFes: true,
   embeddedJavaScript: false,
   imageCoordModeUsesLocalPosition: false,
@@ -1132,6 +1134,7 @@ const engine74Amakano = deriveModernABI(engine74, {
   windowDirectClose: engine74.messages.windowDirectClose,
   emoteDriver: 'native',
   requiredRenderer: true,
+  emoteProgramHeaderTokens: 2,
   emoteFes: true,
   embeddedJavaScript: false,
   recordQueues: true,
@@ -1909,6 +1912,7 @@ const engine68 = deriveEngine67FamilyABI({
   activeFes: true,
   emoteDriver: 'native',
   requiredRenderer: true,
+  emoteProgramHeaderTokens: 2,
   emoteFes: true,
   applicationServices: ['startup-sound', 'textures', 'title', 'm2', 'root-script'],
   emoteMainSlots: [
@@ -3005,6 +3009,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     const reservedJs =
       jsSlots.length > 0 &&
       jsSlots.every((id) => anchors.midEmote?.reservedMainSlots?.includes(id));
+    const hasEffekseer = features.effekseer === true && mainCount >= 1018;
     candidate = deriveModernABI(engine74, {
       windowDirectClose: engine74.messages.windowDirectClose,
       engineVersion,
@@ -3033,6 +3038,13 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
         ? {
             embeddedJavaScript: false,
             reservedMainSlots: jsSlots,
+          }
+        : {}),
+      ...(hasEffekseer
+        ? {
+            recordQueues: true,
+            effekseerTask: true,
+            extraDeclared: [...modernRecordQueueExtraDeclared, ...modernEffekseerExtraDeclared],
           }
         : {}),
     });

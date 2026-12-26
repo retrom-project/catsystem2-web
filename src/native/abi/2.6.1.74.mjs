@@ -223,6 +223,7 @@ export default {
       rawVolumePercent: 100,
     },
     blockSizes: [5628, 60, 28, 12],
+    systemVoiceQueryWordIndex: -4493,
     memory: {
       layout: {
         settingsOffset: 528,
@@ -534,6 +535,7 @@ export default {
     texturedBoundsQuery: 'model-and-pages',
     resizeRGB24: false,
     compositeWideBase: false,
+    bitmapBlurPreservesBase: false,
     preserveRGB24: true,
     positionedAreaWipeKinds: [26, 29, 30],
     renderSources: {
