@@ -10,11 +10,14 @@ import {
 import { FESImages } from '../src/native/fes-image-driver.mjs';
 import {
   profiles,
+  worldFixture,
   verifyPlainFilter,
   verifyKeyPosition,
   verifyPanelQueries,
   verifyDifFilter,
 } from './fixtures/fes-command-world.mjs';
+import { defaultFESWorld, loadDefaultFES } from './fixtures/default-fes-world.mjs';
+import { hg3 } from './helpers.mjs';
 
 for (const profile of profiles) {
   test(`${profile} ordinary IMAGE filter preserves exact original pixels after reload`, () =>
@@ -552,3 +555,148 @@ test('POS2 expands its filename before evaluating its selector, after reading ca
     objects.every((o) => o.positionReference.name === 'atlas' && o.positionReference.index === 7),
   );
 });
+
+for (const profile of profiles) {
+  test(`${profile} BUTTON drag toggles full-input packet/priority including same-frame image reload`, async () => {
+    const h = await worldFixture(profile, FESImages);
+    try {
+      const button = h.collection.create(6, 'dragbtn', 1, { enqueue: false })[0];
+      Object.assign(button, {
+        file: 'pixel.hg3',
+        fileSingle: true,
+        imageChanged: true,
+        x: 12,
+        y: 18,
+        pri: 500,
+        renderID: 3,
+        disp: true,
+        displayValue: 1,
+        enable: true,
+      });
+      const origSend = h.world.sendEngine.bind(h.world);
+      const packets = [];
+      h.world.sendEngine = (target, sender, message, w, l, context) => {
+        if (message === 100)
+          packets.push({
+            target,
+            w,
+            rect: context?.payload
+              ? Array.from({ length: 4 }, (_, i) => context.payload.load(i * 4) | 0)
+              : null,
+          });
+        return origSend(target, sender, message, w, l, context);
+      };
+      const inputID = h.world.engineMessages.closestTop(h.id).implementation.input;
+      const region = () => h.world.inputFor(h.id).get(button.nativeInputTaskID);
+
+      // Initial load with drag 1 already set on the same frame.
+      await h.commands.command('drag', { name: 'dragbtn', index: 0 }, ['1']);
+      assert.equal(button.fullInput, 1);
+      await h.api.images.update(h.api.instance, button);
+      assert.equal(region().priority, 100000);
+      assert.deepEqual(region().bounds, [12, 18, 14, 20]);
+      assert.equal(packets.length, 1);
+      assert.equal(packets[0].target, inputID);
+      assert.equal(packets[0].w, h.world.nativeTaskID(button.nativeInputTaskID));
+      assert.deepEqual(packets[0].rect, [-10000, -10000, 10000, 10000]);
+
+      // Default-0 operand restores normal bounds and priority.
+      packets.length = 0;
+      await h.commands.command('drag', { name: 'dragbtn', index: 0 }, []);
+      assert.equal(button.fullInput, 0);
+      await h.api.images.update(h.api.instance, button);
+      assert.deepEqual(region().bounds, [12, 18, 14, 20]);
+      assert.equal(region().priority, 600);
+      assert.equal(packets.length, 1);
+      assert.equal(packets[0].target, button.nativeInputTaskID);
+      assert.deepEqual(packets[0].rect, [12, 18, 14, 20]);
+
+      // Non-BUTTON target is skipped cleanly without mutating fullInput.
+      await h.commands.command('drag', { name: 'image', index: 0 }, ['1']);
+      assert.equal(h.object.fullInput, undefined);
+
+      // Same-frame reload + drag 1 on an already registered BUTTON sends full-input packet and priority 100000.
+      packets.length = 0;
+      button.imageChanged = true;
+      await h.commands.command('drag', { name: 'dragbtn', index: 0 }, ['1']);
+      await h.api.images.update(h.api.instance, button);
+      assert.equal(region().priority, 100000);
+      assert.equal(packets.length, 1);
+      assert.equal(packets[0].target, inputID);
+      assert.deepEqual(packets[0].rect, [-10000, -10000, 10000, 10000]);
+
+      // Same-frame reload + drag 0 restores both bounds and priority cleanly.
+      packets.length = 0;
+      button.imageChanged = true;
+      await h.commands.command('drag', { name: 'dragbtn', index: 0 }, ['0']);
+      await h.api.images.update(h.api.instance, button);
+      assert.deepEqual(region().bounds, [12, 18, 14, 20]);
+      assert.equal(region().priority, 600);
+      assert.equal(packets.length, 1);
+      assert.equal(packets[0].target, button.nativeInputTaskID);
+      assert.deepEqual(packets[0].rect, [12, 18, 14, 20]);
+      h.world.sendEngine = origSend;
+    } finally {
+      await h.world.close();
+    }
+  });
+
+  test(`${profile} dragimg and draghelp act as ordinary declared IMAGE objects or undeclared common-head misses`, async () => {
+    const pixel = hg3(2, 2, new Uint8Array(16).fill(255));
+    const declaredSource = `#DEFINE
+IMAGE dragimg
+IMAGE draghelp
+#OBJECT FILE POS DISP
+dragimg sample 4,5 0
+draghelp sample 8,9 1
+#START
+dragimg disp 1
+dragimg setid 2
+draghelp disp 0
+draghelp stop
+$10=42
+break
+`;
+    const worldDeclared = await defaultFESWorld(profile, {
+      'screen.fes': new TextEncoder().encode(declaredSource),
+      'sample.hg3': pixel,
+    });
+    try {
+      const { id, task, instance } = await loadDefaultFES(worldDeclared, 'screen');
+      await task.tick(0);
+      const dragimg = instance.collection.lookup('dragimg', 0);
+      const draghelp = instance.collection.lookup('draghelp', 0);
+      assert.equal(dragimg.nativeType, 2);
+      assert.equal(dragimg.disp, true);
+      assert.equal(dragimg.idIndex, 2);
+      assert.equal(draghelp.nativeType, 2);
+      assert.equal(draghelp.disp, false);
+      const bankHandle = worldDeclared.objects.objects.get(id).context.variableBank;
+      assert.equal(worldDeclared.runtime.handles.get(bankHandle, 'variable-bank').get(10), 42);
+    } finally {
+      await worldDeclared.close();
+    }
+
+    const undeclaredSource = `#DEFINE
+BUTTON b
+#START
+dragimg disp 0
+draghelp disp 0
+$11=99
+break
+`;
+    const worldUndeclared = await defaultFESWorld(profile, {
+      'screen.fes': new TextEncoder().encode(undeclaredSource),
+    });
+    try {
+      const { id, task, instance } = await loadDefaultFES(worldUndeclared, 'screen');
+      await task.tick(0);
+      assert.equal(instance.collection.lookup('dragimg', 0), null);
+      assert.equal(instance.collection.lookup('draghelp', 0), null);
+      const bankHandle = worldUndeclared.objects.objects.get(id).context.variableBank;
+      assert.equal(worldUndeclared.runtime.handles.get(bankHandle, 'variable-bank').get(11), 99);
+    } finally {
+      await worldUndeclared.close();
+    }
+  });
+}

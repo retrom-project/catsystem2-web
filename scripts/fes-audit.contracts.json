@@ -2590,16 +2590,16 @@
       "id": "fes-extension.drag---dragimg---draghelp---btnsimulate",
       "domain": "fes-extension",
       "names": ["drag / dragimg / draghelp / btnsimulate"],
-      "status": "partial",
+      "status": "implemented",
       "source": "https://cs2.suki.jp/download",
-      "implementation": "src/native/fes-coordinator.mjs; src/native/fes-image-control-commands.mjs",
+      "implementation": "src/native/fes-coordinator.mjs; src/native/fes-image-control-commands.mjs; src/native/fes-image-driver.mjs",
       "evidence": [
         "tests/fes-btnsimulate-default.test.mjs",
         "tests/fes-image-control-commands.test.mjs"
       ],
-      "note": "Production FES implements BUTTON drag and two-argument btnsimulate through native input and control routing; dragimg and draghelp remain unimplemented (see docs/native/native-fes-task.md). Legacy standalone fallback omits all four.",
+      "note": "Production FES implements native BUTTON drag (including full-input [-10000,-10000,10000,10000] bounds, priority 100000, default-0 reset, and same-frame reload handling) and two-argument btnsimulate. Verified against all 16 unwrapped CatSystem2 executables (2.5.3.19..2.6.1.92): dragimg and draghelp are not native FES commands; games either declare ordinary IMAGE objects with those names or leave stale references that follow the native common-head miss no-op path. Legacy standalone fallback omits all four.",
       "signatures": [],
-      "nativeStatus": "partial",
+      "nativeStatus": "implemented",
       "legacyStatus": "missing"
     },
     {
