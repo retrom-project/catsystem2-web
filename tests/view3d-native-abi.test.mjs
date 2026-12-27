@@ -11,6 +11,7 @@ import {
   float32ToBits,
 } from '../src/native/view3d.mjs';
 import { VIEW3D_STATE_BLOCK_SIZE, packColorAABBGGRR } from '../src/view3d/scene.mjs';
+import { NativeGlobalFile } from '../src/native/persistence.mjs';
 import { initialMotionObject, motionVector, MOTION_ABI } from '../src/motion/abi.mjs';
 
 function makeKXS(xmlText) {
@@ -120,10 +121,24 @@ function createMockWorld({ kxsFiles = {}, messageBase = 0x12c } = {}) {
   const registeredKinds = new Map();
   const handlers = new Map();
   const objectsMap = new Map();
+  const handleStore = new Map();
+  let nextHandle = 1;
   const device = { status: 'ready', generation: 1 };
 
   const world = {
     profile: null,
+    handles: {
+      add(type, value) {
+        const id = nextHandle++;
+        handleStore.set(id, { type, value });
+        return id;
+      },
+      get(id, type) {
+        const entry = handleStore.get(id);
+        if (!entry || entry.type !== type) throw new Error(`Invalid handle ${id} (${type})`);
+        return entry.value;
+      },
+    },
     game: {
       async read(path) {
         const lower = path.toLowerCase();
@@ -204,6 +219,12 @@ test('installNativeView3D registers kind 42 and all 27 Main ABI slots with full 
     kxsFiles: { 'kxs.int/stage.kxs': kxsBytes },
   });
 
+  let delegated576 = 0;
+  handlers.set('main:576', async () => {
+    delegated576++;
+    return { control: 1, value: 1 };
+  });
+
   const manager = installNativeView3D(world);
   assert.ok(manager instanceof NativeView3D);
   assert.ok(registeredKinds.has(VIEW3D_TASK_KIND));
@@ -266,17 +287,28 @@ test('installNativeView3D registers kind 42 and all 27 Main ABI slots with full 
   await callSlot(560, 10, meshPtr, posPtr, scalePtr, rotPtr);
   assert.ok(impl.scene.findNode('stage', 'meshA').offset !== null);
 
-  // Slots 563 / 574 / 575 / 573 / 576: tlts + shader overrides save/load in VM memory
+  // Slots 563 / 574 / 575 / 573 / 576: tlts + shader overrides save/load via 3-arg global-file
   await callSlot(563, 10, 0, mem.allocString('tex_light2'));
   await callSlot(574, 10, meshPtr, mem.allocString('TexLightFogB'));
-  const saveBuf = mem.allocBytes(VIEW3D_STATE_BLOCK_SIZE);
-  assert.equal((await callSlot(575, 10, saveBuf)).value, 1);
+  const globalFile = new NativeGlobalFile(0, 0x80000);
+  const gfHandle = world.handles.add('global-file', globalFile);
+  assert.equal((await callSlot(575, 0, 13, 10)).value, 0); // null handle -> 0
+  assert.equal((await callSlot(575, gfHandle, 13, 10)).value, 1);
+  assert.equal(globalFile.read(13).byteLength, VIEW3D_STATE_BLOCK_SIZE);
   await callSlot(573, 10, 0);
   await callSlot(574, 10, meshPtr, mem.allocString(''));
   assert.equal(impl.scene.tltsTexName, null);
-  assert.equal((await callSlot(576, 10, saveBuf)).value, 1);
+  assert.equal((await callSlot(576, 0, 13, 10)).value, 0); // null handle -> 0
+  assert.equal((await callSlot(576, gfHandle, 999, 10)).value, 0); // missing record -> 0
+  assert.equal((await callSlot(576, gfHandle, 13, 10)).value, 1);
   assert.equal(impl.scene.tltsTexName, 'tex_light2');
   assert.equal(impl.scene.findNode('stage', 'meshA').shaderOverride, 'TexLightFogB');
+
+  // Slot 576 delegates to previously registered handler when targeting non-3DView task (e.g. Top kind 1)
+  objectsMap.set(99, { id: 99, kind: 1 });
+  assert.equal((await callSlot(576, gfHandle, 13, 99)).value, 1);
+  assert.equal(delegated576, 1);
+  objectsMap.delete(99);
 
   // Slot 578: fog
   await callSlot(578, 10, 0x00102030, 50, 700);

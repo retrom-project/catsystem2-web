@@ -79,8 +79,8 @@ const SLOT_ARG_COUNTS = new Map([
   [563, 3],
   [573, 2],
   [574, 3],
-  [575, 2],
-  [576, 2],
+  [575, 3],
+  [576, 3],
   [578, 4],
   [579, 3],
   [580, 2],
@@ -843,15 +843,18 @@ export function installNativeView3DCommands(world) {
   for (const id of NATIVE_VIEW3D_SLOT_IDS) {
     if (abi?.tables?.main?.entries?.[id]?.status === 'unknown') continue;
     const expected = SLOT_ARG_COUNTS.get(id);
+    const previousHandler = id === 576 ? (world.runtime.handlers?.get(`main:${id}`) ?? null) : null;
 
-    world.runtime.register('main', id, async (args, machine, task) => {
+    world.runtime.register('main', id, async (args, machine, task, scheduler) => {
       if (args.length !== expected) {
         throw new Error(`View3D native ${id} expects ${expected} arguments`);
       }
 
-      const targetWord = nativeDataArgument(args, machine, 0);
+      const targetArgIndex = id === 575 || id === 576 ? 2 : 0;
+      const targetWord = nativeDataArgument(args, machine, targetArgIndex);
       const target = targetWord ? world.resolveTaskID(targetWord, task.id) : null;
-      const hasTarget = target !== null && world.objects.objects.has(target);
+      const targetRecord = target !== null ? (world.objects.objects.get(target) ?? null) : null;
+      const hasTarget = targetRecord !== null;
       const send = (offset, w = 0, l = 0, payload = null) =>
         world.sendEngine(target, task.id, base + offset, w >>> 0, l >>> 0, {
           flags: 0,
@@ -1031,29 +1034,34 @@ export function installNativeView3DCommands(world) {
           return nativeReply(2);
         }
         case 575: {
-          let ok = 0;
-          if (hasTarget) {
-            const bufAddr = nativeDataArgument(args, machine, 1);
-            if (bufAddr && nativeDataMapped(machine, bufAddr)) {
-              const reply = await send(VIEW3D_MESSAGE_OFFSETS.SAVE_STATE, 0, 0, {
-                writeBlock: (block) => writeBytesToMemory(machine, bufAddr, block),
-              });
-              if (typeof reply === 'number') ok = reply >>> 0;
-            }
-          }
-          return nativeReply(1, ok);
+          const globalFile = nativeDataArgument(args, machine, 0);
+          const recordId = nativeDataArgument(args, machine, 1);
+          if (!globalFile || !hasTarget) return nativeReply(1, 0);
+          let captured = null;
+          const reply = await send(VIEW3D_MESSAGE_OFFSETS.SAVE_STATE, 0, 0, {
+            writeBlock: (block) => {
+              captured = block;
+            },
+          });
+          if (typeof reply !== 'number' || reply === 0 || !captured) return nativeReply(1, 0);
+          const handles = world.handles ?? world.runtime?.services?.handles;
+          if (!handles) throw new Error('View3D save state requires global-file handle storage');
+          handles.get(globalFile, 'global-file').write(recordId, captured);
+          return nativeReply(1, 1);
         }
         case 576: {
-          let ok = 0;
-          if (hasTarget) {
-            const bufAddr = nativeDataArgument(args, machine, 1);
-            if (bufAddr && nativeDataMapped(machine, bufAddr)) {
-              const bytes = readBytesFromMemory(machine, bufAddr, VIEW3D_STATE_BLOCK_SIZE);
-              const reply = await send(VIEW3D_MESSAGE_OFFSETS.LOAD_STATE, 0, 0, { bytes });
-              if (typeof reply === 'number') ok = reply >>> 0;
-            }
+          if (previousHandler && targetRecord && targetRecord.kind !== VIEW3D_TASK_KIND) {
+            return previousHandler(args, machine, task, scheduler);
           }
-          return nativeReply(1, ok);
+          const globalFile = nativeDataArgument(args, machine, 0);
+          const recordId = nativeDataArgument(args, machine, 1);
+          if (!globalFile) return nativeReply(1, 0);
+          const handles = world.handles ?? world.runtime?.services?.handles;
+          if (!handles) throw new Error('View3D load state requires global-file handle storage');
+          const bytes = handles.get(globalFile, 'global-file').read(recordId);
+          if (!bytes || !hasTarget) return nativeReply(1, 0);
+          const reply = await send(VIEW3D_MESSAGE_OFFSETS.LOAD_STATE, 0, 0, { bytes });
+          return nativeReply(1, typeof reply === 'number' && reply !== 0 ? 1 : 0);
         }
         case 578: {
           if (hasTarget) {
