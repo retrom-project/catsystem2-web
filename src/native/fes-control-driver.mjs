@@ -48,12 +48,18 @@ export class FESControlDriver {
     }
     return scratch;
   }
+  taskKindFor(object) {
+    if (object.nativeType === 15) {
+      return controlTaskBehavior(this.world.profile).sliderTaskKind ?? 42;
+    }
+    return object.nativeType + 27;
+  }
   validate(instance, object) {
     this.state(object);
     const record = this.world.objects.objects.get(object.nativeTaskID);
     if (
       !record ||
-      record.kind !== object.nativeType + 27 ||
+      record.kind !== this.taskKindFor(object) ||
       record.parent !== instance.runtimeID ||
       !(record.implementation instanceof JSControlTask)
     )
@@ -150,7 +156,7 @@ export class FESControlDriver {
     if (object.deleted) return this.close(object);
     if (object.nativeTaskID == null)
       object.nativeTaskID = await this.world.objects.create({
-        kind: object.nativeType + 27,
+        kind: this.taskKindFor(object),
         parent: instance.runtimeID,
         creator: instance.runtimeID,
         name:
@@ -184,7 +190,7 @@ export class FESControlDriver {
       return this.world.sendNativeEngine(
         this.world.nativeTaskID(object.nativeTaskID),
         instance.runtimeID,
-        mapABIMessage(this.world.profile, 'control', 'raw', message, object.nativeType + 27),
+        mapABIMessage(this.world.profile, 'control', 'raw', message, this.taskKindFor(object)),
         w,
         l,
         context,

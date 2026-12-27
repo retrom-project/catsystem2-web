@@ -70,8 +70,10 @@ test('ordinary bitmap destination zero writes the real shared VRAM and restores 
     assert.equal(uploads, 1);
     const target = images.get(world.graphics.vramHandle),
       expected = new Uint8ClampedArray(4 * 4 * 4);
-    expected.set([255, 0, 0, 255, 0, 255, 0, 255], (1 * 4 + 1) * 4);
-    expected.set([0, 0, 255, 255, 255, 255, 0, 255], (2 * 4 + 1) * 4);
+    // NativeBitmap rows are bottom-up (row 1 = top logical row, row 0 = bottom),
+    // while shared VRAM is top-down.
+    expected.set([0, 0, 255, 255, 255, 255, 0, 255], (1 * 4 + 1) * 4);
+    expected.set([255, 0, 0, 255, 0, 255, 0, 255], (2 * 4 + 1) * 4);
     assert.deepEqual(await target.pixels(), expected);
     const saved = structuredClone(world.snapshot());
     fresh = await dataWorld(world.profile, {}, { initialize: false });
@@ -81,8 +83,8 @@ test('ordinary bitmap destination zero writes the real shared VRAM and restores 
     assert.deepEqual(fresh.snapshot(), saved);
     await call(-2);
     assert.equal(uploads, 2);
-    expected.set([0, 255, 0, 255], 1 * 4 * 4);
-    expected.set([255, 255, 0, 255], 2 * 4 * 4);
+    expected.set([255, 255, 0, 255], 1 * 4 * 4);
+    expected.set([0, 255, 0, 255], 2 * 4 * 4);
     assert.deepEqual(await target.pixels(), expected);
     assert.equal(world.nativeEngine, undefined);
     assert.equal(fresh.nativeEngine, undefined);

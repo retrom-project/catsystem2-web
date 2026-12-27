@@ -404,7 +404,68 @@ const engine68HarukazeShared = freeze([...engine67SoundExShared, 'psversion', 's
 const engine68LateShared = freeze(
   [...engine68HarukazeShared, 'cursormove', 'inputdevice', 'opensiteenc', 'saveget_date'].sort(),
 );
+const legacy251Shared = freeze(
+  [
+    'automove',
+    'basebtnpri',
+    'baseimg',
+    'break',
+    'call',
+    'cgreg',
+    'cgreg_init',
+    'cgreg_t',
+    'cgregmax',
+    'cgregnum',
+    'cgregtbl',
+    'checktitle',
+    'config',
+    'config_open',
+    'datasave',
+    'dbgtime',
+    'debug',
+    'endfes',
+    'endif',
+    'endkcs',
+    'execfes',
+    'execkcs',
+    'exit',
+    'fileexist',
+    'if',
+    'keyskip',
+    'next',
+    'rand',
+    'randtbl',
+    'react',
+    'reset_frame',
+    'restoremove',
+    'saveexist',
+    'send',
+    'strvar',
+    'sysvoice',
+    'wait',
+  ].sort(),
+);
+const legacy252Shared = freeze(
+  [...legacy251Shared, 'getconf', 'getstbl', 'resetactive', 'setconf', 'setstbl'].sort(),
+);
+export const LEGACY_251_COMMON_HEADS = legacy251Shared;
+export const LEGACY_252_COMMON_HEADS = legacy252Shared;
 const reviewRegistrations = freeze([
+  {
+    shared: [],
+    additions: [],
+    reviews: [],
+  },
+  {
+    shared: legacy251Shared,
+    additions: [],
+    reviews: [engine23WaitReview],
+  },
+  {
+    shared: legacy252Shared,
+    additions: [],
+    reviews: [engine23WaitReview, engine23ResetReview],
+  },
   {
     shared: engine23CommonHeads.shared.filter((head) => !engine19ExcludedHeads.has(head)),
     additions: engine23CommonHeads.additions,
@@ -543,7 +604,8 @@ export function validateFESCommonHeads(registration) {
     !validNames(registration.shared, sharedNames) ||
     !validNames(registration.additions, additionNames) ||
     !Number.isSafeInteger(registration.count) ||
-    registration.count <= 0 ||
+    registration.count < 0 ||
+    (registration.count === 0 && !coverage) ||
     registration.count !== registration.shared.length + registration.additions.length ||
     !Array.isArray(registration.reviewedBindings) ||
     registration.reviewedBindings.some(

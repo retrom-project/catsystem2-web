@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // JS FES image selectors and coordinate queries. No executable/pointer state.
 import { truncateFloat32 } from '../ppi/numeric.mjs';
+import { nativeABI } from './abi/index.mjs';
 const f = Math.fround;
+
+export function fesButtonLockFreezesRegion(instance) {
+  const profile = instance?.runtime?.world?.profile;
+  return profile ? Boolean(nativeABI(profile).fes.buttonLockFreezesRegion) : false;
+}
 
 export function createFESImageSelector() {
   return {
@@ -104,7 +110,7 @@ export function fesPlanePosition(instance, object) {
 export function setFESButtonLock(instance, object, value) {
   if (object.nativeType !== 6) throw new Error('FES button lock requires a BUTTON');
   value >>>= 0;
-  if (!object.buttonLock && value) {
+  if (!fesButtonLockFreezesRegion(instance) && !object.buttonLock && value) {
     const point = fesImagePosition(instance, object);
     object.lockedPosition = [point[0], point[1]];
   }
@@ -114,7 +120,12 @@ export function fesPositionQuery(instance, object, family) {
   if (family !== 'image' && family !== 'plane')
     throw new Error(`Unknown FES position family ${family}`);
   const out = workspace(object).words;
-  if (family === 'image' && object.nativeType === 6 && object.buttonLock) {
+  if (
+    family === 'image' &&
+    object.nativeType === 6 &&
+    object.buttonLock &&
+    !fesButtonLockFreezesRegion(instance)
+  ) {
     if (!object.lockedPosition) throw new Error('FES BUTTON lock has no captured position');
     const parent = allowedParent(instance, object, imageParents),
       point = parent ? fesImagePosition(instance, parent) : null;

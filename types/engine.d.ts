@@ -99,6 +99,7 @@ export interface VerifiedExecutableStructure {
 
 export interface NativePEInspection {
   readonly main: { readonly va: number; readonly rawOffset: number; readonly count: number };
+  readonly genericCount?: number;
   slotOffset(slot: number): number;
   rawFromVA(va: number): number;
   vaFromRaw(raw: number): number;

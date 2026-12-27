@@ -691,8 +691,14 @@ export function installNativeScripts(world) {
       if (args.length !== count)
         throw new Error(`KCS task message ${message} expects ${count} arguments`);
       const target = world.objects.objects.get(world.resolveTaskID(args[0], task.id));
-      const mesListKind = nativeABI(world.profile).text.cp932TaskKind === 47 ? 46 : 47;
-      const mesListAllowed = target?.kind === mesListKind;
+      const abi = nativeABI(world.profile);
+      const mesListKind =
+        abi.messages.mesListTaskKind !== undefined
+          ? abi.messages.mesListTaskKind
+          : abi.text.cp932TaskKind === 47
+            ? 46
+            : 47;
+      const mesListAllowed = mesListKind !== null && target?.kind === mesListKind;
       if (target && ![1, 12].includes(target.kind) && !mesListAllowed)
         throw new Error('Script notifications require a qualified Top or Script recipient');
       let value = 0;

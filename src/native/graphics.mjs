@@ -2078,10 +2078,15 @@ export class NativeGraphicTask {
     this.input.changed = true;
   }
   inheritTransform(offset = this.state.parentOffset) {
-    if (this.planeInheritanceUsesRenderer && (!this.graph || !this.graphics.device.attachment))
+    const buttonWithoutGraph = this.record.kind === 6 && !this.graph;
+    if (
+      this.planeInheritanceUsesRenderer &&
+      !buttonWithoutGraph &&
+      (!this.graph || !this.graphics.device.attachment)
+    )
       return;
     const parent = this.graphics.get(this.record.parent);
-    if (this.planeInheritanceUsesRenderer && parent && !parent.graph)
+    if (this.planeInheritanceUsesRenderer && !buttonWithoutGraph && parent && !parent.graph)
       throw new Error('Plane inheritance requires a live parent model');
     const base = parent?.graph ? motionVector(parent.graph.kx2, MOTION_ABI.base) : [0, 0, 0],
       pos = parent?.graph ? motionVector(parent.graph.kx2, MOTION_ABI.pos) : [0, 0, 0];
@@ -2116,6 +2121,7 @@ export class NativeGraphicTask {
           x = Math.trunc(Math.fround(Math.fround(base[0] + pos[0]) + offset[0])),
           y = Math.trunc(Math.fround(Math.fround(base[1] + pos[1]) + offset[1]));
         region.bounds = [x, y, x + width, y + height];
+        this.state.bindArea = region.bounds.slice();
         this.input.changed = true;
       }
     }
@@ -2498,7 +2504,9 @@ export async function nativeGraphics(id, args, machine, task, world) {
     id !== 0x350 &&
     id !== 0x351
   )
-    return [0x59, 0x62].includes(id) ? value(0) : done();
+    return id === 0x59 || (id === 0x62 && abi?.graphics.planeButtonStateControlCode !== 2)
+      ? value(0)
+      : done();
   if (id >= 89 && id <= 91 && abi?.graphics.planeInheritanceReceiverKinds) {
     const target = world.objects.objects.get(world.resolveTaskID(args[0], task.id));
     if (!abi.graphics.planeInheritanceReceiverKinds.includes(target?.kind))
@@ -2636,6 +2644,7 @@ export async function nativeGraphics(id, args, machine, task, world) {
       return done();
     case 0x62: {
       const result = await send(74);
+      if (abi?.graphics.planeButtonStateControlCode === 2) return done();
       return value(nativeButton ? nativeEngineWord(result, 'Native Plane button state') : result);
     }
     case 0x63:

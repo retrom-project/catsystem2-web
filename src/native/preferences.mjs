@@ -2,6 +2,7 @@
 import { nativeABI } from './abi/index.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
 import { parseNativeXML } from './xml.mjs';
+import { isStartupIniBytes, parseSetupIni } from './startup-ini.mjs';
 
 const two = (index) => String(index).padStart(2, '0');
 const blockWord = (configuration, block, word) => {
@@ -123,12 +124,13 @@ function system(configuration, extended) {
 }
 
 function objects(configuration, extended) {
-  const { count: voiceRows, volumeWord, muteWord } = configuration.voiceLayout,
-    systemVoice = configuration.getField('voice.sysplay');
+  const { count: voiceRows, volumeWord, muteWord, flat, hasMaster } = configuration.voiceLayout,
+    systemVoice = configuration.getField('voice.sysplay'),
+    keySlots = configuration.fields.keySlotsPerGroup ?? 4;
   const keyRows = [];
   for (let row = configuration.keys.rows.length - 1; row >= 0; row--)
     if (configuration.keys.rows[row].enabled)
-      for (let key = 3; key >= 0; key--)
+      for (let key = keySlots - 1; key >= 0; key--)
         for (const [prefix, field, repeat] of [
           ['jp', 'rep_joypad', true],
           ['ms', 'rep_mouse', true],
@@ -144,7 +146,8 @@ function objects(configuration, extended) {
             ),
           );
   keyRows.push(leaf('enable_joypad', configuration.keys.enableJoypad));
-  const compact52 = configuration.blocks[1].length === 52;
+  const compact52 = configuration.blocks[1].length === 52,
+    compactEffect24 = configuration.blocks[2].length === 24;
   const message = [
     ...(extended ? [['enable_read_sel', 17]] : []),
     ...(configuration.blocks[1].length > 56 ? [['wipe', 14]] : []),
@@ -168,7 +171,41 @@ function objects(configuration, extended) {
     ['base', 3],
     ['auto_p', 1],
     ['speed', 0],
-  ];
+  ].filter(([, index]) => index * 4 < configuration.blocks[1].length);
+  const effect = compactEffect24
+    ? [
+        ['dramatic', 5],
+        ['auto_cds', 4],
+        ['auto_cd', 3],
+        ['auto_c', 2],
+        ['help', 1],
+        ['speed', 0],
+      ]
+    : [
+        ...(extended ? [['skipmot', 7]] : []),
+        ['dramatic', 6],
+        ['auto_cds', 5],
+        ['auto_cd', 4],
+        ['auto_c', 3],
+        ['help', 2],
+        ['skipdraw', 1],
+        ['speed', 0],
+      ];
+  const volumeEntries =
+    flat && !hasMaster
+      ? [
+          ['vol_play', 3],
+          ['vol_voice', 2],
+          ['vol_se', 1],
+          ['vol_bgm', 0],
+        ]
+      : [
+          ['vol_master', volumeWord],
+          ['vol_play', volumeWord + 4],
+          ['vol_voice', volumeWord + 3],
+          ['vol_se', volumeWord + 2],
+          ['vol_bgm', volumeWord + 1],
+        ];
   return [
     node(
       'SYSTEMVOICE',
@@ -197,19 +234,7 @@ function objects(configuration, extended) {
         ['wndcolor', 0],
       ]),
     ]),
-    node(
-      'EFFECT',
-      words(configuration, 2, [
-        ...(extended ? [['skipmot', 7]] : []),
-        ['dramatic', 6],
-        ['auto_cds', 5],
-        ['auto_cd', 4],
-        ['auto_c', 3],
-        ['help', 2],
-        ['skipdraw', 1],
-        ['speed', 0],
-      ]),
-    ),
+    node('EFFECT', words(configuration, 2, effect)),
     node('MESSAGE', words(configuration, 1, message)),
     node('VOICE', [
       ...(muteWord === null
@@ -221,21 +246,24 @@ function objects(configuration, extended) {
             ['mute_bgm', muteWord + 1],
             ['mute_master', muteWord],
           ])),
-      leaf('cont_voice', blockWord(configuration, 0, 4)),
+      leaf('cont_voice', blockWord(configuration, 0, configuration.contVoiceWord())),
       ...Array.from({ length: voiceRows }, (_, i) => {
         const row = voiceRows - 1 - i;
         return leaf(
           `play${two(row)}`,
-          blockWord(configuration, 0, configuration.voiceRecordByte(row) / 4),
+          blockWord(configuration, 0, configuration.voicePlayWord(row)),
         );
       }),
-      ...words(configuration, 0, [
-        ['vol_master', volumeWord],
-        ['vol_play', volumeWord + 4],
-        ['vol_voice', volumeWord + 3],
-        ['vol_se', volumeWord + 2],
-        ['vol_bgm', volumeWord + 1],
-      ]),
+      ...(flat && hasMaster
+        ? Array.from({ length: voiceRows }, (_, i) => {
+            const row = voiceRows - 1 - i;
+            return leaf(
+              `mastervol${two(row)}`,
+              blockWord(configuration, 0, configuration.voiceMasterVolWord(row)),
+            );
+          })
+        : []),
+      ...words(configuration, 0, volumeEntries),
     ]),
     node('KEY', keyRows),
     node('FONT', [
@@ -299,7 +327,7 @@ export function applyNativePreferences(configuration, bytes, { flags = 3 } = {})
   const abi = nativeABI(configuration?.profile);
   let root;
   try {
-    root = parseNativeXML(bytes, abi.xmlEncoding);
+    root = isStartupIniBytes(bytes) ? parseSetupIni(bytes) : parseNativeXML(bytes, abi.xmlEncoding);
   } catch {
     return false;
   }

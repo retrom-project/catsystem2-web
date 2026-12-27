@@ -217,6 +217,18 @@ export class NativeTextService {
   }
 }
 
+export function textPacketHasBackendWord(bindings) {
+  if (!bindings.nativeConfig) return true;
+  if (bindings.nativeConfig.parts)
+    return bindings.nativeConfig.parts.some(
+      ([start, length]) =>
+        start <= bindings.configSize - 4 && start + length >= bindings.configSize,
+    );
+  return (
+    (bindings.nativeConfig.offsetInParser ?? 0) + bindings.nativeConfig.size >= bindings.configSize
+  );
+}
+
 export class NativeTextTask {
   constructor(service, record) {
     Object.assign(this, {
@@ -437,7 +449,12 @@ export class NativeTextTask {
       if (memory.load(l) !== packetSize) return reply;
       const packet = memory.bytes(l, packetSize).slice(),
         view = new DataView(packet.buffer);
-      if (nativeCP932 && resourceMessages.cp932RetainsImageFontBuffer && this.text.config) {
+      if (
+        nativeCP932 &&
+        resourceMessages.cp932RetainsImageFontBuffer &&
+        this.text.config &&
+        textPacketHasBackendWord(bindings)
+      ) {
         const backend = configEnd - 4,
           previous = new DataView(this.text.config.buffer);
         if (Boolean(view.getUint32(backend, true)) !== Boolean(previous.getUint32(backend, true))) {
@@ -1031,8 +1048,13 @@ export function installNativeText(world, { glyphs } = {}) {
   installNativeDisplayLogs(world);
   const service = new NativeTextService(world, { glyphs });
   world.text = service;
+  const cp932Kind = nativeABI(world.profile).text.cp932TaskKind;
   const kinds =
-    nativeABI(world.profile).text.cp932TaskKind === 47 ? [47, 48, 49, 63, 64] : [48, 49, 63, 64];
+    cp932Kind === null
+      ? []
+      : cp932Kind === 48 || cp932Kind === undefined
+        ? [48, 49, 63, 64]
+        : [cp932Kind, 48, 49, 63, 64];
   for (const kind of kinds) world.objects.register(kind, (record) => service.create(record));
   for (const id of NATIVE_TEXT_IDS)
     world.runtime.register('main', id, (args, machine, task) =>

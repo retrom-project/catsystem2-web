@@ -480,10 +480,17 @@ export class FESImages {
     const s = bitmap.state,
       previous = [object.baseX, object.baseY, object.imageOriginX, object.imageOriginY];
     if (object.baseHandlingMode === 0) {
-      object.baseX = f((s.baseX - s.offsetX) | 0);
-      object.baseY = f((s.baseY - s.offsetY) | 0);
-      object.imageOriginX = f(s.baseX);
-      object.imageOriginY = f(s.baseY);
+      if (nativeABI(this.world.profile).fes.imageOriginFromOffset) {
+        object.imageOriginX = f(s.offsetX);
+        object.imageOriginY = f(s.offsetY);
+        object.baseX = f(s.baseX);
+        object.baseY = f(s.baseY);
+      } else {
+        object.baseX = f((s.baseX - s.offsetX) | 0);
+        object.baseY = f((s.baseY - s.offsetY) | 0);
+        object.imageOriginX = f(s.baseX);
+        object.imageOriginY = f(s.baseY);
+      }
       s.offsetX = s.offsetY = 0;
       s.canvasWidth = s.width;
       s.canvasHeight = s.height;
@@ -818,7 +825,7 @@ export class FESImages {
     } else if (dirty) {
       if (object.fullInput) {
         await sendFullInputBounds();
-      } else {
+      } else if (!object.buttonLock || !nativeABI(this.world.profile).fes.buttonLockFreezesRegion) {
         bounds.forEach((v, i) => s.area.store(i * 4, v));
         await this.world.graphics.send(id, instance.runtimeID, 100, 0, 0, s.area);
       }

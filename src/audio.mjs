@@ -177,9 +177,11 @@ export class AudioMixer {
     this.pcmSources = new WeakMap();
     this.nativeDecoderBuffers = new Map();
     this.nativeMSADPCM = false;
+    this.nativeMSADPCMFullDataChunk = false;
   }
-  configureNativeCodecs({ msADPCM = false } = {}) {
+  configureNativeCodecs({ msADPCM = false, msADPCMFullDataChunk = false } = {}) {
     this.nativeMSADPCM = msADPCM;
+    this.nativeMSADPCMFullDataChunk = msADPCMFullDataChunk;
   }
   pcmBuffer(
     pcm,
@@ -218,7 +220,10 @@ export class AudioMixer {
   }
   async decodeBuffer(bytes, maxSamples = Infinity) {
     const metadata = this.nativeMSADPCM ? readAudioSource(bytes) : null,
-      native = metadata?.formatTag === 2 ? decodeNativeMSADPCM(bytes) : null;
+      native =
+        metadata?.formatTag === 2
+          ? decodeNativeMSADPCM(bytes, { fullDataChunk: this.nativeMSADPCMFullDataChunk })
+          : null;
     if (native) {
       const frames = native.advertisedBytes / (native.channels * 2);
       if (frames * native.channels > maxSamples) return null;

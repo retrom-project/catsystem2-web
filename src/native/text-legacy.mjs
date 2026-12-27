@@ -6,6 +6,7 @@ import {
   nativeDataCString,
   decodeNarrowBytes,
   decodeNarrowUnit,
+  lookupNarrowCharacterMap,
   narrowPairPolicy,
   narrowPunctuation,
   normalizeNarrowEncoding,
@@ -98,6 +99,7 @@ export class NativeLegacyTextRuntime {
     this.initializerSlots = text?.legacyInitializerSlots ?? [0x7b];
     this.glyphAtlas = text?.legacyGlyphAtlas;
     this.glyphKeepsTransparentRgb = text?.legacyGlyphKeepsTransparentRgb;
+    this.glyphPixelOrigin = text?.legacyGlyphPixelOrigin;
   }
   async create(record) {
     const task = new NativeLegacyTextTask(this, record);
@@ -119,7 +121,7 @@ export class NativeLegacyTextRuntime {
     let absentOwner = false;
     if (checkedOwner) {
       const signature = nativeABI(this.world.profile).tables.main.entries[id].signature;
-      if (args.length !== signature.argumentWords)
+      if (args.length !== signature.argumentWords && !(id === 0x7e && args.length === 4))
         throw new Error(
           `Native legacy text ${id} expects ${signature.argumentWords} argument words`,
         );
@@ -358,15 +360,23 @@ export class NativeLegacyTextTask {
           orientation: 0,
         }),
       };
-      const rect = !isUnicode ? this.glyphMap.get(r[0]) : undefined,
+      const rect = lookupNarrowCharacterMap(
+          this.glyphMap,
+          r[0],
+          isUnicode,
+          this.owner.narrowEncoding,
+          this.owner.textCharacterMap,
+        ),
         image = rect && this.imageFont?.bpp === 4 ? this.imageFont : null;
-      if (rect && !image) row[1] = narrowPunctuation(this.owner.narrowEncoding).space;
+      if (rect && !image)
+        row[1] = isUnicode ? 0x3000 : narrowPunctuation(this.owner.narrowEncoding).space;
       const shape = rasterTextGlyph(parser, row, {
         image,
         sourceRect: rect ? { x: rect[0], y: rect[1], width: rect[2], height: rect[3] } : null,
         padding: 2,
         legacyImageAtlas: this.owner.glyphAtlas,
         legacyKeepsTransparentRgb: this.owner.glyphKeepsTransparentRgb,
+        legacyPixelOrigin: this.owner.glyphPixelOrigin,
       });
       compositeTextGlyph(
         pixels,

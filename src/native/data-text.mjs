@@ -361,6 +361,54 @@ export function decodeNarrowUnit(code, encoding = 'cp932', characterMap) {
   );
 }
 
+/** @type {WeakMap<ReadonlyMap<number, unknown>, { encoding: NarrowEncoding; characterMap: Uint16Array | null | undefined; keys: number[]; byUnicode: Map<number, number> }>} */
+const narrowCharacterUnicodeCache = new WeakMap();
+
+/**
+ * Look up a character code in a map keyed by narrow 16-bit codes (e.g. CP932 `0x8740`
+ * for `①`), bridging UTF-16 code units (`0x2460`) back to their registered narrow keys
+ * when `isUnicode` is true (such as under external Unicode translation hooks).
+ *
+ * @template T
+ * @param {ReadonlyMap<number, T>} map
+ * @param {number} code
+ * @param {boolean} isUnicode
+ * @param {string | null | undefined} [encoding]
+ * @param {Uint16Array | null | undefined} [characterMap]
+ * @returns {T | undefined}
+ */
+export function lookupNarrowCharacterMap(map, code, isUnicode, encoding = 'cp932', characterMap) {
+  if (!map || !map.size) return undefined;
+  if (!isUnicode || code < 0x80) return map.get(code);
+  const key = normalizeNarrowEncoding(encoding);
+  let cached = narrowCharacterUnicodeCache.get(map);
+  if (
+    !cached ||
+    cached.encoding !== key ||
+    cached.characterMap !== characterMap ||
+    cached.keys.length !== map.size ||
+    cached.keys.some((narrowCode) => !map.has(narrowCode))
+  ) {
+    /** @type {number[]} */
+    const keys = [];
+    /** @type {Map<number, number>} */
+    const byUnicode = new Map();
+    for (const narrowCode of map.keys()) {
+      keys.push(narrowCode);
+      if (narrowCode < 0x80) continue;
+      const decoded = decodeNarrowUnit(narrowCode, key, characterMap);
+      if (decoded.length === 1) {
+        const unit = decoded.charCodeAt(0);
+        if (unit !== 0xfffd && !byUnicode.has(unit)) byUnicode.set(unit, narrowCode);
+      }
+    }
+    cached = { encoding: key, characterMap, keys, byUnicode };
+    narrowCharacterUnicodeCache.set(map, cached);
+  }
+  const narrowCode = cached.byUnicode.get(code);
+  return narrowCode === undefined ? undefined : map.get(narrowCode);
+}
+
 /**
  * @param {string | null | undefined} [encoding]
  * @param {NarrowPairPolicy} [abiPolicy]

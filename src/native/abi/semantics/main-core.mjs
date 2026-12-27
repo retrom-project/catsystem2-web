@@ -30,6 +30,44 @@ export const MAIN_CORE_SEMANTICS = {
       review: 'declared',
     },
   },
+  2: {
+    name: 'resource.registerCategory',
+    family: 'resource',
+    signature: {
+      argumentWords: 3,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'u32 categoryIndex',
+          name: 'categoryIndex',
+          type: { bits: 32, kind: 'integer', signed: false },
+        },
+        {
+          description: 'format* archiveName',
+          name: 'archiveName',
+          type: {
+            addressSpace: 'unknown',
+            direction: 'unknown',
+            kind: 'pointer',
+            target: { encoding: 'unknown', kind: 'format-string' },
+          },
+        },
+        {
+          description: 'format* extension',
+          name: 'extension',
+          type: {
+            addressSpace: 'unknown',
+            direction: 'unknown',
+            kind: 'pointer',
+            target: { encoding: 'unknown', kind: 'format-string' },
+          },
+        },
+      ],
+      result: { description: 'void', kind: 'void' },
+      resultWritten: false,
+      review: 'reviewed',
+    },
+  },
   4: {
     name: 'clock.milliseconds',
     family: 'clock',
@@ -1455,6 +1493,64 @@ export const MAIN_CORE_SEMANTICS = {
       },
       resultWritten: null,
       review: 'declared',
+    },
+  },
+  457: {
+    name: 'configuration.openDialog',
+    family: 'configuration',
+    signature: {
+      argumentWords: 0,
+      controlCodes: [2],
+      parameters: [],
+      result: { description: 'void', kind: 'void' },
+      resultWritten: false,
+      review: 'reviewed',
+    },
+  },
+  600: {
+    name: 'wallpaper.set',
+    family: 'wallpaper',
+    signature: {
+      argumentWords: 2,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'handle task',
+          name: 'task',
+          type: { handleKind: 'unknown', kind: 'handle', ownership: 'unknown' },
+        },
+        {
+          description: 'format* path',
+          name: 'path',
+          type: {
+            addressSpace: 'unknown',
+            direction: 'unknown',
+            kind: 'pointer',
+            target: { encoding: 'unknown', kind: 'format-string' },
+          },
+        },
+      ],
+      result: { description: 'void', kind: 'void' },
+      resultWritten: false,
+      review: 'reviewed',
+    },
+  },
+  601: {
+    name: 'wallpaper.isComplete',
+    family: 'wallpaper',
+    signature: {
+      argumentWords: 1,
+      controlCodes: [1],
+      parameters: [
+        {
+          description: 'handle task',
+          name: 'task',
+          type: { handleKind: 'unknown', kind: 'handle', ownership: 'unknown' },
+        },
+      ],
+      result: { description: 'bool', kind: 'boolean' },
+      resultWritten: true,
+      review: 'reviewed',
     },
   },
   549: {

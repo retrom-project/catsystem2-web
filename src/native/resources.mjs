@@ -26,6 +26,40 @@ export class NativeResources {
     });
   }
   /**
+   * @param {number} index
+   * @param {string} archive
+   * @param {string} extension
+   */
+  registerCategory(index, archive, extension) {
+    if (!Number.isInteger(index) || index < 0 || index >= this.entries.length) return;
+    const cleanArchive = String(archive ?? '').trim();
+    const cleanExt = String(extension ?? '')
+      .trim()
+      .replace(/^\.+/, '');
+    const stem = cleanArchive
+      .replaceAll('\\', '/')
+      .split('/')
+      .pop()
+      ?.replace(/\.int$/i, '');
+    const entry = this.entries[index];
+    entry.archive = cleanArchive;
+    entry.extension = cleanExt;
+    if (stem) entry.name = stem;
+  }
+  /**
+   * @param {string} name
+   * @param {number} index
+   * @returns {string | null}
+   */
+  resolveIndex(name, index) {
+    if (/[\\/]/.test(name)) return name;
+    if (!Number.isInteger(index) || index < 0 || index >= this.entries.length) return null;
+    const entry = this.entries[index];
+    if (!entry) return null;
+    if (!name.includes('.') && entry.extension) name = `${name}.${entry.extension}`;
+    return entry.archive ? `${entry.archive}/${name}` : name;
+  }
+  /**
    * @param {string} name
    * @param {string | undefined} category
    * @returns {string | null}

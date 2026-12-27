@@ -857,10 +857,12 @@ export function resampleBitmap(
     outputWidth = target?.width ?? nextWidth,
     outputOffset = target ? target.y * outputWidth + target.x : 0,
     packed = target?.bpp === 2;
-  if (regionWidth > 4 * nextWidth || regionHeight > 4 * nextHeight) {
+  const pixelOrigin = Boolean(region?.pixelOrigin),
+    boxThreshold = pixelOrigin ? 2 : 4;
+  if (regionWidth > boxThreshold * nextWidth || regionHeight > boxThreshold * nextHeight) {
     const bounded = region?.boundedSource,
-      originX = bounded ? region.x : 0,
-      originY = bounded ? region.y : 0;
+      originX = bounded || pixelOrigin ? (region.x ?? 0) : 0,
+      originY = bounded || pixelOrigin ? (region.y ?? 0) : 0;
     if (
       bounded &&
       (originX < 0 ||
@@ -899,24 +901,26 @@ export function resampleBitmap(
   }
   const stepX = Math.trunc((regionWidth << 15) / nextWidth),
     stepY = Math.trunc((regionHeight << 15) / nextHeight),
-    rxOff = region?.x ?? 0,
-    ryOff = region?.y ?? 0,
-    boundedSource = Boolean(region?.boundedSource);
+    rxOff = pixelOrigin ? (region.x ?? 0) << 15 : (region?.x ?? 0),
+    ryOff = pixelOrigin ? (region.y ?? 0) << 15 : (region?.y ?? 0),
+    boundedSource = Boolean(region?.boundedSource),
+    maxX = pixelOrigin ? Math.min(width, (region.x ?? 0) + regionWidth) : width,
+    maxY = pixelOrigin ? Math.min(height, (region.y ?? 0) + regionHeight) : height;
   for (let y = 0; y < nextHeight; y++) {
     const fy = Math.imul(y, stepY) + ryOff,
       sy = fy >> 15;
-    if (sy >= height || (boundedSource && sy < 0)) continue;
+    if (sy >= maxY || (boundedSource && sy < 0)) continue;
     const ty = fy & 32767,
       ity = 32768 - ty,
-      hasNextY = sy < height - 1,
+      hasNextY = sy < maxY - 1,
       rowBase = sy * width,
       dstRow = (outputOffset + y * outputWidth) * 4;
     for (let x = 0; x < nextWidth; x++) {
       const fx = Math.imul(x, stepX) + rxOff,
         sx = fx >> 15;
-      if (sx >= width || (boundedSource && sx < 0)) continue;
+      if (sx >= maxX || (boundedSource && sx < 0)) continue;
       const a = (rowBase + sx) * 4,
-        hasNextX = sx < width - 1,
+        hasNextX = sx < maxX - 1,
         b = hasNextX ? a + 4 : a,
         c = hasNextY ? a + width * 4 : a,
         d = hasNextX && hasNextY ? c + 4 : a,

@@ -428,7 +428,10 @@ export class NativeSound {
     if (category !== null && !soundCategories.has(category))
       throw new Error('Invalid native sound playback category');
     if (!this.audio?.preload) throw new Error('Native sound preload service is unavailable');
-    this.audio.configureNativeCodecs?.({ msADPCM: !!this.abi.sound.msADPCMUsesNativePCM });
+    this.audio.configureNativeCodecs?.({
+      msADPCM: !!this.abi.sound.msADPCMUsesNativePCM,
+      msADPCMFullDataChunk: !!this.abi.sound.msADPCMFullDataChunk,
+    });
     this.release(bank);
     const device = this.device[bank],
       generation = this.#speechGeneration.get(device),
@@ -609,7 +612,10 @@ export class NativeSound {
     };
   }
   async restore(state) {
-    this.audio?.configureNativeCodecs?.({ msADPCM: !!this.abi.sound.msADPCMUsesNativePCM });
+    this.audio?.configureNativeCodecs?.({
+      msADPCM: !!this.abi.sound.msADPCMUsesNativePCM,
+      msADPCMFullDataChunk: !!this.abi.sound.msADPCMFullDataChunk,
+    });
     if (state.device?.length !== this.bankCount || state.channels?.length !== this.bankCount)
       throw new Error('Native sound device checkpoint size');
     if (
@@ -1569,8 +1575,19 @@ export async function nativeSound(id, args, machine, task, world) {
       type = extended ? 1 : argument(allocated ? 4 : 3);
     if (type !== 1 && type !== 2)
       throw new Error('Native sound load leaves its result uninitialized for this load type');
-    const name = world.runtime.services.format(argument(2), machine),
-      file = world.game.resolveCategory ? world.game.resolveCategory(name, 'sound') : name;
+    const name = world.runtime.services.format(argument(2), machine);
+    const categoryRange = id === 0x9b ? sound.abi.sound.loadCategoryRange : null;
+    const file =
+      categoryRange && world.game.nativeResources
+        ? (() => {
+            const rawCat = argument(1) >>> 0;
+            const cat =
+              rawCat >= categoryRange[0] && rawCat < categoryRange[1] ? rawCat : categoryRange[0];
+            return world.game.nativeResources.resolveIndex(name, cat);
+          })()
+        : world.game.resolveCategory
+          ? world.game.resolveCategory(name, 'sound')
+          : name;
     if (!file) return reply(allocated ? 0xffffffff : 0);
     const message = allocated ? (argument(3) ? 204 : 206) + type : 178 + type;
     if ((id === 0x9b || id === 0x25c) && sound.abi.sound.loadMessageFormat === 'filename')

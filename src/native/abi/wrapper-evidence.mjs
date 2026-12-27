@@ -137,15 +137,16 @@ function globalFileGrowth(bytes, inspection) {
 }
 
 const widePercentSUnderscore = Uint8Array.of(0x25, 0x00, 0x73, 0x00, 0x5f, 0x00, 0x00, 0x00);
-const remainingWrapperPrefix = '8b4c24088b018b40108d542408528b5424108b126a006a006a0068';
+const remainingWrapperPrefix8 = '8b4c24088b018b40108d542408528b5424108b126a006a006a0068';
+const remainingWrapperPrefix7 = '8b4c24088b018b400c8d542408528b5424108b126a006a006a0068';
 const remainingWrapperSuffix = '528b510452ffd08b4c24108b5424088911b801000000c21000';
 
 /**
- * Inspect slot 616 and `.?AVkcTaskStringPlane2@@`'s message receiver (vtable[7])
+ * Inspect slot 616 and `.?AVkcTaskStringPlane2@@`'s message receiver (vtable[7] or legacy vtable[6])
  * to determine whether the CP932 remaining query (op 5) negates its pending-glyph
- * count into a completion boolean (`neg eax; sbb eax,eax; inc eax`) or stores the
- * raw remaining count directly. Returns:
- * - `true` when the verified op 5 branch negates the count into a completion boolean;
+ * count into a completion boolean (`neg eax; sbb eax,eax; inc eax` or `cmp [edi+disp], 0; sete al`)
+ * or stores the raw remaining count directly. Returns:
+ * - `true` when the verified op 5 branch returns a completion boolean;
  * - `false` when the verified op 5 branch stores the raw count directly;
  * - `undefined` when the wrapper or receiver shape is absent.
  * @param {Uint8Array} bytes
@@ -155,17 +156,23 @@ const remainingWrapperSuffix = '528b510452ffd08b4c24108b5424088911b801000000c210
 export function nativeCP932RemainingIsComplete(bytes, inspection) {
   const at616 = inspection.slotOffset(616);
   if (at616 < 0) return undefined;
-  const prefixLen = remainingWrapperPrefix.length / 2,
+  const prefixLen = remainingWrapperPrefix8.length / 2,
     suffixLen = remainingWrapperSuffix.length / 2;
   if (at616 + prefixLen + 4 + suffixLen > bytes.length) return undefined;
-  if (hex(bytes, at616, prefixLen) !== remainingWrapperPrefix) return undefined;
+  const matchedPrefix = hex(bytes, at616, prefixLen);
+  const legacyVtable7 = matchedPrefix === remainingWrapperPrefix7;
+  if (matchedPrefix !== remainingWrapperPrefix8 && !legacyVtable7) return undefined;
   const immediate = at616 + prefixLen;
   if (hex(bytes, immediate + 4, suffixLen) !== remainingWrapperSuffix) return undefined;
   const reader = new ContractReader(bytes, inspection),
     view = reader.view,
     rawMessage = view.getUint32(immediate, true);
-  if (rawMessage < 380 || rawMessage > 520) return undefined;
-  const receiver = reader.virtualMethod('.?AVkcTaskStringPlane2@@', 7);
+  if (rawMessage < 340 || rawMessage > 520) return undefined;
+  const receiver = reader.virtualMethod(
+    '.?AVkcTaskStringPlane2@@',
+    legacyVtable7 ? 6 : 7,
+    legacyVtable7 ? 7 : 8,
+  );
   if (receiver < 0) return undefined;
   const scanEnd = Math.min(bytes.length - 22, receiver + 768);
   for (let at = receiver; at <= scanEnd; at++) {
@@ -188,7 +195,21 @@ export function nativeCP932RemainingIsComplete(bytes, inspection) {
     const table = inspection.rawFromVA(view.getUint32(at + 18, true));
     if (table < 0 || table + (index + 1) * 4 > bytes.length) continue;
     const branch = inspection.rawFromVA(view.getUint32(table + index * 4, true));
-    if (branch < receiver || branch >= receiver + 4096 || branch + 19 > bytes.length) continue;
+    if (branch < receiver || branch >= receiver + 4096 || branch + 18 > bytes.length) continue;
+    // Legacy 7-slot receiver direct zero-check:
+    // mov ecx, [ebp+0x1c]; xor eax, eax; cmp [edi+disp32], eax; sete al; mov [ecx], eax; xor eax, eax
+    if (
+      bytes[branch] === 0x8b &&
+      bytes[branch + 1] === 0x4d &&
+      bytes[branch + 2] === 0x1c &&
+      bytes[branch + 3] === 0x33 &&
+      bytes[branch + 4] === 0xc0 &&
+      bytes[branch + 5] === 0x39 &&
+      bytes[branch + 6] === 0x87 &&
+      hex(bytes, branch + 11, 7) === '0f94c0890133c0'
+    )
+      return true;
+    if (branch + 19 > bytes.length) continue;
     if (
       bytes[branch] !== 0x8b ||
       bytes[branch + 1] !== 0x96 ||

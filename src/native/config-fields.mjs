@@ -113,32 +113,51 @@ export class NativeConfigurationFields {
     this.fontAvailability = fontAvailability;
     this.displayModes = displayModes;
     const keyRows = layout.keyRows ?? 80,
-      systemVoiceRows = abi.configuration.systemVoiceRows ?? 48;
+      systemVoiceRows = abi.configuration.systemVoiceRows ?? 48,
+      fontCount = layout.fontCount ?? 2,
+      styleBytes = layout.styleBytes ?? 24;
+    this.fontCount = fontCount;
+    this.styleBytes = styleBytes;
+    this.keySlotsPerGroup = layout.keyStride === 16 ? 2 : 4;
     this.keyGroups =
-      layout.keyStride === 28 ? categories.filter((name) => !name.endsWith('touch')) : categories;
+      layout.keyStride === 16 || layout.keyStride === 28
+        ? categories.filter((name) => !name.endsWith('touch'))
+        : categories;
     this.data = new Uint8Array(layout.bytes);
     this.view = new DataView(this.data.buffer);
-    this.styleOffset = layout.fontBytes * 2;
-    this.keyNameOffset = this.styleOffset + 24;
+    this.styleOffset = layout.fontBytes * fontCount;
+    this.keyNameOffset = this.styleOffset + styleBytes;
     this.keyOffset = this.keyNameOffset + keyRows * layout.keyNameBytes;
-    this.style = new Uint32Array(this.data.buffer, this.styleOffset, 5);
-    this.style.set([1, 1, 0, 1, 1]);
+    this.styleWordCount = Math.min(5, Math.floor(styleBytes / 4));
+    this.style = new Uint32Array(this.data.buffer, this.styleOffset, this.styleWordCount);
+    this.extraStyle = Uint32Array.of(1, 1, 0, 1, 1);
+    const defaultStyle = [1, 1, 0, styleBytes <= 20 ? 0 : 1, styleBytes <= 20 ? 0 : 1];
+    for (let i = 0; i < this.styleWordCount; i++) this.style[i] = defaultStyle[i];
+    for (let i = 0; i < 5; i++) this.extraStyle[i] = defaultStyle[i];
+    this.extraRubyFont = nativeABIBehavior(profile, 'configuration.defaults.font');
+    this.extraEnableJoypad = 0;
     this.configType = 0;
     this.candidates = { name: [], ruby: [] };
     this.fontOverrides = { name: false, ruby: false };
     this.writeText(0, nativeABIBehavior(profile, 'configuration.defaults.font'));
+    if (fontCount >= 2 && styleBytes <= 20)
+      this.writeText(layout.fontBytes, nativeABIBehavior(profile, 'configuration.defaults.font'));
     this.font = {};
-    for (const [name, offset] of [
-      ['name', 0],
-      ['ruby', layout.fontBytes],
-    ])
-      Object.defineProperty(this.font, name, {
-        enumerable: true,
-        get: () => this.readText(offset),
-        set: (value) => {
-          this.writeText(offset, value);
-        },
-      });
+    Object.defineProperty(this.font, 'name', {
+      enumerable: true,
+      get: () => this.readText(0),
+      set: (value) => {
+        this.writeText(0, value);
+      },
+    });
+    Object.defineProperty(this.font, 'ruby', {
+      enumerable: true,
+      get: () => (this.fontCount >= 2 ? this.readText(layout.fontBytes) : this.extraRubyFont),
+      set: (value) => {
+        if (this.fontCount >= 2) this.writeText(layout.fontBytes, value);
+        else this.extraRubyFont = String(value);
+      },
+    });
     for (const [name, index] of [
       ['around', 0],
       ['rightdown', 1],
@@ -148,9 +167,11 @@ export class NativeConfigurationFields {
     ])
       Object.defineProperty(this.font, name, {
         enumerable: true,
-        get: () => this.style[index],
+        get: () => (index < this.styleWordCount ? this.style[index] : this.extraStyle[index]),
         set: (value) => {
-          this.style[index] = value >>> 0;
+          const word = value >>> 0;
+          if (index < this.styleWordCount) this.style[index] = word;
+          else this.extraStyle[index] = word;
         },
       });
     Object.defineProperty(this.font, 'shadow', {
@@ -270,9 +291,14 @@ export class NativeConfigurationFields {
     this.keys = { rows: Array.from({ length: keyRows }, (_, i) => this.keyRow(i)) };
     Object.defineProperty(this.keys, 'enableJoypad', {
       enumerable: true,
-      get: () => this.view.getUint32(this.styleOffset + 20, true),
+      get: () =>
+        this.styleBytes >= 24
+          ? this.view.getUint32(this.styleOffset + 20, true)
+          : this.extraEnableJoypad,
       set: (value) => {
-        this.view.setUint32(this.styleOffset + 20, value >>> 0, true);
+        const word = value >>> 0;
+        if (this.styleBytes >= 24) this.view.setUint32(this.styleOffset + 20, word, true);
+        else this.extraEnableJoypad = word;
       },
     });
   }
@@ -331,8 +357,9 @@ export class NativeConfigurationFields {
         this.view.setUint32(base, value >>> 0, true);
       },
     });
+    const slots = this.keySlotsPerGroup;
     for (const [group, name] of this.keyGroups.entries())
-      row[name] = this.data.subarray(base + 4 + group * 4, base + 8 + group * 4);
+      row[name] = this.data.subarray(base + 4 + group * slots, base + 4 + (group + 1) * slots);
     if (this.abi.configuration.keyHide)
       Object.defineProperty(row, 'hide', {
         enumerable: true,
@@ -464,15 +491,19 @@ export class NativeConfigurationFields {
         return { present: !!source, value: source?.text ?? this.font.name };
       });
     this.resolveFonts();
-    this.style[0] = integer(root, 'FONT/shadow/around', this.style[0]);
-    this.style[1] = integer(root, 'FONT/shadow/rightdown', this.style[1]);
+    if (!this.fontAvailability && this.fontCount === 1 && this.candidates.name[0]?.present) {
+      const value = this.candidates.name[0].value;
+      if (value) this.font.name = value;
+    }
+    this.font.around = integer(root, 'FONT/shadow/around', this.font.around);
+    this.font.rightdown = integer(root, 'FONT/shadow/rightdown', this.font.rightdown);
     this.window.drag = integer(root, 'ETC/dragwnd', 1);
     this.keys.enableJoypad = 0;
     for (const [i, row] of this.keys.rows.entries()) {
       const path = `KEYCUSTOMIZE/key${two(i)}`;
       row.name = text(root, `${path}/name`, '');
       for (const category of this.keyGroups)
-        for (let key = 0; key < 4; key++)
+        for (let key = 0; key < this.keySlotsPerGroup; key++)
           row[category][key] = integer(root, `${path}/${category}${key + 1}`, 0) & 255;
       row.enabled = Number(row.name.length !== 0);
       if (this.abi.configuration.keyHide) row.hide = integer(root, `${path}/hide`, 0);
@@ -631,12 +662,12 @@ export class NativeConfigurationFields {
         this.fontOverrides[field] = true;
       }
     }
-    this.style[0] = integer(root, 'FONT/shadow/around', this.style[0]);
-    this.style[1] = integer(root, 'FONT/shadow/rightdown', this.style[1]);
-    this.style[2] = integer(root, 'FONT/bold', this.style[2]);
-    this.style[3] = integer(root, 'FONT/proportional', this.style[3]);
+    this.font.around = integer(root, 'FONT/shadow/around', this.font.around);
+    this.font.rightdown = integer(root, 'FONT/shadow/rightdown', this.font.rightdown);
+    this.font.weight = integer(root, 'FONT/bold', this.font.weight);
+    this.font.prop = integer(root, 'FONT/proportional', this.font.prop);
     // Both native builds pass the newly read proportional value as fixed's fallback.
-    this.style[4] = integer(root, 'FONT/fixed', this.style[3]);
+    this.font.fix = integer(root, 'FONT/fixed', this.font.prop);
     this.keys.enableJoypad = integer(root, 'KEY/enable_joypad', this.keys.enableJoypad);
     for (const [i, row] of this.keys.rows.entries())
       if (row.enabled)
@@ -648,7 +679,7 @@ export class NativeConfigurationFields {
           ['rep_mouse', 'msr'],
           ['rep_joypad', 'jpr'],
         ]) {
-          for (let key = 0; key < 4; key++) {
+          for (let key = 0; key < this.keySlotsPerGroup; key++) {
             const name = prefix.endsWith('r')
               ? `${prefix.slice(0, -1)}${key + 1}r_${two(i)}`
               : `${prefix}${key + 1}_${two(i)}`;
@@ -747,6 +778,9 @@ export class NativeConfigurationFields {
       systemVoice: this.systemVoice.slice(),
       candidates: structuredClone(this.candidates),
       fontOverrides: { ...this.fontOverrides },
+      ...(this.styleWordCount < 5 ? { extraStyle: this.extraStyle.slice() } : {}),
+      ...(this.fontCount < 2 ? { extraRubyFont: this.extraRubyFont } : {}),
+      ...(this.styleBytes < 24 ? { extraEnableJoypad: this.extraEnableJoypad } : {}),
       ...Object.fromEntries(
         [
           'language',
@@ -776,6 +810,9 @@ export class NativeConfigurationFields {
     this.configType = state.configType;
     this.candidates = structuredClone(state.candidates);
     this.fontOverrides = { ...state.fontOverrides };
+    if (state.extraStyle) this.extraStyle.set(state.extraStyle);
+    if (state.extraRubyFont !== undefined) this.extraRubyFont = state.extraRubyFont;
+    if (state.extraEnableJoypad !== undefined) this.extraEnableJoypad = state.extraEnableJoypad;
     for (const name of [
       'language',
       'screen',

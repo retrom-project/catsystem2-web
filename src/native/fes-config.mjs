@@ -114,11 +114,20 @@ export class NativeFESConfiguration {
   }
   blockField(name) {
     const volume = volumeFields.indexOf(name),
-      { volumeWord, muteWord } = this.configuration.voiceLayout;
-    if (volume >= 0) return [0, volume < 5 ? volumeWord + volume : muteWord + volume - 5];
+      { volumeWord, muteWord, flat, hasMaster } = this.configuration.voiceLayout;
+    if (volume >= 0) {
+      if (flat && !hasMaster) return volume >= 1 && volume <= 4 ? [0, volume - 1] : undefined;
+      return [0, volume < 5 ? volumeWord + volume : muteWord + volume - 5];
+    }
     const field = blockFields[name];
-    if (field && field[0] === 1 && field[1] >= 10 && this.configuration.blocks[1].length === 52)
+    if (!field) return field;
+    if (name === 'contvoice') return [0, this.configuration.contVoiceWord()];
+    if (field[0] === 1 && field[1] >= 10 && this.configuration.blocks[1].length === 52)
       return [1, field[1] - 1];
+    if (field[0] === 2 && this.configuration.blocks[2].length === 24) {
+      if (field[1] === 1) return undefined;
+      if (field[1] >= 2) return [2, field[1] - 1];
+    }
     return field;
   }
   get(name, ex1 = 0, ex2 = 0, { legacyVolume = false } = {}) {
@@ -133,7 +142,7 @@ export class NativeFESConfiguration {
       const index = ((ex1 | 0) + (ex2 | 0)) | 0;
       return index < 0 || index >= config.voiceLayout.count
         ? 0
-        : read(config.blocks[0], config.voiceRecordByte(index) / 4);
+        : read(config.blocks[0], config.voicePlayWord(index));
     }
     if (name === 'sysplay') {
       const index = ((ex1 | 0) + (ex2 | 0)) | 0,
@@ -180,7 +189,7 @@ export class NativeFESConfiguration {
       } else if (name === 'play') {
         const index = ((ex1 | 0) + (ex2 | 0)) | 0;
         if (index >= 0 && index < config.voiceLayout.count)
-          write(config.blocks[0], config.voiceRecordByte(index) / 4, word);
+          write(config.blocks[0], config.voicePlayWord(index), word);
       } else if (name === 'sysplay') {
         const index = ((ex1 | 0) + (ex2 | 0)) | 0,
           rows = config.getField('voice.sysplay');

@@ -57,9 +57,15 @@ export function encodeMotionRecords(manager, frame, storage = null) {
       instance.shared.subarray(instance.layout.registers, instance.layout.registers + 1024),
       at + layout.registers,
     );
-    view.setUint32(at + layout.size - 12, extra.length, true);
-    view.setUint32(at + layout.size - 8, frame - record.startTick, true);
-    view.setUint32(at + layout.size - 4, instance.delay, true);
+    const hasDelay = layout.hasDelay !== false;
+    if (hasDelay) {
+      view.setUint32(at + layout.size - 12, extra.length, true);
+      view.setUint32(at + layout.size - 8, frame - record.startTick, true);
+      view.setUint32(at + layout.size - 4, instance.delay, true);
+    } else {
+      view.setUint32(at + layout.size - 8, extra.length, true);
+      view.setUint32(at + layout.size - 4, frame - record.startTick, true);
+    }
     bytes.set(extra, at + layout.size);
     at += layout.size + extra.length;
   });
@@ -84,7 +90,8 @@ export function decodeMotionRecords(bytes, profile = gameProfile) {
       at += layout.size;
       continue;
     }
-    const extraSize = view.getUint32(at + layout.size - 12, true);
+    const hasDelay = layout.hasDelay !== false;
+    const extraSize = view.getUint32(at + layout.size - (hasDelay ? 12 : 8), true);
     if (size !== layout.size + extraSize || at + size > length)
       throw new Error('Invalid native MOT record size');
     const nameStart = at + 4,
@@ -106,8 +113,8 @@ export function decodeMotionRecords(bytes, profile = gameProfile) {
       group: view.getUint32(at + layout.group, true),
       registerWords: bytes.slice(at + layout.registers, at + layout.registers + 1024),
       extra: bytes.slice(at + layout.size, at + size),
-      elapsed: view.getUint32(at + layout.size - 8, true),
-      delay: view.getUint32(at + layout.size - 4, true),
+      elapsed: view.getUint32(at + layout.size - (hasDelay ? 8 : 4), true),
+      delay: hasDelay ? view.getUint32(at + layout.size - 4, true) : 0,
     });
     at += size;
   }

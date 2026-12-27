@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // BUTTON's attachment, directional reader and initial mouse-hit helper. References
 // and controls belong to the existing FES collection; this module owns no state.
-import { fesPositionQuery, fesCoordinateParent, fesPlanePosition } from './fes-image-model.mjs';
+import {
+  fesPositionQuery,
+  fesCoordinateParent,
+  fesPlanePosition,
+  fesButtonLockFreezesRegion,
+} from './fes-image-model.mjs';
 import { setFESControlValue } from './fes-control-model.mjs';
 import { truncateFloat32 } from '../ppi/numeric.mjs';
 import { bitmapSample } from './bitmap-pixels.mjs';
@@ -107,8 +112,10 @@ export function fesButtonCursorPoint(instance, object) {
     const point = fesPlanePosition(instance, parent),
       px = f(point[0] - f(parent.baseX)),
       py = f(point[1] - f(parent.baseY)),
-      captured = object.buttonLock ? object.lockedPosition : null;
-    if (object.buttonLock && !captured) throw new Error('FES BUTTON lock has no captured position');
+      usesLockedPosition = object.buttonLock && !fesButtonLockFreezesRegion(instance),
+      captured = usesLockedPosition ? object.lockedPosition : null;
+    if (usesLockedPosition && !captured)
+      throw new Error('FES BUTTON lock has no captured position');
     const localX = captured
         ? f(captured[0])
         : f(f(f(object.imageOriginX) + f(object.x)) - f(object.baseX)),

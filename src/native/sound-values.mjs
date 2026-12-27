@@ -86,6 +86,7 @@ const sameFoldedBytes = (left, right) =>
 // Legacy sound classification tries the archive or parent directory before filename prefixes.
 // Unlike head, the configuration's int field is compared without case.
 export function nativeLegacySoundIndex(configuration, filename) {
+  if (configuration.voiceLayout.flat) return -1;
   const { count, archiveByte, headBytes } = configuration.voiceLayout,
     source = encodeCP932(filename);
   let lastSeparator = 0;
@@ -136,6 +137,7 @@ export function nativeLegacySoundCategory(configuration, filename) {
 // Classify the directory before the bare filename. The
 // basename scan uses raw bytes. The directory scan respects CP932 pairs.
 export function nativeLegacySoundGroup(configuration, filename) {
+  if (configuration.voiceLayout.flat) return -1;
   const voice = configuration.blocks[0],
     { count, archiveByte, headBytes, groupByte } = configuration.voiceLayout,
     words = new DataView(voice.buffer, voice.byteOffset, voice.byteLength),

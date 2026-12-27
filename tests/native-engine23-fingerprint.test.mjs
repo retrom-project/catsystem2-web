@@ -456,8 +456,10 @@ test('fixed 2.6.1.23 retained image copy keeps the original physical write order
   const vram = graphics.images.get(graphics.vramHandle);
   assert.equal(vram.width, 8);
   const pixels = await vram.pixels();
-  assert.deepEqual(pixels.slice((3 * 8 + 2) * 4, (3 * 8 + 4) * 4), data(255).slice(0, 8));
-  assert.deepEqual(pixels.slice((4 * 8 + 2) * 4, (4 * 8 + 4) * 4), data(255).slice(16, 24));
+  // Source bitmap rows are bottom-up (row 3 = bytes 48..63 is logical top row 0),
+  // flipped to top-down VRAM on upload.
+  assert.deepEqual(pixels.slice((3 * 8 + 2) * 4, (3 * 8 + 4) * 4), data(255).slice(48, 56));
+  assert.deepEqual(pixels.slice((4 * 8 + 2) * 4, (4 * 8 + 4) * 4), data(255).slice(32, 40));
   await runRenderGuest(world, call(735, [source, 2, 3, 4, 4, 0, 0, 0, 4, 4]));
   assert.deepEqual(await vram.pixels(), pixels);
   for (const handle of [source, shared, detached, absent]) await owners.release(handle);

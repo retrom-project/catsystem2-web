@@ -294,7 +294,8 @@ export class NativeInputBindings {
     for (let index = 0; index < limit; index++) {
       const row = this.configuration.keys.rows[index];
       if (!row.enabled) continue;
-      for (let slot = 0; slot < 4; slot++) {
+      const slots = row.keyboard.length;
+      for (let slot = 0; slot < slots; slot++) {
         /** @type {InputCategory | null} */
         let selected = category;
         if (category === 'mouse' || category === 'touch')
