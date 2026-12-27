@@ -519,6 +519,7 @@ export interface NativeABISound {
   readonly completionFrame: boolean | null;
   readonly loopPointEndPolicy?: 'strict-order' | 'allow-unordered';
   readonly loadMessageFormat?: 'filename';
+  readonly loadCategoryRange?: readonly [number, number];
   readonly fesPlaybackUpdates?: boolean;
   readonly [key: string]: unknown;
 }

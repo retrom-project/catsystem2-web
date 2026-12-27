@@ -559,7 +559,7 @@ export class NativeConfiguration {
     }
     if (flags & 2) {
       this.applyPreferences(root);
-      this.deriveVolumes();
+      if (this.voiceLayout.flat) this.deriveVolumes();
     }
   }
 }

@@ -62,6 +62,7 @@ import { readNativeResource } from './resource-file.mjs';
 import { detectFESProgramEncoding, nativeDataString } from './data-text.mjs';
 import { FESPlatformFrontends } from './fes-platform-frontends.mjs';
 import { fesSystemVoiceCommand } from './fes-system-voice.mjs';
+import { nativeStartupCode } from './startup-author.mjs';
 
 const effectTypes = new Set([7, 8, 26, 27, 30, 31, 32]);
 const screenVerbs = new Set(['rdraw', 'rwipe', 'wbreak', 'rwmos', 'rfmos']);
@@ -580,6 +581,7 @@ export class FESCoordinator {
     if (name === 'fps_enable') return { binding: null, word: this.fpsEnable(args) };
     if (name === 'fps_get') return { binding: null, word: this.fpsGet(args) };
     if (name === 'psversion') return { binding: null, word: this.pixelShaderVersion(args) };
+    if (name === 'checktitle') return { binding: null, word: this.checkTitle(args, row) };
     if (name === 'opensiteenc') return { binding: null, word: this.platform.openSiteEncoded(args) };
     if (name.startsWith('fw_')) {
       const handled = this.frontwingCommand(name, args);
@@ -1040,6 +1042,20 @@ export class FESCoordinator {
     if (target >= 0) this.instance.setGlobal(target, version);
     return 0;
   }
+  checkTitle(args, row) {
+    const exitCode = args[0] !== undefined ? this.commonInt(args[0]) : 0;
+    const tail = fesRawTail(row, 2);
+    const expected = tail ? nativeDataString(tail) : new Uint8Array();
+    const abi = nativeABI(this.world.profile);
+    const actual = this.world.startupDocument
+      ? nativeStartupCode(this.world.startupDocument, abi.startup.verification)
+      : new Uint8Array();
+    const matched =
+      expected.length === actual.length && expected.every((byte, i) => byte === actual[i]);
+    if (matched) return 0;
+    this.pendingRecords.push({ operation: 'checktitle-exit', value: exitCode });
+    return -3;
+  }
   frontwingCommand(name, args) {
     switch (name) {
       case 'fw_init':
@@ -1310,6 +1326,8 @@ export class FESCoordinator {
       } else if (record.operation === 'fw-actcode') {
         if (this.fwInitialized && record.index >= 0 && this.stringBank())
           this.writeString(record.index, new Uint8Array());
+      } else if (record.operation === 'checktitle-exit') {
+        this.instance.finished = record.value | 0;
       } else throw new Error('Unknown FES scheduling operation');
     }
   }

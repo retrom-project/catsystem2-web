@@ -174,6 +174,24 @@ function legacyCategory(configuration, filename) {
   return configuration.soundGroups.find((entry) => entry.id === group)?.type ?? '';
 }
 
+function hasFesSoundMessage(profile, id) {
+  const channel = nativeABI(profile).messages.channels.fesSound;
+  return (
+    channel?.unmapped !== 'reject' ||
+    mapABIMessage(profile, 'fesSound', 'raw', id, undefined, { required: false }) !== undefined
+  );
+}
+
+function legacySoundCategoryIndex(categoryRange, stype, filename) {
+  if (stype === 1) return categoryRange[0] + 1;
+  if (stype === 2 && filename) {
+    const firstCode = filename.charCodeAt(0) | 0;
+    const lowerCode = firstCode >= 0x41 && firstCode <= 0x5a ? firstCode + 0x20 : firstCode;
+    if (lowerCode >= 0x61 && lowerCode <= 0x7a) return categoryRange[0] + 3 + (lowerCode - 0x61);
+  }
+  return categoryRange[0];
+}
+
 export class NativeFESSound {
   constructor(world, { onStart, uninitializedStackWord } = {}) {
     this.world = world;
@@ -272,7 +290,18 @@ export class NativeFESSound {
     if (tree.loaded)
       return tree.get(system ? 'sysplay' : 'play', { by: 'filename', query: state.filename });
     const config = this.world.configuration,
-      row = nativeLegacySoundIndex(config, state.filename);
+      categoryRange = nativeABI(this.world.profile).sound.loadCategoryRange;
+    if (categoryRange) {
+      const cat = legacySoundCategoryIndex(categoryRange, state.get('systemVoice'), state.filename);
+      if (cat === categoryRange[0]) return readWord(config.blocks[0], config.voiceRecordByte(0));
+      if (cat === categoryRange[0] + 1)
+        return readWord(config.blocks[0], config.voiceRecordByte(1));
+      const sysIndex = cat - (categoryRange[0] + 3);
+      return sysIndex >= 0 && sysIndex < config.fields.sysplay.length
+        ? config.fields.sysplay[sysIndex]
+        : 0;
+    }
+    const row = nativeLegacySoundIndex(config, state.filename);
     return row < 0 ? 0 : readWord(config.blocks[0], config.voiceRecordByte(row));
   }
   oldVolume(category) {
@@ -286,21 +315,37 @@ export class NativeFESSound {
     return this.world.configuration.voiceMuted(index);
   }
   mixedVolume(state, onTemporary) {
-    const tree = this.world.soundConfiguration;
+    const tree = this.world.soundConfiguration,
+      categoryRange = nativeABI(this.world.profile).sound.loadCategoryRange;
     if (state.get('bypassVolume'))
       return tree.loaded
         ? percent(
             state.get('volume'),
             tree.get('mute', { by: 'master' }) ? 0 : tree.get('volume', { by: 'master' }),
           )
-        : this.oldMute(state.group)
-          ? 0
-          : state.get('volume');
-    if (!tree.loaded)
+        : categoryRange
+          ? state.get('volume')
+          : this.oldMute(state.group)
+            ? 0
+            : state.get('volume');
+    if (!tree.loaded) {
+      if (categoryRange) {
+        const cat = legacySoundCategoryIndex(
+            categoryRange,
+            state.get('systemVoice'),
+            state.filename,
+          ),
+          index = cat === categoryRange[0] ? 0 : cat === categoryRange[0] + 1 ? 1 : 2;
+        return percent(
+          state.get('volume'),
+          readWord(this.world.configuration.blocks[0], index * 4) | 0,
+        );
+      }
       return percent(
         state.get('volume'),
         this.oldVolume(state.group || legacyCategory(this.world.configuration, state.filename)),
       );
+    }
     let volume = tree.get('volume', { by: 'master' });
     if (tree.get('mute', { by: 'master' })) return 0;
     if (state.group)
@@ -330,7 +375,8 @@ export class NativeFESSound {
   }
   async destructionRequested(instance, object) {
     const bank = this.state(instance, object).get('bank');
-    if (bank !== -1) await this.send(instance, 210, bank, 0);
+    if (bank !== -1 && hasFesSoundMessage(this.world.profile, 210))
+      await this.send(instance, 210, bank, 0);
   }
   async update(instance, object, { configurationDirty = false, advanceMotion = true } = {}) {
     const state = this.state(instance, object),
@@ -343,12 +389,19 @@ export class NativeFESSound {
     const send = (id, w = bank, l = 0, payload) => this.send(instance, id, w, l, payload);
     if (state.get('pendingLoad')) {
       if (state.filename) {
-        const { game } = this.world,
-          resolved = game.nativeResources
-            ? nativeCategoryFilename(game, state.filename, 'sound')
-            : game.resolveCategory
-              ? game.resolveCategory(state.filename, 'sound')
-              : state.filename;
+        const { game } = this.world;
+        const categoryRange = soundABI.loadCategoryRange;
+        const resolved =
+          categoryRange && game.nativeResources
+            ? game.nativeResources.resolveIndex(
+                state.filename,
+                legacySoundCategoryIndex(categoryRange, state.get('systemVoice'), state.filename),
+              )
+            : game.nativeResources
+              ? nativeCategoryFilename(game, state.filename, 'sound')
+              : game.resolveCategory
+                ? game.resolveCategory(state.filename, 'sound')
+                : state.filename;
         if (!resolved) throw new Error(`FES sound category has no mounted path: ${state.filename}`);
         if (bank !== -1 && !state.get('crossfade')) await send(181);
         // The filename protocol carries the bank or group in W and the string in L.
@@ -373,7 +426,7 @@ export class NativeFESSound {
           bank = (await send(205, filenameOnly ? group : 0, 0, packet)) | 0;
           state.setBank(bank);
         } else await send(179, filenameOnly ? bank : 0, 0, packet);
-        state.set('duration', await send(200));
+        if (hasFesSoundMessage(profile, 200)) state.set('duration', await send(200));
       } else await send(181);
       state.set('pendingLoad', 0);
       loaded = true;

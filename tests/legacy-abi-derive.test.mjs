@@ -303,7 +303,7 @@ test('Family 8 (2.3.x) derives flat direct-volume 1172/32/24/12 INI ABI without 
     assert.equal(abi.capabilities.view3dTask, false);
     assert.equal(abi.messages.root.start, 22);
     assert.equal(abi.messages.tilePlaneCommand, 33);
-    assert.deepEqual(abi.messages.movieInput, { query: 24, gate: 113 });
+    assert.deepEqual(abi.messages.movieInput, { query: 24, gate: 143 });
     assert.equal(abi.messages.mesListTaskKind, null);
     assert.equal(abi.task.createForwardsContext, false);
     assert.equal(abi.graphics.planeButtonStateControlCode, 2);

@@ -2498,7 +2498,9 @@ export async function nativeGraphics(id, args, machine, task, world) {
     id !== 0x350 &&
     id !== 0x351
   )
-    return [0x59, 0x62].includes(id) ? value(0) : done();
+    return id === 0x59 || (id === 0x62 && abi?.graphics.planeButtonStateControlCode !== 2)
+      ? value(0)
+      : done();
   if (id >= 89 && id <= 91 && abi?.graphics.planeInheritanceReceiverKinds) {
     const target = world.objects.objects.get(world.resolveTaskID(args[0], task.id));
     if (!abi.graphics.planeInheritanceReceiverKinds.includes(target?.kind))
@@ -2636,6 +2638,7 @@ export async function nativeGraphics(id, args, machine, task, world) {
       return done();
     case 0x62: {
       const result = await send(74);
+      if (abi?.graphics.planeButtonStateControlCode === 2) return done();
       return value(nativeButton ? nativeEngineWord(result, 'Native Plane button state') : result);
     }
     case 0x63:

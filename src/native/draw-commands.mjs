@@ -29,13 +29,14 @@ export class NativeDrawCommands {
       const fields = new Array(15).fill(0);
       fields[id === 0x26e || id === 0x26f ? 1 : 2] = a(2);
       if (nativeABI(this.world.profile).graphics.drawCompactPacket) {
+        const visibleLast = nativeABI(this.world.profile).graphics.drawCompactVisibleLast;
         fields[4] = floatBits(a(3) | 0);
         fields[5] = floatBits(a(4) | 0);
         fields[9] = floatBits(1);
         fields[10] = floatBits(1);
         fields[11] = Math.min(255, a(5) >>> 0);
-        fields[12] = a(6);
-        fields[13] = a(7);
+        fields[12] = visibleLast ? a(7) : a(6);
+        fields[13] = visibleLast ? 0 : a(7);
       } else {
         for (let i = 3; i < 10; i++) fields[i + 1] = a(i);
         fields[11] = Math.min(255, a(10) >>> 0);

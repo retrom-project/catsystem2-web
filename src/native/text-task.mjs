@@ -1031,8 +1031,13 @@ export function installNativeText(world, { glyphs } = {}) {
   installNativeDisplayLogs(world);
   const service = new NativeTextService(world, { glyphs });
   world.text = service;
+  const cp932Kind = nativeABI(world.profile).text.cp932TaskKind;
   const kinds =
-    nativeABI(world.profile).text.cp932TaskKind === 47 ? [47, 48, 49, 63, 64] : [48, 49, 63, 64];
+    cp932Kind === null
+      ? []
+      : cp932Kind === 48 || cp932Kind === undefined
+        ? [48, 49, 63, 64]
+        : [cp932Kind, 48, 49, 63, 64];
   for (const kind of kinds) world.objects.register(kind, (record) => service.create(record));
   for (const id of NATIVE_TEXT_IDS)
     world.runtime.register('main', id, (args, machine, task) =>

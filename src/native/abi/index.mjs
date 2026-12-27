@@ -2878,7 +2878,6 @@ function deriveLegacy252ABI({
   rootStart = 27,
   tilePlaneCommand = 39,
   movieInputQuery = 29,
-  movieInputGate = null,
   hasView3d = false,
   view3dBase = null,
   hasChangeWP = false,
@@ -3043,7 +3042,11 @@ function deriveLegacy252ABI({
       firstMessage: soundFirstMessage,
       lastMessage: soundLastMessage,
       delegateFrom: soundLastMessage + 1,
+      msADPCMUsesNativePCM: true,
     },
+    startup: Object.fromEntries(
+      Object.entries(engine23.startup).filter(([key]) => key !== 'loosePath'),
+    ),
     fes: {
       ...engine23.fes,
       restoreEventContext: false,
@@ -3078,7 +3081,7 @@ function deriveLegacy252ABI({
       },
       movieInput: {
         query: movieInputQuery,
-        gate: movieInputGate ?? soundFirstMessage - 28,
+        gate: 143,
       },
       tilePlaneCommand,
       channels: {
@@ -3150,7 +3153,6 @@ function deriveLegacy251ABI({
   rootStart = 27,
   tilePlaneCommand = 39,
   movieInputQuery = 29,
-  movieInputGate = null,
   hasLegacyAnm = true,
   hasView3d = false,
   view3dBase = null,
@@ -3283,6 +3285,8 @@ function deriveLegacy251ABI({
       firstMessage: soundFirstMessage,
       lastMessage: soundLastMessage,
       delegateFrom: soundLastMessage + 1,
+      loadCategoryRange: [19, 48],
+      msADPCMUsesNativePCM: true,
     },
     fes: {
       ...engine23.fes,
@@ -3320,7 +3324,7 @@ function deriveLegacy251ABI({
       },
       movieInput: {
         query: movieInputQuery,
-        gate: movieInputGate ?? soundFirstMessage - 28,
+        gate: 143,
       },
       tilePlaneCommand,
       channels: {
@@ -3389,7 +3393,6 @@ function deriveLegacy23ABI({
   rootStart = 22,
   tilePlaneCommand = 33,
   movieInputQuery = 24,
-  movieInputGate = null,
   hasLegacyMain2 = true,
   hasLegacyAnm = true,
   main98ControlCode = 2,
@@ -3540,6 +3543,7 @@ function deriveLegacy23ABI({
       ...engine23.motion,
       compactStateBytes: 0x8c,
       persistenceArgumentsReadFrame: true,
+      zeroWidthRotationReadsStack: true,
     },
     movie: {
       ...engine23.movie,
@@ -3554,6 +3558,8 @@ function deriveLegacy23ABI({
       firstMessage: soundFirstMessage,
       lastMessage: soundLastMessage,
       delegateFrom: soundLastMessage + 1,
+      loadCategoryRange: [8, 32],
+      msADPCMUsesNativePCM: true,
     },
     fes: {
       ...engine23.fes,
@@ -3600,7 +3606,7 @@ function deriveLegacy23ABI({
       },
       movieInput: {
         query: movieInputQuery,
-        gate: movieInputGate ?? soundFirstMessage - 28,
+        gate: 143,
       },
       tilePlaneCommand,
       channels: {
@@ -4352,7 +4358,6 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       rootStart: anchors.rootStart ?? 27,
       tilePlaneCommand: anchors.tilePlaneCommand ?? 39,
       movieInputQuery: anchors.movieInputQuery ?? 29,
-      movieInputGate: anchors.movieInputGate ?? null,
       hasView3d: Boolean(anchors.hasView3d),
       view3dBase: anchors.view3dBase ?? null,
       hasChangeWP: Boolean(anchors.hasChangeWP),
@@ -4391,7 +4396,6 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       rootStart: anchors.rootStart ?? 27,
       tilePlaneCommand: anchors.tilePlaneCommand ?? 39,
       movieInputQuery: anchors.movieInputQuery ?? 29,
-      movieInputGate: anchors.movieInputGate ?? null,
       hasLegacyAnm: anchors.hasLegacyAnm !== false,
       hasView3d: Boolean(anchors.hasView3d),
       view3dBase: anchors.view3dBase ?? null,
@@ -4424,7 +4428,6 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       rootStart: anchors.rootStart ?? 22,
       tilePlaneCommand: anchors.tilePlaneCommand ?? 33,
       movieInputQuery: anchors.movieInputQuery ?? 24,
-      movieInputGate: anchors.movieInputGate ?? null,
       hasLegacyMain2: anchors.hasLegacyMain2 !== false,
       hasLegacyAnm: anchors.hasLegacyAnm !== false,
       main98ControlCode: anchors.main98ControlCode ?? 2,

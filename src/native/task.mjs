@@ -51,9 +51,11 @@ export function nativeTask(id, args, machine, task, services) {
             if (context.nativeCreatedTask === null) return result(NATIVE_RESULT_SENTINEL);
             if (context.nativeCreatedTask === undefined)
               throw new Error('Native task creation did not reach its Top factory');
-            const path =
-              task.context?.contextNameBytes ?? encodeCP932(task.context?.contextName || '');
-            await world.sendNativeEngine(value, task.id, 26, 0, 0, taskString(path));
+            if (nativeABI(world.profile).task?.createForwardsContext !== false) {
+              const path =
+                task.context?.contextNameBytes ?? encodeCP932(task.context?.contextName || '');
+              await world.sendNativeEngine(value, task.id, 26, 0, 0, taskString(path));
+            }
             return result(value);
           },
         );

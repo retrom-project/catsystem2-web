@@ -119,7 +119,7 @@ export class NativeLegacyTextRuntime {
     let absentOwner = false;
     if (checkedOwner) {
       const signature = nativeABI(this.world.profile).tables.main.entries[id].signature;
-      if (args.length !== signature.argumentWords)
+      if (args.length !== signature.argumentWords && !(id === 0x7e && args.length === 4))
         throw new Error(
           `Native legacy text ${id} expects ${signature.argumentWords} argument words`,
         );

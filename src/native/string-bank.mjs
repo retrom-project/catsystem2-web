@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { nativeABIBehavior } from './abi/index.mjs';
+import { nativeABI, nativeABIBehavior } from './abi/index.mjs';
 import { nativeReply } from '../kcs/vm.mjs';
 import { encodeCP932 } from '../kcs/strings.mjs';
 import { parseNativeIntegerPrefix } from './standard.mjs';
@@ -259,6 +259,8 @@ export function nativeStringBank(id, args, machine, services = {}) {
           recordMachineTextSource(machine, args[1], bytes, textSource);
         else clearMachineTextSource(machine, args[1]);
       }
+      if (services.profile && nativeABI(services.profile).stringBank?.hitReturnsControl2)
+        return nativeReply(2);
       const emptyResult = services.profile
         ? nativeABIBehavior(services.profile, 'stringBank.emptyGetResult')
         : 1;

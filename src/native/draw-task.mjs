@@ -9,6 +9,10 @@ import { nativeBitmapPixels, nativeBitmapState } from './image.mjs';
 import { NativeGraphicsPacket } from './graphics-task.mjs';
 import { nativeEngineWord } from './engine-message.mjs';
 import { nativeRectangleUnion } from './windows-rectangles.mjs';
+import { openImage } from '../formats/hg3.mjs';
+import { RetainedAnimation, hasValidAnimationHeader } from './retained-animation.mjs';
+import { nativeCategoryFilename, readNativeResource } from './resource-file.mjs';
+import { nativeDataFormat } from './data-text.mjs';
 export class NativeDrawTask {
   constructor(graphics, record) {
     this.graphics = graphics;
@@ -26,6 +30,8 @@ export class NativeDrawTask {
       dirty: true,
       registrations: [],
     };
+    this.legacyAnmEnabled = 1;
+    this.legacyAnms = new Map();
     if (nativeABI(this.world.profile).graphics.drawNativeRasterGate)
       this.state.nativeRasterGate = 1;
   }
@@ -98,6 +104,15 @@ export class NativeDrawTask {
       case 282: {
         if (!this.state.renderer) return 0;
         const fields = Array.from({ length: 15 }, (_, i) => load(l + i * 4));
+        if (this.legacyAnms.has(w >>> 0)) {
+          await this.updateLegacyAnimation(w >>> 0, key, {
+            position: fields.slice(4, 6).map(bitsFloat),
+            alpha: fields[11],
+            visible: Boolean(fields[12]),
+            aux: fields[14],
+          });
+          return 0;
+        }
         if (context.imageOwnerHandle !== undefined) {
           fields[3] = context.imageOwnerHandle;
           const retained = this.retained();
@@ -140,6 +155,7 @@ export class NativeDrawTask {
         return 0;
       }
       case 281:
+        await this.removeLegacyAnimation(w >>> 0);
         await this.remove(key);
         return 0;
       case 283:
@@ -295,6 +311,10 @@ export class NativeDrawTask {
         return 0;
       }
       case 300: {
+        if (this.legacyAnms.has(w >>> 0)) {
+          this.resetLegacyAnimation(w >>> 0);
+          return 0;
+        }
         const item = this.entry(key);
         if (item) {
           this.mark(item);
@@ -391,7 +411,180 @@ export class NativeDrawTask {
     }
   }
   snapshot() {
-    return structuredClone(this.state);
+    if (!this.legacyAnms.size && this.legacyAnmEnabled === 1) return structuredClone(this.state);
+    return structuredClone({
+      ...this.state,
+      ...(this.legacyAnmEnabled !== 1 ? { legacyAnmEnabled: this.legacyAnmEnabled } : {}),
+      ...(this.legacyAnms.size
+        ? {
+            legacyAnms: [...this.legacyAnms.entries()].map(([entryId, entry]) => [
+              entryId,
+              {
+                drawKey: entry.drawKey,
+                bitmaps: [...entry.bitmaps],
+                frameIds: [...entry.frameIds],
+                anm: entry.anm.snapshot(),
+                position: [...entry.position],
+                alpha: entry.alpha,
+                visible: entry.visible,
+                aux: entry.aux,
+                lastFrame: entry.lastFrame,
+                lastDisplay: entry.lastDisplay,
+                lastAlpha: entry.lastAlpha,
+                lastOffsetX: entry.lastOffsetX,
+                lastOffsetY: entry.lastOffsetY,
+              },
+            ]),
+          }
+        : {}),
+    });
+  }
+  async loadLegacyAnimation(entryId, anmName, imageDataHandle) {
+    entryId >>>= 0;
+    await this.removeLegacyAnimation(entryId);
+    if (!anmName || !imageDataHandle) return;
+    const fileName = anmName.includes('.') ? anmName : `${anmName}.anm`;
+    const candidates = [
+      nativeCategoryFilename(this.world.game, fileName, 'image'),
+      fileName,
+      anmName,
+    ].filter(Boolean);
+    let anmBytes = null;
+    for (const candidate of new Set(candidates)) {
+      anmBytes = await readNativeResource(this.world, candidate, 3);
+      if (anmBytes !== null) break;
+    }
+    if (!anmBytes || !hasValidAnimationHeader(anmBytes)) return;
+    const buffers = this.world.runtime.imageDataBuffers;
+    const rawImage = buffers.data(buffers.pointer(imageDataHandle));
+    if (!rawImage?.length) return;
+    const image = await openImage(rawImage);
+    const frames = image.frames?.length ? image.frames : image.frame(0) ? [image.frame(0)] : [];
+    const bitmaps = [];
+    const frameIds = [];
+    try {
+      for (const frame of frames) {
+        await image.decode(frame);
+        const handle = this.graphics.images.addDecoded(image, frame);
+        const bmp = this.graphics.images.get(handle);
+        bmp.owner = this.record.id;
+        bmp.state.bpp = 4;
+        bitmaps.push(handle);
+        frameIds.push(frame.id ?? frameIds.length);
+      }
+    } catch (error) {
+      for (const handle of bitmaps) await this.graphics.images.release(handle);
+      throw error;
+    }
+    const anm = new RetainedAnimation(anmBytes, this.world.random);
+    anm.maxFrameKey = frameIds.length ? Math.max(...frameIds) : 0;
+    anm.start(this.world.frame ?? 0);
+    this.legacyAnms.set(entryId, {
+      drawKey: null,
+      bitmaps,
+      frameIds,
+      anm,
+      position: [0, 0],
+      alpha: 255,
+      visible: false,
+      aux: 0,
+      lastFrame: -1,
+      lastDisplay: -1,
+      lastAlpha: -1,
+      lastOffsetX: 0,
+      lastOffsetY: 0,
+    });
+  }
+  legacyAnimationBitmap(entryId, frameIndex) {
+    const entry = this.legacyAnms.get(entryId >>> 0);
+    if (!entry) return 0;
+    const index = frameIndex >>> 0;
+    return index < entry.bitmaps.length ? entry.bitmaps[index] : 0;
+  }
+  setLegacyAnimationEnabled(enabled) {
+    const value = enabled >>> 0;
+    this.legacyAnmEnabled = value;
+    if (value) {
+      for (const entry of this.legacyAnms.values()) entry.lastFrame = -1;
+    }
+  }
+  resetLegacyAnimation(entryId) {
+    const entry = this.legacyAnms.get(entryId >>> 0);
+    if (!entry) return;
+    entry.anm.reset();
+    entry.anm.start(this.world.frame ?? 0);
+    entry.lastFrame = -1;
+  }
+  legacyFrameBitmap(entry) {
+    if (!entry.bitmaps.length) return 0;
+    const target = entry.anm.output.frame;
+    if (target === 0xffffffff) return entry.bitmaps[0];
+    const byId = entry.frameIds.indexOf(target);
+    if (byId >= 0) return entry.bitmaps[byId];
+    return target < entry.bitmaps.length ? entry.bitmaps[target] : entry.bitmaps[0];
+  }
+  async syncLegacyAnimationItem(entry) {
+    if (!this.state.renderer || entry.drawKey === null) return;
+    const bitmap = this.legacyFrameBitmap(entry);
+    if (!bitmap) return;
+    const out = entry.anm.output;
+    const combinedAlpha = Math.max(0, Math.min(255, Math.floor((entry.alpha * out.alpha) / 255)));
+    await this.upsert(entry.drawKey, {
+      image: bitmap,
+      borrowedBitmap: true,
+      position: [entry.position[0] + out.x, entry.position[1] + out.y],
+      base: [0, 0],
+      rotation: 0,
+      scale: [1, 1],
+      alpha: combinedAlpha,
+      visible: entry.visible && Boolean(out.display),
+      mode: 0,
+      aux: entry.aux,
+    });
+    this.state.dirty = true;
+  }
+  async updateLegacyAnimation(entryId, drawKey, values) {
+    const entry = this.legacyAnms.get(entryId >>> 0);
+    if (!entry) return;
+    entry.drawKey = drawKey >>> 0;
+    entry.position = [...values.position];
+    entry.alpha = values.alpha;
+    entry.visible = values.visible;
+    entry.aux = values.aux;
+    await this.syncLegacyAnimationItem(entry);
+  }
+  async tickLegacyAnimations(frame) {
+    for (const entry of this.legacyAnms.values()) {
+      entry.anm.step(frame);
+      const out = entry.anm.output;
+      if (
+        out.frame !== entry.lastFrame ||
+        out.display !== entry.lastDisplay ||
+        out.alpha !== entry.lastAlpha ||
+        out.x !== entry.lastOffsetX ||
+        out.y !== entry.lastOffsetY
+      ) {
+        entry.lastFrame = out.frame;
+        entry.lastDisplay = out.display;
+        entry.lastAlpha = out.alpha;
+        entry.lastOffsetX = out.x;
+        entry.lastOffsetY = out.y;
+        await this.syncLegacyAnimationItem(entry);
+      }
+    }
+  }
+  async removeLegacyAnimation(entryId) {
+    const entry = this.legacyAnms.get(entryId >>> 0);
+    if (!entry) return;
+    this.legacyAnms.delete(entryId >>> 0);
+    for (const handle of entry.bitmaps) {
+      if (handle) await this.graphics.images.release(handle);
+    }
+  }
+  async clearLegacyAnimations() {
+    for (const entryId of [...this.legacyAnms.keys()]) {
+      await this.removeLegacyAnimation(entryId);
+    }
   }
   async insertBaseImage() {
     if (!this.state.renderer || !this.state.baseImage) return;
@@ -691,9 +884,29 @@ export class NativeDrawTask {
         state.nativeRasterGate > 0xffffffff)
     )
       throw new Error('Native Draw restore requires its owned raster gate word');
-    this.state = structuredClone(state);
+    const cloned = structuredClone(state);
+    const savedAnms = cloned.legacyAnms;
+    const savedEnabled = cloned.legacyAnmEnabled;
+    delete cloned.legacyAnms;
+    delete cloned.legacyAnmEnabled;
+    this.state = cloned;
+    this.legacyAnmEnabled = savedEnabled !== undefined ? savedEnabled >>> 0 : 1;
+    this.legacyAnms = new Map(
+      Array.isArray(savedAnms)
+        ? savedAnms.map(([entryId, entry]) => [
+            entryId >>> 0,
+            {
+              ...entry,
+              anm: RetainedAnimation.restore(entry.anm, this.world.random),
+            },
+          ])
+        : [],
+    );
   }
   async drawTick(frame) {
+    if (this.state.renderer && this.legacyAnmEnabled !== 0 && this.legacyAnms.size) {
+      await this.tickLegacyAnimations(frame);
+    }
     const invalidatedTarget = this.invalidatedSurfaceTarget();
     if (
       !this.state.renderer ||
@@ -708,6 +921,7 @@ export class NativeDrawTask {
   }
   async close() {
     if (this.graphics.deferFinalSurfaceClose(this)) return;
+    await this.clearLegacyAnimations();
     if (this.state.renderer) await this.releaseRenderer();
     if (this.state.baseImage) await this.graphics.images.release(this.state.baseImage);
     this.state.baseImage = null;
@@ -715,6 +929,7 @@ export class NativeDrawTask {
     this.graphics.fesSurfaces.delete(this.record.id);
   }
   async releaseRenderer() {
+    await this.clearLegacyAnimations();
     for (const item of [...this.state.renderer.items]) await this.removeEntry(item.key);
     await this.retained()?.removeSurface(this);
     await originalView(this.world, 'releaseOwnerImages', this.record.id);
@@ -771,6 +986,7 @@ export async function nativeDraw(id, args, _machine, task, world) {
       const fields = new Array(15).fill(0);
       fields[0] = args[2];
       if (nativeABI(world.profile).graphics.drawCompactPacket) {
+        const visibleLast = nativeABI(world.profile).graphics.drawCompactVisibleLast;
         fields.splice(
           4,
           10,
@@ -782,8 +998,8 @@ export async function nativeDraw(id, args, _machine, task, world) {
           floatBits(1),
           floatBits(1),
           Math.min(255, args[5] >>> 0),
-          args[6],
-          args[7],
+          visibleLast ? args[7] : args[6],
+          visibleLast ? 0 : args[7],
         );
       } else {
         fields.splice(
@@ -856,4 +1072,35 @@ export async function nativeDraw(id, args, _machine, task, world) {
       await graphics.send(args[0], task.id, 300, args[1], 0);
       return done();
   }
+}
+
+export function installLegacyDrawAnimationCommands(world) {
+  const entries = nativeABI(world.profile).tables.main.entries;
+  if (entries[429]?.status !== 'recovered') return;
+  const resolveDraw = (targetWord, task) => {
+    const id = world.resolveTaskID(targetWord >>> 0, task.id);
+    return id !== null ? (world.graphics.drawTasks.get(id) ?? null) : null;
+  };
+  world.runtime.register('main', 429, async (args, machine, task) => {
+    if (args.length !== 4) throw new Error('Legacy draw animation load expects four arguments');
+    const draw = resolveDraw(args[0], task);
+    if (draw) {
+      const bytes = nativeDataFormat(args, machine, world.runtime.services, 2);
+      const name = bytes ? new TextDecoder('shift_jis').decode(bytes) : '';
+      await draw.loadLegacyAnimation(args[1] >>> 0, name, args[3] >>> 0);
+    }
+    return nativeReply(2);
+  });
+  world.runtime.register('main', 432, (args, _machine, task) => {
+    if (args.length !== 3)
+      throw new Error('Legacy draw animation bitmap query expects three arguments');
+    const draw = resolveDraw(args[0], task);
+    return nativeReply(1, draw ? draw.legacyAnimationBitmap(args[1] >>> 0, args[2] >>> 0) : 0);
+  });
+  world.runtime.register('main', 439, (args, _machine, task) => {
+    if (args.length !== 2) throw new Error('Legacy draw animation enable expects two arguments');
+    const draw = resolveDraw(args[0], task);
+    if (draw) draw.setLegacyAnimationEnabled(args[1] >>> 0);
+    return nativeReply(2);
+  });
 }

@@ -69,6 +69,8 @@ import { installNativeSectionTables } from './section-table.mjs';
 import { installNativeImageOwners } from './image-owner.mjs';
 import { installNativeGeometry } from './geometry.mjs';
 import { installNativeDrawCommands } from './draw-commands.mjs';
+import { installLegacyDrawAnimationCommands } from './draw-task.mjs';
+import { installNativeView3D } from './view3d.mjs';
 import { installNativeTilePlaneCommand } from './tile-plane-command.mjs';
 import { installNativeNameTables } from './nametable.mjs';
 import { installNativeEffectCommands } from './effect-commands.mjs';
@@ -539,8 +541,17 @@ export class NativeWorld {
     this.objects.register(32, (record) => this.debugDlgTask(record));
     this.objects.register(33, (record) => this.sceneListTask(record));
     this.objects.register(34, (record) => this.fes(record));
-    const mesListKind = nativeABI(this.profile).text.cp932TaskKind === 47 ? 46 : 47;
-    this.objects.register(mesListKind, (record) => this.mesListTask(record));
+    const abi = nativeABI(this.profile);
+    const mesListKind =
+      abi.messages.mesListTaskKind !== undefined
+        ? abi.messages.mesListTaskKind
+        : abi.text.cp932TaskKind === 47
+          ? 46
+          : 47;
+    if (mesListKind !== null)
+      this.objects.register(mesListKind, (record) => this.mesListTask(record));
+    if (abi.messages.changeWPTaskKind != null)
+      this.objects.register(abi.messages.changeWPTaskKind, (record) => this.changeWPTask(record));
     installNativeGraphics(this);
     if (nativeABI(this.profile).graphics.drawCompactPacket) {
       for (const canonicalID of [0x101, 0x103]) {
@@ -606,6 +617,40 @@ export class NativeWorld {
     installNativeImageOwners(this);
     installNativeGeometry(this);
     installNativeDrawCommands(this);
+    installLegacyDrawAnimationCommands(this);
+    if (abi.tables.main.entries[2]?.status === 'recovered') {
+      this.runtime.register('main', 2, (args, machine) => {
+        if (args.length !== 3)
+          throw new Error('Legacy resource category registration expects three arguments');
+        const index = args[0] >>> 0;
+        const archive = this.runtime.services.format(args[1], machine);
+        const ext = this.runtime.services.format(args[2], machine);
+        this.game.nativeResources?.registerCategory?.(index, archive, ext);
+        return nativeReply(2);
+      });
+    }
+    if (abi.tables.main.entries[457]?.status === 'recovered') {
+      this.runtime.register('main', 457, (args) => {
+        if (args.length !== 0)
+          throw new Error('Native configuration dialog open expects no arguments');
+        this.window.post(0x465, 0, 0);
+        return nativeReply(2);
+      });
+    }
+    if (abi.tables.main.entries[600]?.status === 'recovered') {
+      this.runtime.register('main', 600, (args, machine) => {
+        if (args.length !== 2) throw new Error('Native wallpaper set expects two arguments');
+        void this.runtime.services.format(args[1], machine);
+        return nativeReply(2);
+      });
+    }
+    if (abi.tables.main.entries[601]?.status === 'recovered') {
+      this.runtime.register('main', 601, (args) => {
+        if (args.length !== 1)
+          throw new Error('Native wallpaper completion query expects one argument');
+        return nativeReply(1, 1);
+      });
+    }
     installNativeTilePlaneCommand(this);
     installNativeNameTables(this);
     installNativeEffectCommands(this);
@@ -710,6 +755,7 @@ export class NativeWorld {
     installNativeText(this, { glyphs: host.nativeTextGlyphs?.() });
     installM2(this);
     installFESCoordinator(this);
+    installNativeView3D(this);
     for (const [kind, factory] of Object.entries(factories))
       this.objects.register(Number(kind), factory);
     this.transitionalExe?.installWorldFeatures?.(this);
@@ -815,6 +861,23 @@ export class NativeWorld {
         initialized = Boolean(state?.initialized);
         visible = Boolean(state?.visible);
       },
+    };
+  }
+  changeWPTask(record) {
+    // Native kcTaskChangeWP (kind 43 in 2.5.2.0): browser sandbox cannot change
+    // the OS desktop wallpaper; complete immediately and delegate base messages.
+    const base = this.engineMessages.base(record);
+    return {
+      ...base,
+      tick: () => 1,
+      message: (words, context) => {
+        const [, id] = words;
+        if (id === 0x15c) return 0;
+        if (id === 0x15d) return 1;
+        return base.message(words, context);
+      },
+      snapshot: () => ({}),
+      restore: () => {},
     };
   }
   base(record) {

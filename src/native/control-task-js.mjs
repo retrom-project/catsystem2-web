@@ -50,20 +50,27 @@ export class JSControlTask {
       throw new Error(
         `Unreviewed ABI behavior ${world.profile}/fes.controlResources kind ${record.kind}`,
       );
-    if (record.kind === 41 && behavior.scroll2Skin !== 'state-direct')
+    const isShiftedSlider = record.kind === 41 && behavior.sliderTaskKind === 41;
+    if (record.kind === 41 && !isShiftedSlider && behavior.scroll2Skin !== 'state-direct')
       throw new Error('A verified SCROLL2 skin selector policy is required');
     this.world = world;
     this.record = record;
     this.behavior = behavior;
+    this.logicalKind = isShiftedSlider ? 42 : record.kind;
     record.flags = 0; // Original derived tasks retain Base flags0.
     this.base = world.base(record);
     this.resource = resourceState();
     this.config = null;
-    this.model = new ControlTaskModel(record.kind, (...args) => this.service(...args), undefined, {
-      legacySlider: this.legacySlider,
-      rawControlFlags: this.legacyScroll || this.legacyScroll2 || this.legacySlider,
-      sliderTrackDrag: !this.legacySlider || this.rawSlider,
-    });
+    this.model = new ControlTaskModel(
+      this.logicalKind,
+      (...args) => this.service(...args),
+      undefined,
+      {
+        legacySlider: this.legacySlider,
+        rawControlFlags: this.legacyScroll || this.legacyScroll2 || this.legacySlider,
+        sliderTrackDrag: !this.legacySlider || this.rawSlider,
+      },
+    );
     this.drawFields = new Array(15).fill(0);
     this.drawFields[9] = this.drawFields[10] = floatBits(1);
     this.drawFields[11] = 255;
@@ -77,7 +84,7 @@ export class JSControlTask {
     this.closed = false;
   }
   get kind() {
-    return this.record.kind;
+    return this.logicalKind;
   }
   get legacySlider() {
     return this.kind === 42 && this.behavior.sliderProtocol === 'legacy';
@@ -750,13 +757,13 @@ export class JSControlTask {
     const explicitScrollTransport =
       this.behavior.scrollUsesRawTransport && (this.legacyScroll || this.legacyScroll2);
     if (explicitScrollTransport && context.nativeRaw) {
-      message = mapABIMessage(this.world.profile, 'control', 'canonical', id, this.kind, {
+      message = mapABIMessage(this.world.profile, 'control', 'canonical', id, this.record.kind, {
         required: false,
       });
       if (message === undefined) return this.base.message(words, context);
     }
     if (this.rawSlider || (!explicitScrollTransport && (this.legacyScroll || this.legacyScroll2))) {
-      message = mapABIMessage(this.world.profile, 'control', 'canonical', id, this.kind, {
+      message = mapABIMessage(this.world.profile, 'control', 'canonical', id, this.record.kind, {
         required: false,
       });
       if (message === undefined) return this.base.message(words, context);
@@ -767,7 +774,7 @@ export class JSControlTask {
       context.nativeSenderWorldID ?? this.world.resolveTaskID(sender, this.record.id);
     const model = this.model;
     if (this.legacySlider && !this.rawSlider && message >= 359 && message <= 367)
-      canonicalMessage(this.world.profile, this.kind, message);
+      canonicalMessage(this.world.profile, this.record.kind, message);
     const loadID = this.kind === 40 ? 353 : this.kind === 41 ? 368 : 359;
     if (message === loadID) {
       await this.load(this.loadPacket(senderWorld, l, context));
@@ -916,9 +923,11 @@ export class JSControlTask {
 export function installJSControlTasks(world, { behavior } = {}) {
   if (behavior !== undefined && behavior?.scroll2Skin !== 'state-direct')
     throw new Error('A verified SCROLL2 skin selector policy is required');
-  if ([...world.objects.objects.values()].some((record) => [40, 41, 42].includes(record.kind)))
+  const resolved = behavior ?? controlTaskBehavior(world.profile);
+  const kinds = Array.isArray(resolved?.kinds) ? resolved.kinds : [40, 41, 42];
+  if ([...world.objects.objects.values()].some((record) => kinds.includes(record.kind)))
     throw new Error('Install JS control factories before creating or restoring control tasks');
-  for (const kind of [40, 41, 42])
+  for (const kind of kinds)
     world.objects.factories.set(
       kind,
       (record) => new JSControlTask(world, record, behavior ?? controlTaskBehavior(world.profile)),

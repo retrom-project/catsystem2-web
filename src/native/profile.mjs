@@ -628,7 +628,7 @@ export function extractRuntimeNativeAnchors(bytes) {
   const inspected = inspectNativePE(bytes);
   if (!inspected) return null;
   const { main, slotOffset } = inspected;
-  if (main.count < 400) return null;
+  if (main.count < 420) return null;
   /**
    * @param {number} slot
    * @param {number} [minValue]
