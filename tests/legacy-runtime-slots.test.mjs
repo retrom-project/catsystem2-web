@@ -866,7 +866,8 @@ test('legacy 2.5.1/2.5.2 FES btn lock 1 before wait 1 registers decoded HG3 hitb
       const abi = makeLegacyABI(family);
       assert.equal(abi.fes.buttonLockFreezesRegion, true);
       if (family === '2.5.1.5') assert.equal(abi.text.legacyGlyphPixelOrigin, true);
-      if (family === '2.5.2.0') assert.equal(abi.text.cp932RetainsImageFontBuffer, true);
+      if (family === '2.5.2.0')
+        assert.equal(abi.text.resourceMessages.cp932RetainsImageFontBuffer, true);
       const game = memoryGame({
         'main.kcs': kcsProgram([[59]]),
         'btn_ok.hg3': makeButtonHg3(162, 98, 61, 19),

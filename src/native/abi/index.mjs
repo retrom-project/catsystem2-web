@@ -2985,7 +2985,6 @@ function deriveLegacy252ABI({
       ...engine23.text,
       cp932TaskKind: 45,
       remainingTaskKinds: [45],
-      cp932RetainsImageFontBuffer: true,
       configurationLayout: {
         fontBytes: 64,
         fontCount: 2,
@@ -3002,6 +3001,7 @@ function deriveLegacy252ABI({
       resourceMessages: {
         ...engine23.text.resourceMessages,
         first: { cp932: textCp932First, nv: null, utf8: null },
+        cp932RetainsImageFontBuffer: true,
         ...(cp932RemainingIsComplete ? { cp932RemainingIsComplete: true } : {}),
       },
     },
@@ -4760,8 +4760,8 @@ function validateBehavior(abi) {
   )
     throw new Error(`Invalid ABI text UTF-8 CR line-break policy ${abi.id}`);
   if (
-    Object.hasOwn(abi.text ?? {}, 'cp932RetainsImageFontBuffer') &&
-    typeof abi.text.cp932RetainsImageFontBuffer !== 'boolean'
+    Object.hasOwn(abi.text?.resourceMessages ?? {}, 'cp932RetainsImageFontBuffer') &&
+    typeof abi.text.resourceMessages.cp932RetainsImageFontBuffer !== 'boolean'
   )
     throw new Error(`Invalid ABI text CP932 image-font buffer retention policy ${abi.id}`);
   if (

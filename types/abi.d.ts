@@ -420,7 +420,6 @@ export interface NativeABIText {
   readonly freeTypeVersion?: '2.4.8' | '2.7.1';
   readonly freeTypeCharacterEncoding?: string;
   readonly utf8CrBreaksLine?: boolean;
-  readonly cp932RetainsImageFontBuffer?: boolean;
   readonly legacyGlyphPixelOrigin?: boolean;
   readonly configurationLayout: NativeABIConfigurationLayout;
   readonly fesLayouts: Readonly<Record<string, Readonly<Record<string, number>>>>;
@@ -433,6 +432,7 @@ export interface NativeABIText {
     };
     readonly clearCategory?: boolean;
     readonly cp932RemainingIsComplete?: boolean;
+    readonly cp932RetainsImageFontBuffer?: boolean;
     readonly maxOperation?: number;
   };
   readonly [key: string]: unknown;
