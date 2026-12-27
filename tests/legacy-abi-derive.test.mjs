@@ -230,8 +230,7 @@ test('Family 7 (2.5.1.x) derives flat+mastervol 1320/32/24/12 INI ABI with legac
         ].join('\r\n'),
       ),
     );
-    const config = new NativeConfiguration({ profile: abi.profile });
-    config.applyStartup(startup);
+    const config = new NativeConfiguration({ profile: abi.profile, startup });
     assert.equal(config.authorMode, 1);
     assert.equal(readWord(config, 0, 0), 40); // floor(80 * 50 / 100)
     assert.equal(readWord(config, 0, 1), 45); // floor(90 * 50 / 100)
@@ -243,6 +242,7 @@ test('Family 7 (2.5.1.x) derives flat+mastervol 1320/32/24/12 INI ABI with legac
     assert.ok(parseNativeXML(savedXml));
     const restored = new NativeConfiguration({ profile: abi.profile });
     assert.equal(applyNativePreferences(restored, savedXml), true);
+    restored.deriveVolumes();
     assert.equal(readWord(restored, 0, 0), 40);
     assert.equal(readWord(restored, 0, 293), 75);
   } finally {

@@ -382,7 +382,6 @@ export class NativeConfiguration {
     }
     if (root && findNativeXML(root, 'GAME/enabledrag'))
       set(window, 1, integer(root, 'GAME/enabledrag', get(window, 1)));
-    this.deriveVolumes();
   }
 
   applyPreferences(root) {
@@ -557,10 +556,7 @@ export class NativeConfiguration {
       this.soundOptions.sticky = integer(root, 'SOUND/sticky', this.soundOptions.sticky);
       this.soundOptions.stereo = integer(root, 'SOUND/stereo', this.soundOptions.stereo);
     }
-    if (flags & 2) {
-      this.applyPreferences(root);
-      if (this.voiceLayout.flat) this.deriveVolumes();
-    }
+    if (flags & 2) this.applyPreferences(root);
   }
 }
 
