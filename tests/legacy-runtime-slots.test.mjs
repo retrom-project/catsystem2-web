@@ -15,7 +15,12 @@ import { MotionManager } from '../src/motion/manager.mjs';
 import { MotionLibrary } from '../src/motion/library.mjs';
 import { MotionInstance } from '../src/motion/instance.mjs';
 import { ParticleRandom } from '../src/ppi/random.mjs';
+import { copyBitmapToVRAM } from '../src/native/bitmap-pixels.mjs';
 import { NativeFESSound } from '../src/native/fes-sound.mjs';
+import { decodeNativeMSADPCM } from '../src/native/audio-pcm.mjs';
+import { FESImages } from '../src/native/fes-image-driver.mjs';
+import { fesImagePosition } from '../src/native/fes-image-model.mjs';
+import { floatBits } from '../src/kcs.mjs';
 
 const emptyFeatures = Object.freeze({
   string8: false,
@@ -511,6 +516,41 @@ test('2.5.2.0 ChangeWP(43), MesList(44), StringPlane2(45), View3D(42), Slider(41
   }
 });
 
+test('copyBitmapToVRAM blits bottom-up NativeBitmap right-side up to top-down VRAM', async () => {
+  clearDynamicABIs();
+  try {
+    const world = makeWorld(makeLegacyABI('2.3.3.1'));
+    const images = world.graphics.images;
+    const handle = images.create(2, 2, 1);
+    const bitmap = images.get(handle);
+    const pixels = await bitmap.pixels();
+    // Bottom-up NativeBitmap layout: row 0 = bottom (blue), row 1 = top (red)
+    pixels.set([0, 0, 255, 255, 0, 0, 255, 255], 0);
+    pixels.set([255, 0, 0, 255, 255, 0, 0, 255], 8);
+    let captured = null;
+    const graphics = {
+      output(src, origin, area, options) {
+        captured = { src, origin, area, options };
+      },
+    };
+    await copyBitmapToVRAM(graphics, bitmap, 0, 0, 2, 2, 10, 20);
+    assert.ok(captured);
+    assert.deepEqual(captured.origin, [10, 20]);
+    assert.deepEqual(captured.area, [0, 0, 2, 2]);
+    assert.equal(captured.options.upload, true);
+    assert.equal(captured.options.flipY, true);
+    // Verify NativeBitmap.blit with flipY: true places top red row at destination y=0 and bottom blue row at y=1
+    const vram = images.get(images.create(2, 2, 1));
+    await vram.blit(bitmap, { copy: true, flipY: true });
+    const vramPixels = await vram.pixels();
+    assert.deepEqual([...vramPixels.subarray(0, 4)], [255, 0, 0, 255]);
+    assert.deepEqual([...vramPixels.subarray(8, 12)], [0, 0, 255, 255]);
+    await world.close();
+  } finally {
+    clearDynamicABIs();
+  }
+});
+
 test('legacy FES checktitle, flat-voice FES sound resolution, and ABI sound/startup invariants', async () => {
   clearDynamicABIs();
   try {
@@ -518,11 +558,64 @@ test('legacy FES checktitle, flat-voice FES sound resolution, and ABI sound/star
     const abi251 = makeLegacyABI('2.5.1.5');
     const abi252 = makeLegacyABI('2.5.2.0');
 
-    // Legacy invariants: msADPCMUsesNativePCM, canonical movieInput.gate, no config/startup.xml override on 2.5.2.x
+    // Legacy invariants: msADPCMUsesNativePCM, msADPCMFullDataChunk, canonical movieInput.gate, no config/startup.xml override on 2.5.2.x
     for (const abi of [abi23, abi251, abi252]) {
       assert.equal(abi.sound.msADPCMUsesNativePCM, true);
+      assert.equal(abi.sound.msADPCMFullDataChunk, true);
       assert.equal(abi.messages.movieInput.gate, 143);
     }
+    // Verify legacy fullDataChunk MS ADPCM handles trailing partial block (e.g. dataSize=138, blockAlign=128)
+    // where (dataSize - 8) % 128 = 2 < 7 header bytes would fail under 2.6.x container accounting.
+    const makeMSADPCM = (dataSize) => {
+      const fmtSize = 50;
+      const factSize = 4;
+      const total = 12 + (8 + fmtSize) + (8 + factSize) + (8 + dataSize);
+      const buf = new Uint8Array(total);
+      const v = new DataView(buf.buffer);
+      const str = (at, s) => [...s].forEach((c, i) => (buf[at + i] = c.charCodeAt(0)));
+      str(0, 'RIFF');
+      v.setUint32(4, total - 8, true);
+      str(8, 'WAVE');
+      str(12, 'fmt ');
+      v.setUint32(16, fmtSize, true);
+      v.setUint16(20, 2, true); // MS ADPCM
+      v.setUint16(22, 1, true); // mono
+      v.setUint32(24, 22050, true);
+      v.setUint32(28, 11155, true);
+      v.setUint16(32, 128, true); // blockAlign
+      v.setUint16(34, 4, true); // bits
+      v.setUint16(36, 32, true); // cbSize
+      v.setUint16(38, 244, true); // samplesPerBlock
+      v.setUint16(40, 7, true); // numCoef
+      const coefs = [
+        [256, 0],
+        [512, -256],
+        [0, 0],
+        [192, 64],
+        [240, 0],
+        [460, -208],
+        [392, -232],
+      ];
+      coefs.forEach(([c1, c2], i) => {
+        v.setInt16(42 + i * 4, c1, true);
+        v.setInt16(44 + i * 4, c2, true);
+      });
+      const factAt = 20 + fmtSize;
+      str(factAt, 'fact');
+      v.setUint32(factAt + 4, factSize, true);
+      v.setUint32(factAt + 8, 250, true);
+      const dataHdr = factAt + 8 + factSize;
+      str(dataHdr, 'data');
+      v.setUint32(dataHdr + 4, dataSize, true);
+      return buf;
+    };
+    const wav138 = makeMSADPCM(138);
+    assert.throws(() => decodeNativeMSADPCM(wav138), /partial header has undefined samples/);
+    const decoded138 = decodeNativeMSADPCM(wav138, { fullDataChunk: true });
+    assert.ok(decoded138);
+    // Block 0 (128B -> 244 samples = 488B) + Block 1 (10B -> 2 + 6 = 8 samples = 16B) = 504B
+    assert.equal(decoded138.pcm.length, 504);
+    assert.equal(decoded138.advertisedBytes, 504);
     assert.equal(Object.hasOwn(abi252.startup, 'loosePath'), false);
 
     // 2.5.1.5 FES checktitle (match continues, mismatch exits with code)
@@ -591,6 +684,130 @@ test('legacy FES checktitle, flat-voice FES sound resolution, and ABI sound/star
 
     await world252.close();
     await worldMatch.close();
+  } finally {
+    clearDynamicABIs();
+  }
+});
+
+test('legacy 2.5.1/2.5.2 FES image normalize uses offsetX as imageOrigin and raw baseX (imageOriginFromOffset)', async () => {
+  clearDynamicABIs();
+  try {
+    for (const family of ['2.5.1.5', '2.5.2.0']) {
+      const abi = makeLegacyABI(family);
+      assert.equal(abi.fes.imageOriginFromOffset, true);
+      const world = makeWorld(abi);
+      const driver = new FESImages(world, {
+        lookup: () => null,
+        cacheFor: () => null,
+      });
+      const handle = world.graphics.images.create(172, 38, 1);
+      const bitmap = world.graphics.images.get(handle);
+      Object.assign(bitmap.state, {
+        offsetX: 8,
+        offsetY: 41,
+        baseX: 96,
+        baseY: 60,
+        canvasWidth: 192,
+        canvasHeight: 120,
+      });
+      const object = {
+        key: 'btn_s[0]',
+        nativeType: 2,
+        baseHandlingMode: 0,
+        baseX: 0,
+        baseY: 0,
+        imageOriginX: 0,
+        imageOriginY: 0,
+        x: 634,
+        y: 90,
+        width: -1,
+        height: -1,
+        auxiliarySizeMode: 0,
+        auxiliaryWidth: 0,
+        auxiliaryHeight: 0,
+        toneRGB: [100, 100, 100],
+        mask: 0,
+        blurX: 1,
+        blurY: 1,
+      };
+      const instance = { dirty: false, objects: new Map() };
+      await driver.normalize(instance, object, bitmap, false);
+      assert.deepEqual(
+        [object.imageOriginX, object.imageOriginY, object.baseX, object.baseY],
+        [8, 41, 96, 60],
+      );
+      assert.deepEqual(
+        [
+          bitmap.state.offsetX,
+          bitmap.state.offsetY,
+          bitmap.state.canvasWidth,
+          bitmap.state.canvasHeight,
+        ],
+        [0, 0, 172, 38],
+      );
+      // Placed at POS2 (634, 90) with base (96, 60) -> top-left at (538 + 8, 30 + 41) = (546, 71)
+      const pos = fesImagePosition(instance, object);
+      assert.deepEqual([pos[0], pos[1]], [546, 71]);
+      await world.close();
+    }
+  } finally {
+    clearDynamicABIs();
+  }
+});
+
+test('kind 6 button without a graph inherits parent plane transform and offset into Input region bounds', async () => {
+  clearDynamicABIs();
+  try {
+    const abi = makeLegacyABI('2.3.3.1');
+    const world = makeWorld(abi);
+    world.graphics.createLogicalDevice();
+    const topID = await world.objects.create({ kind: 1, parent: null, name: 'top' });
+    const inputID = await world.objects.create({ kind: 11, parent: topID, name: 'input' });
+    assert.ok(inputID);
+    const parentID = await world.objects.create({ kind: 2, parent: topID, name: 'meswnd' });
+    const btnID = await world.objects.create({ kind: 6, parent: parentID, name: 'mes btn 6' });
+    const btnPlane = world.graphics.get(btnID);
+    assert.equal(btnPlane.graph, null);
+    await btnPlane.registerInputArea(topID, [0, 0, 63, 18, 50006, 18], false);
+    assert.deepEqual(world.input.get(btnID).bounds, [0, 0, 63, 18]);
+
+    // Apply parent offset [714, 488, 50006] via canonical Plane message 53 (inheritPosition)
+    const machine = makeMachine();
+    machine.store(0x100, floatBits(714));
+    machine.store(0x104, floatBits(488));
+    machine.store(0x108, floatBits(50006));
+    await btnPlane.message([topID, 53, 0, 0x100], { payload: machine });
+    assert.deepEqual(world.input.get(btnID).bounds, [714, 488, 777, 506]);
+    assert.deepEqual(btnPlane.state.bindArea, [714, 488, 777, 506]);
+
+    // Move parent plane to (10, -20, 0) via canonical Plane message 51 -> child button bounds shift too
+    const parentPlane = world.graphics.get(parentID);
+    parentPlane.makeGraph({
+      rect: [0, 0, 800, 600],
+      modelFilename: '',
+      drawType: 0,
+      colorOverride: 0,
+    });
+    machine.store(0x120, floatBits(10));
+    machine.store(0x124, floatBits(-20));
+    machine.store(0x128, floatBits(0));
+    await parentPlane.message([topID, 51, 0, 0x120], { payload: machine });
+    assert.deepEqual(world.input.get(btnID).bounds, [724, 468, 787, 486]);
+    assert.deepEqual(btnPlane.state.bindArea, [724, 468, 787, 486]);
+
+    // Verify Main 0x96 (SetCursorPos, canonical Input msg 137) on 2.3.3.1 routes via
+    // canonical sendEngine rather than colliding with taskQueries raw 137 -> 175 (kind 12).
+    const r96 = await world.runtime.native(
+      'main',
+      0x96,
+      [120, 240, 0],
+      machine,
+      { id: topID },
+      null,
+    );
+    assert.equal(r96.control, 2);
+
+    await world.close();
   } finally {
     clearDynamicABIs();
   }

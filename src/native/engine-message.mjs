@@ -774,7 +774,11 @@ export class NativeEngineMessages {
     const source = this.records.get(sender),
       packet = [
         idOf(record),
-        source ? idOf(source) : sender >>> 0,
+        context.nativeSender !== undefined
+          ? nativeEngineWord(context.nativeSender)
+          : source
+            ? idOf(source)
+            : sender >>> 0,
         nativeEngineWord(message),
         nativeEngineWord(w),
         nativeEngineWord(l),

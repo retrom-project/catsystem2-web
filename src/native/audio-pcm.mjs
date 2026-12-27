@@ -12,7 +12,7 @@ const adpcmAdaptation = [
 // scanner subtracts the chunk header from the stored payload size; its initial
 // length scan starts immediately after the coefficient table, before restart
 // seeks to the data payload. Neither value is the container's fact count.
-export function decodeNativeMSADPCM(bytes) {
+export function decodeNativeMSADPCM(bytes, { fullDataChunk = false } = {}) {
   const b = new Binary(bytes, 'native MS ADPCM');
   if (bytes.length < 12 || !b.magic('RIFF') || b.str(8, 4) !== 'WAVE') return null;
   let format, data;
@@ -25,7 +25,7 @@ export function decodeNativeMSADPCM(bytes) {
     at = payload + size;
   }
   if (!format || b.u16(format.at) !== 2) return null;
-  if (format.size < 26 || !data || data.size < 8)
+  if (format.size < 26 || !data || (!fullDataChunk && data.size < 8))
     throw new Error('Unsupported native MS ADPCM container');
   const at = format.at,
     channels = b.u16(at + 2),
@@ -50,7 +50,7 @@ export function decodeNativeMSADPCM(bytes) {
     channels * (bits * (samplesPerBlock - 2) + 49) +
     8 * blockAlign;
   if (blockBytes < headerBytes) throw new Error('Unsupported native MS ADPCM block layout');
-  const end = data.at + data.size - 8,
+  const end = fullDataChunk ? data.at + data.size : data.at + data.size - 8,
     countBytes = (start) => {
       let count = 0;
       for (let position = start; position < end; position += blockBytes) {
@@ -119,7 +119,7 @@ export function decodeNativeMSADPCM(bytes) {
     sampleRate,
     bitsPerSample: 16,
     precision: 'native-ms-adpcm',
-    advertisedBytes: countBytes(coefficientEnd),
+    advertisedBytes: fullDataChunk ? pcm.length : countBytes(coefficientEnd),
     prefixOverwrites: true,
     blockStarts: Uint32Array.from(blockStarts),
   };

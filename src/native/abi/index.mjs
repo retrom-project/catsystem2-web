@@ -3043,6 +3043,7 @@ function deriveLegacy252ABI({
       lastMessage: soundLastMessage,
       delegateFrom: soundLastMessage + 1,
       msADPCMUsesNativePCM: true,
+      msADPCMFullDataChunk: true,
     },
     startup: Object.fromEntries(
       Object.entries(engine23.startup).filter(([key]) => key !== 'loosePath'),
@@ -3050,6 +3051,7 @@ function deriveLegacy252ABI({
     fes: {
       ...engine23.fes,
       restoreEventContext: false,
+      imageOriginFromOffset: true,
       controlResources: {
         ...engine23.fes.controlResources,
         kinds: [40, 41],
@@ -3287,10 +3289,12 @@ function deriveLegacy251ABI({
       delegateFrom: soundLastMessage + 1,
       loadCategoryRange: [19, 48],
       msADPCMUsesNativePCM: true,
+      msADPCMFullDataChunk: true,
     },
     fes: {
       ...engine23.fes,
       restoreEventContext: false,
+      imageOriginFromOffset: true,
       controlResources: {
         ...engine23.fes.controlResources,
         kinds: [40, 41],
@@ -3560,6 +3564,7 @@ function deriveLegacy23ABI({
       delegateFrom: soundLastMessage + 1,
       loadCategoryRange: [8, 32],
       msADPCMUsesNativePCM: true,
+      msADPCMFullDataChunk: true,
     },
     fes: {
       ...engine23.fes,
@@ -4727,6 +4732,11 @@ function validateBehavior(abi) {
     typeof abi.fes.imageCoordModeUsesLocalPosition !== 'boolean'
   )
     throw new Error(`Invalid ABI FES image coordinate-mode positioning policy ${abi.id}`);
+  if (
+    Object.hasOwn(abi.fes ?? {}, 'imageOriginFromOffset') &&
+    typeof abi.fes.imageOriginFromOffset !== 'boolean'
+  )
+    throw new Error(`Invalid ABI FES image origin normalization policy ${abi.id}`);
   if (Object.hasOwn(abi.fes ?? {}, 'utf8MessageBox') && typeof abi.fes.utf8MessageBox !== 'boolean')
     throw new Error(`Invalid ABI FES UTF-8 message box policy ${abi.id}`);
   if (

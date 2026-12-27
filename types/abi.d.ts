@@ -520,6 +520,7 @@ export interface NativeABISound {
   readonly loopPointEndPolicy?: 'strict-order' | 'allow-unordered';
   readonly loadMessageFormat?: 'filename';
   readonly loadCategoryRange?: readonly [number, number];
+  readonly msADPCMFullDataChunk?: boolean;
   readonly fesPlaybackUpdates?: boolean;
   readonly [key: string]: unknown;
 }
@@ -546,6 +547,7 @@ export interface NativeABIFES {
   readonly definitionMissIsDiagnostic?: boolean;
   readonly frameDecodeResources?: boolean;
   readonly imageCoordModeUsesLocalPosition?: boolean;
+  readonly imageOriginFromOffset?: boolean;
   readonly configurationOperandOrder?: 'value-extras-key';
   readonly definitionTypes?: readonly string[];
   readonly [key: string]: unknown;

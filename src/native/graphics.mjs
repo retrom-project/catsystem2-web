@@ -2078,10 +2078,15 @@ export class NativeGraphicTask {
     this.input.changed = true;
   }
   inheritTransform(offset = this.state.parentOffset) {
-    if (this.planeInheritanceUsesRenderer && (!this.graph || !this.graphics.device.attachment))
+    const buttonWithoutGraph = this.record.kind === 6 && !this.graph;
+    if (
+      this.planeInheritanceUsesRenderer &&
+      !buttonWithoutGraph &&
+      (!this.graph || !this.graphics.device.attachment)
+    )
       return;
     const parent = this.graphics.get(this.record.parent);
-    if (this.planeInheritanceUsesRenderer && parent && !parent.graph)
+    if (this.planeInheritanceUsesRenderer && !buttonWithoutGraph && parent && !parent.graph)
       throw new Error('Plane inheritance requires a live parent model');
     const base = parent?.graph ? motionVector(parent.graph.kx2, MOTION_ABI.base) : [0, 0, 0],
       pos = parent?.graph ? motionVector(parent.graph.kx2, MOTION_ABI.pos) : [0, 0, 0];
@@ -2116,6 +2121,7 @@ export class NativeGraphicTask {
           x = Math.trunc(Math.fround(Math.fround(base[0] + pos[0]) + offset[0])),
           y = Math.trunc(Math.fround(Math.fround(base[1] + pos[1]) + offset[1]));
         region.bounds = [x, y, x + width, y + height];
+        this.state.bindArea = region.bounds.slice();
         this.input.changed = true;
       }
     }

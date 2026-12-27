@@ -852,8 +852,11 @@ export async function nativeInput(id, args, machine, task, world) {
     'Input task root query',
   );
   const context = { machine };
+  const targetID = world.resolveTaskID?.(target, task.id);
   const send = (message, w = 0, l = 0, ctx = context) =>
-    world.sendNativeEngine(target, task.id, message, w, l, ctx);
+    world.sendEngine && targetID !== undefined
+      ? world.sendEngine(targetID, task.id, message, w, l, ctx)
+      : world.sendNativeEngine(target, task.id, message, w, l, ctx);
   switch (id) {
     case 0x90: {
       const packet = new NativeInputPacket();

@@ -625,8 +625,11 @@ export async function copyBitmapToVRAM(graphics, bitmap, sx, sy, width, height, 
   if (x < 0) area[0] = Math.min(area[2], area[0] - x);
   if (y < 0) area[1] = Math.min(area[3], area[1] - y);
   if (area[0] < area[2] && area[1] < area[3])
+    // NativeBitmap stores bottom-up DIB rows (matching HG-2/HG-3 and CBitmap),
+    // while shared VRAM and texture pages are top-down; flip vertically on upload.
     await graphics.output(bitmap, [Math.max(x, 0) - area[0], Math.max(y, 0) - area[1]], area, {
       upload: true,
+      flipY: true,
     });
   return 1;
 }

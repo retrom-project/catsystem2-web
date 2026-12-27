@@ -428,7 +428,10 @@ export class NativeSound {
     if (category !== null && !soundCategories.has(category))
       throw new Error('Invalid native sound playback category');
     if (!this.audio?.preload) throw new Error('Native sound preload service is unavailable');
-    this.audio.configureNativeCodecs?.({ msADPCM: !!this.abi.sound.msADPCMUsesNativePCM });
+    this.audio.configureNativeCodecs?.({
+      msADPCM: !!this.abi.sound.msADPCMUsesNativePCM,
+      msADPCMFullDataChunk: !!this.abi.sound.msADPCMFullDataChunk,
+    });
     this.release(bank);
     const device = this.device[bank],
       generation = this.#speechGeneration.get(device),
@@ -609,7 +612,10 @@ export class NativeSound {
     };
   }
   async restore(state) {
-    this.audio?.configureNativeCodecs?.({ msADPCM: !!this.abi.sound.msADPCMUsesNativePCM });
+    this.audio?.configureNativeCodecs?.({
+      msADPCM: !!this.abi.sound.msADPCMUsesNativePCM,
+      msADPCMFullDataChunk: !!this.abi.sound.msADPCMFullDataChunk,
+    });
     if (state.device?.length !== this.bankCount || state.channels?.length !== this.bankCount)
       throw new Error('Native sound device checkpoint size');
     if (
