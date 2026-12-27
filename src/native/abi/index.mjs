@@ -2985,6 +2985,7 @@ function deriveLegacy252ABI({
       ...engine23.text,
       cp932TaskKind: 45,
       remainingTaskKinds: [45],
+      cp932RetainsImageFontBuffer: true,
       configurationLayout: {
         fontBytes: 64,
         fontCount: 2,
@@ -3052,6 +3053,7 @@ function deriveLegacy252ABI({
       ...engine23.fes,
       restoreEventContext: false,
       imageOriginFromOffset: true,
+      buttonLockFreezesRegion: true,
       controlResources: {
         ...engine23.fes.controlResources,
         kinds: [40, 41],
@@ -3221,6 +3223,7 @@ function deriveLegacy251ABI({
       ...engine23.text,
       cp932TaskKind: null,
       remainingTaskKinds: [],
+      legacyGlyphPixelOrigin: true,
       configurationLayout: {
         fontBytes: 64,
         fontCount: 1,
@@ -3295,6 +3298,7 @@ function deriveLegacy251ABI({
       ...engine23.fes,
       restoreEventContext: false,
       imageOriginFromOffset: true,
+      buttonLockFreezesRegion: true,
       controlResources: {
         ...engine23.fes.controlResources,
         kinds: [40, 41],
@@ -3494,6 +3498,7 @@ function deriveLegacy23ABI({
       ...engine23.text,
       cp932TaskKind: null,
       remainingTaskKinds: [],
+      legacyGlyphPixelOrigin: true,
       configurationLayout: {
         fontBytes: 64,
         fontCount: 1,
@@ -4737,6 +4742,11 @@ function validateBehavior(abi) {
     typeof abi.fes.imageOriginFromOffset !== 'boolean'
   )
     throw new Error(`Invalid ABI FES image origin normalization policy ${abi.id}`);
+  if (
+    Object.hasOwn(abi.fes ?? {}, 'buttonLockFreezesRegion') &&
+    typeof abi.fes.buttonLockFreezesRegion !== 'boolean'
+  )
+    throw new Error(`Invalid ABI FES button lock region policy ${abi.id}`);
   if (Object.hasOwn(abi.fes ?? {}, 'utf8MessageBox') && typeof abi.fes.utf8MessageBox !== 'boolean')
     throw new Error(`Invalid ABI FES UTF-8 message box policy ${abi.id}`);
   if (
@@ -4749,6 +4759,16 @@ function validateBehavior(abi) {
     typeof abi.text.utf8CrBreaksLine !== 'boolean'
   )
     throw new Error(`Invalid ABI text UTF-8 CR line-break policy ${abi.id}`);
+  if (
+    Object.hasOwn(abi.text ?? {}, 'cp932RetainsImageFontBuffer') &&
+    typeof abi.text.cp932RetainsImageFontBuffer !== 'boolean'
+  )
+    throw new Error(`Invalid ABI text CP932 image-font buffer retention policy ${abi.id}`);
+  if (
+    Object.hasOwn(abi.text ?? {}, 'legacyGlyphPixelOrigin') &&
+    typeof abi.text.legacyGlyphPixelOrigin !== 'boolean'
+  )
+    throw new Error(`Invalid ABI text legacy glyph pixel-origin policy ${abi.id}`);
   if (
     Object.hasOwn(abi.plugins ?? {}, 'emoteProgramHeaderTokens') &&
     abi.plugins.emoteProgramHeaderTokens !== 2 &&

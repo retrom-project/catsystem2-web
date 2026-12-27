@@ -19,8 +19,10 @@ import { copyBitmapToVRAM } from '../src/native/bitmap-pixels.mjs';
 import { NativeFESSound } from '../src/native/fes-sound.mjs';
 import { decodeNativeMSADPCM } from '../src/native/audio-pcm.mjs';
 import { FESImages } from '../src/native/fes-image-driver.mjs';
-import { fesImagePosition } from '../src/native/fes-image-model.mjs';
+import { fesImagePosition, fesPositionQuery } from '../src/native/fes-image-model.mjs';
+import { fesButtonCursorPoint } from '../src/native/fes-button-navigation.mjs';
 import { floatBits } from '../src/kcs.mjs';
+import { memoryGame, kcsProgram, hg3 } from './helpers.mjs';
 
 const emptyFeatures = Object.freeze({
   string8: false,
@@ -759,6 +761,7 @@ test('kind 6 button without a graph inherits parent plane transform and offset i
   clearDynamicABIs();
   try {
     const abi = makeLegacyABI('2.3.3.1');
+    assert.equal(abi.text.legacyGlyphPixelOrigin, true);
     const world = makeWorld(abi);
     world.graphics.createLogicalDevice();
     const topID = await world.objects.create({ kind: 1, parent: null, name: 'top' });
@@ -808,6 +811,142 @@ test('kind 6 button without a graph inherits parent plane transform and offset i
     assert.equal(r96.control, 2);
 
     await world.close();
+  } finally {
+    clearDynamicABIs();
+  }
+});
+
+test('legacy 2.5.1/2.5.2 FES btn lock 1 before wait 1 registers decoded HG3 hitboxes and freezes subsequent bounds updates', async () => {
+  clearDynamicABIs();
+  const makeButtonHg3 = (ox, oy, width, height) => {
+    const rgba = new Uint8Array(width * height * 4).fill(255),
+      bytes = hg3(width, height, rgba),
+      view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    // stdinfo payload starts at byte 36: w, h, bpp, ox, oy, cw, ch, alphaHint, bx, by
+    view.setInt32(36 + 12, ox, true);
+    view.setInt32(36 + 16, oy, true);
+    view.setInt32(36 + 20, 500, true);
+    view.setInt32(36 + 24, 150, true);
+    view.setInt32(36 + 32, 0, true);
+    view.setInt32(36 + 36, 0, true);
+    return bytes;
+  };
+  const fesSource = [
+    '#DEFINE',
+    'PLANE pl',
+    'BUTTON btn[2]',
+    '#OBJECT POS BASE PRI VRAM SIZE DISP',
+    'pl 0,0 0,0 10000 0,0 800,600 1',
+    '#OBJECT FILE ID.0 PRI',
+    'btn[0] btn_ok.hg3 0 1010',
+    'btn[1] btn_cancel.hg3 0 1011',
+    '#OBJECT POS',
+    'btn 150,225',
+    '#OBJECT PL DISP',
+    'btn pl 1',
+    '#START',
+    'btn enable 1',
+    'btn lock 1',
+    'wait 1',
+    'next RELOAD',
+    '#RELOAD',
+    'btn[0] load btn_hover.hg3',
+    'btn[0] pos 500 500',
+    'btn[0] enable 0',
+    'wait 1',
+    'next DIRTY',
+    '#DIRTY',
+    'btn[0] pos 600 600',
+    'btn[0] enable 1',
+    'next WAIT',
+    '#WAIT',
+  ].join('\r\n');
+  try {
+    for (const family of ['2.5.1.5', '2.5.2.0']) {
+      const abi = makeLegacyABI(family);
+      assert.equal(abi.fes.buttonLockFreezesRegion, true);
+      if (family === '2.5.1.5') assert.equal(abi.text.legacyGlyphPixelOrigin, true);
+      if (family === '2.5.2.0') assert.equal(abi.text.cp932RetainsImageFontBuffer, true);
+      const game = memoryGame({
+        'main.kcs': kcsProgram([[59]]),
+        'btn_ok.hg3': makeButtonHg3(162, 98, 61, 19),
+        'btn_cancel.hg3': makeButtonHg3(272, 100, 76, 16),
+        'btn_hover.hg3': makeButtonHg3(10, 20, 90, 30),
+        'conf.fes': new TextEncoder().encode(fesSource),
+      });
+      const world = new NativeWorld({
+        game,
+        images: {},
+        host: {},
+        profile: abi.profile,
+        random: new ParticleRandom(),
+        configuration: new NativeConfiguration({ profile: abi.profile }),
+        storage: {
+          read: (name) => game.read(name),
+          write: async () => {},
+          exists: async () => false,
+          delete: async () => false,
+        },
+        motionLibrary: new MotionLibrary(),
+      });
+      await world.initialize('main.kcs');
+      const id = await world.objects.create({ kind: 34, parent: world.main.id }),
+        record = world.objects.objects.get(id),
+        implementation = record.implementation,
+        stepFES = async () => {
+          record.effectiveFrame = ((record.effectiveFrame ?? 0) + 1) >>> 0;
+          await implementation.tick();
+        };
+      try {
+        assert.equal(await implementation.load('conf', world.main), true);
+        await stepFES();
+        const root = implementation.player.root,
+          ok = root.byKey.get('btn[0]'),
+          cancel = root.byKey.get('btn[1]');
+        assert.ok(ok && cancel, `${family} buttons exist`);
+        assert.equal(ok.buttonLock, 1, `${family} ok locked`);
+        assert.equal(
+          ok.lockedPosition,
+          null,
+          `${family} does not capture pre-decode lockedPosition`,
+        );
+        assert.deepEqual([...fesPositionQuery(root, ok, 'image')], [312, 323, 0]);
+        assert.deepEqual([...fesPositionQuery(root, cancel, 'image')], [422, 325, 0]);
+        assert.deepEqual(
+          fesButtonCursorPoint(root, ok),
+          [312 + (61 - 16), 323 + (19 - 8)],
+          `${family} automove targets live OK button`,
+        );
+        const okRegion = world.input.get(ok.nativeInputTaskID),
+          cancelRegion = world.input.get(cancel.nativeInputTaskID);
+        assert.deepEqual([...okRegion.bounds], [312, 323, 373, 342], `${family} OK hitbox`);
+        assert.deepEqual([...cancelRegion.bounds], [422, 325, 498, 341], `${family} Cancel hitbox`);
+        assert.equal(okRegion.enabled, 1);
+
+        // #RELOAD: subsequent hover image reload + pos change must NOT overwrite
+        // locked region bounds, while enable updates still apply.
+        for (let i = 0; i < 4 && ok.file !== 'btn_hover.hg3'; i++) await stepFES();
+        assert.equal(ok.file, 'btn_hover.hg3');
+        assert.deepEqual(
+          [...okRegion.bounds],
+          [312, 323, 373, 342],
+          `${family} OK hitbox stays frozen on reload+pos`,
+        );
+        assert.equal(okRegion.enabled, 0, `${family} enable still updates while locked`);
+
+        // #DIRTY: dirty-only position change (no image reload) must also preserve frozen bounds.
+        for (let i = 0; i < 4 && ok.x !== 600; i++) await stepFES();
+        assert.equal(ok.x, 600);
+        assert.deepEqual(
+          [...okRegion.bounds],
+          [312, 323, 373, 342],
+          `${family} OK hitbox stays frozen on dirty-only`,
+        );
+        assert.equal(okRegion.enabled, 1, `${family} enable re-enables while locked`);
+      } finally {
+        await world.close();
+      }
+    }
   } finally {
     clearDynamicABIs();
   }

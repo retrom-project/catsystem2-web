@@ -825,7 +825,7 @@ export class FESImages {
     } else if (dirty) {
       if (object.fullInput) {
         await sendFullInputBounds();
-      } else {
+      } else if (!object.buttonLock || !nativeABI(this.world.profile).fes.buttonLockFreezesRegion) {
         bounds.forEach((v, i) => s.area.store(i * 4, v));
         await this.world.graphics.send(id, instance.runtimeID, 100, 0, 0, s.area);
       }
