@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: MPL-2.0
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { deflateSync } from 'node:zlib';
+import {
+  NativeView3D,
+  View3DTask,
+  installNativeView3D,
+  NATIVE_VIEW3D_SLOT_IDS,
+  VIEW3D_TASK_KIND,
+  float32ToBits,
+} from '../src/native/view3d.mjs';
+import { VIEW3D_STATE_BLOCK_SIZE, packColorAABBGGRR } from '../src/view3d/scene.mjs';
+import { initialMotionObject, motionVector, MOTION_ABI } from '../src/motion/abi.mjs';
+
+function makeKXS(xmlText) {
+  const raw = Buffer.from(xmlText, 'utf8');
+  const comp = deflateSync(raw);
+  const out = new Uint8Array(12 + comp.length);
+  out.set([0x6b, 0x78, 0x73, 0x00], 0);
+  const view = new DataView(out.buffer);
+  view.setUint32(4, raw.length, true);
+  view.setUint32(8, comp.length, true);
+  out.set(comp, 12);
+  return out;
+}
+
+const MINI_SCENE_XML = `<?xml version="1.0" encoding="utf-8"?>
+<COLLADA version="1.4.1">
+  <library_materials>
+    <material id="mat0" name="Mat0"/>
+  </library_materials>
+  <library_geometries>
+    <geometry id="g0"><mesh>
+      <source id="p0"><float_array count="9">0 0 0 1 0 0 0 1 0</float_array><technique_common><accessor count="3" stride="3"/></technique_common></source>
+      <vertices id="v0"><input semantic="POSITION" source="#p0"/></vertices>
+      <triangles count="1" material="sym0"><input semantic="VERTEX" source="#v0" offset="0"/><p>0 1 2</p></triangles>
+    </mesh></geometry>
+  </library_geometries>
+  <library_cameras>
+    <camera id="c0"><optics><technique_common><perspective><yfov>40</yfov><znear>0.01</znear><zfar>500</zfar></perspective></technique_common></optics></camera>
+  </library_cameras>
+  <library_visual_scenes>
+    <visual_scene id="Stage" name="Stage">
+      <node id="meshA" name="meshA">
+        <translate sid="translate">0 0 0</translate>
+        <instance_geometry url="#g0"><bind_material><technique_common><instance_material symbol="sym0" target="#mat0"/></technique_common></bind_material></instance_geometry>
+      </node>
+      <node id="cam01" name="cam01">
+        <translate sid="translate">0 0 10</translate>
+        <instance_camera url="#c0"/>
+      </node>
+    </visual_scene>
+  </library_visual_scenes>
+  <library_animations>
+    <animation id="a0">
+      <source id="t0"><float_array count="2">0 1</float_array></source>
+      <source id="val0"><float_array count="6">0 0 0  5 0 0</float_array><technique_common><accessor count="2" stride="3"/></technique_common></source>
+      <sampler id="meshA.translate-sampler"><input semantic="INPUT" source="#t0"/><input semantic="OUTPUT" source="#val0"/></sampler>
+      <channel source="#meshA.translate-sampler" target="meshA/translate"/>
+    </animation>
+  </library_animations>
+  <scene><instance_visual_scene url="#Stage"/></scene>
+</COLLADA>`;
+
+function createMockMemory() {
+  const buf = new Uint8Array(16384);
+  const view = new DataView(buf.buffer);
+  let cursor = 64;
+  return {
+    buf,
+    allocString(str) {
+      const addr = cursor;
+      for (let i = 0; i < str.length; i++) buf[cursor++] = str.charCodeAt(i);
+      buf[cursor++] = 0;
+      cursor = (cursor + 3) & ~3;
+      return addr;
+    },
+    allocFloats(arr) {
+      const addr = cursor;
+      for (const f of arr) {
+        view.setFloat32(cursor, f, true);
+        cursor += 4;
+      }
+      return addr;
+    },
+    allocBytes(size) {
+      const addr = cursor;
+      cursor = (cursor + size + 3) & ~3;
+      return addr;
+    },
+    region(address, size) {
+      if (address < 0 || address + size > buf.length) throw new Error('unmapped');
+      return [buf, address];
+    },
+    load(address) {
+      return view.getUint32(address, true);
+    },
+    store(address, word) {
+      view.setUint32(address, word >>> 0, true);
+    },
+    bytes(address, size) {
+      return buf.subarray(address, address + size);
+    },
+    string(address) {
+      let end = address;
+      while (end < buf.length && buf[end] !== 0) end++;
+      return new TextDecoder('ascii').decode(buf.subarray(address, end));
+    },
+  };
+}
+
+function createMockWorld({ kxsFiles = {}, messageBase = 0x12c } = {}) {
+  const registeredKinds = new Map();
+  const handlers = new Map();
+  const objectsMap = new Map();
+  const device = { status: 'ready', generation: 1 };
+
+  const world = {
+    profile: null,
+    game: {
+      async read(path) {
+        const lower = path.toLowerCase();
+        for (const [k, v] of Object.entries(kxsFiles)) {
+          if (k.toLowerCase() === lower) return v;
+        }
+        return null;
+      },
+    },
+    graphics: {
+      device,
+      virtualSize: () => [800, 600],
+      customGraph(_record, { width, height, drawGPU, queryDraw }) {
+        const graph = {
+          width,
+          height,
+          kx2: initialMotionObject(),
+          registrationEnabled: false,
+        };
+        return {
+          graph,
+          synced: 0,
+          unregistered: false,
+          closed: false,
+          setRegistrationEnabled(v) {
+            graph.registrationEnabled = Boolean(v);
+          },
+          sync() {
+            this.synced++;
+          },
+          message: () => 0,
+          snapshot: () => ({ priority: motionVector(graph.kx2, MOTION_ABI.base)[2] }),
+          restore: () => {},
+          unregisterGraph() {
+            this.unregistered = true;
+          },
+          close() {
+            this.closed = true;
+          },
+          drawGPU,
+          queryDraw,
+        };
+      },
+    },
+    objects: {
+      objects: objectsMap,
+      register(kind, factory) {
+        registeredKinds.set(kind, factory);
+      },
+    },
+    runtime: {
+      handlers,
+      register(table, id, fn) {
+        handlers.set(`${table}:${id}`, fn);
+      },
+      services: {
+        format(addr, machine) {
+          return machine.string(addr);
+        },
+      },
+    },
+    resolveTaskID(word) {
+      return word;
+    },
+    async sendEngine(target, sender, id, w = 0, l = 0, context = {}) {
+      const rec = objectsMap.get(target);
+      if (!rec) return undefined;
+      return rec.implementation.message([sender, id, w, l], context);
+    },
+  };
+
+  return { world, registeredKinds, handlers, objectsMap, device, messageBase };
+}
+
+test('installNativeView3D registers kind 42 and all 27 Main ABI slots with full slot round-trip', async () => {
+  const kxsBytes = makeKXS(MINI_SCENE_XML);
+  const { world, registeredKinds, handlers, objectsMap, device } = createMockWorld({
+    kxsFiles: { 'kxs.int/stage.kxs': kxsBytes },
+  });
+
+  const manager = installNativeView3D(world);
+  assert.ok(manager instanceof NativeView3D);
+  assert.ok(registeredKinds.has(VIEW3D_TASK_KIND));
+  for (const id of NATIVE_VIEW3D_SLOT_IDS) {
+    assert.ok(handlers.has(`main:${id}`), `expected slot ${id} to be registered`);
+  }
+
+  // Instantiate task kind 42
+  const record = { id: 10, kind: VIEW3D_TASK_KIND, effectiveFrame: 0, pausedFrames: 0 };
+  const impl = await registeredKinds.get(VIEW3D_TASK_KIND)(record, world.objects, {});
+  assert.ok(impl instanceof View3DTask);
+  record.implementation = impl;
+  objectsMap.set(record.id, record);
+
+  const mem = createMockMemory();
+  const callSlot = (id, ...args) => handlers.get(`main:${id}`)(args, mem, { id: 1 });
+
+  // Slot 543: open scene at priority 4500
+  const modelPtr = mem.allocString('stage');
+  const openReply = await callSlot(543, 10, modelPtr, float32ToBits(4500));
+  assert.equal(openReply.control, 2);
+  assert.equal(impl.priority, 4500);
+  assert.equal(motionVector(impl.plane.graph.kx2, MOTION_ABI.base)[2], 4500);
+  assert.equal(impl.plane.graph.registrationEnabled, true);
+  assert.equal(impl.queryDraw(), 1);
+
+  // Slot 546: legacy no-op
+  assert.equal((await callSlot(546, 10, 1)).control, 2);
+
+  // Slot 547: select camera
+  await callSlot(547, 10, mem.allocString('cam01'));
+  assert.equal(impl.scene.activeCameraName, 'cam01');
+
+  // Slots 548 / 549: flag set/get
+  await callSlot(548, 10, 7);
+  assert.equal((await callSlot(549, 10)).value, 7);
+
+  // Slots 550 / 551: visibility set/get
+  const meshPtr = mem.allocString('meshA');
+  await callSlot(550, 10, meshPtr, 0);
+  assert.equal((await callSlot(551, 10, meshPtr)).value, 0);
+  await callSlot(550, 10, meshPtr, 1);
+  assert.equal((await callSlot(551, 10, meshPtr)).value, 1);
+
+  // Slots 553 / 554 / 555 / 556: animation play, playing query, elapsed query, seek
+  record.effectiveFrame = 100;
+  await callSlot(553, 10, meshPtr, 50);
+  assert.equal((await callSlot(554, 10, meshPtr)).value, 1);
+  record.effectiveFrame = 125;
+  assert.equal((await callSlot(555, 10, meshPtr)).value, 25);
+  await callSlot(556, 10, meshPtr, 40);
+  assert.equal((await callSlot(555, 10, meshPtr)).value, 40);
+  await callSlot(581, 10); // force update at elapsed=40/50 => x = 4.0
+  assert.ok(Math.abs(impl.scene.findNode('stage', 'meshA').worldPos[0] - 4.0) < 1e-4);
+
+  // Slot 560: node offset with 4x4 D3D rotation matrix
+  const posPtr = mem.allocFloats([1, 2, 3, 0]);
+  const scalePtr = mem.allocFloats([1, 1, 1, 1]);
+  const rotPtr = mem.allocFloats([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  await callSlot(560, 10, meshPtr, posPtr, scalePtr, rotPtr);
+  assert.ok(impl.scene.findNode('stage', 'meshA').offset !== null);
+
+  // Slots 563 / 574 / 575 / 573 / 576: tlts + shader overrides save/load in VM memory
+  await callSlot(563, 10, 0, mem.allocString('tex_light2'));
+  await callSlot(574, 10, meshPtr, mem.allocString('TexLightFogB'));
+  const saveBuf = mem.allocBytes(VIEW3D_STATE_BLOCK_SIZE);
+  assert.equal((await callSlot(575, 10, saveBuf)).value, 1);
+  await callSlot(573, 10, 0);
+  await callSlot(574, 10, meshPtr, mem.allocString(''));
+  assert.equal(impl.scene.tltsTexName, null);
+  assert.equal((await callSlot(576, 10, saveBuf)).value, 1);
+  assert.equal(impl.scene.tltsTexName, 'tex_light2');
+  assert.equal(impl.scene.findNode('stage', 'meshA').shaderOverride, 'TexLightFogB');
+
+  // Slot 578: fog
+  await callSlot(578, 10, 0x00102030, 50, 700);
+  assert.equal(impl.scene.fogStart, 50);
+  assert.equal(impl.scene.fogEnd, 700);
+
+  // Slots 579 / 580 / 581: material color cfade + dirty redraw
+  const matPtr = mem.allocString('Mat0');
+  const packed = packColorAABBGGRR([0.1, 0.2, 0.3, 0.9]);
+  await callSlot(579, 10, matPtr, packed);
+  assert.equal((await callSlot(580, 10, matPtr)).value, packed);
+  impl.dirtyFlag = 0;
+  await callSlot(581, 10);
+  assert.equal(impl.dirtyFlag, 1);
+
+  // Device lost / reset handling via beforeDrawChildren
+  device.status = 'not-reset';
+  impl.beforeDrawChildren();
+  assert.equal(impl.pendingReset, true);
+  assert.equal(impl.queryDraw(), 0);
+  device.status = 'ready';
+  device.generation = 2;
+  impl.beforeDrawChildren();
+  assert.equal(impl.pendingReset, false);
+  assert.equal(impl.deviceGeneration, 2);
+
+  // Checkpoint snapshot & restoreWithAssets
+  const snap = impl.snapshot();
+  const record2 = { id: 11, kind: VIEW3D_TASK_KIND, effectiveFrame: 125, pausedFrames: 0 };
+  const impl2 = await registeredKinds.get(VIEW3D_TASK_KIND)(record2, world.objects, {
+    restoring: true,
+  });
+  await impl2.restoreWithAssets(snap);
+  assert.equal(impl2.priority, 4500);
+  assert.equal(impl2.scene.activeCameraName, 'cam01');
+  assert.equal(impl2.scene.getMaterialDiffuse('Mat0'), packed);
+  assert.equal(impl2.scene.tltsTexName, 'tex_light2');
+
+  // Support 2.5.2.0 message base (+0x0f = 0x13b) directly
+  impl.messageBase = 0x13b;
+  await impl.message([1, 0x13b + 6, 0, 99]); // SET_FLAG
+  assert.equal(await impl.message([1, 0x13b + 7, 0, 0]), 99);
+
+  await impl.close();
+  await impl2.close();
+  assert.equal(impl.plane.unregistered, true);
+  assert.equal(impl.plane.closed, true);
+});
