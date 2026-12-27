@@ -14,7 +14,7 @@ The engine modules (`2.6.1.23.mjs`, `2.6.1.63.mjs`, `2.6.1.67.mjs`, `2.6.1.74.mj
 `2.6.1.76.mjs`) and `src/native/abi/index.mjs` explicitly register 16
 profiles across 14 engine versions (17,772 total slots),
 with PE-anchor dynamic ABI derivation (`deriveRuntimeNativeABI`) available for
-unregistered unpacked `2.5.x`/`2.6.x` executables. The ABI loader resolves
+unregistered unpacked `2.3.x`/`2.5.x`/`2.6.x` executables. The ABI loader resolves
 complete main, generic and particle tables and freezes all data. Unknown slots
 and stubs never inherit another engine's meaning. See
 [the registration contract](native-abi-data.md).
@@ -43,7 +43,7 @@ table locations. Runtime declarations use `NATIVE_ABIS` and `nativeABI`.
 Production automatic selection inspects the mounted executable's PE version
 resource, SHA-256 fingerprint, and static PE anchors in `src/native/profile.mjs`.
 Reviewed builds match their registered SHA-256 and version resource directly;
-for unregistered unpacked `2.5.x`/`2.6.x` executables, `deriveRuntimeNativeABI`
+for unregistered unpacked `2.3.x`/`2.5.x`/`2.6.x` executables, `deriveRuntimeNativeABI`
 derives a bounded runtime ABI from static PE anchors while preserving fail-closed
 guards on unproved slots. Missing, ambiguous, packed/unparseable and mismatched
 inputs report filename, actual version, fingerprint and reason through the

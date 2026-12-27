@@ -4,10 +4,10 @@
 
 ## 核心能力
 
-- **纯 JS 运行时与多版本 ABI**：内建 14 个显式登记引擎 ABI（`2.5.3.19`、`2.6.1.23`～`2.6.1.92`），并支持基于 PE 静态锚点的 `2.5.x` / `2.6.x` 未登记小版本动态 ABI 推导；未知版本或未支持操作快速失败报错。
+- **纯 JS 运行时与多版本 ABI**：内建 14 个显式登记引擎 ABI（`2.5.3.19`、`2.6.1.23`～`2.6.1.92`），并支持基于 PE 静态锚点的 `2.3.x` / `2.5.x` / `2.6.x` 未登记小版本动态 ABI 推导（含传统 `startup.ini` / `setup.ini` 启动配置解析）；未知版本或未支持操作快速失败报错。
 - **按需内容读取与补丁叠加**：按需读取已安装的 `.int`、`update*.int` 补丁归档和松散资源，支持基于 `V_CODE2` 的按需 KIF 解密，无需将整个游戏装入内存。`.FWP` 是安装介质，须先正常安装游戏，再导入完整的安装目录；它不会作为运行归档、松散资源或路径别名挂载。
 - **多语言与本地化兼容**：支持 Shift_JIS、GBK、Big5、UTF-8 窄字符自动识别与解码，以及 CJK 字体回退链与舞台内自绘文本输入弹窗。
-- **完整视觉小说子系统**：覆盖 KCS VM、FES/CST 界面与脚本、MOT/KX2 动画、E-mote（含 PSB v2 密钥动态提取）、PTCL/PPI 粒子、Effekseer GPU 特效、MS-ADPCM/Ogg/Web Audio 音频、影片播放、原生存档槽与便携 checkpoint。
+- **完整视觉小说子系统**：覆盖 KCS VM、FES/CST 界面与脚本、MOT/KX2 动画、E-mote（含 PSB v2 密钥动态提取）、PTCL/PPI 粒子、Effekseer GPU 特效、WebGL2 3D 场景引擎（`kcTask3DView`，`.kxs` / `.shd`）、MS-ADPCM/Ogg/Web Audio 音频、影片播放、原生存档槽与便携 checkpoint。
 
 ## 快速开始
 
@@ -56,7 +56,7 @@ npm run build         # 依据普通入口 ESM 图构建静态产物 dist/
 | [问题定位与差分](docs/debugging.md)             | 现场诊断、分层核对、原生差分方法与帧时钟预算                                            |
 | [构建与发布](docs/releasing.md)                 | 可复现 standalone 产物构建、CI 门禁与 Retrom 跨仓发布顺序                               |
 | [通用实现标准](docs/completion.md)              | 通用模拟器的长期工程约束与验收口径                                                      |
-| [子系统设计](docs/subsystems/README.md)         | KCS VM、FES/CST、图形设备、E-mote、PPI/PTCL、Effekseer 专项文档                         |
+| [子系统设计](docs/subsystems/README.md)         | KCS VM、FES/CST、图形设备、3DView、E-mote、PPI/PTCL、Effekseer 专项文档                 |
 | [Native 契约库](docs/native/README.md)          | 按领域归档的 ABI 数据、签名、渲染、音频、存档与平台行为契约                             |
 | [历史归档](docs/archive/README.md)              | 早期分阶段执行记录与 `v0.1.0` 发布前 PFB 交接快照                                       |
 

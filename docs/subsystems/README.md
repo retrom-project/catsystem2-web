@@ -14,6 +14,7 @@
 ## 图形与特效
 
 - [共享图形设备](graphics-device.md)
+- [3D 场景引擎（kcTask3DView）](view3d.md)
 - [Effekseer 传统资源](effekseer.md)
 - [Effekseer GPU 提交管线](effekseer-gpu.md)
 - [Effekseer Level0 纹理转换](effekseer-texture-level0.md)

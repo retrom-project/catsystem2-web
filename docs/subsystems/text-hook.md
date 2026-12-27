@@ -168,7 +168,55 @@ When `flags & TEXT_HOOK_FLAG_FONT_PRIORITY` is set:
     per-glyph to Canvas2D whenever `advance() === 0` or `glyphNative() === null`
     for non-space characters.
 
-## 4. Static Boundary Enforcement (`scripts/check-text-hook-boundary.mjs`)
+## 4. Narrow-Keyed Userfont Lookup & Legacy Glyph Compatibility
+
+### 4.1 Unicode Reverse Lookup for `userfont` Image Maps (`lookupNarrowCharacterMap`)
+
+CatSystem2 games register custom bitmap glyphs (`userfont` / image-font atlases)
+by their native 16-bit narrow code (for example, CP932 `0x8740` for `①`). When
+`RTXTTHK1` translates CP932 dialogue into Unicode rows (`record[21] === 1`),
+glyph lookups arrive as UTF-16 code units (for example, `0x2460`) rather than
+narrow byte pairs.
+
+`lookupNarrowCharacterMap(map, code, isUnicode, encoding, characterMap)` in
+`src/native/data-text.mjs` bridges these lookups without mutating the source
+`Map` (preserving `nativeTextPublicationWriter` structural invariants):
+
+- Uses a `WeakMap`-cached narrow-code → UTF-16 reverse index keyed by
+  `(encoding, characterMap)` and validated against `map.size` / key membership.
+- Preserves explicit `null` entries distinctly from missing (`undefined`) entries.
+- Wired into both production image-font paths:
+  - **Kind 8 legacy text (`src/native/text-legacy.mjs`)**:
+    `NativeLegacyTextTask.raster()` resolves `this.glyphMap` via
+    `lookupNarrowCharacterMap()`.
+  - **Kind 45/48/49 text (`src/native/text-core.mjs`)**:
+    `JSTextWriter.shape()` resolves `this.fontImages` via
+    `lookupNarrowCharacterMap()` for non-UTF-8 modes (`record[21] === 1 && mode !== 'utf8' && mode !== 'nv8'`).
+- **Missing-image space fallback**: when a registered `userfont` entry lacks a
+  valid 32-bit image bitmap (`!image || image.bpp !== 4`), both sinks emit
+  ideographic space `0x3000` whenever `isUnicode` / `record[21] === 1`,
+  preventing Unicode rows from substituting narrow CP932 `0x8140` (`U+8140`).
+
+### 4.2 Legacy `2.3.x` / `2.5.1.x` Atlas Resampling (`legacyGlyphPixelOrigin`)
+
+Dynamic ABIs for legacy `2.3.x` and `2.5.1.x` executables set
+`abi.text.legacyGlyphPixelOrigin: true`. `NativeLegacyTextTask` threads
+`legacyPixelOrigin` → `sourceRect.pixelOrigin` through `src/native/text-raster.mjs`
+into `resampleBitmap()` (`src/native/image.mjs`), using integer-pixel crop
+origins (`<< 15` bilinear origin, `> 2 * dst` box-average threshold, and
+right/bottom cell clamping to prevent cross-cell bleed) while leaving
+`2.6.1.63`/`2.6.1.67` fixed-point atlas behavior byte-identical.
+
+### 4.3 Compact `2.5.2.x` Text Packet Guard (`textPacketHasBackendWord`)
+
+Legacy `2.5.2.x` executables (`cp932RetainsImageFontBuffer: true`) use compact
+188-byte CP932 text configuration packets whose tail ends before the newer
+FreeType `backend` word. `textPacketHasBackendWord(bindings)` in
+`src/native/text-task.mjs` verifies that the active `nativeConfig` layout covers
+the trailing 4-byte backend slot before reading or writing it, avoiding
+misinterpreting adjacent `fix` fields as FreeType backend selectors.
+
+## 5. Static Boundary Enforcement (`scripts/check-text-hook-boundary.mjs`)
 
 `npm run check` runs `node scripts/check-text-hook-boundary.mjs`, which parses
 ASTs with ESLint's `Linter` to enforce three permanent invariants:
