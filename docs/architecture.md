@@ -12,7 +12,7 @@ JavaScript 实现组成；图像与界面由 `StageRenderer` 承接，音视频�
 - 运行时代码不含原 EXE 内部地址，不调用 `engine.call`、`patch` 或执行 EXE 代码区间；
   `callFromHost` 也不得用于执行 EXE 代码。地址和原执行能力只用于 oracle、离线工具与测试。
 - 版本差异是 ABI 数据，包括 native ID 到语义的映射、参数签名及声音 bank 数；
-  业务代码不按 profile 名分支。当前提供 14 个显式登记 ABI，并对未登记的 `2.5.x` / `2.6.x`
+  业务代码不按 profile 名分支。当前提供 14 个显式登记 ABI，并对未登记的 `2.3.x` / `2.5.x` / `2.6.x`
   标准 PE 支持基于静态锚点的动态 ABI 推导；无法匹配或校验失败的版本必须显式报错，不盲猜近似版本。
 - E-mote/PPI 的产品执行使用 JS；原 DLL 仅作显式差分 oracle。禁止游戏专用特判、
   白名单和专用全局变量。
@@ -48,7 +48,7 @@ NativeBufferMemory、JS 数据句柄、配置、真实模块版本资源或媒�
 
 ## 当前普通实现
 
-普通 `CatSystem2.initialize` 使用现有 JS owner 完成 startup/gamedef、保存的 setup、
+普通 `CatSystem2.initialize` 使用现有 JS owner 完成 startup/gamedef（支持 `startup.xml` 与传统 Shift_JIS `startup.ini`）、保存的 setup（兼容读取既有 `setup.ini`，运行时持久化统一沿用 `setup.xml`）、
 音量派生、视图、语言和应用服务初始化，创建真实 root/Input/Sound/Script 并执行首帧；
 这条路径不自动打开 `transitionalExe`。SOUNDCONFIG 经 config 资源挂载读取，其同名用户
 偏好另由 NativeFileStorage 读取。只有挂载资源存在、XML 解析及声音树加载成功后，才读取
@@ -105,6 +105,12 @@ Effekseer 的独立 typed GPU 后端接受显式几何、相机及共享设备�
 详见 [GPU 后端边界](subsystems/effekseer-gpu.md)；其实际 task/World、共享 CRT、资源与关闭契约有独立覆盖。
 默认工厂的 EFKPLANE 使用实际 typed task/World/GPU 与生命周期；其已验有限域
 不代表独立 ScenePlayer 的任意外部 header 或未恢复语义均已覆盖。
+3D 场景引擎（`src/view3d/` 下的 `math.mjs`、`kxs.mjs`、`shd.mjs`、`scene.mjs`、`renderer.mjs`
+与 `src/native/view3d.mjs` 中的 `NativeView3D` / `View3DTask`，kind 42）采用相同共享设备原则：
+通过 `graphics.customGraph` 借用当前 World 的 `StageRenderer` / `ParticlesGL` WebGL2 上下文、
+目标 FBO、深度附件与绑定捕获/恢复原语，按任务的 CatSystem2 priority 参与 2D 画面 Z 序合成，
+不创建独立 `<canvas>` 或并行 GL 上下文，并完整接入 `snapshot`/`restore` 与设备代际重建
+（详见 [3D 场景引擎（`kcTask3DView`）](subsystems/view3d.md)）。
 旧 FES 原处理器 facade 与 draw/text/LOG/screen/owner/HG 输入投影只保留在未发布的
 `oracle/` 取证组合中，生产引擎不再注册这些工厂。Draw 直接使用 World 的 JS retained
 服务。仍需 PE bitmap 的显式 D8 SDK 消息使用同一个 bitmap consumer view；普通 bitmap

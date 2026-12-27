@@ -17,7 +17,7 @@ The dedicated engine modules [2.6.1.23.mjs](../../src/native/abi/2.6.1.23.mjs),
 [2.6.1.76.mjs](../../src/native/abi/2.6.1.76.mjs), together with the profile
 registrations in [index.mjs](../../src/native/abi/index.mjs), register
 16 explicit profiles across 14 engine versions
-(`2.5.3.19`, `2.6.1.23`, `2.6.1.37`, `2.6.1.39`, `2.6.1.58`, `2.6.1.63`, `2.6.1.67`, `2.6.1.68`, `2.6.1.73`, `2.6.1.74`, `2.6.1.76`, `2.6.1.80`, `2.6.1.90`, `2.6.1.92`). Unregistered `2.5.x`/`2.6.x` unpacked
+(`2.5.3.19`, `2.6.1.23`, `2.6.1.37`, `2.6.1.39`, `2.6.1.58`, `2.6.1.63`, `2.6.1.67`, `2.6.1.68`, `2.6.1.73`, `2.6.1.74`, `2.6.1.76`, `2.6.1.80`, `2.6.1.90`, `2.6.1.92`). Unregistered `2.3.x`/`2.5.x`/`2.6.x` unpacked
 executables may additionally derive a runtime ABI through PE static anchor
 analysis (`deriveRuntimeNativeABI`) while preserving fail-closed guards on
 unproved slots.
