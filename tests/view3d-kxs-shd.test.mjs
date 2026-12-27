@@ -348,6 +348,41 @@ test('shd parser handles multi-group, legacy single-group, unused INPUT filterin
   assert.equal(legacy.groups[0].billboardMode, 'Y');
   assert.equal(legacy.groups[0].cullMode, 'None');
   assert.equal(legacy.groups[0].fogMode, 2);
+
+  // Dead directional lighting preceding direct diffuse*fog write (TexLightFogB group 2 pattern)
+  const deadDirBytes = buildBinarySHD({
+    SHADER: ['GROUP = 0', 'TYPE = 0x00110003', 'INPUT = I0', 'VS = V0', 'EFFECT = E0'],
+    I0: [
+      '0 = M_WORLDVIEWPROJ',
+      '4 = V_AMBIENT',
+      '5 = V_DIFFUSE',
+      '6 = M_LT_SPOT_0',
+      '12 = V_ALL1',
+      '13 = V_ALL0',
+      '14 = V_DIRECTIONAL0',
+      '20 = V_FOG_COEF',
+      '21 = M_WORLDVIEW',
+    ],
+    V0: [
+      'vs.1.0',
+      'm4x4 oPos, v0, c0',
+      'mov r0, c4',
+      'dp3 r1, v3, -c14',
+      'mul r2, r0, c5',
+      'mul r4, r2, r1',
+      'dp4 r3.z, v0, c23',
+      'mad r0.x, r3.z, c20.x, c20.y',
+      'min r0.x, r0.x, c12.x',
+      'max r0.x, r0.x, c13.x',
+      'mul oD0, c5, r0.x',
+      'mov oD0.w, c12.x',
+    ],
+    E0: ['Texture[0] = <tlts>;', 'AlphaTestEnable = TRUE;', 'AlphaRef = 0x01;'],
+  });
+  const deadDir = parseSHD(deadDirBytes, 'DeadDirFogB');
+  assert.equal(deadDir.groups[0].lightingMode, 1);
+  assert.equal(deadDir.groups[0].fogMode, 1);
+  assert.equal(deadDir.groups[0].diffuseAlphaMode, 1);
 });
 
 test('right-handed math, billboards, D3D rotation matrix, and curve interpolation', () => {

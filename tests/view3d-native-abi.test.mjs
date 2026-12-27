@@ -59,6 +59,12 @@ const MINI_SCENE_XML = `<?xml version="1.0" encoding="utf-8"?>
       <sampler id="meshA.translate-sampler"><input semantic="INPUT" source="#t0"/><input semantic="OUTPUT" source="#val0"/></sampler>
       <channel source="#meshA.translate-sampler" target="meshA/translate"/>
     </animation>
+    <animation id="a1">
+      <source id="tc0"><float_array count="2">0 1</float_array></source>
+      <source id="vc0"><float_array count="2">40 60</float_array><technique_common><accessor count="2" stride="1"/></technique_common></source>
+      <sampler id="c0.yfov-sampler"><input semantic="INPUT" source="#tc0"/><input semantic="OUTPUT" source="#vc0"/></sampler>
+      <channel source="#c0.yfov-sampler" target="c0/yfov"/>
+    </animation>
   </library_animations>
   <scene><instance_visual_scene url="#Stage"/></scene>
 </COLLADA>`;
@@ -277,14 +283,34 @@ test('installNativeView3D registers kind 42 and all 27 Main ABI slots with full 
   assert.equal(impl.scene.fogStart, 50);
   assert.equal(impl.scene.fogEnd, 700);
 
-  // Slots 579 / 580 / 581: material color cfade + dirty redraw
+  // Slots 579 / 580 / 581: material color cfade + dirty redraw + raw GET_MAT_COLOR float4 writeback
   const matPtr = mem.allocString('Mat0');
   const packed = packColorAABBGGRR([0.1, 0.2, 0.3, 0.9]);
   await callSlot(579, 10, matPtr, packed);
   assert.equal((await callSlot(580, 10, matPtr)).value, packed);
+
+  const rawOutPtr = mem.allocBytes(16);
+  const rawMatReply = await impl.message([1, 0x12c + 19, matPtr, rawOutPtr], { machine: mem });
+  assert.equal(rawMatReply, packed);
+  const outView = new DataView(mem.buf.buffer, rawOutPtr, 16);
+  assert.ok(Math.abs(outView.getFloat32(0, true) - Math.round(0.1 * 255) / 255) < 1e-5);
+  assert.ok(Math.abs(outView.getFloat32(12, true) - Math.round(0.9 * 255) / 255) < 1e-5);
+
   impl.dirtyFlag = 0;
   await callSlot(581, 10);
   assert.equal(impl.dirtyFlag, 1);
+
+  // Finish meshA + camera c0 animations completely, then verify NativeObjects-style restore()
+  // (NOT restoreWithAssets) reloads assets and retains finished transforms & camera yfov!
+  await callSlot(553, 10, mem.allocString('cam01'), 10);
+  record.effectiveFrame = 200;
+  await callSlot(581, 10);
+  assert.equal((await callSlot(554, 10, meshPtr)).value, 0);
+  assert.equal((await callSlot(554, 10, mem.allocString('cam01'))).value, 0);
+  assert.ok(Math.abs(impl.scene.findNode('stage', 'meshA').worldPos[0] - 6.0) < 1e-4); // 5.0 anim + 1.0 offset
+  const expectedYfov = (60 * Math.PI) / 180;
+  assert.ok(Math.abs(impl.scene.findNode('stage', 'cam01').cameras[0].yfov - expectedYfov) < 1e-5);
+  impl.dirtyFlag = 0;
 
   // Device lost / reset handling via beforeDrawChildren
   device.status = 'not-reset';
@@ -297,17 +323,34 @@ test('installNativeView3D registers kind 42 and all 27 Main ABI slots with full 
   assert.equal(impl.pendingReset, false);
   assert.equal(impl.deviceGeneration, 2);
 
-  // Checkpoint snapshot & restoreWithAssets
+  // Checkpoint snapshot & async restore() (matching NativeObjects.restore() protocol directly!)
   const snap = impl.snapshot();
-  const record2 = { id: 11, kind: VIEW3D_TASK_KIND, effectiveFrame: 125, pausedFrames: 0 };
+  const record2 = { id: 11, kind: VIEW3D_TASK_KIND, effectiveFrame: 200, pausedFrames: 0 };
   const impl2 = await registeredKinds.get(VIEW3D_TASK_KIND)(record2, world.objects, {
     restoring: true,
   });
-  await impl2.restoreWithAssets(snap);
+  await impl2.restore(snap);
+  assert.ok(impl2.scene.rootNode !== null);
+  assert.equal(impl2.plane.graph.registrationEnabled, true);
   assert.equal(impl2.priority, 4500);
   assert.equal(impl2.scene.activeCameraName, 'cam01');
   assert.equal(impl2.scene.getMaterialDiffuse('Mat0'), packed);
   assert.equal(impl2.scene.tltsTexName, 'tex_light2');
+  assert.ok(Math.abs(impl2.scene.findNode('stage', 'meshA').worldPos[0] - 6.0) < 1e-4);
+  assert.ok(Math.abs(impl2.scene.findNode('stage', 'cam01').cameras[0].yfov - expectedYfov) < 1e-5);
+
+  // Restoring an empty-scene checkpoint clears rootNode and disables plane registration.
+  await impl2.restore({ ...snap, scene: { ...snap.scene, baseModelPath: null } });
+  assert.equal(impl2.scene.rootNode, null);
+  assert.equal(impl2.plane.graph.registrationEnabled, false);
+
+  // Real I/O errors from world.game.read must fail fast rather than being swallowed.
+  const origRead = world.game.read;
+  world.game.read = async () => {
+    throw new Error('simulated archive I/O failure');
+  };
+  await assert.rejects(() => impl2.loadBaseScene('stage'), /simulated archive I\/O failure/);
+  world.game.read = origRead;
 
   // Support 2.5.2.0 message base (+0x0f = 0x13b) directly
   impl.messageBase = 0x13b;

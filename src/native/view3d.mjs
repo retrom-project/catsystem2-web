@@ -9,7 +9,12 @@ import { MOTION_ABI, setMotionVector } from '../motion/abi.mjs';
 import { openImage } from '../formats/hg3.mjs';
 import { parseKXS } from '../view3d/kxs.mjs';
 import { parseSHD, DEFAULT_COMMON_SHADER } from '../view3d/shd.mjs';
-import { View3DScene, VIEW3D_STATE_BLOCK_SIZE, packColorAABBGGRR } from '../view3d/scene.mjs';
+import {
+  View3DScene,
+  VIEW3D_STATE_BLOCK_SIZE,
+  packColorAABBGGRR,
+  unpackColorAABBGGRR,
+} from '../view3d/scene.mjs';
 import { View3DRendererGL } from '../view3d/renderer.mjs';
 import { quatFromD3DRotationMatrix } from '../view3d/math.mjs';
 
@@ -124,20 +129,8 @@ async function tryReadGameBytes(world, candidates) {
   if (!game) return null;
   for (const path of candidates) {
     if (!path) continue;
-    try {
-      const viaNative = await readNativeResource(world, path, 3);
-      if (viaNative) return viaNative;
-    } catch {
-      // Try next candidate.
-    }
-    if (typeof game.read === 'function') {
-      try {
-        const direct = await game.read(path);
-        if (direct) return direct;
-      } catch {
-        // Try next candidate.
-      }
-    }
+    const bytes = await readNativeResource(world, path, 3);
+    if (bytes !== null) return bytes;
   }
   return null;
 }
@@ -408,7 +401,8 @@ export class View3DTask {
     }
 
     const payload = context.payload ?? null;
-    const getMemory = () => this.world.engineMessages?.memory?.(sender, context) ?? payload;
+    const getMemory = () =>
+      this.world.engineMessages?.memory?.(sender, context) ?? payload ?? context.machine ?? null;
 
     switch (offset) {
       case VIEW3D_MESSAGE_OFFSETS.INIT_CONFIG: {
@@ -591,6 +585,15 @@ export class View3DTask {
         const packed = this.scene.getMaterialDiffuse(matName);
         if (payload && typeof payload.writeColor === 'function') {
           payload.writeColor(packed);
+        } else if (l) {
+          const mem = getMemory();
+          if (mem) {
+            const rgba = unpackColorAABBGGRR(packed);
+            const bytes = new Uint8Array(16);
+            const view = new DataView(bytes.buffer);
+            for (let i = 0; i < 4; i++) view.setFloat32(i * 4, rgba[i], true);
+            writeBytesToMemory(mem, l, bytes);
+          }
         }
         return packed >>> 0;
       }
@@ -728,7 +731,7 @@ export class View3DTask {
     };
   }
 
-  restore(saved) {
+  async restore(saved) {
     this.assertOpen();
     if (!saved || typeof saved !== 'object') {
       throw new Error('Invalid View3D task checkpoint');
@@ -742,14 +745,7 @@ export class View3DTask {
     this.pendingReset = Boolean(saved.pendingReset);
     this.deviceGeneration = this.world.graphics?.device?.generation ?? 0;
 
-    if (saved.plane && this.plane?.restore) this.plane.restore(saved.plane);
-    if (saved.scene) this.scene.restoreState(saved.scene);
-    this.#syncPlanePriority();
-  }
-
-  async restoreWithAssets(saved) {
-    this.assertOpen();
-    if (saved?.scene?.baseModelPath) {
+    if (saved.scene?.baseModelPath) {
       await this.loadBaseScene(saved.scene.baseModelPath);
       for (const attach of saved.scene.attachedModels ?? []) {
         await this.attachSubModel(attach.targetNode, attach.path, attach.flags);
@@ -757,14 +753,34 @@ export class View3DTask {
       if (saved.scene.tltsTexName) {
         await this.bindGlobalTexture(0, saved.scene.tltsTexName);
       }
+      const overrideShaders = new Set();
       for (const [, shaderName] of saved.scene.shaderOverrideOrder ?? []) {
-        if (shaderName) {
-          const parsed = await this.manager.loadShader(shaderName);
-          this.scene.registerShader(shaderName, parsed);
-        }
+        if (shaderName) overrideShaders.add(shaderName);
       }
+      for (const state of Object.values(saved.scene.nodeStates ?? {})) {
+        if (state?.shaderOverride) overrideShaders.add(state.shaderOverride);
+      }
+      for (const state of Object.values(saved.scene.materialStates ?? {})) {
+        if (state?.shaderOverride) overrideShaders.add(state.shaderOverride);
+      }
+      for (const shaderName of overrideShaders) {
+        const parsed = await this.manager.loadShader(shaderName);
+        this.scene.registerShader(shaderName, parsed);
+      }
+      this.scene.restoreState(saved.scene);
+      this.scene.update(this.lastDrawnTime, true);
+    } else {
+      this.scene = new View3DScene();
+      if (saved.scene) this.scene.restoreState(saved.scene);
     }
-    this.restore(saved);
+
+    this.dirtyFlag = saved.dirtyFlag ? 1 : 0;
+    if (saved.plane && this.plane?.restore) this.plane.restore(saved.plane);
+    this.#syncPlanePriority();
+  }
+
+  async restoreWithAssets(saved) {
+    return this.restore(saved);
   }
 
   close() {

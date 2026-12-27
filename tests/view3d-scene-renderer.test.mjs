@@ -69,6 +69,7 @@ const TEST_SCENE_XML = `<?xml version="1.0" encoding="utf-8"?>
   <library_visual_scenes>
     <visual_scene id="Room" name="Room">
       <node id="wallNode" name="wallNode">
+        <rotate sid="rotateY">0 1 0 90</rotate>
         <instance_geometry url="#triGeom">
           <bind_material><technique_common><instance_material symbol="mSym" target="#matWall"/></technique_common></bind_material>
         </instance_geometry>
@@ -170,7 +171,14 @@ function createMockWebGL2() {
     TEXTURE_WRAP_S: 0x2802,
     TEXTURE_WRAP_T: 0x2803,
     UNPACK_FLIP_Y_WEBGL: 0x9240,
+    UNPACK_PREMULTIPLY_ALPHA_WEBGL: 0x9241,
     UNPACK_ALIGNMENT: 0x0cf5,
+    UNPACK_ROW_LENGTH: 0x0cf2,
+    UNPACK_SKIP_ROWS: 0x0cf3,
+    UNPACK_SKIP_PIXELS: 0x0cf4,
+    FRAMEBUFFER: 0x8d40,
+    STENCIL_TEST: 0x0b90,
+    POLYGON_OFFSET_FILL: 0x8037,
     DEPTH_BUFFER_BIT: 0x0100,
     COLOR_BUFFER_BIT: 0x4000,
     DEPTH_TEST: 0x0b71,
@@ -212,7 +220,11 @@ function createMockWebGL2() {
     deleteShader: () => {
       deleted.shaders++;
     },
-    createProgram: () => ({ kind: 'program', id: nextId++ }),
+    createProgram: () => {
+      const p = { kind: 'program', id: nextId++ };
+      log.push(['createProgram', p.id]);
+      return p;
+    },
     attachShader: () => {},
     linkProgram: () => {},
     getProgramParameter: () => true,
@@ -235,10 +247,16 @@ function createMockWebGL2() {
     },
     enableVertexAttribArray: () => {},
     vertexAttribPointer: () => {},
-    createTexture: () => ({ kind: 'tex', id: nextId++ }),
+    createTexture: () => {
+      const t = { kind: 'tex', id: nextId++ };
+      log.push(['createTexture', t.id]);
+      return t;
+    },
     deleteTexture: () => {
       deleted.textures++;
     },
+    bindFramebuffer: (target, fb) => log.push(['bindFramebuffer', target, fb]),
+    bindSampler: (unit, sampler) => log.push(['bindSampler', unit, sampler]),
     activeTexture: (unit) => {
       activeUnit = unit - 0x84c0;
       log.push(['activeTexture', activeUnit]);
@@ -267,7 +285,7 @@ function createMockWebGL2() {
     depthFunc: (f) => log.push(['depthFunc', f]),
     clearDepth: (d) => log.push(['clearDepth', d]),
     clear: (mask) => log.push(['clear', mask]),
-    colorMask: () => {},
+    colorMask: (r, g, b, a) => log.push(['colorMask', r, g, b, a]),
     frontFace: (f) => log.push(['frontFace', f]),
     cullFace: (m) => log.push(['cullFace', m]),
     blendEquation: (eq) => log.push(['blendEquation', eq]),
@@ -292,8 +310,9 @@ test('View3DScene camera/spotlight coupling, animation binding, reparent cycle g
   const scene = new View3DScene();
   scene.loadBaseScene(asset, 'room');
 
-  // Selecting camA hides cam11 (and its child spotNodeB) so only spotA is active.
-  assert.equal(scene.selectCamera('camA'), true);
+  // Immediately on load (before selectCamera), only the first registered camera (camA) is active
+  // and visible; cam11 and its child spotNodeB are hidden so spotCount is 1 (not 2).
+  assert.equal(scene.activeCameraName, 'camA');
   assert.equal(scene.getNodeVisible('camA'), 1);
   assert.equal(scene.getNodeVisible('cam11'), 0);
   let frame = scene.buildRenderFrame(0, 800, 600);
@@ -307,6 +326,21 @@ test('View3DScene camera/spotlight coupling, animation binding, reparent cycle g
   frame = scene.buildRenderFrame(0, 800, 600);
   assert.equal(frame.passes[0].lights.spot.length, 1);
   assert.equal(frame.passes[0].lights.spot[0].light.id, 'spotB');
+
+  // Unknown camera name is a no-op and must not wipe activeCamera or hide cameras.
+  assert.equal(scene.selectCamera('no_such_camera'), false);
+  assert.equal(scene.activeCameraName, 'cam11');
+  assert.equal(scene.getNodeVisible('cam11'), 1);
+
+  // Slot 560 offsetPos rotates by local orientation (wallNode is rotated +90 deg around Y:
+  // local (0, 0, -10) rotates to (-10, 0, 0)) and does NOT force permanent redraws after update.
+  scene.setNodeOffset('wallNode', [0, 0, -10, 0], [1, 1, 1, 1], [0, 0, 0, 1]);
+  assert.equal(scene.needsRedraw(0), true);
+  scene.buildRenderFrame(0, 800, 600);
+  const wallNode = scene.findNode('room', 'wallNode');
+  assert.ok(Math.abs(wallNode.worldPos[0] - -10) < 1e-4);
+  assert.ok(Math.abs(wallNode.worldPos[2]) < 1e-4);
+  assert.equal(scene.needsRedraw(0), false);
 
   // Animation playback on cam11 (dual target/sampler binding): 1 -> 1 -> 0
   scene.playAnimation('cam11', 10, 100);
@@ -415,19 +449,24 @@ test('View3DRendererGL enforces depth-only clears, top-down FBO culling, CLAMP_T
   let captured = 0;
   let restored = 0;
   const device = { generation: 1, status: 'ready' };
+  const fakeFbo = { id: 'stage-fbo' };
   const gpu = {
     gl,
     drawing: true,
     graphicsDevice: device,
+    target: { framebuffer: fakeFbo },
+    frameOpaqueTarget: true,
     requireDevice() {},
     createBindingCapture() {
-      return { token: 1 };
+      return { owner: gpu, token: 1 };
     },
     captureBindings() {
       captured++;
+      gl._log.push(['captureBindings']);
     },
     restoreBindings() {
       restored++;
+      gl._log.push(['restoreBindings']);
     },
   };
 
@@ -435,6 +474,46 @@ test('View3DRendererGL enforces depth-only clears, top-down FBO culling, CLAMP_T
   assert.equal(renderer.draw(gpu, scene, 0, 800, 600), 1);
   assert.equal(captured, 1);
   assert.equal(restored, 1);
+
+  // Binding capture MUST happen BEFORE any GL program/texture mutation on first draw.
+  const capIdx = gl._log.findIndex(([op]) => op === 'captureBindings');
+  const firstMutIdx = gl._log.findIndex(
+    ([op]) => op === 'createProgram' || op === 'createTexture' || op === 'texImage2D',
+  );
+  assert.ok(capIdx >= 0 && firstMutIdx > capIdx);
+
+  // Target FBO bound, stencil/polygon-offset disabled, samplers unbound, opaque colorMask alpha=false.
+  assert.ok(
+    gl._log.some(
+      ([op, t, fb]) => op === 'bindFramebuffer' && t === gl.FRAMEBUFFER && fb === fakeFbo,
+    ),
+  );
+  assert.ok(gl._log.some(([op, c]) => op === 'disable' && c === gl.STENCIL_TEST));
+  assert.ok(gl._log.some(([op, c]) => op === 'disable' && c === gl.POLYGON_OFFSET_FILL));
+  assert.ok(gl._log.some(([op, u, s]) => op === 'bindSampler' && u === 0 && s === null));
+  assert.ok(gl._log.some(([op, u, s]) => op === 'bindSampler' && u === 1 && s === null));
+  assert.ok(
+    gl._log.some(
+      ([op, r, g, b, a]) =>
+        op === 'colorMask' && r === true && g === true && b === true && a === false,
+    ),
+  );
+  // Unpack state reset cleanly before texture upload.
+  assert.ok(
+    gl._log.some(([op, p, v]) => op === 'pixelStorei' && p === gl.UNPACK_ROW_LENGTH && v === 0),
+  );
+  assert.ok(
+    gl._log.some(([op, p, v]) => op === 'pixelStorei' && p === gl.UNPACK_SKIP_PIXELS && v === 0),
+  );
+  assert.ok(
+    gl._log.some(([op, p, v]) => op === 'pixelStorei' && p === gl.UNPACK_SKIP_ROWS && v === 0),
+  );
+  assert.ok(
+    gl._log.some(
+      ([op, p, v]) =>
+        op === 'pixelStorei' && p === gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL && v === false,
+    ),
+  );
 
   // Depth-only clears before Pass 0 and after Pass 1; NEVER COLOR_BUFFER_BIT!
   const clears = gl._log.filter(([op]) => op === 'clear').map(([, mask]) => mask);

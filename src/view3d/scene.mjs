@@ -297,7 +297,7 @@ export class View3DNode {
   }
 
   needsRedraw() {
-    if (this.dirty || this.animState.playing || this.offset !== null) return true;
+    if (this.dirty || this.animState.playing) return true;
     for (const cam of this.cameras) {
       if (cam.animState.playing) return true;
     }
@@ -399,9 +399,12 @@ function evaluateNodeLocalMatrix(node) {
     const lQuat = new Float32Array(4);
     decomposeMat4(local, lPos, lScale, lQuat);
 
-    lPos[0] += node.offset.pos[0];
-    lPos[1] += node.offset.pos[1];
-    lPos[2] += node.offset.pos[2];
+    // Rotate offset position by the node's local orientation quaternion so camera/node
+    // offsets (e.g. camera quake) move in local axes rather than unrotated parent axes.
+    const rotatedOffsetPos = rotateVec3ByQuat(new Float32Array(3), node.offset.pos, lQuat);
+    lPos[0] += rotatedOffsetPos[0];
+    lPos[1] += rotatedOffsetPos[1];
+    lPos[2] += rotatedOffsetPos[2];
     lScale[0] *= node.offset.scale[0];
     lScale[1] *= node.offset.scale[1];
     lScale[2] *= node.offset.scale[2];
@@ -635,9 +638,21 @@ export class View3DScene {
         node.cameras.push(camObj);
         if (camObj.id) camerasById.set(camObj.id.toLowerCase(), camObj);
         if (camObj.name) camerasByName.set(camObj.name.toLowerCase(), camObj);
+        const isFirstCamera = this.activeCameraNode === null;
         this.cameras.set(node.name.toLowerCase(), node);
         if (node.id && !this.cameras.has(node.id.toLowerCase())) {
           this.cameras.set(node.id.toLowerCase(), node);
+        }
+        // Native RegisterCamera activates the first registered camera and hides every subsequent
+        // camera node so unselected cameras' child spotlights stay off before SelectCamera.
+        if (isFirstCamera) {
+          this.activeCameraNode = node;
+          this.activeCameraName = node.name;
+          node.visible = true;
+          node.baseVisible = true;
+        } else {
+          node.visible = false;
+          node.baseVisible = false;
         }
       }
 
@@ -839,8 +854,10 @@ export class View3DScene {
 
   selectCamera(cameraName) {
     const key = (cameraName || '').trim().toLowerCase();
-    this.activeCameraName = (cameraName || '').trim();
     const selected = this.cameras.get(key) ?? null;
+    if (!selected) return false;
+
+    this.activeCameraName = (cameraName || '').trim();
     this.activeCameraNode = selected;
 
     // Hide all other camera nodes and show only the selected camera node,
@@ -851,7 +868,7 @@ export class View3DScene {
       camNode.dirty = true;
     }
     this.sceneDirty = true;
-    return Boolean(selected);
+    return true;
   }
 
   #resolveAnimTarget(nodeSpec) {
@@ -1022,7 +1039,7 @@ export class View3DScene {
     const scratch = new Float32Array(16);
 
     const updateNode = (node, parentWorld, parentDirty) => {
-      let localDirty = force || parentDirty || node.dirty || node.offset !== null;
+      let localDirty = force || parentDirty || node.dirty;
 
       if (node.animState.playing && node.animChannels.length) {
         const tNorm = evalNormalizedProgress(node.animState, clockTicks);
@@ -1252,12 +1269,24 @@ export class View3DScene {
     const nodeStates = {};
     const walk = (node) => {
       const hasAnim =
-        node.animState.playing || node.animState.seekOffset !== 0 || node.animState.endClock !== 0;
+        node.animState.playing ||
+        node.animState.finished ||
+        node.animState.seekOffset !== 0 ||
+        node.animState.endClock !== 0;
+      const hasCamState = node.cameras.some(
+        (cam) =>
+          cam.animState.playing ||
+          cam.animState.finished ||
+          cam.animState.seekOffset !== 0 ||
+          cam.animState.endClock !== 0 ||
+          cam.animChannels.length > 0,
+      );
       const isModified =
         node.visible !== node.baseVisible ||
         node.shaderOverride !== '' ||
         node.offset !== null ||
-        hasAnim;
+        hasAnim ||
+        hasCamState;
       if (isModified) {
         nodeStates[node.key] = {
           visible: node.visible,
@@ -1270,6 +1299,16 @@ export class View3DScene {
               }
             : null,
           anim: hasAnim ? { ...node.animState } : null,
+          currentTransforms: hasAnim ? node.currentTransforms.map(cloneTransformEntry) : null,
+          cameras: hasCamState
+            ? node.cameras.map((cam) => ({
+                xfov: cam.xfov,
+                yfov: cam.yfov,
+                znear: cam.znear,
+                zfar: cam.zfar,
+                anim: { ...cam.animState },
+              }))
+            : null,
         };
       }
       for (const child of node.children) walk(child);
@@ -1327,6 +1366,20 @@ export class View3DScene {
         }
         if (state.anim) {
           Object.assign(node.animState, state.anim);
+        }
+        if (Array.isArray(state.currentTransforms)) {
+          node.currentTransforms = state.currentTransforms.map(cloneTransformEntry);
+        }
+        if (Array.isArray(state.cameras)) {
+          state.cameras.forEach((savedCam, idx) => {
+            const cam = node.cameras[idx];
+            if (!cam || !savedCam) return;
+            if (Number.isFinite(savedCam.xfov)) cam.xfov = savedCam.xfov;
+            if (Number.isFinite(savedCam.yfov)) cam.yfov = savedCam.yfov;
+            if (Number.isFinite(savedCam.znear)) cam.znear = Math.max(savedCam.znear, 1.0);
+            if (Number.isFinite(savedCam.zfar)) cam.zfar = savedCam.zfar;
+            if (savedCam.anim) Object.assign(cam.animState, savedCam.anim);
+          });
         }
         node.dirty = true;
       }

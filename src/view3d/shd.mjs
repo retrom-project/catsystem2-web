@@ -208,8 +208,47 @@ function analyzeVertexSource(lines, inputInfo, effectState) {
   }
 
   let lightingMode = 0;
+  let diffuseReg = null;
+  for (const [regNum, sym] of symByReg) {
+    if (sym === 'V_DIFFUSE') {
+      diffuseReg = regNum;
+      break;
+    }
+  }
+  // Detect shaders whose final oD0 color write uses V_DIFFUSE directly (even if dead
+  // directional-light arithmetic precedes it, e.g. TexLightFogB group 2).
+  let directDiffuseOnly = false;
+  if (diffuseReg !== null) {
+    const diffToken = `c${diffuseReg}`;
+    for (const clean of sourceLines) {
+      const movMatch = /^mov\s+od0(?:\.(?:xyz|rgb))?\s*,\s*(c\d+)(?:\.[xyzw]{1,4})?$/.exec(clean);
+      if (movMatch && movMatch[1] === diffToken) {
+        directDiffuseOnly = true;
+        break;
+      }
+      if (hasFogCoef) {
+        const mulMatch = /^mul\s+od0(?:\.(?:xyz|rgb))?\s*,\s*([^,\s]+)\s*,\s*([^,\s]+)$/.exec(
+          clean,
+        );
+        if (mulMatch) {
+          const [, a, b] = mulMatch;
+          const aIsDiff = a === diffToken || a.startsWith(`${diffToken}.`);
+          const bIsDiff = b === diffToken || b.startsWith(`${diffToken}.`);
+          const aIsFogScalar = /^r\d+\.[xyzw]$/.test(a);
+          const bIsFogScalar = /^r\d+\.[xyzw]$/.test(b);
+          if ((aIsDiff && bIsFogScalar) || (bIsDiff && aIsFogScalar)) {
+            directDiffuseOnly = true;
+            break;
+          }
+        }
+      }
+    }
+  }
+
   if (hasSpecular) {
     lightingMode = usedSymbols.has('V_AMBDIF') ? 5 : 4;
+  } else if (directDiffuseOnly) {
+    lightingMode = 1;
   } else if (hasDirLight) {
     lightingMode = usedSymbols.has('V_AMBDIF') || usedSymbols.has('V_AMBIENT') ? 2 : 3;
   } else if (

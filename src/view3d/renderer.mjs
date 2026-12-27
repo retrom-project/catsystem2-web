@@ -283,7 +283,17 @@ export class View3DRendererGL {
     this.whiteTexture = null;
     this.program = null;
     this.uniforms = null;
-    this.bindingCapture = null;
+  }
+
+  #resetTextureUnpackState(gl) {
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    if (gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL !== undefined) {
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    }
+    if (gl.UNPACK_ALIGNMENT !== undefined) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    if (gl.UNPACK_ROW_LENGTH !== undefined) gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+    if (gl.UNPACK_SKIP_PIXELS !== undefined) gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+    if (gl.UNPACK_SKIP_ROWS !== undefined) gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
   }
 
   #ensureContext(gpu) {
@@ -298,9 +308,6 @@ export class View3DRendererGL {
       this.gl = gl;
       this.generation = gen;
       this.#initProgram(gl);
-      if (typeof gpu.createBindingCapture === 'function') {
-        this.bindingCapture = gpu.createBindingCapture();
-      }
     }
   }
 
@@ -327,7 +334,7 @@ export class View3DRendererGL {
     // 1x1 opaque white fallback texture.
     const white = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, white);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    this.#resetTextureUnpackState(gl);
     gl.texImage2D(
       gl.TEXTURE_2D,
       0,
@@ -389,8 +396,7 @@ export class View3DRendererGL {
     gl.bindTexture(gl.TEXTURE_2D, cached.texture);
     if (cached.version !== texRecord.version) {
       // Decoded HG-3/image bitmaps are top-down RGBA; upload without Y-flip so v=0 is top.
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      this.#resetTextureUnpackState(gl);
       const pixels =
         texRecord.rgba instanceof Uint8Array
           ? texRecord.rgba
@@ -438,7 +444,14 @@ export class View3DRendererGL {
     const frame = scene.buildRenderFrame(clockTicks, viewportWidth, viewportHeight);
     if (!frame) return 0;
 
-    this.#ensureContext(gpu);
+    // Capture GL bindings BEFORE #ensureContext/#initProgram mutates any GL state.
+    if (typeof gpu.createBindingCapture === 'function') {
+      if (!this.bindingCapture || this.bindingCapture.owner !== gpu) {
+        this.bindingCapture = gpu.createBindingCapture();
+      }
+    } else {
+      this.bindingCapture = null;
+    }
 
     let restoreBindings;
     if (
@@ -453,9 +466,20 @@ export class View3DRendererGL {
     }
 
     try {
+      this.#ensureContext(gpu);
+
+      const targetFb = gpu.target?.framebuffer ?? gpu.framebuffer;
+      if (targetFb !== undefined && typeof gl.bindFramebuffer === 'function') {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, targetFb);
+      }
+
       gl.viewport(0, 0, viewportWidth, viewportHeight);
       gl.disable(gl.SCISSOR_TEST);
-      gl.colorMask(true, true, true, true);
+      if (gl.STENCIL_TEST !== undefined) gl.disable(gl.STENCIL_TEST);
+      if (gl.POLYGON_OFFSET_FILL !== undefined) gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.bindSampler?.(0, null);
+      gl.bindSampler?.(1, null);
+      gl.colorMask(true, true, true, !gpu.frameOpaqueTarget);
 
       // Clear depth buffer ONLY before Pass 0 (preserve already-rendered lower-priority 2D color).
       gl.depthMask(true);
@@ -618,6 +642,7 @@ export class View3DRendererGL {
 
   dispose() {
     this.#dropHandles(true);
+    this.bindingCapture = null;
     this.gpu = null;
     this.gl = null;
     this.generation = -1;
