@@ -12,6 +12,12 @@ import {
 } from '../src/native/view3d.mjs';
 import { VIEW3D_STATE_BLOCK_SIZE, packColorAABBGGRR } from '../src/view3d/scene.mjs';
 import { NativeGlobalFile } from '../src/native/persistence.mjs';
+import { NativeWorld } from '../src/native/world.mjs';
+import { NativeConfiguration } from '../src/native/config.mjs';
+import { clearDynamicABIs, deriveRuntimeNativeABI } from '../src/native/abi/index.mjs';
+import { KCSMachine } from '../src/kcs/vm.mjs';
+import { MotionLibrary } from '../src/motion/library.mjs';
+import { ParticleRandom } from '../src/ppi/random.mjs';
 import { initialMotionObject, motionVector, MOTION_ABI } from '../src/motion/abi.mjs';
 
 function makeKXS(xmlText) {
@@ -393,4 +399,159 @@ test('installNativeView3D registers kind 42 and all 27 Main ABI slots with full 
   await impl2.close();
   assert.equal(impl.plane.unregistered, true);
   assert.equal(impl.plane.closed, true);
+});
+
+test('real NativeWorld Main 575/576 handles kind 42 View3D and delegates kind 1, kind 12, and target 0 to nativePersistence', async () => {
+  clearDynamicABIs();
+  const abi = deriveRuntimeNativeABI({
+    engineVersion: '2.5.1.5',
+    executableSha256: '4'.repeat(64),
+    anchors: {
+      mainCount: 589,
+      genericCount: 43,
+      blockSizes: [1320, 32, 24, 12],
+      systemVoiceRows: 32,
+      systemVoiceQueryWordIndex: null,
+      features: {
+        string8: false,
+        freeType: false,
+        m2Plane: false,
+        redirectHeads: false,
+        soundConfigEx: false,
+        viewport: false,
+        tips: false,
+        effekseer: false,
+      },
+      soundFirst: 155,
+      drawEnable: 238,
+      particleTaskMessageStart: 254,
+      controlFirst: 287,
+      scriptNotifications: { 570: 328, 571: 331, 572: 330 },
+      textCp932First: null,
+      screenMosaicFirst: null,
+      rootStart: 27,
+      tilePlaneCommand: 39,
+      movieInputQuery: 29,
+      movieInputGate: 125,
+      hasLegacyMain2: false,
+      hasLegacyAnm: true,
+      main98ControlCode: 1,
+      hasView3d: true,
+      view3dBase: 300,
+      hasChangeWP: false,
+      configFormat: 'ini',
+      wrapperEvidence: { drawRasterGate: null, camera: null },
+    },
+  });
+
+  const kxsBytes = makeKXS(MINI_SCENE_XML);
+  const fileMap = new Map([['kxs.int/stage.kxs', kxsBytes]]);
+  const game = {
+    width: 800,
+    height: 600,
+    startup: null,
+    nativeResources: null,
+    has: (name) => fileMap.has(String(name).replaceAll('\\', '/').toLowerCase()),
+    read: async (name) => fileMap.get(String(name).replaceAll('\\', '/').toLowerCase()) ?? null,
+    readNative: async (name) =>
+      fileMap.get(String(name).replaceAll('\\', '/').toLowerCase()) ?? null,
+    resolveCategory: (name) => name,
+  };
+
+  const world = new NativeWorld({
+    game,
+    images: null,
+    host: { nativeWindowMessage: () => {} },
+    profile: abi.profile,
+    configuration: new NativeConfiguration({ profile: abi.profile, startup: null }),
+    startupDocument: null,
+    storage: {
+      read: async () => null,
+      write: async () => {},
+      remove: async () => {},
+      list: async () => [],
+    },
+    audio: null,
+    random: new ParticleRandom(1),
+    motionLibrary: new MotionLibrary(game, { profile: abi.profile }),
+  });
+
+  try {
+    const topWorldID = await world.objects.create({ kind: 1, parent: null, name: 'TOP' });
+    const scriptWorldID = await world.objects.create({
+      kind: 12,
+      parent: topWorldID,
+      name: 'SCRIPT',
+      ...world.engineMessages.creation(topWorldID),
+    });
+    const view3dWorldID = await world.objects.create({
+      kind: VIEW3D_TASK_KIND,
+      parent: topWorldID,
+      name: 'VIEW3D',
+      ...world.engineMessages.creation(topWorldID),
+    });
+
+    const topNativeID = world.nativeTaskID(topWorldID);
+    const scriptNativeID = world.nativeTaskID(scriptWorldID);
+    const view3dNativeID = world.nativeTaskID(view3dWorldID);
+    const callerTask = { id: scriptWorldID };
+    const machine = new KCSMachine({
+      code: new Uint8Array(16),
+      codeSize: 16,
+      data: new Uint8Array(2048),
+      stackSize: 1024,
+    });
+    let strCursor = 64;
+    const writeStr = (text) => {
+      const addr = strCursor;
+      for (let i = 0; i < text.length; i++) machine.memory[strCursor++] = text.charCodeAt(i);
+      machine.memory[strCursor++] = 0;
+      strCursor = (strCursor + 3) & ~3;
+      return addr;
+    };
+
+    const callMain = (id, args) =>
+      world.runtime.native('main', id, args, machine, callerTask, world.runtime.scheduler);
+
+    // Open scene, set tlts & shader override on live View3DTask via real NativeWorld runtime.
+    await callMain(543, [view3dNativeID, writeStr('stage'), float32ToBits(4500)]);
+    await callMain(563, [view3dNativeID, 0, writeStr('tex_light2')]);
+    await callMain(574, [view3dNativeID, writeStr('meshA'), writeStr('TexLightFogB')]);
+
+    // Allocate real NativeGlobalFile handle via world.runtime.handles.
+    const gf = new NativeGlobalFile(0, 0x80000);
+    gf.write(7, new Uint8Array([1, 2, 3, 4]));
+    const gfHandle = world.runtime.handles.add('global-file', gf);
+
+    // 1. Real NativeWorld Main 576 delegation to nativePersistence for target=0 (Top kind 1),
+    //    explicit Top kind 1, and Script kind 12.
+    assert.deepEqual(await callMain(576, [gfHandle, 7, 0]), { control: 1, value: 1 });
+    assert.deepEqual(await callMain(576, [gfHandle, 7, topNativeID]), { control: 1, value: 1 });
+    assert.deepEqual(await callMain(576, [gfHandle, 7, scriptNativeID]), { control: 1, value: 1 });
+    assert.deepEqual(await callMain(576, [gfHandle, 999, 0]), { control: 1, value: 0 });
+    assert.deepEqual(await callMain(576, [0, 7, 0]), { control: 1, value: 0 });
+
+    // 2. Real NativeWorld Main 575 -> 576 round-trip on kind 42 View3DTask.
+    assert.deepEqual(await callMain(575, [gfHandle, 13, view3dNativeID]), {
+      control: 1,
+      value: 1,
+    });
+    assert.equal(gf.read(13).byteLength, VIEW3D_STATE_BLOCK_SIZE);
+
+    await callMain(573, [view3dNativeID, 0]);
+    await callMain(574, [view3dNativeID, writeStr('meshA'), writeStr('')]);
+    const view3dImpl = world.objects.objects.get(view3dWorldID).implementation;
+    assert.equal(view3dImpl.scene.tltsTexName, null);
+    assert.equal(view3dImpl.scene.findNode('stage', 'meshA').shaderOverride, '');
+
+    assert.deepEqual(await callMain(576, [gfHandle, 13, view3dNativeID]), {
+      control: 1,
+      value: 1,
+    });
+    assert.equal(view3dImpl.scene.tltsTexName, 'tex_light2');
+    assert.equal(view3dImpl.scene.findNode('stage', 'meshA').shaderOverride, 'TexLightFogB');
+  } finally {
+    await world.close?.();
+    clearDynamicABIs();
+  }
 });

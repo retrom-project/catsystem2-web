@@ -4,6 +4,7 @@ import { nativeABI } from './abi/index.mjs';
 import { nativeReply } from '../kcs/vm.mjs';
 import { nativeDataArgument, nativeDataMapped } from './data-text.mjs';
 import { NATIVE_UNWRITTEN_WORD } from './engine-message.mjs';
+import { nativePersistence } from './persistence.mjs';
 import { readNativeResource } from './resource-file.mjs';
 import { MOTION_ABI, setMotionVector } from '../motion/abi.mjs';
 import { openImage } from '../formats/hg3.mjs';
@@ -852,7 +853,12 @@ export function installNativeView3DCommands(world) {
 
       const targetArgIndex = id === 575 || id === 576 ? 2 : 0;
       const targetWord = nativeDataArgument(args, machine, targetArgIndex);
-      const target = targetWord ? world.resolveTaskID(targetWord, task.id) : null;
+      const target =
+        id === 576
+          ? world.resolveTaskID(targetWord, task.id)
+          : targetWord
+            ? world.resolveTaskID(targetWord, task.id)
+            : null;
       const targetRecord = target !== null ? (world.objects.objects.get(target) ?? null) : null;
       const hasTarget = targetRecord !== null;
       const send = (offset, w = 0, l = 0, payload = null) =>
@@ -1044,22 +1050,32 @@ export function installNativeView3DCommands(world) {
             },
           });
           if (typeof reply !== 'number' || reply === 0 || !captured) return nativeReply(1, 0);
-          const handles = world.handles ?? world.runtime?.services?.handles;
+          const handles =
+            world.handles ?? world.runtime?.handles ?? world.runtime?.services?.handles;
           if (!handles) throw new Error('View3D save state requires global-file handle storage');
           handles.get(globalFile, 'global-file').write(recordId, captured);
           return nativeReply(1, 1);
         }
         case 576: {
-          if (previousHandler && targetRecord && targetRecord.kind !== VIEW3D_TASK_KIND) {
-            return previousHandler(args, machine, task, scheduler);
+          const handles =
+            world.handles ?? world.runtime?.handles ?? world.runtime?.services?.handles;
+          if (!targetRecord || targetRecord.kind !== VIEW3D_TASK_KIND) {
+            if (previousHandler) return previousHandler(args, machine, task, scheduler);
+            const fallback = nativePersistence(576, args, machine, {
+              ...world.runtime?.services,
+              handles,
+              world,
+              profile: world.profile,
+              owner: task.id,
+            });
+            return fallback !== undefined ? fallback : nativeReply(1, 0);
           }
           const globalFile = nativeDataArgument(args, machine, 0);
           const recordId = nativeDataArgument(args, machine, 1);
           if (!globalFile) return nativeReply(1, 0);
-          const handles = world.handles ?? world.runtime?.services?.handles;
           if (!handles) throw new Error('View3D load state requires global-file handle storage');
           const bytes = handles.get(globalFile, 'global-file').read(recordId);
-          if (!bytes || !hasTarget) return nativeReply(1, 0);
+          if (!bytes) return nativeReply(1, 0);
           const reply = await send(VIEW3D_MESSAGE_OFFSETS.LOAD_STATE, 0, 0, { bytes });
           return nativeReply(1, typeof reply === 'number' && reply !== 0 ? 1 : 0);
         }
