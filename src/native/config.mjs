@@ -200,7 +200,7 @@ export class NativeConfiguration {
         for (let i = 0; i < volumeNames.length; i++)
           set(voice, this.voiceLayout.volumeWord + i, rawVolumes?.[i] ?? defaults.rawVolumePercent);
       } else {
-        for (let i = 0; i < 4; i++) set(voice, i, rawVolumes?.[i] ?? defaults.rawVolumePercent);
+        for (let i = 0; i < 4; i++) set(voice, i, rawVolumes?.[i + 1] ?? defaults.rawVolumePercent);
       }
     } else {
       for (let i = 0; i < records.count; i++) {
@@ -382,6 +382,7 @@ export class NativeConfiguration {
     }
     if (root && findNativeXML(root, 'GAME/enabledrag'))
       set(window, 1, integer(root, 'GAME/enabledrag', get(window, 1)));
+    this.deriveVolumes();
   }
 
   applyPreferences(root) {
@@ -556,7 +557,10 @@ export class NativeConfiguration {
       this.soundOptions.sticky = integer(root, 'SOUND/sticky', this.soundOptions.sticky);
       this.soundOptions.stereo = integer(root, 'SOUND/stereo', this.soundOptions.stereo);
     }
-    if (flags & 2) this.applyPreferences(root);
+    if (flags & 2) {
+      this.applyPreferences(root);
+      this.deriveVolumes();
+    }
   }
 }
 

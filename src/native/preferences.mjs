@@ -254,6 +254,15 @@ function objects(configuration, extended) {
           blockWord(configuration, 0, configuration.voicePlayWord(row)),
         );
       }),
+      ...(flat && hasMaster
+        ? Array.from({ length: voiceRows }, (_, i) => {
+            const row = voiceRows - 1 - i;
+            return leaf(
+              `mastervol${two(row)}`,
+              blockWord(configuration, 0, configuration.voiceMasterVolWord(row)),
+            );
+          })
+        : []),
       ...words(configuration, 0, volumeEntries),
     ]),
     node('KEY', keyRows),

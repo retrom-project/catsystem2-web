@@ -7,7 +7,12 @@ import engine76 from './2.6.1.76.mjs';
 import { validateNativeSignature, nativeSignatureDifferences } from './signature.mjs';
 import { NATIVE_SEMANTICS } from './semantics.mjs';
 import { resolveNativeTables } from './tables.mjs';
-import { validateFESCommonHeads, lookupFESCommonHead } from './fes-common-heads.mjs';
+import {
+  validateFESCommonHeads,
+  lookupFESCommonHead,
+  LEGACY_251_COMMON_HEADS,
+  LEGACY_252_COMMON_HEADS,
+} from './fes-common-heads.mjs';
 import { FES_OBJECT_DEFINITION_ORDER_92 } from '../../fes/types.mjs';
 
 /** @typedef {import('../../../types/abi.d.ts').DeriveRuntimeNativeABIInput} DeriveRuntimeNativeABIInput */
@@ -86,7 +91,7 @@ function freeze(value) {
   return value;
 }
 
-function sliceMainTable(main, count) {
+function sliceTable(table, count) {
   const filterIds = (list) => list.filter((id) => id < count);
   const filterGroups = (groups) => {
     if (!groups) return undefined;
@@ -98,17 +103,19 @@ function sliceMainTable(main, count) {
     return next.length ? next : undefined;
   };
   const slots = {};
-  for (const [status, list] of Object.entries(main.slots)) {
+  for (const [status, list] of Object.entries(table.slots)) {
     const ids = filterIds(list);
     if (ids.length) slots[status] = ids;
   }
   const result = { count, slots };
   for (const field of ['signatures', 'evidence', 'migrationReview', 'observedArgumentWords']) {
-    const groups = filterGroups(main[field]);
+    const groups = filterGroups(table[field]);
     if (groups) result[field] = groups;
   }
   return result;
 }
+
+const sliceMainTable = sliceTable;
 
 function resizeMainTable(main, count, extraDeclared = [], { status = 'declared' } = {}) {
   if (count < main.count) return sliceMainTable(main, count);
@@ -2661,6 +2668,975 @@ function deriveEngine19ABI({
   };
 }
 
+const LEGACY_251_DEF_TYPES = [
+  'BASE',
+  'CIMAGE',
+  'IMAGE',
+  'CPLANE',
+  'PLANE',
+  'VIEW',
+  'BUTTON',
+  'DRAW',
+  'WIPE',
+  'SOUND',
+  'SNDTABLE',
+  'PANEL',
+  'SAVEPANEL',
+  'SCROLL',
+  'SLIDER',
+  'BGTABLE',
+  'CHTABLE',
+];
+
+const LEGACY_252_DEF_TYPES = [
+  'BASE',
+  'CIMAGE',
+  'IMAGE',
+  'CPLANE',
+  'PLANE',
+  'VIEW',
+  'BUTTON',
+  'DRAW',
+  'WIPE',
+  'SOUND',
+  'SNDTABLE',
+  'PANEL',
+  'SAVEPANEL',
+  'SCROLL',
+  'SLIDER',
+  'BGTABLE',
+  'BGTABLE2',
+  'CHTABLE',
+  'CHTABLE2',
+];
+
+const LEGACY_VIEW3D_MAIN_SLOTS = [
+  543, 544, 545, 546, 547, 548, 549, 550, 551, 552, 553, 554, 555, 556, 559, 560, 561, 562, 563,
+  573, 574, 575, 576, 578, 579, 580, 581,
+];
+
+const LEGACY_NETWORK_MAIN_SLOTS = Array.from({ length: 23 }, (_, i) => 169 + i);
+
+function buildLegacySoundChannels({
+  soundFirstMessage,
+  soundLastMessage,
+  fesSoundOffsets,
+  cursorVisibility = 21,
+  includeBaseConfig = true,
+}) {
+  const toMessage = (min, offset = 0) => ({ min, max: min, offset });
+  const soundShift = 179 - soundFirstMessage;
+  const toSound = (id) => toMessage(id + soundShift, -soundShift);
+  const count = soundLastMessage - soundFirstMessage + 1;
+  const soundMessages = Array.from({ length: count }, (_, i) => soundFirstMessage + i).filter(
+    (id) => id !== soundFirstMessage + 20,
+  );
+  const baseIds = includeBaseConfig ? [1, 2, 3, 15, 16, 18] : [1, 2, 3, 15, 16];
+  return {
+    sound: {
+      unmapped: 'reject',
+      canonical: [
+        toMessage(19),
+        toMessage(20, 1),
+        ...baseIds.map((id) => toMessage(id)),
+        toMessage(cursorVisibility, 22 - cursorVisibility),
+        ...soundMessages.map((id) => toMessage(id, soundShift)),
+      ],
+      raw: [
+        ...baseIds.map((id) => toMessage(id)),
+        toMessage(22, cursorVisibility - 22),
+        ...soundMessages.map(toSound),
+      ],
+    },
+    fesSound: {
+      unmapped: 'reject',
+      raw: fesSoundOffsets.map((delta) => toSound(soundFirstMessage + delta)),
+    },
+  };
+}
+
+function buildLegacyControlChannel(scrollOffset, sliderOffset) {
+  const toMessage = (min, offset = 0) => ({ min, max: min, offset });
+  const controlInput = [
+    [5, 6],
+    [8, 9],
+    [9, 10],
+    [57, 64],
+  ];
+  return {
+    unmapped: 'reject',
+    raw: [
+      { min: 353, max: 358, offset: scrollOffset, kinds: [40] },
+      ...controlInput.map(([raw, canonical]) => ({
+        ...toMessage(canonical, raw - canonical),
+        kinds: [40],
+      })),
+      {
+        min: 359 + sliderOffset,
+        max: 365 + sliderOffset,
+        offset: -sliderOffset,
+        kinds: [41],
+      },
+      ...controlInput.map(([raw, canonical]) => ({
+        ...toMessage(raw, canonical - raw),
+        kinds: [41],
+      })),
+    ],
+    canonical: [
+      {
+        min: 353 + scrollOffset,
+        max: 358 + scrollOffset,
+        offset: -scrollOffset,
+        kinds: [40],
+      },
+      ...controlInput.map(([raw, canonical]) => ({
+        ...toMessage(raw, canonical - raw),
+        kinds: [40],
+      })),
+      { min: 359, max: 365, offset: sliderOffset, kinds: [41] },
+      ...controlInput.map(([raw, canonical]) => ({
+        ...toMessage(canonical, raw - canonical),
+        kinds: [41],
+      })),
+    ],
+  };
+}
+
+function buildLegacyAreaChannel(areaOffset) {
+  const toMessage = (min, offset = 0) => ({ min, max: min, offset });
+  return {
+    unmapped: 'reject',
+    raw: [
+      ...[257, 258, 259, 261, 263, 264, 273, 274].map((id) => toMessage(id, areaOffset)),
+      { ...toMessage(260, areaOffset), kinds: [26, 27] },
+      { ...toMessage(262, areaOffset), kinds: [0, 26, 27] },
+      { ...toMessage(275, areaOffset), kinds: [27] },
+    ],
+    canonical: [
+      ...[257, 258, 259, 261, 263, 264, 273, 274].map((id) =>
+        toMessage(id + areaOffset, -areaOffset),
+      ),
+      { ...toMessage(260 + areaOffset, -areaOffset), kinds: [26, 27] },
+      { ...toMessage(262 + areaOffset, -areaOffset), kinds: [0, 26, 27] },
+      { ...toMessage(275 + areaOffset, -areaOffset), kinds: [27] },
+    ],
+  };
+}
+
+function promoteLegacyView3DSlots(mainTable, engineVersion, mainCount) {
+  const v3dSlots = LEGACY_VIEW3D_MAIN_SLOTS.filter((id) => id < mainCount);
+  let next = promoteMainSlots(
+    mainTable,
+    v3dSlots,
+    `Legacy ${engineVersion} kcTask3DView (kind 42) native handlers.`,
+    { status: 'recovered', preserveObservedArgumentWords: true },
+  );
+  if (v3dSlots.includes(549)) {
+    next = {
+      ...next,
+      signatures: [
+        ...(next.signatures ?? []),
+        {
+          ids: [549],
+          fields: {
+            argumentWords: 1,
+            controlCodes: [1],
+            parameters: [
+              {
+                name: 'task',
+                description: 'handle task',
+                type: { handleKind: 'unknown', kind: 'handle', ownership: 'unknown' },
+              },
+            ],
+            result: { bits: 32, description: 'u32', kind: 'integer', signed: false },
+            resultWritten: true,
+            review: 'reviewed',
+          },
+        },
+      ],
+    };
+  }
+  return next;
+}
+
+function deriveLegacy252ABI({
+  engineVersion,
+  profile,
+  executableSha256,
+  mainCount,
+  genericCount = 43,
+  blockSizes,
+  systemVoiceRows = 32,
+  systemVoiceQueryWordIndex = -1892,
+  particleTaskMessageStart,
+  soundFirstMessage,
+  areaOffset,
+  screenPrimaryOffset,
+  scriptNotifications,
+  textCp932First,
+  cp932RemainingIsComplete = false,
+  rootStart = 27,
+  tilePlaneCommand = 39,
+  movieInputQuery = 29,
+  movieInputGate = null,
+  hasView3d = false,
+  view3dBase = null,
+  hasChangeWP = false,
+}) {
+  const toMessage = (min, offset = 0) => ({ min, max: min, offset });
+  const soundShift = 179 - soundFirstMessage;
+  const soundLastMessage = soundFirstMessage + 31;
+  const scrollOffset = screenPrimaryOffset + 13;
+  const sliderOffset = scrollOffset - 1;
+  const fesSoundOffsets = [0, 2, 3, 5, 6, 7, 10, 26, 30, 31];
+  const soundChannels = buildLegacySoundChannels({
+    soundFirstMessage,
+    soundLastMessage,
+    fesSoundOffsets,
+  });
+
+  let mainTable = sliceMainTable(engine23.tables.main, mainCount);
+  const netSlots = LEGACY_NETWORK_MAIN_SLOTS.filter((id) => id < mainCount);
+  if (netSlots.length) {
+    mainTable = promoteMainSlots(mainTable, netSlots, null, {
+      status: 'unknown',
+      preserveObservedArgumentWords: true,
+    });
+  }
+  if (hasView3d) {
+    mainTable = promoteLegacyView3DSlots(mainTable, engineVersion, mainCount);
+  }
+  mainTable = promoteMainSlots(
+    mainTable,
+    [457].filter((id) => id < mainCount),
+    `Legacy ${engineVersion} Main457 opens the native configuration dialog (WM_USER+0x65).`,
+    { status: 'recovered', preserveObservedArgumentWords: true },
+  );
+  if (hasChangeWP) {
+    const wpSlots = [600, 601].filter((id) => id < mainCount);
+    if (wpSlots.length) {
+      mainTable = promoteMainSlots(
+        mainTable,
+        wpSlots,
+        `Legacy ${engineVersion} Main600/601 dispatch kcTaskChangeWP (kind 43) wallpaper commands.`,
+        { status: 'recovered', preserveObservedArgumentWords: true },
+      );
+    }
+  }
+  const affineSlots = [626, 627].filter((id) => id < mainCount);
+  if (affineSlots.length) {
+    const affineAliases = Object.fromEntries(affineSlots.map((id) => [id, id === 626 ? 257 : 259]));
+    mainTable = promoteMainSlots(
+      mainTable,
+      affineSlots,
+      `Legacy ${engineVersion} Main626/627 pack 12-word affine bitmap transform packets (mode=1).`,
+      { status: 'recovered', canonicalAliases: affineAliases, preserveObservedArgumentWords: true },
+    );
+    mainTable = {
+      ...mainTable,
+      signatures: [
+        ...(mainTable.signatures ?? []),
+        {
+          ids: affineSlots,
+          fields: {
+            argumentWords: 12,
+            parameters: structuredClone(
+              NATIVE_SEMANTICS.main[257].signature.parameters.slice(0, 12),
+            ),
+            result: { kind: 'void', description: 'void' },
+            controlCodes: [2],
+            resultWritten: false,
+          },
+        },
+      ],
+    };
+  }
+  if (cp932RemainingIsComplete && mainCount > 616) {
+    mainTable = {
+      ...mainTable,
+      evidence: [
+        ...(mainTable.evidence ?? []).flatMap((group) => {
+          const ids = group.ids.filter((id) => id !== 616);
+          return ids.length ? [{ ...group, ids }] : [];
+        }),
+        {
+          ids: [616],
+          value: `Legacy ${engineVersion} Main616 forwards kind45 raw${textCp932First + 5}: returns 1 when pending glyph count is zero, 0 otherwise.`,
+        },
+      ],
+    };
+  }
+
+  const unreviewed = { ...engine23.unreviewed };
+  delete unreviewed['capabilities.windowBaseAccelerators'];
+  return {
+    ...engine23,
+    id: `cs2-${engineVersion}`,
+    profile,
+    engineVersion,
+    executableSha256,
+    capabilities: {
+      ...engine23.capabilities,
+      windowBaseAccelerators: true,
+      view3dTask: hasView3d,
+    },
+    unreviewed,
+    globalFile: { ...engine23.globalFile, growthBytes: 0x80000 },
+    text: {
+      ...engine23.text,
+      cp932TaskKind: 45,
+      remainingTaskKinds: [45],
+      configurationLayout: {
+        fontBytes: 64,
+        fontCount: 2,
+        styleBytes: 20,
+        keyNameBytes: 32,
+        keyRows: 64,
+        keyStride: 16,
+        bytes: 3220,
+        encoding: 'CP932',
+      },
+      layoutModes: engine23.text.layoutModes.filter(
+        (mode) => !['vpcolor', 'weight'].includes(mode),
+      ),
+      resourceMessages: {
+        ...engine23.text.resourceMessages,
+        first: { cp932: textCp932First, nv: null, utf8: null },
+        ...(cp932RemainingIsComplete ? { cp932RemainingIsComplete: true } : {}),
+      },
+    },
+    configuration: {
+      ...engine23.configuration,
+      blockSizes,
+      systemVoiceRows,
+      systemVoiceQueryWordIndex: systemVoiceQueryWordIndex ?? -1892,
+      defaults: {
+        ...engine23.configuration.defaults,
+        message: [2, 2, 0, 15, 5, 1, 1, 1],
+        effect: [0, 1, 1, 1, 5, 0],
+        window: [0xffffffff, 1, 1],
+        rawVolumePercent: 100,
+      },
+    },
+    graphics: {
+      ...engine23.graphics,
+      drawCompactPacket: true,
+      drawCompactVisibleLast: true,
+      drawDefaultOffsetZero: true,
+      bitmapBlurPreservesBase: true,
+      drawEnablePendingPolicy: 'rising-edge',
+    },
+    motion: {
+      ...engine23.motion,
+      compactStateBytes: 0x8c,
+    },
+    movie: {
+      ...engine23.movie,
+      singleton: true,
+    },
+    particle: {
+      ...engine23.particle,
+      taskMessageStart: particleTaskMessageStart,
+    },
+    sound: {
+      ...engine23.sound,
+      firstMessage: soundFirstMessage,
+      lastMessage: soundLastMessage,
+      delegateFrom: soundLastMessage + 1,
+    },
+    fes: {
+      ...engine23.fes,
+      restoreEventContext: false,
+      controlResources: {
+        ...engine23.fes.controlResources,
+        kinds: [40, 41],
+        sliderTaskKind: 41,
+      },
+      definitionTypes: [...LEGACY_252_DEF_TYPES],
+      commonHeads: {
+        shared: [...LEGACY_252_COMMON_HEADS],
+        additions: [],
+        count: LEGACY_252_COMMON_HEADS.length,
+        complete: true,
+        comparison: 'byte-exact-cstring',
+        reviewedBindings: [
+          'engine23-common-wait-frame-reference',
+          'engine23-common-resetactive-null',
+        ],
+      },
+    },
+    messages: {
+      ...engine23.messages,
+      scriptNotifications,
+      mesListTaskKind: 44,
+      changeWPTaskKind: hasChangeWP ? 43 : null,
+      ...(hasView3d ? { view3dBase: view3dBase ?? 315 } : {}),
+      root: {
+        start: rootStart,
+        captionWide: false,
+        soundReset: soundFirstMessage + 15,
+      },
+      movieInput: {
+        query: movieInputQuery,
+        gate: movieInputGate ?? soundFirstMessage - 28,
+      },
+      tilePlaneCommand,
+      channels: {
+        ...engine23.messages.channels,
+        taskQueries: {
+          unmapped: 'reject',
+          raw: [{ ...toMessage(175 - soundShift, soundShift), kinds: [12] }],
+          canonical: [{ ...toMessage(175, -soundShift), kinds: [12] }],
+        },
+        base: {
+          unmapped: 'reject',
+          raw: [
+            ...[1, 2, 3].map((id) => toMessage(id)),
+            ...[13, 23, 24, 29].map((id) => toMessage(id, -1)),
+            { ...toMessage(262, areaOffset), kinds: [0] },
+          ],
+          canonical: [
+            ...[1, 2, 3].map((id) => toMessage(id)),
+            ...[12, 22, 23, 28].map((id) => toMessage(id, 1)),
+            { ...toMessage(262 + areaOffset, -areaOffset), kinds: [0] },
+          ],
+        },
+        control: buildLegacyControlChannel(scrollOffset, sliderOffset),
+        screen: {
+          unmapped: 'reject',
+          raw: [
+            { ...toMessage(389, screenPrimaryOffset), kinds: [0, 39] },
+            { min: 377, max: 388, offset: screenPrimaryOffset },
+          ],
+          canonical: [
+            { ...toMessage(389 + screenPrimaryOffset, -screenPrimaryOffset), kinds: [0, 39] },
+            {
+              min: 377 + screenPrimaryOffset,
+              max: 388 + screenPrimaryOffset,
+              offset: -screenPrimaryOffset,
+            },
+          ],
+        },
+        planeMesh: {
+          unmapped: 'reject',
+          raw: [{ ...toMessage(83, -8), kinds: [2] }],
+          canonical: [{ ...toMessage(75, 8), kinds: [2] }],
+        },
+        area: buildLegacyAreaChannel(areaOffset),
+        ...soundChannels,
+      },
+    },
+    tables: {
+      ...engine23.tables,
+      main: mainTable,
+      generic: sliceTable(engine23.tables.generic, genericCount),
+    },
+  };
+}
+
+function deriveLegacy251ABI({
+  engineVersion,
+  profile,
+  executableSha256,
+  mainCount,
+  genericCount = 43,
+  blockSizes,
+  systemVoiceRows = 32,
+  particleTaskMessageStart,
+  soundFirstMessage,
+  areaOffset,
+  screenPrimaryOffset,
+  scriptNotifications,
+  rootStart = 27,
+  tilePlaneCommand = 39,
+  movieInputQuery = 29,
+  movieInputGate = null,
+  hasLegacyAnm = true,
+  hasView3d = false,
+  view3dBase = null,
+}) {
+  const toMessage = (min, offset = 0) => ({ min, max: min, offset });
+  const soundShift = 179 - soundFirstMessage;
+  const soundLastMessage = soundFirstMessage + 23;
+  const scrollOffset = screenPrimaryOffset + 14;
+  const sliderOffset = scrollOffset - 1;
+  const fesSoundOffsets = [0, 2, 3, 5, 6, 7, 10];
+  const soundChannels = buildLegacySoundChannels({
+    soundFirstMessage,
+    soundLastMessage,
+    fesSoundOffsets,
+  });
+
+  let mainTable = sliceMainTable(engine23.tables.main, mainCount);
+  const netSlots = LEGACY_NETWORK_MAIN_SLOTS.filter((id) => id < mainCount);
+  if (netSlots.length) {
+    mainTable = promoteMainSlots(mainTable, netSlots, null, {
+      status: 'unknown',
+      preserveObservedArgumentWords: true,
+    });
+  }
+  if (hasLegacyAnm) {
+    const anmSlots = [429, 432, 439, 464].filter((id) => id < mainCount);
+    if (anmSlots.length) {
+      mainTable = promoteMainSlots(
+        mainTable,
+        anmSlots,
+        `Legacy ${engineVersion} kcTaskImageList legacy .anm animation slots.`,
+        { status: 'recovered', preserveObservedArgumentWords: true },
+      );
+    }
+  }
+  mainTable = promoteMainSlots(
+    mainTable,
+    [457].filter((id) => id < mainCount),
+    `Legacy ${engineVersion} Main457 opens the native configuration dialog (WM_USER+0x65).`,
+    { status: 'recovered', preserveObservedArgumentWords: true },
+  );
+  if (hasView3d) {
+    mainTable = promoteLegacyView3DSlots(mainTable, engineVersion, mainCount);
+  }
+
+  const unreviewed = { ...engine23.unreviewed };
+  delete unreviewed['capabilities.windowBaseAccelerators'];
+  const config = { ...engine23.configuration };
+  delete config.systemVoiceQueryWordIndex;
+  return {
+    ...engine23,
+    id: `cs2-${engineVersion}`,
+    profile,
+    engineVersion,
+    executableSha256,
+    capabilities: {
+      ...engine23.capabilities,
+      windowBaseAccelerators: true,
+      view3dTask: hasView3d,
+    },
+    unreviewed,
+    globalFile: { ...engine23.globalFile, growthBytes: 0x80000 },
+    text: {
+      ...engine23.text,
+      cp932TaskKind: null,
+      remainingTaskKinds: [],
+      configurationLayout: {
+        fontBytes: 64,
+        fontCount: 1,
+        styleBytes: 16,
+        keyNameBytes: 32,
+        keyRows: 64,
+        keyStride: 16,
+        bytes: 3152,
+        encoding: 'CP932',
+      },
+      layoutModes: engine23.text.layoutModes.filter(
+        (mode) => !['vpcolor', 'weight'].includes(mode),
+      ),
+      resourceMessages: {
+        ...engine23.text.resourceMessages,
+        first: { cp932: null, nv: null, utf8: null },
+      },
+    },
+    configuration: {
+      ...config,
+      blockSizes,
+      systemVoiceRows,
+      defaults: {
+        ...engine23.configuration.defaults,
+        message: [2, 2, 0, 15, 5, 1, 1, 1],
+        effect: [0, 1, 1, 1, 5, 0],
+        window: [0xffffffff, 1, 1],
+        rawVolumePercent: 100,
+        rawVolumes: [100, 80, 90, 100, 40],
+        voiceRecords: {
+          flat: true,
+          count: 32,
+          firstByte: 16,
+          stride: 4,
+          enabled: 1,
+          masterPercent: 100,
+          group: 100,
+          playWhenNamed: true,
+        },
+      },
+    },
+    graphics: {
+      ...engine23.graphics,
+      drawCompactPacket: true,
+      drawCompactVisibleLast: true,
+      drawDefaultOffsetZero: true,
+      bitmapBlurPreservesBase: true,
+      drawEnablePendingPolicy: 'rising-edge',
+    },
+    motion: {
+      ...engine23.motion,
+      compactStateBytes: 0x8c,
+    },
+    movie: {
+      ...engine23.movie,
+      singleton: true,
+    },
+    particle: {
+      ...engine23.particle,
+      taskMessageStart: particleTaskMessageStart,
+    },
+    sound: {
+      ...engine23.sound,
+      firstMessage: soundFirstMessage,
+      lastMessage: soundLastMessage,
+      delegateFrom: soundLastMessage + 1,
+    },
+    fes: {
+      ...engine23.fes,
+      restoreEventContext: false,
+      controlResources: {
+        ...engine23.fes.controlResources,
+        kinds: [40, 41],
+        sliderTaskKind: 41,
+      },
+      definitionTypes: [...LEGACY_251_DEF_TYPES],
+      commonHeads: {
+        shared: [...LEGACY_251_COMMON_HEADS],
+        additions: [],
+        count: LEGACY_251_COMMON_HEADS.length,
+        complete: true,
+        comparison: 'byte-exact-cstring',
+        reviewedBindings: ['engine23-common-wait-frame-reference'],
+      },
+    },
+    startup: {
+      ...engine23.startup,
+      loosePath: 'startup.ini',
+      format: 'ini',
+    },
+    messages: {
+      ...engine23.messages,
+      scriptNotifications,
+      mesListTaskKind: 43,
+      changeWPTaskKind: null,
+      ...(hasView3d ? { view3dBase: view3dBase ?? 300 } : {}),
+      root: {
+        start: rootStart,
+        captionWide: false,
+        soundReset: soundFirstMessage + 15,
+      },
+      movieInput: {
+        query: movieInputQuery,
+        gate: movieInputGate ?? soundFirstMessage - 28,
+      },
+      tilePlaneCommand,
+      channels: {
+        ...engine23.messages.channels,
+        taskQueries: {
+          unmapped: 'reject',
+          raw: [{ ...toMessage(175 - soundShift, soundShift), kinds: [12] }],
+          canonical: [{ ...toMessage(175, -soundShift), kinds: [12] }],
+        },
+        base: {
+          unmapped: 'reject',
+          raw: [
+            ...[1, 2, 3].map((id) => toMessage(id)),
+            ...[13, 23, 24, 29].map((id) => toMessage(id, -1)),
+            { ...toMessage(262, areaOffset), kinds: [0] },
+          ],
+          canonical: [
+            ...[1, 2, 3].map((id) => toMessage(id)),
+            ...[12, 22, 23, 28].map((id) => toMessage(id, 1)),
+            { ...toMessage(262 + areaOffset, -areaOffset), kinds: [0] },
+          ],
+        },
+        control: buildLegacyControlChannel(scrollOffset, sliderOffset),
+        screen: {
+          unmapped: 'reject',
+          raw: [
+            { ...toMessage(389, screenPrimaryOffset), kinds: [0, 39] },
+            { min: 377, max: 388, offset: screenPrimaryOffset },
+          ],
+          canonical: [
+            { ...toMessage(389 + screenPrimaryOffset, -screenPrimaryOffset), kinds: [0, 39] },
+            {
+              min: 377 + screenPrimaryOffset,
+              max: 388 + screenPrimaryOffset,
+              offset: -screenPrimaryOffset,
+            },
+          ],
+        },
+        planeMesh: {
+          unmapped: 'reject',
+          raw: [{ ...toMessage(83, -8), kinds: [2] }],
+          canonical: [{ ...toMessage(75, 8), kinds: [2] }],
+        },
+        area: buildLegacyAreaChannel(areaOffset),
+        ...soundChannels,
+      },
+    },
+    tables: {
+      ...engine23.tables,
+      main: mainTable,
+      generic: sliceTable(engine23.tables.generic, genericCount),
+    },
+  };
+}
+
+function deriveLegacy23ABI({
+  engineVersion,
+  profile,
+  executableSha256,
+  mainCount,
+  genericCount = 43,
+  blockSizes,
+  particleTaskMessageStart,
+  soundFirstMessage,
+  areaOffset,
+  rootStart = 22,
+  tilePlaneCommand = 33,
+  movieInputQuery = 24,
+  movieInputGate = null,
+  hasLegacyMain2 = true,
+  hasLegacyAnm = true,
+  main98ControlCode = 2,
+}) {
+  const toMessage = (min, offset = 0) => ({ min, max: min, offset });
+  const soundShift = 179 - soundFirstMessage;
+  const soundLastMessage = soundFirstMessage + 19;
+  const soundChannels = buildLegacySoundChannels({
+    soundFirstMessage,
+    soundLastMessage,
+    fesSoundOffsets: [],
+    includeBaseConfig: false,
+  });
+
+  let mainTable = sliceMainTable(engine23.tables.main, mainCount);
+  const netSlots = LEGACY_NETWORK_MAIN_SLOTS.filter((id) => id < mainCount);
+  if (netSlots.length) {
+    mainTable = promoteMainSlots(mainTable, netSlots, null, {
+      status: 'unknown',
+      preserveObservedArgumentWords: true,
+    });
+  }
+  if (hasLegacyMain2) {
+    mainTable = promoteMainSlots(
+      mainTable,
+      [2],
+      `Legacy ${engineVersion} Main2 registers category archive/extension table entries.`,
+      { status: 'recovered', preserveObservedArgumentWords: true },
+    );
+  }
+  if (hasLegacyAnm) {
+    const anmSlots = [429, 432, 439].filter((id) => id < mainCount);
+    if (anmSlots.length) {
+      mainTable = promoteMainSlots(
+        mainTable,
+        anmSlots,
+        `Legacy ${engineVersion} kcTaskImageList legacy .anm animation slots.`,
+        { status: 'recovered', preserveObservedArgumentWords: true },
+      );
+    }
+  }
+  const extraSignatures = [];
+  if (main98ControlCode === 2 && mainCount > 98) {
+    extraSignatures.push({
+      ids: [98],
+      fields: { controlCodes: [2], resultWritten: false },
+    });
+  }
+  if (mainCount > 277) {
+    extraSignatures.push({
+      ids: [277],
+      fields: { controlCodes: [1, 2], resultWritten: null },
+    });
+  }
+  if (extraSignatures.length) {
+    const overridden = new Set(extraSignatures.flatMap((group) => group.ids));
+    mainTable = {
+      ...mainTable,
+      signatures: [
+        ...(mainTable.signatures ?? []).flatMap((group) => {
+          const ids = group.ids.filter((id) => !overridden.has(id));
+          return ids.length ? [{ ...group, ids }] : [];
+        }),
+        ...extraSignatures,
+      ],
+    };
+  }
+
+  const unreviewed = { ...engine23.unreviewed };
+  delete unreviewed['capabilities.windowBaseAccelerators'];
+  const config = { ...engine23.configuration };
+  delete config.systemVoiceQueryWordIndex;
+  return {
+    ...engine23,
+    id: `cs2-${engineVersion}`,
+    profile,
+    engineVersion,
+    executableSha256,
+    capabilities: {
+      ...engine23.capabilities,
+      windowBaseAccelerators: true,
+      view3dTask: false,
+    },
+    unreviewed,
+    globalFile: { ...engine23.globalFile, growthBytes: 0x80000 },
+    stringBank: {
+      ...engine23.stringBank,
+      hitReturnsControl2: true,
+    },
+    task: {
+      ...engine23.task,
+      createForwardsContext: false,
+    },
+    text: {
+      ...engine23.text,
+      cp932TaskKind: null,
+      remainingTaskKinds: [],
+      configurationLayout: {
+        fontBytes: 64,
+        fontCount: 1,
+        styleBytes: 12,
+        keyNameBytes: 32,
+        keyRows: 32,
+        keyStride: 16,
+        bytes: 1612,
+        encoding: 'CP932',
+      },
+      layoutModes: engine23.text.layoutModes.filter(
+        (mode) => !['vpcolor', 'weight'].includes(mode),
+      ),
+      resourceMessages: {
+        ...engine23.text.resourceMessages,
+        first: { cp932: null, nv: null, utf8: null },
+      },
+    },
+    configuration: {
+      ...config,
+      blockSizes,
+      systemVoiceRows: 0,
+      defaults: {
+        ...engine23.configuration.defaults,
+        message: [2, 2, 0, 15, 5, 1, 1, 1],
+        effect: [0, 1, 1, 1, 5, 0],
+        window: [0xffffffff, 0, 1],
+        rawVolumePercent: 100,
+        rawVolumes: [100, 80, 90, 100, 40],
+        voiceRecords: {
+          flat: true,
+          count: 32,
+          firstByte: 16,
+          stride: 4,
+          enabled: 1,
+          masterPercent: 100,
+          group: 100,
+          playWhenNamed: true,
+        },
+      },
+    },
+    graphics: {
+      ...engine23.graphics,
+      drawCompactPacket: true,
+      drawCompactVisibleLast: true,
+      drawDefaultOffsetZero: true,
+      drawEnablePendingPolicy: 'rising-edge',
+      planeButtonStateControlCode: main98ControlCode,
+    },
+    motion: {
+      ...engine23.motion,
+      compactStateBytes: 0x8c,
+      persistenceArgumentsReadFrame: true,
+    },
+    movie: {
+      ...engine23.movie,
+      singleton: true,
+    },
+    particle: {
+      ...engine23.particle,
+      taskMessageStart: particleTaskMessageStart,
+    },
+    sound: {
+      ...engine23.sound,
+      firstMessage: soundFirstMessage,
+      lastMessage: soundLastMessage,
+      delegateFrom: soundLastMessage + 1,
+    },
+    fes: {
+      ...engine23.fes,
+      restoreEventContext: false,
+      controlResources: {
+        ...engine23.fes.controlResources,
+        kinds: [],
+      },
+      definitionTypes: [],
+      commonHeads: {
+        shared: [],
+        additions: [],
+        count: 0,
+        complete: true,
+        comparison: 'byte-exact-cstring',
+        reviewedBindings: [],
+      },
+    },
+    startup: {
+      ...engine23.startup,
+      loosePath: 'startup.ini',
+      format: 'ini',
+    },
+    layouts: {
+      ...engine23.layouts,
+      motionCheckpoint: {
+        size: 1072,
+        group: 36,
+        registers: 40,
+        nameBytes: 32,
+        wide: false,
+        hasDelay: false,
+      },
+    },
+    messages: {
+      ...engine23.messages,
+      scriptNotifications: null,
+      mesListTaskKind: null,
+      changeWPTaskKind: null,
+      root: {
+        start: rootStart,
+        captionWide: false,
+        soundReset: soundFirstMessage + 15,
+      },
+      movieInput: {
+        query: movieInputQuery,
+        gate: movieInputGate ?? soundFirstMessage - 28,
+      },
+      tilePlaneCommand,
+      channels: {
+        ...engine23.messages.channels,
+        taskQueries: {
+          unmapped: 'reject',
+          raw: [{ ...toMessage(175 - soundShift, soundShift), kinds: [12] }],
+          canonical: [{ ...toMessage(175, -soundShift), kinds: [12] }],
+        },
+        base: {
+          unmapped: 'reject',
+          raw: [
+            ...[1, 2, 3].map((id) => toMessage(id)),
+            ...[13, 23, 24, 29].map((id) => toMessage(id, -1)),
+            { ...toMessage(262, areaOffset), kinds: [0] },
+          ],
+          canonical: [
+            ...[1, 2, 3].map((id) => toMessage(id)),
+            ...[12, 22, 23, 28].map((id) => toMessage(id, 1)),
+            { ...toMessage(262 + areaOffset, -areaOffset), kinds: [0] },
+          ],
+        },
+        control: { unmapped: 'reject', raw: [], canonical: [] },
+        screen: { unmapped: 'reject', raw: [], canonical: [] },
+        area: buildLegacyAreaChannel(areaOffset),
+        ...soundChannels,
+      },
+    },
+    tables: {
+      ...engine23.tables,
+      main: mainTable,
+      generic: sliceTable(engine23.tables.generic, genericCount),
+    },
+  };
+}
+
 const rawABISpecs = [
   [engine73.profile, engine73.engineVersion, () => engine73],
   [engine74.profile, engine74.engineVersion, () => engine74],
@@ -2877,7 +3853,7 @@ function deriveModernBandDeltas(anchors) {
 export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchors }) {
   if (
     typeof engineVersion !== 'string' ||
-    !/^2\.(?:5|6)\.\d+\.\d+$/.test(engineVersion) ||
+    !/^2\.(?:3|4|5|6)\.\d+\.\d+$/.test(engineVersion) ||
     typeof executableSha256 !== 'string' ||
     !/^[0-9a-f]{64}$/.test(executableSha256) ||
     !anchors ||
@@ -2892,6 +3868,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
 
   const {
     mainCount,
+    genericCount = 45,
     blockSizes,
     systemVoiceRows,
     systemVoiceQueryWordIndex,
@@ -2906,7 +3883,7 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
     hasUtf8FromCP932At1063,
   } = anchors;
 
-  if (!Number.isInteger(mainCount) || mainCount < 600 || mainCount > 2048 || blockSizes[3] !== 12)
+  if (!Number.isInteger(mainCount) || mainCount < 400 || mainCount > 2048 || blockSizes[3] !== 12)
     return null;
 
   const soundFirstMessage = soundFirst !== null ? soundFirst - 2 : null;
@@ -3338,6 +4315,121 @@ export function deriveRuntimeNativeABI({ engineVersion, executableSha256, anchor
       cp932RemainingIsComplete: anchors.wrapperEvidence?.cp932RemainingIsComplete === true,
     });
   }
+  // Family 6: Legacy 2.5.2.x (2856/32/24/12, 43-slot Generic, startup.xml)
+  else if (
+    !features.string8 &&
+    genericCount === 43 &&
+    blockSizes[0] === 2856 &&
+    blockSizes[1] === 32 &&
+    blockSizes[2] === 24 &&
+    soundFirstMessage !== null &&
+    areaOffset !== null &&
+    particleTaskMessageStart !== null &&
+    screenPrimaryOffset !== null &&
+    scriptNotifications !== null &&
+    textCp932First !== null &&
+    mainCount >= 610 &&
+    mainCount <= 660
+  ) {
+    templateProfile = engine23.profile;
+    if (systemVoiceRows !== null && systemVoiceRows !== 32) return null;
+    candidate = deriveLegacy252ABI({
+      engineVersion,
+      profile,
+      executableSha256,
+      mainCount,
+      genericCount,
+      blockSizes,
+      systemVoiceRows: 32,
+      systemVoiceQueryWordIndex: systemVoiceQueryWordIndex ?? -1892,
+      particleTaskMessageStart,
+      soundFirstMessage,
+      areaOffset,
+      screenPrimaryOffset,
+      scriptNotifications,
+      textCp932First,
+      cp932RemainingIsComplete: anchors.wrapperEvidence?.cp932RemainingIsComplete === true,
+      rootStart: anchors.rootStart ?? 27,
+      tilePlaneCommand: anchors.tilePlaneCommand ?? 39,
+      movieInputQuery: anchors.movieInputQuery ?? 29,
+      movieInputGate: anchors.movieInputGate ?? null,
+      hasView3d: Boolean(anchors.hasView3d),
+      view3dBase: anchors.view3dBase ?? null,
+      hasChangeWP: Boolean(anchors.hasChangeWP),
+    });
+  }
+  // Family 7: Legacy 2.5.1.x (1320/32/24/12, 43-slot Generic, startup.ini)
+  else if (
+    !features.string8 &&
+    genericCount === 43 &&
+    blockSizes[0] === 1320 &&
+    blockSizes[1] === 32 &&
+    blockSizes[2] === 24 &&
+    soundFirstMessage !== null &&
+    areaOffset !== null &&
+    particleTaskMessageStart !== null &&
+    screenPrimaryOffset !== null &&
+    scriptNotifications !== null &&
+    mainCount >= 550 &&
+    mainCount <= 610
+  ) {
+    templateProfile = engine23.profile;
+    if (systemVoiceRows !== null && systemVoiceRows !== 32) return null;
+    candidate = deriveLegacy251ABI({
+      engineVersion,
+      profile,
+      executableSha256,
+      mainCount,
+      genericCount,
+      blockSizes,
+      systemVoiceRows: 32,
+      particleTaskMessageStart,
+      soundFirstMessage,
+      areaOffset,
+      screenPrimaryOffset,
+      scriptNotifications,
+      rootStart: anchors.rootStart ?? 27,
+      tilePlaneCommand: anchors.tilePlaneCommand ?? 39,
+      movieInputQuery: anchors.movieInputQuery ?? 29,
+      movieInputGate: anchors.movieInputGate ?? null,
+      hasLegacyAnm: anchors.hasLegacyAnm !== false,
+      hasView3d: Boolean(anchors.hasView3d),
+      view3dBase: anchors.view3dBase ?? null,
+    });
+  }
+  // Family 8: Legacy 2.3.x (1172/32/24/12, 43-slot Generic, startup.ini, no FES)
+  else if (
+    !features.string8 &&
+    genericCount === 43 &&
+    blockSizes[0] === 1172 &&
+    blockSizes[1] === 32 &&
+    blockSizes[2] === 24 &&
+    soundFirstMessage !== null &&
+    areaOffset !== null &&
+    particleTaskMessageStart !== null &&
+    mainCount >= 400 &&
+    mainCount <= 520
+  ) {
+    templateProfile = engine23.profile;
+    candidate = deriveLegacy23ABI({
+      engineVersion,
+      profile,
+      executableSha256,
+      mainCount,
+      genericCount,
+      blockSizes,
+      particleTaskMessageStart,
+      soundFirstMessage,
+      areaOffset,
+      rootStart: anchors.rootStart ?? 22,
+      tilePlaneCommand: anchors.tilePlaneCommand ?? 33,
+      movieInputQuery: anchors.movieInputQuery ?? 24,
+      movieInputGate: anchors.movieInputGate ?? null,
+      hasLegacyMain2: anchors.hasLegacyMain2 !== false,
+      hasLegacyAnm: anchors.hasLegacyAnm !== false,
+      main98ControlCode: anchors.main98ControlCode ?? 2,
+    });
+  }
 
   if (!candidate) return null;
   if (anchors.wrapperEvidence?.globalFileGrowthBytes === 0x80000)
@@ -3408,21 +4500,37 @@ function validateConfiguration(abi) {
     unit = text?.settingsCharacterBytes,
     layout = text?.configurationLayout,
     keyRows = layout?.keyRows === undefined ? 80 : layout.keyRows,
+    fontCount = layout?.fontCount === undefined ? 2 : layout.fontCount,
+    styleBytes = layout?.styleBytes === undefined ? 24 : layout.styleBytes,
     voice = configuration?.defaults?.voiceRecords,
-    compactVoice = voice?.stride === 88 && [32, 48].includes(voice.count),
+    flatVoice =
+      voice?.flat === true && voice?.firstByte === 16 && voice?.stride === 4 && voice?.count === 32,
+    compactVoice =
+      !flatVoice &&
+      voice?.firstByte === 20 &&
+      voice?.stride === 88 &&
+      [32, 48].includes(voice.count),
     blockSizes = configuration?.blockSizes,
-    compactMessageBytes = blockSizes?.[1] === 52 || blockSizes?.[1] === 56 ? blockSizes[1] : null,
+    compactMessageBytes = [32, 52, 56].includes(blockSizes?.[1]) ? blockSizes[1] : null,
     compactMessage = compactMessageBytes !== null,
+    legacyEffect = compactMessageBytes === 32,
     word = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff,
     minimumBlocks = [
-      compactVoice ? (voice.count === 32 ? 2856 : 4264) : 5628,
+      flatVoice ? 1172 : compactVoice ? (voice.count === 32 ? 2856 : 4264) : 5628,
       compactMessageBytes ?? 60,
-      28,
+      legacyEffect ? 24 : 28,
       12,
     ];
+  const validBlock0 = flatVoice
+    ? blockSizes?.[0] === 1172 || blockSizes?.[0] === 1320
+    : compactMessage
+      ? blockSizes?.[0] === minimumBlocks[0]
+      : blockSizes?.[0] >= minimumBlocks[0];
   if (
     ![1, 2].includes(unit) ||
-    ![64, 80].includes(keyRows) ||
+    ![1, 2].includes(fontCount) ||
+    ![12, 16, 20, 24].includes(styleBytes) ||
+    ![32, 64, 80].includes(keyRows) ||
     !layout ||
     !['fontBytes', 'keyNameBytes', 'keyStride', 'bytes'].every(
       (name) => word(layout[name]) && layout[name] > 0,
@@ -3431,28 +4539,34 @@ function validateConfiguration(abi) {
     layout.fontBytes % unit !== 0 ||
     layout.keyNameBytes % unit !== 0 ||
     layout.keyStride % 4 !== 0 ||
-    (keyRows === 64
-      ? unit !== 1 || configuration?.keyHide !== false || layout.keyStride !== 28
-      : layout.keyStride < (configuration?.keyHide ? 40 : unit === 1 ? 28 : 36) ||
-        (unit === 1 &&
-          !configuration?.keyHide &&
-          layout.keyStride !== 28 &&
-          layout.keyStride < 36)) ||
+    (keyRows === 32
+      ? unit !== 1 || configuration?.keyHide !== false || layout.keyStride !== 16
+      : keyRows === 64
+        ? unit !== 1 || configuration?.keyHide !== false || ![16, 28].includes(layout.keyStride)
+        : layout.keyStride < (configuration?.keyHide ? 40 : unit === 1 ? 28 : 36) ||
+          (unit === 1 &&
+            !configuration?.keyHide &&
+            layout.keyStride !== 28 &&
+            layout.keyStride < 36)) ||
     layout.bytes !==
-      layout.fontBytes * 2 + 24 + keyRows * (layout.keyNameBytes + layout.keyStride) ||
-    voice?.firstByte !== 20 ||
-    (!compactVoice && (voice.count !== 48 || voice.stride !== 116)) ||
+      layout.fontBytes * fontCount +
+        styleBytes +
+        keyRows * (layout.keyNameBytes + layout.keyStride) ||
+    (!flatVoice && voice?.firstByte !== 20) ||
+    (!flatVoice && !compactVoice && (voice.count !== 48 || voice.stride !== 116)) ||
     (Object.hasOwn(voice, 'playWhenNamed') && typeof voice.playWhenNamed !== 'boolean') ||
     (Object.hasOwn(configuration, 'systemVoiceRows') &&
-      ![32, 48].includes(configuration.systemVoiceRows)) ||
-    (compactVoice && !compactMessage) ||
+      ![0, 32, 48].includes(configuration.systemVoiceRows)) ||
+    ((flatVoice || compactVoice) && !compactMessage) ||
     !Array.isArray(blockSizes) ||
     blockSizes.length !== 4 ||
+    !validBlock0 ||
     blockSizes.some(
       (size, index) =>
         !word(size) ||
         size % 4 !== 0 ||
-        (compactMessage ? size !== minimumBlocks[index] : size < minimumBlocks[index]),
+        (index > 0 &&
+          (compactMessage ? size !== minimumBlocks[index] : size < minimumBlocks[index])),
     )
   )
     throw new Error(`Invalid ABI behavior data ${abi.id}: canonical configuration layout`);
@@ -3497,13 +4611,14 @@ function validateBehavior(abi) {
   validateUnreviewed(abi);
   const defaults = abi.configuration.defaults,
     word = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff;
+  const effectWords = abi.configuration.blockSizes[2] === 24 ? 6 : 7;
   if (
     !defaults ||
     typeof defaults.font !== 'string' ||
     typeof defaults.title !== 'string' ||
     ![
       ['message', messageWords],
-      ['effect', 7],
+      ['effect', effectWords],
       ['window', 3],
     ].every(
       ([name, count]) =>
@@ -3666,7 +4781,7 @@ function validateBehavior(abi) {
       ['text.pathBytes', integer],
       ['text.fesLayouts', (v) => v && typeof v === 'object'],
       ['text.layoutModes', Array.isArray],
-      ['text.resourceMessages.first.cp932', integer],
+      ['text.resourceMessages.first.cp932', (v) => v === null || integer(v)],
       ['sound.missingIdPathFields', Array.isArray],
       ['sound.controlBytes', integer],
       ['globalFile.growthBytes', oneOf(0x10000, 0x80000)],
@@ -3735,7 +4850,7 @@ function validateBehavior(abi) {
   if (
     Object.hasOwn(abi.startup, 'loosePath') &&
     (typeof abi.startup.loosePath !== 'string' ||
-      !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.xml$/.test(abi.startup.loosePath))
+      !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(?:xml|ini)$/.test(abi.startup.loosePath))
   )
     throw new Error(`Invalid ABI loose startup path ${abi.id}`);
   const services = abi.startup.applicationServices;

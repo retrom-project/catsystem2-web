@@ -18,6 +18,7 @@ import { MAIN_STORAGE_SEMANTICS } from './main-storage.mjs';
 import { MAIN_DATA_STRUCTURES_SEMANTICS } from './main-data-structures.mjs';
 import { MAIN_CONTENT_DATABASES_SEMANTICS } from './main-content-databases.mjs';
 import { MAIN_TILE_GAME_SEMANTICS } from './main-tile-game.mjs';
+import { MAIN_VIEW3D_SEMANTICS } from './main-view3d.mjs';
 
 /** @typedef {import('../../../../types/abi.d.ts').NativeSemanticEntry} NativeSemanticEntry */
 /** @typedef {import('../../../../types/abi.d.ts').NativeSemanticTable} NativeSemanticTable */
@@ -59,5 +60,6 @@ export const MAIN_SEMANTICS = mergeDisjoint(
     MAIN_DATA_STRUCTURES_SEMANTICS,
     MAIN_CONTENT_DATABASES_SEMANTICS,
     MAIN_TILE_GAME_SEMANTICS,
+    MAIN_VIEW3D_SEMANTICS,
   ]),
 );

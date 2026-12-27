@@ -330,6 +330,9 @@ export interface NativeABIMessages {
   readonly cursorVisibility?: number;
   readonly windowClosePreparation?: boolean;
   readonly legacyTailSlots?: boolean;
+  readonly view3dBase?: number | null;
+  readonly mesListTaskKind?: number | null;
+  readonly changeWPTaskKind?: number | null;
 }
 
 export type RegisteredABIProfile =
@@ -376,6 +379,7 @@ export interface NativeABIStartup {
 export interface NativeABICapabilities {
   readonly effekseerTask: boolean;
   readonly embeddedJavaScript: boolean;
+  readonly view3dTask?: boolean;
   readonly cubeFlipGridHeightProduct: boolean | null;
   readonly bitmapColorQuery?: boolean;
   readonly nameTableAliases: boolean;
@@ -400,8 +404,10 @@ export interface NativeABICapabilities {
 export interface NativeABIConfigurationLayout {
   readonly encoding: 'CP932' | 'UTF-16LE';
   readonly fontBytes: number;
+  readonly fontCount?: 1 | 2;
+  readonly styleBytes?: number;
   readonly keyNameBytes: number;
-  readonly keyRows?: 64 | 80;
+  readonly keyRows?: 32 | 64 | 80;
   readonly keyStride: number;
   readonly bytes: number;
   readonly ownerOffset?: number;
@@ -420,7 +426,7 @@ export interface NativeABIText {
   readonly resourceMessages: {
     readonly first: {
       readonly nv: number | null;
-      readonly cp932: number;
+      readonly cp932: number | null;
       readonly utf8: number | null;
     };
     readonly clearCategory?: boolean;
@@ -440,7 +446,8 @@ export interface NativeABIConfiguration {
     readonly voiceRecords: {
       readonly count: 32 | 48;
       readonly firstByte: number;
-      readonly stride: 88 | 116;
+      readonly stride: 4 | 88 | 116;
+      readonly flat?: boolean;
       readonly enabled: number;
       readonly masterPercent: number;
       readonly group: number;
@@ -448,6 +455,7 @@ export interface NativeABIConfiguration {
     };
     readonly contVoice: number;
     readonly rawVolumePercent: number;
+    readonly rawVolumes?: readonly number[];
   };
   readonly blockSizes: readonly [number, number, number, number];
   readonly extendedPreferences: boolean;
@@ -463,7 +471,7 @@ export interface NativeABIConfiguration {
   readonly systemVoiceIncludesPreferenceBlocks?: boolean;
   readonly systemVoiceQueryWordIndex?: number;
   readonly preferenceOmittedFields?: readonly string[];
-  readonly systemVoiceRows?: 32 | 48;
+  readonly systemVoiceRows?: 0 | 32 | 48;
 }
 
 export interface NativeABIFileIO {
@@ -591,6 +599,7 @@ export interface NativeABISharedFields {
     readonly emptyGetResult: 0 | 1;
     readonly cssOwnerLookupOnly?: boolean;
     readonly expandUsesExistingBank?: boolean;
+    readonly hitReturnsControl2?: boolean;
   };
   readonly database: {
     readonly nullExportPolicy: 'sentinel' | 'reject-unwritten' | null;
@@ -684,6 +693,7 @@ export interface RuntimeNativeAnchorFeatures {
 
 export interface RuntimeNativeAnchors {
   readonly mainCount: number;
+  readonly genericCount?: number;
   readonly blockSizes: readonly number[];
   readonly systemVoiceRows: number | null;
   readonly systemVoiceQueryWordIndex: number | null;
@@ -696,6 +706,17 @@ export interface RuntimeNativeAnchors {
   readonly observedScriptNotifications?: Readonly<Record<number, number | null>>;
   readonly textCp932First: number | null;
   readonly screenMosaicFirst: number | null;
+  readonly rootStart?: number | null;
+  readonly tilePlaneCommand?: number | null;
+  readonly movieInputQuery?: number | null;
+  readonly movieInputGate?: number | null;
+  readonly hasLegacyMain2?: boolean;
+  readonly hasLegacyAnm?: boolean;
+  readonly main98ControlCode?: number | null;
+  readonly hasView3d?: boolean;
+  readonly view3dBase?: number | null;
+  readonly hasChangeWP?: boolean;
+  readonly configFormat?: 'xml' | 'ini' | null;
   readonly legacy23DisplayLogLimitSlot?: number | null;
   readonly earlyTextTaskKind47?: boolean;
   readonly hasUtf8FromCP932At1063: boolean;

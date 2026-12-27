@@ -8,7 +8,7 @@ names; the main compiler's original symbol table has not been recovered.
 <!-- GENERATED:NATIVE-COMPATIBILITY-SUMMARY:START -->
 
 Reviewed table/ID meanings and signatures live once in
-`src/native/abi/semantics.mjs` (981 main meanings and
+`src/native/abi/semantics.mjs` (1,013 main meanings and
 45/44/51 auxiliary meanings).
 The engine modules (`2.6.1.23.mjs`, `2.6.1.63.mjs`, `2.6.1.67.mjs`, `2.6.1.74.mjs`,
 `2.6.1.76.mjs`) and `src/native/abi/index.mjs` explicitly register 16

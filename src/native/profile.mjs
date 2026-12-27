@@ -379,13 +379,57 @@ function isUtf8FromCP932Stub(bytes, offset) {
 
 /**
  * @param {Uint8Array} bytes
+ * @param {number} offset
+ * @returns {boolean}
+ */
+function isNoopStub(bytes, offset) {
+  if (offset < 0 || offset + 8 > bytes.length) return true;
+  return (
+    bytes[offset] === 0xb8 &&
+    (bytes[offset + 1] === 0x01 || bytes[offset + 1] === 0x02) &&
+    bytes[offset + 2] === 0x00 &&
+    bytes[offset + 3] === 0x00 &&
+    bytes[offset + 4] === 0x00 &&
+    bytes[offset + 5] === 0xc2 &&
+    bytes[offset + 6] === 0x10 &&
+    bytes[offset + 7] === 0x00
+  );
+}
+
+/**
+ * @param {Uint8Array} bytes
+ * @param {number} offset
+ * @param {number} [limit]
+ * @returns {number | null}
+ */
+function returnControlCode(bytes, offset, limit = 140) {
+  const instructions = readPEHandlerInstructions(bytes, offset, limit);
+  if (!instructions) return null;
+  /** @type {number | null} */
+  let code = null;
+  for (const { opcodeOffset: i, opcode } of instructions) {
+    if (
+      opcode === 0xb8 &&
+      i + 5 <= bytes.length &&
+      (bytes[i + 1] === 0x01 || bytes[i + 1] === 0x02) &&
+      bytes[i + 2] === 0x00 &&
+      bytes[i + 3] === 0x00 &&
+      bytes[i + 4] === 0x00
+    ) {
+      code = bytes[i + 1];
+    } else if (opcode === 0xc2 && code !== null) {
+      return code;
+    }
+  }
+  return code;
+}
+
+/**
+ * @param {Uint8Array} bytes
  * @param {{ genericCount?: number; particleV1Count?: number; particleV2Count?: number }} [options]
  * @returns {import('../../types/engine.d.ts').NativePEInspection | null}
  */
-function inspectNativePE(
-  bytes,
-  { genericCount = 45, particleV1Count = 44, particleV2Count = 51 } = {},
-) {
+function inspectNativePE(bytes, { genericCount, particleV1Count = 44, particleV2Count = 51 } = {}) {
   if (!(bytes instanceof Uint8Array) || bytes.length < 256) return null;
   /** @type {{ b: Binary; sections: { name: string; va: number; virtualSize: number; rawOffset: number; rawSize: number; executable: boolean; writable: boolean }[] }} */
   let pe;
@@ -461,7 +505,14 @@ function inspectNativePE(
     }
   }
   const mains = candidates.filter((c) => c.count >= 256).sort((a, b) => b.count - a.count),
-    generic = candidates.filter((c) => c.count === genericCount),
+    generic =
+      genericCount !== undefined
+        ? candidates.filter((c) => c.count === genericCount)
+        : (() => {
+            const modern = candidates.filter((c) => c.count === 45);
+            if (modern.length === 1) return modern;
+            return candidates.filter((c) => c.count === 43);
+          })(),
     pairs = candidates
       .filter((c) => c.count === particleV1Count)
       .flatMap((first) =>
@@ -484,6 +535,7 @@ function inspectNativePE(
     slot >= 0 && slot < main.count ? vaToOffset(pe.b.u32(main.rawOffset + slot * 4)) : -1;
   return {
     main,
+    genericCount: generic[0].count,
     slotOffset,
     rawFromVA: vaToOffset,
     vaFromRaw: (raw) => {
@@ -576,7 +628,7 @@ export function extractRuntimeNativeAnchors(bytes) {
   const inspected = inspectNativePE(bytes);
   if (!inspected) return null;
   const { main, slotOffset } = inspected;
-  if (main.count < 600) return null;
+  if (main.count < 400) return null;
   /**
    * @param {number} slot
    * @param {number} [minValue]
@@ -625,8 +677,47 @@ export function extractRuntimeNativeAnchors(bytes) {
     const wide = scanHandlerPushImmediates(bytes, off690, 1024);
     return wide.includes(expected) ? expected : null;
   };
+  const imm77 = singleImm(77, 16);
+  const rootStart = imm77 !== null && imm77 >= 16 && imm77 <= 64 ? imm77 - 1 : null;
+  const tilePlaneCommand = singleImm(433, 16);
+  const movieInputQuery = singleImm(144, 16);
+  const off268 = slotOffset(268);
+  const movieInputGate = (() => {
+    if (off268 < 0) return null;
+    const imms = scanHandlerPushImmediates(bytes, off268, 320);
+    const first = imms.find((value) => value >= 80 && value <= 180 && value !== movieInputQuery);
+    if (first !== undefined) return first;
+    // Main 268 often returns early on null movie pointer before sending movieInput.gate.
+    const insts = readPEHandlerInstructions(bytes, off268, 96);
+    const last = insts?.at(-1);
+    if (!last) return null;
+    const bodyImms = scanHandlerPushImmediates(bytes, last.offset + last.length, 256);
+    return (
+      bodyImms.find((value) => value >= 80 && value <= 180 && value !== movieInputQuery) ?? null
+    );
+  })();
+  const hasLegacyMain2 = !isNoopStub(bytes, slotOffset(2));
+  const hasLegacyAnm = !isNoopStub(bytes, slotOffset(429));
+  const main98ControlCode = returnControlCode(bytes, slotOffset(98));
+  const hasView3d =
+    main.count >= 582 &&
+    !isNoopStub(bytes, slotOffset(543)) &&
+    !isNoopStub(bytes, slotOffset(548)) &&
+    hasAsciiMarker(bytes, '.?AVkcTask3DView@@');
+  const imm548 = hasView3d ? singleImm(548) : null;
+  const imm581 = hasView3d ? singleImm(581) : null;
+  const view3dBase =
+    imm548 !== null && imm581 !== null && imm548 - 6 === imm581 - 20 ? imm548 - 6 : null;
+  const hasChangeWP =
+    main.count >= 602 && !isNoopStub(bytes, slotOffset(600)) && !isNoopStub(bytes, slotOffset(601));
+  const configFormat = hasAsciiMarker(bytes, 'startup.xml')
+    ? 'xml'
+    : hasAsciiMarker(bytes, 'startup.ini')
+      ? 'ini'
+      : null;
   return {
     mainCount: main.count,
+    genericCount: inspected.genericCount,
     blockSizes,
     systemVoiceRows,
     systemVoiceQueryWordIndex,
@@ -651,6 +742,17 @@ export function extractRuntimeNativeAnchors(bytes) {
     observedScriptNotifications: { 570: notify570, 571: notify571, 572: notify572 },
     textCp932First: singleImm(611),
     screenMosaicFirst: extractScreenMosaicFirst(),
+    rootStart,
+    tilePlaneCommand,
+    movieInputQuery,
+    movieInputGate,
+    hasLegacyMain2,
+    hasLegacyAnm,
+    main98ControlCode,
+    hasView3d,
+    view3dBase,
+    hasChangeWP,
+    configFormat,
     legacy23DisplayLogLimitSlot: findLegacy23DisplayLogLimitSlot(bytes, slotOffset, main.count),
     ...(main.count < 869 && nativeEarlyTextTaskKind47Evidence(bytes, inspected)
       ? { earlyTextTaskKind47: true }

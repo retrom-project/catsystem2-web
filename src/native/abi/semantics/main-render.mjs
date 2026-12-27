@@ -633,6 +633,138 @@ export const MAIN_RENDER_SEMANTICS = {
       review: 'declared',
     },
   },
+  429: {
+    name: 'draw.loadLegacyAnimation',
+    family: 'draw',
+    signature: {
+      argumentWords: 4,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'handle task',
+          name: 'task',
+          type: {
+            handleKind: 'unknown',
+            kind: 'handle',
+            ownership: 'unknown',
+          },
+        },
+        {
+          description: 'word key',
+          name: 'key',
+          type: {
+            bits: 32,
+            kind: 'bits',
+          },
+        },
+        {
+          description: 'format* animation',
+          name: 'animation',
+          type: {
+            addressSpace: 'unknown',
+            direction: 'unknown',
+            kind: 'pointer',
+            target: {
+              encoding: 'unknown',
+              kind: 'format-string',
+            },
+          },
+        },
+        {
+          description: 'handle imageData',
+          name: 'imageData',
+          type: {
+            handleKind: 'image-data',
+            kind: 'handle',
+            ownership: 'borrowed',
+          },
+        },
+      ],
+      result: {
+        description: 'void',
+        kind: 'void',
+      },
+      resultWritten: false,
+      review: 'reviewed',
+    },
+  },
+  432: {
+    name: 'draw.legacyAnimationBitmap',
+    family: 'draw',
+    signature: {
+      argumentWords: 3,
+      controlCodes: [1],
+      parameters: [
+        {
+          description: 'handle task',
+          name: 'task',
+          type: {
+            handleKind: 'unknown',
+            kind: 'handle',
+            ownership: 'unknown',
+          },
+        },
+        {
+          description: 'word key',
+          name: 'key',
+          type: {
+            bits: 32,
+            kind: 'bits',
+          },
+        },
+        {
+          description: 'u32 frameIndex',
+          name: 'frameIndex',
+          type: {
+            bits: 32,
+            kind: 'integer',
+            signed: false,
+          },
+        },
+      ],
+      result: {
+        bits: 32,
+        description: 'borrowed legacy animation frame bitmap handle',
+        kind: 'integer',
+        signed: false,
+      },
+      resultWritten: true,
+      review: 'reviewed',
+    },
+  },
+  439: {
+    name: 'draw.setLegacyAnimationEnabled',
+    family: 'draw',
+    signature: {
+      argumentWords: 2,
+      controlCodes: [2],
+      parameters: [
+        {
+          description: 'handle task',
+          name: 'task',
+          type: {
+            handleKind: 'unknown',
+            kind: 'handle',
+            ownership: 'unknown',
+          },
+        },
+        {
+          description: 'word enabled',
+          name: 'enabled',
+          type: {
+            bits: 32,
+            kind: 'bits',
+          },
+        },
+      ],
+      result: {
+        description: 'void',
+        kind: 'void',
+      },
+      resultWritten: false,
+      review: 'reviewed',
+    },
+  },
   455: {
     name: 'draw.copyBaseImage',
     family: 'draw',

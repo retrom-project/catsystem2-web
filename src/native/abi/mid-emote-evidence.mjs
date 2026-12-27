@@ -86,8 +86,8 @@ export class ContractReader {
       this.bytes[at + text.length] === 0
     );
   }
-  /** @param {string} name */
-  vtableRaw(name) {
+  /** @param {string} name @param {number} [slotCount] */
+  vtableRaw(name, slotCount = 8) {
     const word = (/** @type {number} */ at) => this.view.getUint32(at, true),
       references = (/** @type {number} */ value) => {
         const result = [];
@@ -103,9 +103,9 @@ export class ContractReader {
         if (locator < 0 || word(locator) || word(locator + 4) || word(locator + 8)) continue;
         for (const pointer of references(this.inspection.vaFromRaw(locator))) {
           const vtable = pointer + 4;
-          if (vtable + 32 > this.bytes.length) continue;
+          if (vtable + slotCount * 4 > this.bytes.length) continue;
           if (
-            !Array.from({ length: 8 }, (_, i) => word(vtable + i * 4)).every(
+            !Array.from({ length: slotCount }, (_, i) => word(vtable + i * 4)).every(
               this.inspection.isCodeVA,
             )
           )
@@ -116,9 +116,9 @@ export class ContractReader {
     }
     return -1;
   }
-  /** @param {string} name @param {number} method */
-  virtualMethod(name, method) {
-    const vtable = this.vtableRaw(name);
+  /** @param {string} name @param {number} method @param {number} [slotCount] */
+  virtualMethod(name, method, slotCount = 8) {
+    const vtable = this.vtableRaw(name, slotCount);
     return vtable >= 0
       ? this.inspection.rawFromVA(this.view.getUint32(vtable + method * 4, true))
       : -1;

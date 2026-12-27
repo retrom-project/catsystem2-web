@@ -5,7 +5,7 @@
 Native meanings live once in
 [semantics.mjs](../../src/native/abi/semantics.mjs), indexed by table namespace and
 numeric ID. Main, generic/MOT and the two particle namespaces remain separate.
-The catalog contains 981 reviewed main meanings and 45/44/51 auxiliary meanings.
+The catalog contains 1,013 reviewed main meanings and 45/44/51 auxiliary meanings.
 These are the union of the registered engines' recovered declarations, not a
 list of functions enabled in every engine. Project descriptive names do not
 claim to recover the compiler's original symbols.
