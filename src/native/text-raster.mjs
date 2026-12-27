@@ -81,6 +81,7 @@ export function rasterTextGlyph(
     padding = 1,
     legacyImageAtlas = false,
     legacyKeepsTransparentRgb = false,
+    legacyPixelOrigin = false,
   } = {},
 ) {
   const font = parser.rasterFont?.(r) ?? parser.font(r),
@@ -111,7 +112,13 @@ export function rasterTextGlyph(
         image.height,
         side,
         side,
-        legacyImageAtlas && sourceRect ? { ...sourceRect, boundedSource: true } : sourceRect,
+        legacyImageAtlas && sourceRect
+          ? {
+              ...sourceRect,
+              boundedSource: true,
+              ...(legacyPixelOrigin ? { pixelOrigin: true } : {}),
+            }
+          : sourceRect,
       ),
     };
   } else if (ft) {

@@ -16,6 +16,7 @@ import {
   sliceDisplayTextSpans,
   decodeNarrowBytes,
   decodeNarrowUnit,
+  lookupNarrowCharacterMap,
 } from './data-text.mjs';
 import { packedBitmapWords } from './raster-kernel.mjs';
 import { nativePublicationPixels } from './image.mjs';
@@ -487,7 +488,14 @@ export class JSTextWriter {
     this.damage = [0, 0, this.pixels.width, this.pixels.height];
   }
   shape(parser, record) {
-    const selector = this.fontImages.get(record[1]),
+    const isNarrowUnicode = record[21] === 1 && this.mode !== 'utf8' && this.mode !== 'nv8',
+      selector = lookupNarrowCharacterMap(
+        this.fontImages,
+        record[1],
+        isNarrowUnicode,
+        this.runtime.narrowEncoding,
+        this.runtime.textCharacterMap,
+      ),
       image =
         typeof selector === 'number' ? this.decodedFonts?.find((f) => f.id === selector) : selector;
     if (selector !== undefined && (!image || image.bpp !== 4)) {
@@ -496,11 +504,15 @@ export class JSTextWriter {
       if (this.mode === 'utf8') return null;
       const space = record.slice(),
         narrowSpace = narrowPunctuation(this.runtime.narrowEncoding).space;
-      space[1] =
-        nativeABI(this.runtime.profile).text.freeTypeCharacterEncoding === 'cp932'
-          ? narrowSpace
-          : 0x3000;
-      if (!parser.font(record).backend) space[1] = narrowSpace;
+      if (space[21]) {
+        space[1] = 0x3000;
+      } else {
+        space[1] =
+          nativeABI(this.runtime.profile).text.freeTypeCharacterEncoding === 'cp932'
+            ? narrowSpace
+            : 0x3000;
+        if (!parser.font(record).backend) space[1] = narrowSpace;
+      }
       return rasterTextGlyph(parser, space);
     }
     return rasterTextGlyph(parser, record, {
