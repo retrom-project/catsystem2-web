@@ -23,6 +23,7 @@ import { NativeWorld } from './native/world.mjs';
 import { NativeConfiguration } from './native/config.mjs';
 import { NativeFileStorage } from './native/storage.mjs';
 import { parseNativeXML } from './native/xml.mjs';
+import { isStartupIniBytes, parseStartupDocument } from './native/startup-ini.mjs';
 import { nativeABI } from './native/abi/index.mjs';
 import { detectSceneTextEncodingFromChunks, normalizeNarrowEncoding } from './native/data-text.mjs';
 import { NativeSceneReader } from './native/scene-data.mjs';
@@ -501,9 +502,10 @@ export class CatSystem2 {
       throw new Error('Selected native ABI does not support UTF-8 scene text');
     const loosePath = abi.startup.loosePath,
       startupBytes = await (loosePath
-        ? this.game.readLoose(loosePath)
-        : this.game.read('startup.xml')),
-      startup = startupBytes ? parseNativeXML(startupBytes, abi.xmlEncoding) : undefined;
+        ? ((await this.game.readLoose(loosePath)) ??
+          (loosePath.endsWith('.ini') ? await this.game.read(loosePath) : null))
+        : ((await this.game.read('startup.xml')) ?? (await this.game.read('startup.ini')))),
+      startup = startupBytes ? parseStartupDocument(startupBytes, abi.xmlEncoding) : undefined;
     if (loosePath) {
       this.game = this.game.withStartup(startupBytes);
       this.images.game = this.game;
@@ -520,7 +522,11 @@ export class CatSystem2 {
       const bytes = await this.game.read(name);
       return bytes ? parseXML(decodeText(bytes)) : new XMLNode('document');
     };
-    this.startup = startupBytes ? parseXML(decodeText(startupBytes)) : new XMLNode('document');
+    this.startup = startupBytes
+      ? isStartupIniBytes(startupBytes)
+        ? /** @type {XMLNode} */ (startup)
+        : parseXML(decodeText(startupBytes))
+      : new XMLNode('document');
     [this.adv, this.vram] = await Promise.all([xml('adv.xml'), xml('vram.xml')]);
     this.profiles = null;
     this.emote = null;

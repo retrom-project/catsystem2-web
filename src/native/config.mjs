@@ -68,13 +68,39 @@ const preferenceFields = [
   [3, 2, 'GAME/drawwnd'],
 ];
 
-function voiceLayout({ count, firstByte, stride, playWhenNamed }, blockSize) {
+function voiceLayout({ count, firstByte, stride, playWhenNamed, flat }, blockSize) {
+  if (flat || blockSize === 1172 || blockSize === 1320) {
+    const hasMaster = blockSize === 1320;
+    return Object.freeze({
+      flat: true,
+      hasMaster,
+      count: count ?? 32,
+      firstByte: 16,
+      stride: 4,
+      playByte: 16,
+      nameByte: 144,
+      contVoiceWord: 292,
+      masterVolByte: hasMaster ? 1172 : null,
+      playWhenNamed,
+      headBytes: 0,
+      groupByte: 0,
+      archiveByte: 0,
+      volumeWord: hasMaster ? 325 : 0,
+      muteWord: null,
+    });
+  }
   const volumeWord = (firstByte + count * stride) / 4;
   // The name and archive fields keep their widths. Older records have a shorter head.
   return Object.freeze({
+    flat: false,
+    hasMaster: true,
     count,
     firstByte,
     stride,
+    playByte: firstByte,
+    nameByte: firstByte + 4,
+    contVoiceWord: 4,
+    masterVolByte: null,
     playWhenNamed,
     headBytes: stride - 76,
     groupByte: stride - 36,
@@ -162,15 +188,34 @@ export class NativeConfiguration {
       defaults = nativeABIBehavior(profile, 'configuration.defaults'),
       records = defaults.voiceRecords;
     this.voiceLayout = voiceLayout(records, voice.length);
-    set(voice, 4, defaults.contVoice);
-    for (let i = 0; i < records.count; i++) {
-      const record = this.voiceRecordByte(i);
-      set(voice, record / 4, records.enabled);
-      set(voice, (record + 36) / 4, records.masterPercent);
-      set(voice, (record + this.voiceLayout.groupByte) / 4, records.group);
+    set(voice, this.contVoiceWord(), defaults.contVoice);
+    if (this.voiceLayout.flat) {
+      for (let i = 0; i < this.voiceLayout.count; i++) {
+        set(voice, this.voicePlayWord(i), records.enabled);
+        const masterWord = this.voiceMasterVolWord(i);
+        if (masterWord !== null) set(voice, masterWord, records.masterPercent);
+      }
+      const rawVolumes = defaults.rawVolumes;
+      if (this.voiceLayout.hasMaster) {
+        for (let i = 0; i < volumeNames.length; i++)
+          set(voice, this.voiceLayout.volumeWord + i, rawVolumes?.[i] ?? defaults.rawVolumePercent);
+      } else {
+        for (let i = 0; i < 4; i++) set(voice, i, rawVolumes?.[i] ?? defaults.rawVolumePercent);
+      }
+    } else {
+      for (let i = 0; i < records.count; i++) {
+        const record = this.voiceRecordByte(i);
+        set(voice, record / 4, records.enabled);
+        set(voice, (record + 36) / 4, records.masterPercent);
+        set(voice, (record + this.voiceLayout.groupByte) / 4, records.group);
+      }
+      for (let i = 0; i < volumeNames.length; i++)
+        set(
+          voice,
+          this.voiceLayout.volumeWord + i,
+          defaults.rawVolumes?.[i] ?? defaults.rawVolumePercent,
+        );
     }
-    for (let i = 0; i < volumeNames.length; i++)
-      set(voice, this.voiceLayout.volumeWord + i, defaults.rawVolumePercent);
     defaults.message.forEach((v, i) => set(message, i, v));
     defaults.effect.forEach((v, i) => set(effect, i, v));
     defaults.window.forEach((v, i) => set(window, i, v));
@@ -186,6 +231,12 @@ export class NativeConfiguration {
       pairPolicy = nativeABIBehavior(this.profile, 'sound.filenamePolicy').pairs,
       layout = this.voiceLayout;
     this.fields.applyStartup(root);
+    if (
+      !this.authorMode &&
+      root &&
+      findNativeXML(root, 'GENERAL/gamemode')?.text?.toLowerCase() === 'debug'
+    )
+      this.authorMode = 1;
     this.soundOptions = {
       ...this.soundOptions,
       use3d: integer(root, 'SOUND/use3d', this.soundOptions.use3d),
@@ -232,42 +283,71 @@ export class NativeConfiguration {
       throw new Error(`Native auto-message preset outside recovered table: ${preset}`);
     set(message, 3, this.autoPresets[preset * 2]);
     set(message, 4, this.autoPresets[preset * 2 + 1]);
-    for (let i = 0; i < layout.count; i++) {
-      const record = this.voiceRecordByte(i),
-        groupWord = (record + layout.groupByte) / 4;
-      const path = `VOICE/v${numberName(i)}`;
-      set(
-        voice,
-        (record + 36) / 4,
-        integer(root, `${path}/mastervol`, get(voice, (record + 36) / 4)),
-      );
-      set(voice, groupWord, integer(root, `${path}/group`, get(voice, groupWord)));
-      for (const [name, offset, size] of [
-        ['voice', 4, 32],
-        ['head', 40, layout.headBytes],
-        ['int', layout.archiveByte, 32],
-      ]) {
-        const node = root && findNativeXML(root, `${path}/${name}`);
-        if (!node) continue;
-        const bytes =
-          node.encoding === 'Shift_JIS' ? nativeXMLTextBytes(node) : encodeCP932(node.text);
-        if (bytes.length >= size)
-          throw new Error(`Native VOICE ${name} field exceeds ${size - 1} bytes`);
-        voice.set(bytes, record + offset);
-        voice[record + offset + bytes.length] = 0;
+    if (layout.flat) {
+      for (let i = 0; i < layout.count; i++) {
+        const path = `VOICE/v${numberName(i)}`,
+          nameOffset = this.voiceNameByte(i),
+          masterWord = this.voiceMasterVolWord(i);
+        if (masterWord !== null)
+          set(voice, masterWord, integer(root, `${path}/mastervol`, get(voice, masterWord)));
+        const node = root && findNativeXML(root, `${path}/voice`);
+        if (node) {
+          const bytes =
+            node.encoding === 'Shift_JIS' ? nativeXMLTextBytes(node) : encodeCP932(node.text);
+          if (bytes.length >= 32) throw new Error('Native VOICE voice field exceeds 31 bytes');
+          voice.set(bytes, nameOffset);
+          voice[nameOffset + bytes.length] = 0;
+        }
+        const enabled = layout.playWhenNamed && root ? Number(voice[nameOffset] !== 0) : 1;
+        set(voice, this.voicePlayWord(i), enabled);
       }
-      const enabled = layout.playWhenNamed && root ? Number(voice[record + 4] !== 0) : 1;
-      set(voice, record / 4, enabled);
-      // The native lowercases the archive specification while skipping CP932 pairs.
-      for (let at = record + layout.archiveByte; at < record + layout.stride && voice[at]; at++) {
-        const b = voice[at];
-        if (nativeDataPair(voice, at, pairPolicy)) at++;
-        else if (b >= 65 && b <= 90) voice[at] += 32;
+      if (layout.hasMaster) {
+        for (const [i, name] of volumeNames.entries()) {
+          const word = layout.volumeWord + i;
+          set(voice, word, integer(root, `VOICE/vol/${name}`, get(voice, word)));
+        }
+      } else {
+        for (const [i, name] of ['bgm', 'se', 'voice', 'play'].entries())
+          set(voice, i, integer(root, `VOICE/vol/${name}`, get(voice, i)));
       }
-    }
-    for (const [i, name] of volumeNames.entries()) {
-      const word = layout.volumeWord + i;
-      set(voice, word, integer(root, `VOICE/vol/${name}`, get(voice, word)));
+    } else {
+      for (let i = 0; i < layout.count; i++) {
+        const record = this.voiceRecordByte(i),
+          groupWord = (record + layout.groupByte) / 4;
+        const path = `VOICE/v${numberName(i)}`;
+        set(
+          voice,
+          (record + 36) / 4,
+          integer(root, `${path}/mastervol`, get(voice, (record + 36) / 4)),
+        );
+        set(voice, groupWord, integer(root, `${path}/group`, get(voice, groupWord)));
+        for (const [name, offset, size] of [
+          ['voice', 4, 32],
+          ['head', 40, layout.headBytes],
+          ['int', layout.archiveByte, 32],
+        ]) {
+          const node = root && findNativeXML(root, `${path}/${name}`);
+          if (!node) continue;
+          const bytes =
+            node.encoding === 'Shift_JIS' ? nativeXMLTextBytes(node) : encodeCP932(node.text);
+          if (bytes.length >= size)
+            throw new Error(`Native VOICE ${name} field exceeds ${size - 1} bytes`);
+          voice.set(bytes, record + offset);
+          voice[record + offset + bytes.length] = 0;
+        }
+        const enabled = layout.playWhenNamed && root ? Number(voice[record + 4] !== 0) : 1;
+        set(voice, record / 4, enabled);
+        // The native lowercases the archive specification while skipping CP932 pairs.
+        for (let at = record + layout.archiveByte; at < record + layout.stride && voice[at]; at++) {
+          const b = voice[at];
+          if (nativeDataPair(voice, at, pairPolicy)) at++;
+          else if (b >= 65 && b <= 90) voice[at] += 32;
+        }
+      }
+      for (const [i, name] of volumeNames.entries()) {
+        const word = layout.volumeWord + i;
+        set(voice, word, integer(root, `VOICE/vol/${name}`, get(voice, word)));
+      }
     }
     const compact52 = message.length === 52;
     for (const [index, path] of [
@@ -283,40 +363,77 @@ export class NativeConfiguration {
       if (index * 4 < message.length) set(message, index, integer(root, path, get(message, index)));
     }
     const old = get(window, 0);
-    const r = integer(root, 'GAME/wndcolor/r', (old >>> 16) & 255);
-    const g = integer(root, 'GAME/wndcolor/g', (old >>> 8) & 255);
-    const b = integer(root, 'GAME/wndcolor/b', old & 255);
-    let a = integer(root, 'GAME/wndcolor/a', old >>> 24);
-    if (this.windowAlphaPercent) a = Math.trunc(Math.imul(a, 100) / 255);
-    set(window, 0, b | ((g | ((r | (a << 8)) << 8)) << 8));
+    const directColor =
+      root &&
+      findNativeXML(root, 'GAME/wndcolor') &&
+      !findNativeXML(root, 'GAME/wndcolor/r') &&
+      !findNativeXML(root, 'GAME/wndcolor/g') &&
+      !findNativeXML(root, 'GAME/wndcolor/b') &&
+      !findNativeXML(root, 'GAME/wndcolor/a');
+    if (directColor) {
+      set(window, 0, integer(root, 'GAME/wndcolor', old));
+    } else {
+      const r = integer(root, 'GAME/wndcolor/r', (old >>> 16) & 255);
+      const g = integer(root, 'GAME/wndcolor/g', (old >>> 8) & 255);
+      const b = integer(root, 'GAME/wndcolor/b', old & 255);
+      let a = integer(root, 'GAME/wndcolor/a', old >>> 24);
+      if (this.windowAlphaPercent) a = Math.trunc(Math.imul(a, 100) / 255);
+      set(window, 0, b | ((g | ((r | (a << 8)) << 8)) << 8));
+    }
+    if (root && findNativeXML(root, 'GAME/enabledrag'))
+      set(window, 1, integer(root, 'GAME/enabledrag', get(window, 1)));
   }
 
   applyPreferences(root) {
     this.fields.applyAdvancedPreferences(root);
-    const compact52 = this.blocks[1].length === 52;
+    const compact52 = this.blocks[1].length === 52,
+      compactEffect24 = this.blocks[2].length === 24;
     for (const [block, rawWord, path] of preferenceFields) {
       if (compact52 && block === 1 && rawWord === 9) continue;
-      const word = compact52 && block === 1 && rawWord >= 10 ? rawWord - 1 : rawWord,
+      if (compactEffect24 && block === 2 && rawWord === 1) continue;
+      const word =
+          block === 0 && rawWord === 4
+            ? this.contVoiceWord()
+            : compact52 && block === 1 && rawWord >= 10
+              ? rawWord - 1
+              : compactEffect24 && block === 2 && rawWord >= 2
+                ? rawWord - 1
+                : rawWord,
         bytes = this.blocks[block];
       if (word * 4 < bytes.length) set(bytes, word, integer(root, path, get(bytes, word)));
     }
     const [voice] = this.blocks,
-      { count, volumeWord, muteWord } = this.voiceLayout;
-    for (const [i, name] of volumeNames.entries()) {
-      const volume = volumeWord + i;
-      set(voice, volume, integer(root, `VOICE/vol_${name}`, get(voice, volume)));
-      if (muteWord !== null) {
-        const mute = muteWord + i;
-        set(voice, mute, integer(root, `VOICE/mute_${name}`, get(voice, mute)));
+      { count, volumeWord, muteWord, flat, hasMaster } = this.voiceLayout;
+    if (flat && !hasMaster) {
+      for (const [i, name] of ['bgm', 'se', 'voice', 'play'].entries())
+        set(voice, i, integer(root, `VOICE/vol_${name}`, get(voice, i)));
+    } else {
+      for (const [i, name] of volumeNames.entries()) {
+        const volume = volumeWord + i;
+        set(voice, volume, integer(root, `VOICE/vol_${name}`, get(voice, volume)));
+        if (muteWord !== null) {
+          const mute = muteWord + i;
+          set(voice, mute, integer(root, `VOICE/mute_${name}`, get(voice, mute)));
+        }
       }
     }
     for (let i = 0; i < count; i++) {
-      const word = this.voiceRecordByte(i) / 4;
+      const word = this.voicePlayWord(i);
       set(voice, word, integer(root, `VOICE/play${numberName(i)}`, get(voice, word)));
+      if (flat && hasMaster) {
+        const masterWord = this.voiceMasterVolWord(i);
+        if (masterWord !== null)
+          set(
+            voice,
+            masterWord,
+            integer(root, `VOICE/mastervol${numberName(i)}`, get(voice, masterWord)),
+          );
+      }
     }
   }
 
   deriveVolumes() {
+    if (this.voiceLayout.flat && !this.voiceLayout.hasMaster) return;
     const voice = this.blocks[0],
       master = this.voiceLayout.volumeWord;
     for (let i = 0; i < 4; i++)
@@ -325,6 +442,30 @@ export class NativeConfiguration {
         i,
         Math.floor((Math.imul(get(voice, master), get(voice, master + 1 + i)) >>> 0) / 100),
       );
+  }
+
+  contVoiceWord() {
+    return this.voiceLayout.contVoiceWord;
+  }
+
+  voicePlayWord(index) {
+    return this.voiceLayout.flat
+      ? this.voiceLayout.playByte / 4 + index
+      : this.voiceRecordByte(index) / 4;
+  }
+
+  voiceNameByte(index) {
+    return this.voiceLayout.flat
+      ? this.voiceLayout.nameByte + index * 32
+      : this.voiceRecordByte(index) + 4;
+  }
+
+  voiceMasterVolWord(index) {
+    if (this.voiceLayout.flat)
+      return this.voiceLayout.masterVolByte !== null
+        ? this.voiceLayout.masterVolByte / 4 + index
+        : null;
+    return (this.voiceRecordByte(index) + 36) / 4;
   }
 
   voiceRecordByte(index) {

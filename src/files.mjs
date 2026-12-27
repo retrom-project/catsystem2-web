@@ -3,6 +3,7 @@
 import { Binary, decodeText, boundedCount } from './binary.mjs';
 import { sourceIdentity } from './identity.mjs';
 import { parseNativeXML, findNativeXML } from './native/xml.mjs';
+import { extractIniKeyBytes, isStartupIniBytes, parseStartupIni } from './native/startup-ini.mjs';
 import {
   decodeNarrowBytes,
   detectShortNarrowEncoding,
@@ -105,7 +106,9 @@ function declaredXMLEncoding(bytes) {
  * @returns {string}
  */
 function decodeStartupTitle(startup, narrowEncoding = null, textCharacterMap) {
-  const titleBytes = extractXMLTagBytes(startup, 'title');
+  const titleBytes =
+    extractXMLTagBytes(startup, 'title') ??
+    (isStartupIniBytes(startup) ? extractIniKeyBytes(startup, 'APP', 'title') : null);
   if (!titleBytes || !titleBytes.length) return '';
   const xmlEncoding = declaredXMLEncoding(startup);
   if (xmlEncoding === 'utf-8' || xmlEncoding === 'utf8') {
@@ -114,7 +117,7 @@ function decodeStartupTitle(startup, narrowEncoding = null, textCharacterMap) {
     } catch {
       // Fall back to narrow detection below if a fan patch wrote non-UTF-8 bytes.
     }
-  } else if (!xmlEncoding) {
+  } else if (!xmlEncoding && !isStartupIniBytes(startup)) {
     try {
       return new TextDecoder('utf-8', { fatal: true }).decode(titleBytes).replace(/^\uFEFF/, '');
     } catch {
@@ -519,6 +522,52 @@ export class KIFArchive {
       return archive;
     };
     if (!fits72) return await openWithStride(40);
+    /** @param {string} value */
+    const validPlainEntryName = (value) => {
+      if (!value.length) return false;
+      for (let i = 0; i < value.length; i++) if (value.charCodeAt(i) < 32) return false;
+      return true;
+    };
+    if (fits40 && !isKifKeyEntry(table, 0, 64)) {
+      /** @type {KIFArchive | null} */
+      let maybe40 = null;
+      try {
+        maybe40 = await openWithStride(40);
+      } catch {
+        maybe40 = null;
+      }
+      if (
+        maybe40 &&
+        !maybe40.encrypted &&
+        maybe40.entries.length === count &&
+        maybe40.entries[0].offset === 8 + count * 40 &&
+        maybe40.entries.every((e) => validPlainEntryName(e.name))
+      ) {
+        /** @type {KIFArchive | null} */
+        let maybe72 = null;
+        try {
+          maybe72 = await openWithStride(72);
+        } catch {
+          maybe72 = null;
+        }
+        const entry0Name = table.range(0, 64),
+          nul = entry0Name.indexOf(0),
+          cleanStride72Padding = nul < 0 || entry0Name.subarray(nul).every((b) => b === 0);
+        const end40 = maybe40.entries[count - 1].offset + maybe40.entries[count - 1].size,
+          end72 = maybe72
+            ? maybe72.entries[count - 1].offset + maybe72.entries[count - 1].size
+            : -1;
+        const looks72 =
+          maybe72 &&
+          !maybe72.encrypted &&
+          maybe72.entries.length === count &&
+          maybe72.entries[0].offset === 8 + count * 72 &&
+          cleanStride72Padding &&
+          (end40 !== file.size || end72 === file.size) &&
+          maybe72.entries.every((e) => validPlainEntryName(e.name));
+        if (!looks72) return maybe40;
+      }
+    }
     try {
       return await openWithStride(72);
     } catch (primaryError) {
@@ -989,7 +1038,11 @@ export class GameFiles {
     const overrides = [...nativeArchives.values()]
       .filter((archive) => nativeUpdatePriority(archive.name) !== null)
       .sort((a, b) => (nativeUpdatePriority(b.name) ?? 0) - (nativeUpdatePriority(a.name) ?? 0));
-    const startup = (await this.read('startup.xml')) ?? inheritedStartup;
+    const readStartupBytes = async () =>
+      (await this.read('startup.xml')) ??
+      (await this.read('startup.ini')) ??
+      (await this.read('config/startup.ini'));
+    const startup = (await readStartupBytes()) ?? inheritedStartup;
     for (const layer of layers) {
       for (const [, file] of layer) this.activeOverlayFiles.add(file);
       const game = new GameFiles(new Map(layer.map(([path, file]) => [`patch/${path}`, file])));
@@ -1015,7 +1068,7 @@ export class GameFiles {
       throw new Error('Selected base executable is not mounted');
     if (this.overlayFont && !this.overlayFontFile())
       throw new Error('Selected overlay font is not mounted');
-    this.applyStartup((await this.read('startup.xml')) ?? startup, {
+    this.applyStartup((await readStartupBytes()) ?? startup, {
       archives: nativeArchives,
       loose: nativeLoose,
       directories,
@@ -1067,8 +1120,12 @@ export class GameFiles {
       this.width = Number(tag('width')) || 1280;
       this.height = Number(tag('height')) || 720;
       this.title = decodeStartupTitle(startup, narrowEncoding) || tag('title') || this.title;
-      if (/^\s*<\?xml/i.test(xml)) {
-        const configuration = parseNativeXML(startup);
+      const configuration = /^\s*<\?xml/i.test(xml)
+        ? parseNativeXML(startup)
+        : isStartupIniBytes(startup)
+          ? parseStartupIni(startup)
+          : null;
+      if (configuration) {
         /**
          * @param {string} name
          * @param {number} fallback
@@ -1626,7 +1683,12 @@ function resolveGameRootEntries(entries) {
   if (hasRootCoreMarkers) return entries;
   const hasRootStartup = visible.some(([path]) => {
     const normalized = resourcePath(path).replace(/^patch\//i, '');
-    return normalized === 'startup.xml' || normalized === 'config/startup.xml';
+    return (
+      normalized === 'startup.xml' ||
+      normalized === 'config/startup.xml' ||
+      normalized === 'startup.ini' ||
+      normalized === 'config/startup.ini'
+    );
   });
   /** @type {Set<string>} */
   const startupDirs = new Set(),
@@ -1638,7 +1700,8 @@ function resolveGameRootEntries(entries) {
     const normalized = resourcePath(path);
     if (/^(?:patch|backup)\//i.test(normalized)) continue;
     const startupMatch =
-      /^(.+)\/config\/startup\.xml$/i.exec(normalized) ?? /^(.+)\/startup\.xml$/i.exec(normalized);
+      /^(.+)\/config\/startup\.(?:xml|ini)$/i.exec(normalized) ??
+      /^(.+)\/startup\.(?:xml|ini)$/i.exec(normalized);
     if (startupMatch && !/(?:^|\/)(?:patch|backup)$/i.test(startupMatch[1]))
       startupDirs.add(startupMatch[1]);
     const archiveMatch =
