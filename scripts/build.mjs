@@ -2,7 +2,8 @@
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { join, dirname, isAbsolute } from 'node:path';
+import { join, dirname, isAbsolute, posix, relative } from 'node:path';
+import { build as esbuild } from 'esbuild';
 import { productionFiles, validateOrdinaryDistribution } from './production-files.mjs';
 import { checkPluginBoundary, validatePluginDistribution } from './check-plugin-boundary.mjs';
 import { checkNativeEntry } from './check-native-entry.mjs';
@@ -13,6 +14,89 @@ import {
   NATIVE_OPENJTALK_FILES,
   NATIVE_OPENJTALK_SHA256,
 } from '../src/native/openjtalk-artifact.mjs';
+
+const BUNDLED_ENTRIES = Object.freeze([
+  'src/engine.mjs',
+  'src/files.mjs',
+  'src/audio/openjtalk-worker.mjs',
+  'src/emote/psz-worker.mjs',
+  'src/native/hg3-prepare-worker.mjs',
+  'web/app.mjs',
+]);
+
+function rewriteImportMetaUrls(rootDir, targetOutfile) {
+  const targetDir = posix.dirname(targetOutfile);
+  return {
+    name: 'catsystem2-rewrite-import-meta-url',
+    setup(build) {
+      build.onLoad({ filter: /\.mjs$/ }, async (args) => {
+        const relFile = relative(rootDir, args.path).replaceAll('\\', '/');
+        const sourceDir = posix.dirname(relFile);
+        const raw = await readFile(args.path, 'utf8');
+        if (!raw.includes('import.meta.url')) {
+          return { contents: raw, loader: 'js' };
+        }
+        const rewritten = raw.replace(
+          /new\s+URL\(\s*(['"])([^'"]+)\1(\s*(?:\+[^,)]+)?)\s*,\s*import\.meta\.url\s*\)/g,
+          (match, quote, literal, tail) => {
+            if (/^(?:[a-z]+:|\/\/|\/)/i.test(literal)) return match;
+            const trailingSlash = literal.endsWith('/');
+            const resolved = posix.normalize(posix.join(sourceDir, literal));
+            let rel = posix.relative(targetDir, resolved);
+            if (!rel.startsWith('.')) rel = './' + rel;
+            if (trailingSlash && !rel.endsWith('/')) rel += '/';
+            return `new URL(${quote}${rel}${quote}${tail}, import.meta.url)`;
+          },
+        );
+        return { contents: rewritten, loader: 'js' };
+      });
+    },
+  };
+}
+
+async function bundleModules(rootDir, outputDir) {
+  const common = {
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    target: 'es2022',
+    minify: true,
+    legalComments: 'none',
+    logLevel: 'silent',
+  };
+  await mkdir(join(outputDir, 'src'), { recursive: true });
+  await esbuild({
+    ...common,
+    stdin: {
+      contents:
+        "export * from './src/engine.mjs';\nexport { GameFiles, RangeFile } from './src/files.mjs';\n",
+      resolveDir: rootDir,
+      sourcefile: 'catsystem2-engine-entry.mjs',
+    },
+    outfile: join(outputDir, 'src/engine.mjs'),
+    plugins: [rewriteImportMetaUrls(rootDir, 'src/engine.mjs')],
+  });
+  await writeFile(
+    join(outputDir, 'src/files.mjs'),
+    "export { GameFiles, RangeFile } from './engine.mjs';\n",
+  );
+  for (const entry of [
+    'src/audio/openjtalk-worker.mjs',
+    'src/emote/psz-worker.mjs',
+    'src/native/hg3-prepare-worker.mjs',
+    'web/app.mjs',
+  ]) {
+    await mkdir(dirname(join(outputDir, entry)), { recursive: true });
+    await esbuild({
+      ...common,
+      entryPoints: [join(rootDir, entry)],
+      outfile: join(outputDir, entry),
+      ...(entry === 'web/app.mjs' ? { external: ['../src/engine.mjs', '../src/files.mjs'] } : {}),
+      plugins: [rewriteImportMetaUrls(rootDir, entry)],
+    });
+  }
+}
+
 const root = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);
 if (args.length && (args.length !== 2 || args[0] !== '--output' || !isAbsolute(args[1])))
@@ -23,10 +107,15 @@ const plan = await productionFiles(root);
 await checkPluginBoundary(root);
 if (!args.length) await rm(output, { recursive: true, force: true });
 await mkdir(output);
-for (const path of plan.files.filter((path) => !path.startsWith('vendor/'))) {
+const bundledModuleSet = new Set(plan.modules);
+const staticFiles = plan.files.filter(
+  (path) => !path.startsWith('vendor/') && !bundledModuleSet.has(path),
+);
+for (const path of staticFiles) {
   await mkdir(dirname(join(output, path)), { recursive: true });
   await cp(join(root, path), join(output, path));
 }
+await bundleModules(root, output);
 await mkdir(join(output, 'vendor'));
 const zlibRoot = join(root, '.local/vendor/zlib'),
   zlibManifest = JSON.parse(await readFile(join(zlibRoot, 'zlib-manifest.json'), 'utf8'));
@@ -86,8 +175,11 @@ for (const entry of (await walk(output)).sort((a, b) => a.path.localeCompare(b.p
   });
 validatePluginDistribution(files);
 validateOrdinaryDistribution(files);
+const expected = [
+  ...new Set([...staticFiles, ...BUNDLED_ENTRIES, ...plan.vendor.map((row) => row.file)]),
+].sort();
 const actual = files.map((row) => row.path).sort();
-if (JSON.stringify(actual) !== JSON.stringify(plan.files))
+if (JSON.stringify(actual) !== JSON.stringify(expected))
   throw new Error('Actual distribution differs from its ordinary dependency/asset closure');
 await writeFile(
   join(output, 'build.json'),
