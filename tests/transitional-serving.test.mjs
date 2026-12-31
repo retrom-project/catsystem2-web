@@ -2,9 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
+import { request as httpRequest } from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { readFile, mkdtemp, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BlobFile } from '../src/files.mjs';
@@ -111,4 +112,62 @@ test('the directory development server fingerprints installed files without read
   );
   assert.ok(manifest.files.some(({ path }) => path === 'scene.int.FWP'));
   assert.doesNotMatch(output(), /FWP_CONTENT_READ/);
+});
+
+async function rawStatus(baseUrl, rawPath) {
+  const { hostname, port } = new URL(baseUrl);
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname, port, path: rawPath, method: 'GET' }, (res) => {
+      res.resume();
+      res.once('end', () => resolve(res.statusCode));
+    });
+    req.once('error', reject);
+    req.end();
+  });
+}
+
+test('the development server rejects encoded path traversal, backslashes and symlink escapes', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'cs2-serve-security-'));
+  const outside = join(directory, 'outside.txt');
+  const gameDir = join(directory, 'game');
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await writeFile(outside, 'secret');
+  const { mkdir } = await import('node:fs/promises');
+  await mkdir(gameDir);
+  await writeFile(join(gameDir, 'startup.xml'), Uint8Array.from(installationStartup));
+  await symlink(outside, join(gameDir, 'escaped.txt'));
+  const { url } = await developmentServer(t, { args: ['--game', gameDir] });
+
+  for (const allowed of [
+    '/',
+    '/index.html',
+    '/src/engine.mjs',
+    '/web/app.mjs',
+    '/third_party/fonts/noto-sans-jp/NotoSansJP.ttf',
+    '/game/startup.xml',
+  ])
+    assert.equal(await rawStatus(url, allowed), 200, allowed);
+
+  for (const rejected of [
+    '/src%2f..%2f.git%2fHEAD',
+    '/src%2f..%2fpackage.json',
+    '/src/..%2fpackage.json',
+    '/src/%2e%2e/package.json',
+    '/web%2f..%2fpackage.json',
+    '/web%2f..%2foracle%2fppi-native-original.mjs',
+    '/src/..%5cpackage.json',
+    '/src/foo%5cbar.mjs',
+    '/src/%00/engine.mjs',
+    '/src/%E0%A4%A',
+    '/src/',
+    '/src/formats',
+    '/src//engine.mjs',
+    '/src%2f.%2fengine.mjs',
+    '/vendor/%2e%2e/zlib/native_zlib.mjs',
+    '/game/%2e%2e/outside.txt',
+    '/game/escaped.txt',
+    '/game/%E0%A4%A',
+    '/media/%E0%A4%A',
+  ])
+    assert.equal(await rawStatus(url, rejected), 404, rejected);
 });

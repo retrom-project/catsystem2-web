@@ -19,30 +19,36 @@ export async function loadNativeZlib() {
   return pending;
 }
 export async function nativeInflate(source, destination) {
+  if (destination.length > 0x7fffffff || source.length > 0xffffffff)
+    throw new RangeError('Native zlib buffer length exceeds 32-bit boundary');
   const zlib = await loadNativeZlib(),
     input = zlib._malloc(Math.max(1, source.length)),
     output = zlib._malloc(Math.max(1, destination.length));
   try {
+    if (!input || !output) throw new Error('Native zlib allocation failed');
     zlib.HEAPU8.set(source, input);
     zlib.HEAPU8.set(destination, output);
     const result = zlib._cs2_inflate(output, destination.length, input, source.length);
     return { result, bytes: zlib.HEAPU8.slice(output, output + destination.length) };
   } finally {
-    zlib._free(input);
-    zlib._free(output);
+    if (input) zlib._free(input);
+    if (output) zlib._free(output);
   }
 }
 export async function nativeDeflate(source, destination) {
+  if (destination.length > 0x7fffffff || source.length > 0xffffffff)
+    throw new RangeError('Native zlib buffer length exceeds 32-bit boundary');
   const zlib = await loadNativeZlib(),
     input = zlib._malloc(Math.max(1, source.length)),
     output = zlib._malloc(Math.max(1, destination.length));
   try {
+    if (!input || !output) throw new Error('Native zlib allocation failed');
     zlib.HEAPU8.set(source, input);
     zlib.HEAPU8.set(destination, output);
     const result = zlib._cs2_deflate(output, destination.length, input, source.length);
     return { result, bytes: zlib.HEAPU8.slice(output, output + destination.length) };
   } finally {
-    zlib._free(input);
-    zlib._free(output);
+    if (input) zlib._free(input);
+    if (output) zlib._free(output);
   }
 }

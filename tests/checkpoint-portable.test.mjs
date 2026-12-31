@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gunzipSync } from 'node:zlib';
 import {
+  CHECKPOINT_LIMIT,
+  checkpointBytes,
   encodeCheckpointGraph,
   decodeCheckpointGraph,
   serializeCheckpoint,
@@ -102,6 +104,61 @@ test('portable checkpoints reject lossy values and malformed compressed files', 
   const file = await serializeCheckpoint({ frame: 17 });
   file[file.length - 1] ^= 255;
   await assert.rejects(deserializeCheckpoint(file));
+});
+
+test('checkpoint sizing and decoding reject sparse array preallocation and traversal DoS', async () => {
+  const encode = (graph) => new TextEncoder().encode(JSON.stringify(graph));
+
+  const tenMillion = encode({ root: ['ref', 0], nodes: [['array', [], 10_000_000]] });
+  const t0 = performance.now();
+  assert.throws(() => decodeCheckpointGraph(tenMillion, 1024), /Checkpoint|array length/);
+  assert.throws(() => decodeCheckpointGraph(tenMillion), /Checkpoint|array length/);
+  const maxUint32 = encode({ root: ['ref', 0], nodes: [['array', [], 0xffffffff]] });
+  assert.throws(() => decodeCheckpointGraph(maxUint32), /Checkpoint|array length/);
+  const elapsedMs = performance.now() - t0;
+  assert.ok(elapsedMs < 50, `Expected fast rejection, got ${elapsedMs.toFixed(2)}ms`);
+
+  // Cumulative multi-node sparse amplification should also be blocked.
+  const manyNodes = Array.from({ length: 1000 }, () => ['array', [], 4096]);
+  manyNodes.push(['array', manyNodes.map((_, i) => [String(i), ['ref', i]]), 1000]);
+  const multiNode = encode({ root: ['ref', 1000], nodes: manyNodes });
+  assert.throws(() => decodeCheckpointGraph(multiNode), /Checkpoint|array length/);
+
+  // Array entry index cannot silently extend array.length beyond node[2].
+  const indexExtend = encode({ root: ['ref', 0], nodes: [['array', [['10000000', 1]], 1]] });
+  assert.throws(() => decodeCheckpointGraph(indexExtend), /Invalid checkpoint array index/);
+
+  // checkpointBytes checks length before iterating holes and accounts for own properties.
+  const hugeSparse = new Array(0xffffffff);
+  const t1 = performance.now();
+  assert.throws(() => checkpointBytes(hugeSparse), /Checkpoint exceeds/);
+  assert.throws(() => checkpointBytes(hugeSparse, 1024), /Checkpoint exceeds/);
+  assert.ok(performance.now() - t1 < 50);
+
+  const withExtra = [1, 2];
+  withExtra.label = 'custom';
+  assert.ok(checkpointBytes(withExtra) > checkpointBytes([1, 2]));
+  const restored = await deserializeCheckpoint(await serializeCheckpoint(withExtra));
+  assert.equal(restored.length, 2);
+  assert.equal(restored[0], 1);
+  assert.equal(restored.label, 'custom');
+
+  // Prototype names and cyclic non-container references must fail cleanly.
+  assert.throws(
+    () => decodeCheckpointGraph(encode({ root: ['ref', 0], nodes: [['toString', [], 0, 0]] })),
+    /Unsupported checkpoint node/,
+  );
+  assert.throws(
+    () => decodeCheckpointGraph(encode({ root: ['ref', 0], nodes: [['date', ['ref', 0]]] })),
+    /Cyclic checkpoint reference/,
+  );
+  assert.throws(
+    () => decodeCheckpointGraph(encode({ root: ['ref', 0], nodes: [['map', [123]]] })),
+    /Invalid checkpoint map entry/,
+  );
+  assert.throws(() => checkpointBytes({}, -1), RangeError);
+  assert.throws(() => decodeCheckpointGraph(encode({ root: 1, nodes: [] }), -1), RangeError);
+  assert.ok(CHECKPOINT_LIMIT > 0);
 });
 
 test('checkpoint observations compare original graph values independently of encoding order', async () => {
