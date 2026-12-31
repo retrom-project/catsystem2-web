@@ -15,9 +15,18 @@ import { NATIVE_FREETYPE_FILES } from '../src/native/freetype-artifact.mjs';
 import { NATIVE_OPENJTALK_FILES } from '../src/native/openjtalk-artifact.mjs';
 const args = process.argv.slice(2),
   option = (key, fallback) => (args.includes(key) ? args[args.indexOf(key) + 1] : fallback);
-const root = fileURLToPath(new URL('..', import.meta.url)),
+const root = await realpath(fileURLToPath(new URL('..', import.meta.url))),
+  srcRoot = await realpath(resolve(root, 'src')),
+  webRoot = await realpath(resolve(root, 'web')),
+  indexFile = await realpath(resolve(root, 'index.html')),
+  defaultFontFile = await realpath(resolve(root, 'third_party/fonts/noto-sans-jp/NotoSansJP.ttf')),
   port = Number(option('--port', '4101'));
-const oracleFiles = new Set(await nativeEntryGraph(root, 'web/transitional-entry.mjs'));
+const oracleFiles = new Map();
+for (const file of await nativeEntryGraph(root, 'web/transitional-entry.mjs')) {
+  const resolved = await realpath(resolve(root, file));
+  if (!resolved.startsWith(root + sep)) throw new Error(`Oracle path escaped root: ${file}`);
+  oracleFiles.set(file, resolved);
+}
 const gameRoot = option('--game') ? await realpath(option('--game')) : null;
 const gameFiles = gameRoot ? await walk(gameRoot) : [];
 const files = new Map(gameFiles.map((f) => [f.path, f]));
@@ -27,20 +36,25 @@ const identity = gameRoot
     ).fingerprint()
   : null;
 const mediaRoot = identity ? resolve(root, '.local/media', identity) : null;
+let mediaRealRoot = null;
 let mediaFiles = [];
 const media = {};
 try {
   if (mediaRoot) {
-    const provenance = JSON.parse(await readFile(resolve(mediaRoot, 'provenance.json'), 'utf8'));
+    mediaRealRoot = await realpath(mediaRoot);
+    const provenance = JSON.parse(
+      await readFile(resolve(mediaRealRoot, 'provenance.json'), 'utf8'),
+    );
     if (provenance.sourceIdentity !== identity)
       throw new Error('Prepared movie source identity differs');
-    const candidates = (await walk(mediaRoot)).filter((f) => /\.(mp4|webm)$/i.test(f.path));
+    const candidates = (await walk(mediaRealRoot)).filter((f) => /\.(mp4|webm)$/i.test(f.path));
     for (const record of provenance.records) {
       const file = candidates.find((f) => f.path === record.output);
       if (!file || !Array.isArray(record.sources) || !/^[0-9a-f]{64}$/.test(record.sourceSha256))
         throw new Error('Prepared movie record is incomplete; run prepare:media');
       const hash = createHash('sha256');
-      for await (const bytes of createReadStream(resolve(mediaRoot, file.path))) hash.update(bytes);
+      for await (const bytes of createReadStream(resolve(mediaRealRoot, file.path)))
+        hash.update(bytes);
       if (hash.digest('hex') !== record.outputSha256)
         throw new Error('Prepared movie output hash differs');
       mediaFiles.push(file);
@@ -67,6 +81,18 @@ const mime = {
   '.json': 'application/json',
   '.svg': 'image/svg+xml',
 };
+function decodeRequestPath(raw) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  if (!decoded || decoded.includes('\0') || decoded.includes('\\')) return null;
+  const segments = decoded.split('/');
+  if (segments.some((segment) => !segment || segment === '.' || segment === '..')) return null;
+  return decoded;
+}
 const server = createServer(async (request, response) => {
   try {
     if (!['GET', 'HEAD'].includes(request.method)) {
@@ -96,59 +122,91 @@ const server = createServer(async (request, response) => {
     }
     let path;
     if (url.pathname.startsWith('/vendor/')) {
-      const name = url.pathname.slice(8);
-      const vendor = PPI_BACKEND_FILES.includes(name)
-        ? 'ppi'
-        : NATIVE_ZLIB_FILES.includes(name)
-          ? 'zlib'
-          : NATIVE_FREETYPE_FILES.includes(name)
-            ? 'freetype'
-            : NATIVE_OPENJTALK_FILES.includes(name)
-              ? 'openjtalk'
-              : null;
+      const name = decodeRequestPath(url.pathname.slice(8));
+      const vendor =
+        !name || name.includes('/')
+          ? null
+          : PPI_BACKEND_FILES.includes(name)
+            ? 'ppi'
+            : NATIVE_ZLIB_FILES.includes(name)
+              ? 'zlib'
+              : NATIVE_FREETYPE_FILES.includes(name)
+                ? 'freetype'
+                : NATIVE_OPENJTALK_FILES.includes(name)
+                  ? 'openjtalk'
+                  : null;
       if (!vendor) {
         response.writeHead(404);
         response.end();
         return;
       }
-      path = await realpath(resolve(root, '.local/vendor', vendor, name));
-    } else if (url.pathname.startsWith('/media/')) {
-      const name = decodeURIComponent(url.pathname.slice(7));
-      if (!mediaFiles.some((f) => f.path === name)) {
+      const vendorDir = await realpath(resolve(root, '.local/vendor', vendor));
+      path = await realpath(resolve(vendorDir, name));
+      if (!path.startsWith(vendorDir + sep)) {
         response.writeHead(404);
         response.end();
         return;
       }
-      path = await realpath(resolve(mediaRoot, name));
-      if (!path.startsWith(mediaRoot + sep)) throw new Error('Media path escaped root');
+    } else if (url.pathname.startsWith('/media/')) {
+      const name = decodeRequestPath(url.pathname.slice(7));
+      if (!name || !mediaRealRoot || !mediaFiles.some((f) => f.path === name)) {
+        response.writeHead(404);
+        response.end();
+        return;
+      }
+      path = await realpath(resolve(mediaRealRoot, name));
+      if (!path.startsWith(mediaRealRoot + sep)) {
+        response.writeHead(404);
+        response.end();
+        return;
+      }
     } else if (url.pathname.startsWith('/game/')) {
-      const name = decodeURIComponent(url.pathname.slice(6));
-      if (!files.has(name)) {
+      const name = decodeRequestPath(url.pathname.slice(6));
+      if (!name || !gameRoot || !files.has(name)) {
         response.writeHead(404);
         response.end();
         return;
       }
       path = await realpath(resolve(gameRoot, name));
-      if (!path.startsWith(gameRoot + sep)) throw new Error('Game path escaped root');
+      if (!path.startsWith(gameRoot + sep)) {
+        response.writeHead(404);
+        response.end();
+        return;
+      }
     } else {
-      const name = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
-      if (
-        !(
-          name === 'index.html' ||
-          name === 'third_party/fonts/noto-sans-jp/NotoSansJP.ttf' ||
-          /^(src|web)\//.test(name) ||
-          oracleFiles.has(name)
-        )
-      ) {
+      const name = url.pathname === '/' ? 'index.html' : decodeRequestPath(url.pathname.slice(1));
+      if (!name) {
+        response.writeHead(404);
+        response.end();
+        return;
+      }
+      let allowedFile = null,
+        allowedDir = null;
+      if (name === 'index.html') allowedFile = indexFile;
+      else if (name === 'third_party/fonts/noto-sans-jp/NotoSansJP.ttf')
+        allowedFile = defaultFontFile;
+      else if (oracleFiles.has(name)) allowedFile = oracleFiles.get(name);
+      else if (name.startsWith('src/')) allowedDir = srcRoot;
+      else if (name.startsWith('web/')) allowedDir = webRoot;
+      else {
         response.writeHead(404);
         response.end();
         return;
       }
       path = await realpath(resolve(root, name));
-      if (!path.startsWith(root)) throw new Error('Static path escaped root');
+      if (allowedFile ? path !== allowedFile : !path.startsWith(allowedDir + sep)) {
+        response.writeHead(404);
+        response.end();
+        return;
+      }
     }
     const info = await stat(path),
       range = request.headers.range;
+    if (!info.isFile()) {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
     const headers = {
       'Content-Type':
         extname(path) === '.mp4' ? 'video/mp4' : mime[extname(path)] || 'application/octet-stream',
